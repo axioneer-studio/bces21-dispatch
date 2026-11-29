@@ -20,19 +20,19 @@
     "pinia": "^4.1.0",
     "tailwindcss": "^4.3.5",
     "vue": "^3.5.46",
-    "vue-router": "^5.5.1"
+    "vue-router": "^5.5.3"
   },
 "devDependencies": {
-  "@iconify-json/lucide": "^1.2.146",
-  "@nuxt/devtools": "3.4.1",
-  "nuxt": "4.6.4",
+  "@iconify-json/lucide": "^1.2.161",
+  "@nuxt/devtools": "3.4.4",
+  "nuxt": "^4.7.0",
   "vite-plugin-inspect": "^12.1.0"
 },
   "overrides": {
     "minimatch": "^11.0.9",
     "brace-expansion": "^5.1.0",
     "glob": "^14.0.6",
-    "ip-address": "^10.7.6",
+    "ip-address": "^10.7.7",
     "picomatch": "^4.0.7",
     "pacote": "^22.0.1",
     "sigstore": "^5.0.1",
