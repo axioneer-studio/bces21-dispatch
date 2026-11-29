@@ -22,12 +22,12 @@
     "vue": "^3.5.46",
     "vue-router": "^5.5.1"
   },
-  "devDependencies": {
-    "@iconify-json/lucide": "^1.2.146",
-    "@nuxt/devtools": "^4.2.2",
-    "nuxt": "^4.7.0",
-    "vite-plugin-inspect": "^12.1.0"
-  },
+"devDependencies": {
+  "@iconify-json/lucide": "^1.2.146",
+  "@nuxt/devtools": "3.4.1",
+  "nuxt": "4.6.4",
+  "vite-plugin-inspect": "^12.1.0"
+},
   "overrides": {
     "minimatch": "^11.0.9",
     "brace-expansion": "^5.1.0",

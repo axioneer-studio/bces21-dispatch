@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.controllers.dispatch import (
     push_employees_changed,
     push_snapshot,
@@ -336,6 +337,10 @@ async def list_super_admins(current_user: User, db: AsyncSession) -> DirectionSu
             await db.execute(select(Employee).where(Employee.account_user_id.is_not(None)))
         ).scalars().all()
     }
+    settings = get_settings()
+    dev_ids = settings.discord_dev_user_id_list
+    staff_21_ids = settings.discord_staff_21_user_id_list
+
     accounts = []
     for user in users:
         employee = employees.get(user.id)
@@ -353,6 +358,8 @@ async def list_super_admins(current_user: User, db: AsyncSession) -> DirectionSu
                 is_super_admin=user.is_super_admin,
                 is_service_chief=user.id in chief_user_ids,
                 is_self=user.id == current_user.id,
+                is_dev=str(user.discord_id) in dev_ids,
+                is_staff_21=str(user.discord_id) in staff_21_ids,
             )
         )
     accounts.sort(key=lambda account: (account.name.casefold(), account.id))

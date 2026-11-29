@@ -38,6 +38,9 @@ interface SuperAdminAccount {
   is_service_chief: boolean;
   /** Le compte connecté : son propre statut ne se change pas. */
   is_self: boolean;
+  /** Rôles Discord spéciaux : super-admin automatique via le .env. */
+  is_dev: boolean;
+  is_staff_21: boolean;
 }
 
 interface DirectionSuperAdmins {
@@ -1275,8 +1278,20 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
           <span
             v-if="account.is_service_chief"
             class="direction-grade__badge direction-grade__badge--chief"
-            title="Super-admin par son grade, même sans le statut du compte."
+            title="Chef de service : super-admin par son grade, même sans le statut du compte."
             ><Icon name="lucide:crown" size="11" /> Chef de service</span
+          >
+          <span
+            v-if="account.is_dev"
+            class="direction-grade__badge direction-grade__badge--dev"
+            title="Dev : super-admin automatique via le .env."
+            ><Icon name="lucide:code-2" size="11" /> Dev</span
+          >
+          <span
+            v-if="account.is_staff_21"
+            class="direction-grade__badge direction-grade__badge--staff-21"
+            title="Staff 21 : super-admin automatique via le .env."
+            ><Icon name="lucide:users" size="11" /> Staff 21</span
           >
           <span v-if="account.is_self" class="direction-account__self"
             >Votre compte{{ account.is_super_admin ? " · super-admin" : "" }}</span
@@ -2046,6 +2061,16 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   border-color: var(--dp-warn-line);
   color: var(--dp-warn);
   background: var(--dp-warn-soft);
+}
+.direction-grade__badge--dev {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.direction-grade__badge--staff-21 {
+  border-color: var(--dp-info-line);
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
 }
 .direction-warning {
   display: flex;

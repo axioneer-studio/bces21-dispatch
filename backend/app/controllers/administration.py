@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import get_settings
 from app.controllers.dispatch import manager as ws_manager, push_employees_changed
 from app.deps import PAGE_KEYS, user_has_page_access
 from app.models import ApplicationSetting, Employee, Role, User, user_roles
@@ -33,6 +34,7 @@ from app.schemas import (
 )
 from app.services import storm
 from app.services.app_permissions import APP_PERMISSION_CATALOG
+from app.services.service_chief import chief_employees, chief_grade
 from app.services.google_sheets_service import (
     GoogleSheetsError,
     build_from_db,
@@ -70,7 +72,19 @@ def _parse_app_permissions(value: str | None) -> list[str]:
     ]
 
 
-def _admin_user_out(user: User) -> AdminUserOut:
+def _discord_role_flags(discord_id: str) -> tuple[bool, bool]:
+    settings = get_settings()
+    dev_ids = settings.discord_dev_user_id_list
+    staff_21_ids = settings.discord_staff_21_user_id_list
+    return (discord_id in dev_ids, discord_id in staff_21_ids)
+
+
+def _admin_user_out(
+    user: User, chief_user_ids: set[int] | None = None
+) -> AdminUserOut:
+    if chief_user_ids is None:
+        chief_user_ids = set()
+    is_dev, is_staff_21 = _discord_role_flags(str(user.discord_id))
     return AdminUserOut(
         id=user.id,
         discord_username=user.discord_username,
@@ -81,6 +95,9 @@ def _admin_user_out(user: User) -> AdminUserOut:
         role_names=[role.name for role in user.roles],
         is_super_admin=user.is_super_admin,
         super_admin_enabled=user.super_admin_enabled,
+        is_service_chief=user.id in chief_user_ids,
+        is_dev=is_dev,
+        is_staff_21=is_staff_21,
         created_at=user.created_at,
     )
 
@@ -128,6 +145,13 @@ async def _ensure_another_admin_remains(db: AsyncSession, target: User) -> None:
 
 
 async def list_users(db: AsyncSession) -> list[AdminUserOut]:
+    grade = await chief_grade(db)
+    chiefs = await chief_employees(db, grade)
+    chief_user_ids = {
+        employee.account_user_id
+        for employee in chiefs
+        if employee.account_user_id is not None
+    }
     users = (
         (
             await db.execute(
@@ -137,7 +161,7 @@ async def list_users(db: AsyncSession) -> list[AdminUserOut]:
         .scalars()
         .all()
     )
-    return [_admin_user_out(user) for user in users]
+    return [_admin_user_out(user, chief_user_ids) for user in users]
 
 
 async def update_user_roles(

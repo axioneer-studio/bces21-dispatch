@@ -415,6 +415,9 @@ class SuperAdminAccountOut(BaseModel):
     is_service_chief: bool
     # Le compte connecté : son propre statut ne se change pas.
     is_self: bool
+    # Rôles Discord spéciaux : super-admin automatique via le .env.
+    is_dev: bool = False
+    is_staff_21: bool = False
 
 
 class DirectionSuperAdminsOut(BaseModel):
@@ -438,6 +441,11 @@ class AdminUserOut(BaseModel):
     role_names: list[str]
     is_super_admin: bool
     super_admin_enabled: bool = True
+    # Chef de service (grade le plus élevé) : super-admin par son grade.
+    is_service_chief: bool = False
+    # Rôles Discord spéciaux : super-admin automatique via le .env.
+    is_dev: bool = False
+    is_staff_21: bool = False
     created_at: datetime
 
 
