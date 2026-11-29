@@ -31,6 +31,11 @@ interface AppUser {
   role_names: string[];
   is_super_admin: boolean;
   super_admin_enabled: boolean;
+  /** Chef de service (grade le plus élevé) : super-admin par son grade. */
+  is_service_chief: boolean;
+  /** Rôles Discord spéciaux : super-admin automatique via le .env. */
+  is_dev: boolean;
+  is_staff_21: boolean;
   created_at: string;
 }
 
@@ -1655,35 +1660,45 @@ function statusLabel(status: string) {
             >{{ user.first_name || user.discord_username }}
             {{ user.last_name || "" }}</strong
           >
-          <small
-            >{{ user.discord_username }}
-            <span
-              class="admin-status"
-              :class="`admin-status--${user.status}`"
-              >{{ statusLabel(user.status) }}</span
-            ><span
-              v-if="user.is_super_admin"
-              class="admin-super-admin"
-              :class="{ 'admin-super-admin--off': !user.super_admin_enabled }"
-              :title="
+          <small>{{ user.discord_username }}</small>
+        </div>
+        <div class="admin-row__badges">
+          <span
+            v-if="user.is_service_chief"
+            class="admin-chip admin-chip--chief"
+            title="Chef de service : super-admin par son grade, même sans le statut du compte."
+            ><Icon name="lucide:crown" size="10" /> Chef de service</span
+          >
+          <span
+            v-if="user.is_dev"
+            class="admin-chip admin-chip--dev"
+            title="Dev : super-admin automatique via le .env."
+            ><Icon name="lucide:code-2" size="10" /> Dev</span
+          >
+          <span
+            v-if="user.is_staff_21"
+            class="admin-chip admin-chip--staff-21"
+            title="Staff 21 : super-admin automatique via le .env."
+            ><Icon name="lucide:users" size="10" /> Staff 21</span
+          >
+          <span
+            v-if="user.is_super_admin"
+            class="admin-chip admin-chip--super-admin"
+            :class="{ 'admin-chip--off': !user.super_admin_enabled }"
+            :title="
+              user.super_admin_enabled
+                ? undefined
+                : 'Droits super-admin désactivés par l’utilisateur'
+          "
+            ><Icon
+              :name="
                 user.super_admin_enabled
-                  ? undefined
-                  : 'Droits super-admin désactivés par l’utilisateur'
+                  ? 'lucide:shield-check'
+                  : 'lucide:shield-off'
               "
-              ><Icon
-                :name="
-                  user.super_admin_enabled
-                    ? 'lucide:shield-check'
-                    : 'lucide:shield-off'
-                "
-                size="12"
-              />
-              {{
-                user.super_admin_enabled
-                  ? "Super-admin"
-                  : "Super-admin désactivé"
-              }}</span
-            ></small
+              size="10"
+            />
+            Super-admin</span
           >
         </div>
         <details class="admin-role">
@@ -3848,15 +3863,58 @@ function statusLabel(status: string) {
   color: var(--dp-text-dim);
   background: var(--dp-panel-3);
 }
-.admin-super-admin {
+.admin-row__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.admin-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-left: 7px;
-  color: var(--dp-accent);
+  gap: 4px;
+  padding: 1.5px 7px;
+  border: 1px solid color-mix(in srgb, var(--dp-line) 50%, transparent);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel-3);
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.15s ease,
+    border-color 0.15s ease;
 }
-.admin-super-admin--off {
+.admin-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.admin-chip--chief {
+  border-color: var(--dp-warn-line);
+  color: var(--dp-warn);
+  background: var(--dp-warn-soft);
+}
+.admin-chip--dev {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.admin-chip--staff-21 {
+  border-color: var(--dp-info-line);
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
+}
+.admin-chip--super-admin {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.admin-chip--off {
+  border-color: var(--dp-line);
   color: var(--dp-text-dim);
+  background: var(--dp-panel-3);
 }
 .admin-role,
 .admin-role-card__top > label {

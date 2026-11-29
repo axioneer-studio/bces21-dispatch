@@ -800,43 +800,73 @@ async function logout() {
   }
 }
 
-/* Interrupteur visuel à droite du libellé (uniquement étendu). */
+/* Interrupteur visuel à droite du libellé (uniquement étendu).
+   Même rendu que le switch hr-switch de la page ressources-humaines. */
 .sidebar__switch {
   position: relative;
+  display: block;
+  width: 38px;
+  height: 22px;
+  flex: 0 0 38px;
   flex-shrink: 0;
-  width: 34px;
-  height: 18px;
-  border: 1px solid var(--dp-accent-line);
-  border-radius: 999px;
-  background: var(--dp-accent-soft);
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease;
+  cursor: pointer;
   margin-left: auto;
 }
 
 .sidebar__switch::after {
-  content: "";
   position: absolute;
   top: 2px;
-  left: 22px;
-  width: 12px;
-  height: 12px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--dp-accent);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  background: var(--dp-text-dim);
+  content: "";
   transition:
-    left 0.2s cubic-bezier(0.4, 0, 0.2, 1),
-    background 0.2s ease;
+    transform 0.16s ease,
+    background 0.16s ease;
 }
 
+/* État ON (superadmin activé) : même rendu que hr-switch input:checked */
+.sidebar__superadmin:not(.sidebar__superadmin--off) .sidebar__switch {
+  border: 1px solid var(--dp-accent);
+  background: var(--dp-accent-soft);
+  border-radius: 999px;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.sidebar__superadmin:not(.sidebar__superadmin--off) .sidebar__switch::after {
+  transform: translateX(16px);
+  background: var(--dp-accent);
+}
+
+/* État OFF : même rendu que hr-switch non coché */
 .sidebar__superadmin--off .sidebar__switch {
-  border-color: var(--dp-line-strong);
-  background: transparent;
+  border: 1px solid var(--dp-line-strong);
+  background: var(--dp-panel-3);
+  border-radius: 999px;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .sidebar__superadmin--off .sidebar__switch::after {
-  left: 3px;
+  transform: translateX(0);
   background: var(--dp-text-dim);
+}
+
+/* Focus visible : même rendu que hr-switch focus-visible */
+.sidebar__superadmin:focus-visible .sidebar__switch {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Chargement / désactivé : tout passe en veille. */
+.sidebar__superadmin:disabled .sidebar__switch,
+.sidebar__superadmin:disabled .sidebar__switch::after {
+  opacity: 0.55;
 }
 </style>

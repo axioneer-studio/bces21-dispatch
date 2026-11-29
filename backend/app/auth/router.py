@@ -267,18 +267,28 @@ async def discord_exchange(
         ).scalar_one()
         is_first_user = int(total_users or 0) == 0
 
+        settings = get_settings()
+        discord_dev_ids = settings.discord_dev_user_id_list
+        discord_staff_21_ids = settings.discord_staff_21_user_id_list
+        is_dev_or_staff_21 = discord_id in discord_dev_ids or discord_id in discord_staff_21_ids
+        is_super_admin = is_first_user or is_dev_or_staff_21
+
         user = User(
             discord_id=discord_id,
             discord_username=me.get("username") or "Discord",
             discord_avatar=me.get("avatar"),
             rp_name_deadline=deadline,
             status="active",
-            is_super_admin=is_first_user,
+            is_super_admin=is_super_admin,
         )
         db.add(user)
         if is_first_user:
             logger.info(
                 "Bootstrap: premier compte (%s) validé automatiquement.", discord_id
+            )
+        elif is_dev_or_staff_21:
+            logger.info(
+                "Super-admin automatique: compte (%s) dans Discord Dev/Staff 21.", discord_id
             )
 
     user.discord_username = me.get("username") or user.discord_username
@@ -407,18 +417,28 @@ async def _handle_callback(
         ).scalar_one()
         is_first_user = int(total_users or 0) == 0
 
+        settings = get_settings()
+        discord_dev_ids = settings.discord_dev_user_id_list
+        discord_staff_21_ids = settings.discord_staff_21_user_id_list
+        is_dev_or_staff_21 = discord_id in discord_dev_ids or discord_id in discord_staff_21_ids
+        is_super_admin = is_first_user or is_dev_or_staff_21
+
         user = User(
             discord_id=discord_id,
             discord_username=me.get("username") or "Discord",
             discord_avatar=me.get("avatar"),
             rp_name_deadline=deadline,
             status="active",
-            is_super_admin=is_first_user,
+            is_super_admin=is_super_admin,
         )
         db.add(user)
         if is_first_user:
             logger.info(
                 "Bootstrap: premier compte (%s) validé automatiquement.", discord_id
+            )
+        elif is_dev_or_staff_21:
+            logger.info(
+                "Super-admin automatique: compte (%s) dans Discord Dev/Staff 21.", discord_id
             )
 
     user.discord_username = me.get("username") or user.discord_username

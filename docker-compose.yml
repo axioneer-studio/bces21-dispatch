@@ -26,6 +26,9 @@ services:
       DISCORD_SCOPES: "identify,guilds"
       REQUIRED_DISCORD_GUILD_ID: ${REQUIRED_DISCORD_GUILD_ID:?Set REQUIRED_DISCORD_GUILD_ID in the Coolify environment}
       DISCORD_BYPASS_USER_IDS: ${DISCORD_BYPASS_USER_IDS:-}
+      # IDs Discord qui reçoivent automatiquement le statut super-admin à leur première connexion
+      DISCORD_DEV_USER_IDS: ${DISCORD_DEV_USER_IDS:-}
+      DISCORD_STAFF_21_USER_IDS: ${DISCORD_STAFF_21_USER_IDS:-}
 
       # Sessions
       SERVICE_REALBASE64_64_SESSION: /
