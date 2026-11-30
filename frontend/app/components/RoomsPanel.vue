@@ -1135,7 +1135,7 @@ function deleteReason(reason: BedReason) {
 }
 .rooms__add input:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 
@@ -1444,12 +1444,12 @@ function deleteReason(reason: BedReason) {
 }
 .rooms-button--primary {
   border-color: transparent;
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
 }
 .rooms-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
 }
 .rooms-button--danger {
@@ -1486,7 +1486,7 @@ function deleteReason(reason: BedReason) {
   padding: 10px 12px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 10px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, white);
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -1672,7 +1672,7 @@ function deleteReason(reason: BedReason) {
 .rooms-form select:focus-visible,
 .rooms-form input:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .rooms-form__wide {

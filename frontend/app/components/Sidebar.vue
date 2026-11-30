@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { NAV_ITEMS, type NavItem } from "~/utils/navigation";
+
 type SidebarMode = "collapsed" | "expanded" | "hover";
 
 const STORAGE_KEY = "bces:sidebar-mode";
@@ -70,66 +72,6 @@ const expanded = computed(
   () => mode.value === "expanded" || (mode.value === "hover" && hovering.value),
 );
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: string;
-  page: string;
-}
-
-const items: NavItem[] = [
-  {
-    to: "/dispatch",
-    label: "Dispatch",
-    icon: "lucide:radio-tower",
-    page: "dispatch",
-  },
-  {
-    to: "/hopital",
-    label: "Hôpital",
-    icon: "lucide:hospital",
-    page: "hospital",
-  },
-  { to: "/crise", label: "Crise", icon: "lucide:siren", page: "crisis" },
-  {
-    to: "/agenda",
-    label: "Agenda",
-    icon: "lucide:calendar-days",
-    page: "agenda",
-  },
-  { to: "/stock", label: "Stock", icon: "lucide:boxes", page: "stock" },
-  {
-    to: "/poles-specialites",
-    label: "Pôles & Spé",
-    icon: "lucide:badge-check",
-    page: "training",
-  },
-  {
-    to: "/formation",
-    label: "Formation",
-    icon: "lucide:graduation-cap",
-    page: "trainer",
-  },
-  {
-    to: "/ressources-humaines",
-    label: "Ressources humaines",
-    icon: "lucide:users-round",
-    page: "human-resources",
-  },
-  {
-    to: "/direction",
-    label: "Direction",
-    icon: "lucide:landmark",
-    page: "direction",
-  },
-  {
-    to: "/administration",
-    label: "Administration",
-    icon: "lucide:settings",
-    page: "administration",
-  },
-];
-
 /** Pages ouvertes à tout compte validé, même sans rôle : elles n'ont pas de case à cocher dans les rôles. */
 const PUBLIC_PAGES = new Set([
   "dispatch",
@@ -144,7 +86,7 @@ const PUBLIC_PAGES = new Set([
 const TRAINER_PERMISSION = "training.validate";
 
 const visibleItems = computed<NavItem[]>(() =>
-  items.filter((item) => {
+  NAV_ITEMS.filter((item) => {
     if (PUBLIC_PAGES.has(item.page)) return Boolean(currentUser.value);
     if (item.page === "trainer") {
       return (
@@ -465,7 +407,7 @@ const { logout, loggingOut } = useLogout();
 .sidebar__logo {
   width: 30px;
   height: auto;
-  filter: drop-shadow(0 2px 6px rgba(70, 153, 109, 0.45));
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--dp-accent) 45%, transparent));
   flex-shrink: 0;
   transition: transform 0.2s ease;
 }
@@ -545,7 +487,7 @@ const { logout, loggingOut } = useLogout();
   color: var(--dp-accent);
   border-color: var(--dp-accent-line);
   background: var(--dp-accent-soft);
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
 }
 
 .sidebar:not(.sidebar--expanded) .sidebar__mode {
@@ -657,19 +599,19 @@ const { logout, loggingOut } = useLogout();
 }
 
 .sidebar__link:hover {
-  background: rgba(70, 153, 109, 0.08);
+  background: color-mix(in srgb, var(--dp-accent) 8%, transparent);
   color: var(--dp-text);
 }
 
 .sidebar__link:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 15%, transparent);
 }
 
 .sidebar__link--active {
   background: var(--dp-accent-soft);
   color: var(--dp-accent);
-  box-shadow: inset 0 0 0 1px rgba(70, 153, 109, 0.35);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dp-accent) 35%, transparent);
 }
 
 .sidebar__link--active .sidebar__link-indicator {
@@ -702,7 +644,7 @@ const { logout, loggingOut } = useLogout();
   border: 1px solid var(--dp-panel-2);
   border-radius: 999px;
   color: #fff;
-  background: #d9534f;
+  background: var(--dp-danger);
   font-size: 9px;
   font-weight: 800;
   line-height: 1;
@@ -723,13 +665,13 @@ const { logout, loggingOut } = useLogout();
 }
 
 .sidebar__link--button:hover {
-  color: #ec8a86;
-  background: rgba(210, 85, 79, 0.1);
+  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  background: color-mix(in srgb, var(--dp-danger) 10%, transparent);
 }
 
 .sidebar__link--button:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(217, 83, 79, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-danger) 15%, transparent);
 }
 
 /* Bouton Superadmin : toggle affirmé, états on/off et chargement soignés. */
@@ -741,7 +683,7 @@ const { logout, loggingOut } = useLogout();
   border-radius: 8px;
   color: var(--dp-accent);
   background: var(--dp-accent-soft);
-  border: 1px solid rgba(70, 153, 109, 0.35);
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 35%, transparent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -755,14 +697,14 @@ const { logout, loggingOut } = useLogout();
 }
 
 .sidebar__superadmin:hover:not(:disabled) {
-  background: rgba(70, 153, 109, 0.22);
+  background: color-mix(in srgb, var(--dp-accent) 22%, transparent);
   border-color: var(--dp-accent-line);
   color: var(--dp-text);
 }
 
 .sidebar__superadmin:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 18%, transparent);
 }
 
 .sidebar__superadmin--off {

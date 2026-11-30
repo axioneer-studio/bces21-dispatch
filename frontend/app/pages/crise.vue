@@ -781,7 +781,7 @@ async function resetCrisis() {
   background:
     radial-gradient(
       ellipse at 86% 0,
-      rgba(70, 153, 109, 0.11),
+      color-mix(in srgb, var(--dp-accent) 11%, transparent),
       transparent 40%
     ),
     var(--dp-bg);
@@ -849,7 +849,7 @@ async function resetCrisis() {
 }
 .crisis-team__zip input:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 
@@ -1069,7 +1069,7 @@ async function resetCrisis() {
 .crisis-table input[type="text"]:focus-visible,
 .crisis-table select:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .crisis-table input[type="checkbox"] {

@@ -3599,7 +3599,7 @@ function statusLabel(status: string) {
   background:
     radial-gradient(
       ellipse at 86% 0,
-      rgba(70, 153, 109, 0.11),
+      color-mix(in srgb, var(--dp-accent) 11%, transparent),
       transparent 40%
     ),
     var(--dp-bg);
@@ -3621,7 +3621,7 @@ function statusLabel(status: string) {
   border: 1px solid var(--dp-line);
   border-radius: 22px;
   background:
-    linear-gradient(110deg, rgba(70, 153, 109, 0.12), transparent 72%),
+    linear-gradient(110deg, color-mix(in srgb, var(--dp-accent) 12%, transparent), transparent 72%),
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
@@ -3735,7 +3735,7 @@ function statusLabel(status: string) {
 .admin-nav button.is-active span {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
-  background: rgba(70, 153, 109, 0.13);
+  background: color-mix(in srgb, var(--dp-accent) 13%, transparent);
 }
 .admin-section {
   min-height: 300px;
@@ -4041,7 +4041,7 @@ function statusLabel(status: string) {
   background: var(--dp-danger-soft);
 }
 .admin-button--primary {
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   border-color: transparent;
   background: var(--dp-accent);
 }
@@ -4104,7 +4104,7 @@ function statusLabel(status: string) {
 }
 .admin-role-card:hover {
   border-color: var(--dp-line-strong);
-  background: #202730;
+  background: var(--dp-panel-3);
 }
 .admin-role-card__summary {
   display: flex;
@@ -4228,7 +4228,7 @@ function statusLabel(status: string) {
   padding: 12px 14px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 12px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, white);
   background: var(--dp-danger-soft);
   font-size: 12px;
 }

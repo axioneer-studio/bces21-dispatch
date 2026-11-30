@@ -260,13 +260,13 @@ function onCancel() {
 
 .confirm-button--confirm {
   border-color: transparent;
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
 }
 
 .confirm-button--confirm:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
 }
 

@@ -172,6 +172,10 @@ Le **chef de service** est l'employé du grade le plus élevé (en tête de Dire
 | `/administration` | Utilisateurs, rôles, inscriptions, paramètres généraux |
 | `/complete-profile` | Prénom RP / nom RP / téléphone (obligatoire, délai 24 h) |
 
+**Header commun** : comme la barre latérale, le header est dans le layout `dispatch` (`components/AppHeader.vue`), donc sur toute page qui l'utilise, y compris une nouvelle. Il affiche le titre de la page (son libellé dans la barre latérale, ou `definePageMeta({ title })`) et le menu du compte. Chaque page y ajoute ses propres informations dans son gabarit avec `<AppHeaderResources>…</AppHeaderResources>`. Elles s'affichent une fois la page chargée dans le navigateur.
+
+**Apparence** (menu du compte, en haut à droite) : chacun active ou crée des presets de couleurs pour lui seul. Ils sont gardés dans le navigateur, rangés par compte, et ne changent rien pour les autres utilisateurs. Un preset fixe l'accent, le fond, les panneaux, le texte et les bordures ; les nuances en sont calculées (`utils/appearance.ts`). Les presets fournis : « BCES » (l'apparence d'origine), « Rouge-vert » et « Bleu-jaune » pour les daltoniens, qui changent aussi les couleurs d'état, et « Contraste élevé ». Toute couleur d'interface doit passer par les variables `--dp-*` de `assets/css/dispatch.css` (ou un `color-mix()` / `oklch(from …)` de ces variables) pour suivre les presets.
+
 ---
 
 ## Stack technique

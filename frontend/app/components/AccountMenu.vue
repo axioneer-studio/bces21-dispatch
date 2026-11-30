@@ -24,6 +24,16 @@ const { data: account } = await useAsyncData("account-menu-user", async () => {
 
 const { logout, loggingOut } = useLogout();
 const route = useRoute();
+const appearanceOpen = ref(false);
+
+function openAppearance() {
+  closeMenu();
+  appearanceOpen.value = true;
+}
+
+watch(appearanceOpen, (isOpen) => {
+  if (!isOpen) trigger.value?.focus();
+});
 
 const menuId = useId();
 const open = ref(false);
@@ -217,6 +227,19 @@ onBeforeUnmount(() => {
         type="button"
         class="account-menu__item"
         role="menuitem"
+        aria-haspopup="dialog"
+        @click="openAppearance"
+      >
+        <Icon name="lucide:palette" size="15" />
+        Apparence
+      </button>
+
+      <hr class="account-menu__separator" />
+
+      <button
+        type="button"
+        class="account-menu__item"
+        role="menuitem"
         :disabled="loggingOut"
         :aria-busy="loggingOut"
         @click="logout"
@@ -229,6 +252,8 @@ onBeforeUnmount(() => {
         {{ loggingOut ? "Déconnexion…" : "Se déconnecter" }}
       </button>
     </div>
+
+    <AppearanceDialog v-model:visible="appearanceOpen" />
   </div>
 </template>
 

@@ -342,7 +342,7 @@ async function finishNoteEdit() {
           :slot="hopital ?? undefined"
           :loading="!hopital"
           :agents="agents"
-          accent="#ec8a86"
+          accent="color-mix(in srgb, var(--dp-danger) 65%, white)"
           @employee-drop="onEmployeeDrop"
           @employee-remove="onEmployeeDrop"
         />
@@ -735,7 +735,7 @@ async function finishNoteEdit() {
   align-items: center;
   justify-content: center;
   background: var(--dp-accent);
-  color: #0b1510;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   border: none;
   border-radius: 3px;
   cursor: pointer;
@@ -743,7 +743,7 @@ async function finishNoteEdit() {
 }
 
 .z__plus:hover {
-  background: #55ad7e;
+  background: color-mix(in srgb, var(--dp-accent) 90%, white);
 }
 .z__plus:disabled {
   opacity: 0.45;
@@ -853,13 +853,13 @@ async function finishNoteEdit() {
   gap: 5px;
   padding: 3px 5px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(70, 153, 109, 0.4);
+  border: 1px dashed color-mix(in srgb, var(--dp-accent) 40%, transparent);
   cursor: grab;
   transition: background 0.12s ease;
 }
 
 .pool:hover {
-  background: rgba(70, 153, 109, 0.14);
+  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
 }
 .pool:active {
   cursor: grabbing;

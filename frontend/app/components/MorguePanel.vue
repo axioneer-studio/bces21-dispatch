@@ -1029,7 +1029,7 @@ async function remove(entry: MorgueEntry) {
 }
 .morgue-case__select:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .morgue-case__select:disabled {
@@ -1129,13 +1129,13 @@ async function remove(entry: MorgueEntry) {
   min-height: 40px;
   padding: 0 14px;
   border-color: transparent;
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
   font-size: 11px;
 }
 .morgue-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
 }
 .morgue-button--warn {
@@ -1264,7 +1264,7 @@ async function remove(entry: MorgueEntry) {
 .morgue-form input:focus-visible,
 .morgue-form textarea:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .morgue-form__wide {

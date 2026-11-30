@@ -553,7 +553,7 @@ async function confirmDeleteEmployee() {
               :title="`${grade.name} : ${grade.percent.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`"
               :style="{
                 width: `${grade.percent}%`,
-                backgroundColor: grade.color || '#68737e',
+                backgroundColor: grade.color || 'var(--dp-text-dim)',
               }"
             ></span>
           </div>
@@ -562,7 +562,7 @@ async function confirmDeleteEmployee() {
               v-for="grade in gradeDistribution"
               :key="grade.key"
               class="hr-grade-stat"
-              :style="{ '--hr-stat-color': grade.color || '#68737e' }"
+              :style="{ '--hr-stat-color': grade.color || 'var(--dp-text-dim)' }"
             >
               <div class="hr-grade-stat__label">
                 <span class="hr-grade-stat__name"><i></i>{{ grade.name }}</span>
@@ -1120,7 +1120,7 @@ async function confirmDeleteEmployee() {
   background:
     radial-gradient(
       ellipse at 100% 0,
-      rgba(70, 153, 109, 0.08),
+      color-mix(in srgb, var(--dp-accent) 8%, transparent),
       transparent 46%
     ),
     linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 60%),
@@ -1262,7 +1262,7 @@ async function confirmDeleteEmployee() {
   border: 1px solid var(--dp-line);
   border-radius: 17px;
   background:
-    linear-gradient(120deg, rgba(70, 153, 109, 0.045), transparent 55%),
+    linear-gradient(120deg, color-mix(in srgb, var(--dp-accent) 4.5%, transparent), transparent 55%),
     rgba(9, 12, 15, 0.34);
 }
 .hr-grade-summary__heading {
@@ -1577,7 +1577,7 @@ async function confirmDeleteEmployee() {
 .hr-form-grid input:focus,
 .hr-form-grid select:focus {
   border-color: var(--dp-accent);
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
 }
 .hr-form-grid__wide {
   grid-column: 1 / -1;
@@ -1618,7 +1618,7 @@ async function confirmDeleteEmployee() {
   background: linear-gradient(
     110deg,
     var(--dp-accent-soft),
-    rgba(70, 153, 109, 0.025)
+    color-mix(in srgb, var(--dp-accent) 2.5%, transparent)
   );
 }
 .hr-qualification__symbol {
@@ -1699,7 +1699,7 @@ async function confirmDeleteEmployee() {
 }
 .hr-license__date input:focus-visible {
   border-color: var(--dp-accent);
-  outline: 2px solid rgba(70, 153, 109, 0.18);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 18%, transparent);
   outline-offset: 1px;
 }
 .hr-license__hint {
@@ -1784,7 +1784,7 @@ async function confirmDeleteEmployee() {
     transform 0.16s ease;
 }
 .hr-primary {
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, black);
   background: var(--dp-accent);
 }
 .hr-primary:disabled {
@@ -1982,7 +1982,7 @@ async function confirmDeleteEmployee() {
   padding: 12px 14px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 12px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, white);
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -2095,7 +2095,7 @@ async function confirmDeleteEmployee() {
   background:
     radial-gradient(
       ellipse at 86% 0,
-      rgba(70, 153, 109, 0.11),
+      color-mix(in srgb, var(--dp-accent) 11%, transparent),
       transparent 40%
     ),
     var(--dp-bg);
@@ -2116,7 +2116,7 @@ async function confirmDeleteEmployee() {
 }
 .hr-employee:hover {
   border-color: var(--dp-line-strong);
-  background: #1b2228;
+  background: var(--dp-panel-2);
   border-left-color: var(--hr-grade-color, transparent);
 }
 .hr-fields input:focus-visible,
@@ -2125,7 +2125,7 @@ async function confirmDeleteEmployee() {
 .hr-role input:focus-visible,
 .hr-user select:focus-visible,
 .hr-filter:focus-within {
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .hr-primary:hover:not(:disabled) {
