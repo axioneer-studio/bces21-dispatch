@@ -181,108 +181,112 @@ const safdClass = computed(() => {
 
 <template>
   <header class="dh">
-    <div class="dh__brand">
-      <span class="dh__title">Dispatch</span>
-    </div>
+    <div class="dh__bar">
+      <div class="dh__brand">
+        <span class="dh__title">Dispatch</span>
+      </div>
 
-    <div class="dh__group dh__freqs">
-      <button
-        v-for="frequency in frequencies"
-        :key="frequency.kind"
-        type="button"
-        class="dh__chip dh__chip--freq"
-        :disabled="editingFrequencyKind !== null"
-        :aria-busy="editingFrequencyKind === frequency.kind"
-        :title="`Double-cliquer pour choisir ou générer une nouvelle ${frequency.label.toLowerCase()}`"
-        @dblclick="openFrequencyPicker(frequency.kind)"
-      >
-        <Icon
-          :name="
-            editingFrequencyKind === frequency.kind
-              ? 'lucide:loader-circle'
-              : 'lucide:radio'
-          "
-          size="14"
-          :class="{ dh__spin: editingFrequencyKind === frequency.kind }"
-        />
-        {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
-      </button>
-    </div>
+      <div class="dh__group dh__freqs">
+        <button
+          v-for="frequency in frequencies"
+          :key="frequency.kind"
+          type="button"
+          class="dh__chip dh__chip--freq"
+          :disabled="editingFrequencyKind !== null"
+          :aria-busy="editingFrequencyKind === frequency.kind"
+          :title="`Double-cliquer pour choisir ou générer une nouvelle ${frequency.label.toLowerCase()}`"
+          @dblclick="openFrequencyPicker(frequency.kind)"
+        >
+          <Icon
+            :name="
+              editingFrequencyKind === frequency.kind
+                ? 'lucide:loader-circle'
+                : 'lucide:radio'
+            "
+            size="14"
+            :class="{ dh__spin: editingFrequencyKind === frequency.kind }"
+          />
+          {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
+        </button>
+      </div>
 
-    <div class="dh__group">
-      <div class="dh__dropdown" @click.stop>
+      <div class="dh__group">
+        <div class="dh__dropdown" @click.stop>
+          <button
+            type="button"
+            class="dh__chip"
+            :class="`dh__chip--${state.hospital_status}`"
+            @click="hospitalMenu = !hospitalMenu"
+          >
+            <Icon name="lucide:heart-pulse" size="14" />
+            Hôpital :
+            <strong>{{
+              state.hospital_status === "ouvert"
+                ? "Ouvert"
+                : state.hospital_status === "ferme"
+                  ? "Fermé"
+                  : "Nuit"
+            }}</strong>
+            <Icon name="lucide:chevron-down" size="12" />
+          </button>
+          <div v-if="hospitalMenu" class="dh__menu">
+            <button
+              type="button"
+              class="dh__menu-item"
+              @click="setHospital('ouvert')"
+            >
+              <Icon name="lucide:check" size="14" /> Ouvert
+            </button>
+            <button
+              type="button"
+              class="dh__menu-item"
+              @click="setHospital('ferme')"
+            >
+              <Icon name="lucide:x" size="14" /> Fermé
+            </button>
+            <button
+              type="button"
+              class="dh__menu-item"
+              @click="setHospital('nuit')"
+            >
+              <Icon name="lucide:moon" size="14" /> Nuit
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="dh__group">
+        <span class="dh__chip dh__chip--readonly" :class="lsesClass">
+          <Icon name="lucide:hospital" size="14" />
+          LSES : <strong>{{ lsesLabel }}</strong>
+        </span>
+      </div>
+
+      <div class="dh__group">
+        <span class="dh__chip dh__chip--readonly" :class="safdClass">
+          <Icon name="lucide:fire-extinguisher" size="14" />
+          SAFD : <strong>{{ safdLabel }}</strong>
+        </span>
+      </div>
+
+      <div v-if="props.canResetAssignments" class="dh__group dh__reset">
         <button
           type="button"
-          class="dh__chip"
-          :class="`dh__chip--${state.hospital_status}`"
-          @click="hospitalMenu = !hospitalMenu"
+          class="dh__reset-button"
+          :disabled="resettingAssignments || !canResetDispatch"
+          @click="confirmVisible = true"
         >
-          <Icon name="lucide:heart-pulse" size="14" />
-          Hôpital :
-          <strong>{{
-            state.hospital_status === "ouvert"
-              ? "Ouvert"
-              : state.hospital_status === "ferme"
-                ? "Fermé"
-                : "Nuit"
-          }}</strong>
-          <Icon name="lucide:chevron-down" size="12" />
+          <Icon
+            :name="resettingAssignments ? 'lucide:tornado' : 'lucide:tornado'"
+            size="14"
+            :class="{ dh__spin: resettingAssignments }"
+          />
+          {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
         </button>
-        <div v-if="hospitalMenu" class="dh__menu">
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('ouvert')"
-          >
-            <Icon name="lucide:check" size="14" /> Ouvert
-          </button>
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('ferme')"
-          >
-            <Icon name="lucide:x" size="14" /> Fermé
-          </button>
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('nuit')"
-          >
-            <Icon name="lucide:moon" size="14" /> Nuit
-          </button>
-        </div>
       </div>
     </div>
 
-    <div class="dh__group">
-      <span class="dh__chip dh__chip--readonly" :class="lsesClass">
-        <Icon name="lucide:hospital" size="14" />
-        LSES : <strong>{{ lsesLabel }}</strong>
-      </span>
-    </div>
-
-    <div class="dh__group">
-      <span class="dh__chip dh__chip--readonly" :class="safdClass">
-        <Icon name="lucide:fire-extinguisher" size="14" />
-        SAFD : <strong>{{ safdLabel }}</strong>
-      </span>
-    </div>
-
-    <div v-if="props.canResetAssignments" class="dh__group dh__reset">
-      <button
-        type="button"
-        class="dh__reset-button"
-        :disabled="resettingAssignments || !canResetDispatch"
-        @click="confirmVisible = true"
-      >
-        <Icon
-          :name="resettingAssignments ? 'lucide:tornado' : 'lucide:tornado'"
-          size="14"
-          :class="{ dh__spin: resettingAssignments }"
-        />
-        {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
-      </button>
-    </div>
+    <AccountMenu />
   </header>
   <Teleport to="body">
     <ConfirmDialog
@@ -318,15 +322,24 @@ const safdClass = computed(() => {
 </template>
 
 <style scoped>
+/* Le compte occupe toute la hauteur du header, collé au bord droit, même
+   quand le reste passe sur plusieurs lignes. */
 .dh {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  align-items: stretch;
   background: #16191e;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  flex-wrap: wrap;
   min-height: 52px;
+}
+
+.dh__bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 14px;
+  flex-wrap: wrap;
 }
 
 .dh__brand {

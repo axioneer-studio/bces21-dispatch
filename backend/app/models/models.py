@@ -185,6 +185,19 @@ class ApplicationSetting(Base):
     )
 
 
+class RevokedSession(Base):
+    """Jeton de session révoqué à la déconnexion : refusé jusqu'à sa date
+    d'expiration, puis purgé par le nettoyage périodique (services/cleanup)."""
+
+    __tablename__ = "revoked_sessions"
+
+    # Empreinte SHA-256 du jeton : le jeton lui-même n'est jamais stocké.
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
 class DispatchSlot(Base):
     __tablename__ = "dispatch_slots"
 

@@ -20,6 +20,7 @@ from app.auth.session import (
     current_user_id,
     get_session_cookie_name,
     issue_token,
+    revoke_token,
 )
 from app.config import get_settings
 from app.database import get_db
@@ -522,7 +523,14 @@ async def complete_profile(
 
 
 @router.post("/logout")
-async def logout(response: Response) -> dict:
+async def logout(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    token = request.cookies.get(get_session_cookie_name())
+    if token:
+        await revoke_token(db, token)
     _clear_session_cookie(response)
     return {"message": "Déconnecté."}
 

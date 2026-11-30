@@ -149,6 +149,8 @@ Générer un secret de session : `openssl rand -hex 32`
 
 Le premier compte créé est automatiquement validé et reçoit les droits super-admin. Un compte validé accède au Dispatch, à la Crise, à l'Hôpital, à l'Agenda et au Stock, même sans rôle.
 
+La session est un jeton JWT signé par `SESSION_SECRET`, gardé dans le cookie `HttpOnly` `bces_session`. Elle dure `SESSION_TTL_SECONDS` (14 jours) à partir de la connexion Discord, sans prolongation à l'usage : passé ce délai, il faut se reconnecter. La déconnexion (menu du compte en haut à droite du Dispatch, ou barre latérale) efface le cookie et révoque le jeton côté serveur : il est refusé jusqu'à son expiration, y compris pour le WebSocket (table `revoked_sessions`, purgée par le nettoyage périodique).
+
 Le **chef de service** est l'employé du grade le plus élevé (en tête de Direction › Grades, quel que soit son nom, ex. « Directeur »). Ce grade ne se donne qu'à une seule personne active (`409` sinon). Le compte lié à sa tuile a les droits super-admin tant qu'il a ce grade, même sans le statut super-admin du compte : s'il change de grade, il ne les garde que si son compte a ce statut. Le chef de service et les super-admins donnent et retirent ce statut aux autres comptes dans Direction › Super-admins, jamais le leur (`services/service_chief.py`).
 
 ---

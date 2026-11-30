@@ -10,7 +10,7 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.session import decode_token, get_session_cookie_name
+from app.auth.session import decode_token, get_session_cookie_name, is_token_revoked
 from app.controllers import agenda as ca
 from app.controllers import dispatch as cd
 from app.database import SessionLocal
@@ -62,6 +62,9 @@ async def dispatch_ws(
         return
 
     async with SessionLocal() as db:
+        if await is_token_revoked(db, raw_cookie):
+            await ws.close(code=1008, reason="Session terminée")
+            return
         user = await db.get(User, user_id)
         if (
             not user

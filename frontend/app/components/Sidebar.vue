@@ -265,10 +265,7 @@ async function toggleSuperAdmin() {
   reloadNuxtApp({ path: route.fullPath, force: true });
 }
 
-async function logout() {
-  await $fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-  await navigateTo("/");
-}
+const { logout, loggingOut } = useLogout();
 </script>
 
 <template>
@@ -421,6 +418,7 @@ async function logout() {
         type="button"
         class="sidebar__link sidebar__link--button"
         aria-label="Déconnexion"
+        :disabled="loggingOut"
         @click="logout"
       >
         <Icon name="lucide:log-out" size="20" />

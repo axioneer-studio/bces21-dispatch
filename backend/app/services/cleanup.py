@@ -8,7 +8,7 @@ from sqlalchemy.engine import CursorResult
 
 from app.config import get_settings
 from app.database import SessionLocal
-from app.models import User
+from app.models import RevokedSession, User
 
 logger = logging.getLogger("bces.cleanup")
 
@@ -31,6 +31,17 @@ async def purge_uncompleted_accounts() -> int:
     return count
 
 
+async def purge_expired_revoked_sessions() -> int:
+    """Un jeton révoqué n'est plus utile une fois expiré : il serait refusé de
+    toute façon."""
+    async with SessionLocal() as session:
+        result = await session.execute(
+            delete(RevokedSession).where(RevokedSession.expires_at <= datetime.now(UTC))
+        )
+        await session.commit()
+        return cast(CursorResult, result).rowcount or 0
+
+
 async def cleanup_loop(stop_event: asyncio.Event) -> None:
     settings = get_settings()
     interval = max(30, settings.cleanup_interval_seconds)
@@ -42,6 +53,7 @@ async def cleanup_loop(stop_event: asyncio.Event) -> None:
     while not stop_event.is_set():
         try:
             await purge_uncompleted_accounts()
+            await purge_expired_revoked_sessions()
         except Exception:
             logger.exception("Cleanup iteration failed.")
         try:
