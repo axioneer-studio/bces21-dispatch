@@ -5,6 +5,8 @@ interface AccountUser {
   discord_avatar: string | null;
   prenom_rp: string | null;
   nom_rp: string | null;
+  /** Une tuile active est liée au compte. */
+  has_tile: boolean;
 }
 
 const requestHeaders = import.meta.server
@@ -25,14 +27,20 @@ const { data: account } = await useAsyncData("account-menu-user", async () => {
 const { logout, loggingOut } = useLogout();
 const route = useRoute();
 const appearanceOpen = ref(false);
+const tileOpen = ref(false);
 
 function openAppearance() {
   closeMenu();
   appearanceOpen.value = true;
 }
 
-watch(appearanceOpen, (isOpen) => {
-  if (!isOpen) trigger.value?.focus();
+function openTile() {
+  closeMenu();
+  tileOpen.value = true;
+}
+
+watch([appearanceOpen, tileOpen], ([appearance, tile]) => {
+  if (!appearance && !tile) trigger.value?.focus();
 });
 
 const menuId = useId();
@@ -224,6 +232,17 @@ onBeforeUnmount(() => {
       <hr class="account-menu__separator" />
 
       <button
+        v-if="account.has_tile"
+        type="button"
+        class="account-menu__item"
+        role="menuitem"
+        aria-haspopup="dialog"
+        @click="openTile"
+      >
+        <Icon name="lucide:id-card" size="15" />
+        Ma tuile
+      </button>
+      <button
         type="button"
         class="account-menu__item"
         role="menuitem"
@@ -254,6 +273,7 @@ onBeforeUnmount(() => {
     </div>
 
     <AppearanceDialog v-model:visible="appearanceOpen" />
+    <TileDialog v-if="account.has_tile" v-model:visible="tileOpen" />
   </div>
 </template>
 

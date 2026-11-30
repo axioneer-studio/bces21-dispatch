@@ -118,6 +118,9 @@ class Employee(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     first_name: Mapped[str] = mapped_column(String(64), nullable=False)
     last_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    # Nom choisi par le titulaire pour sa tuile (emoji, surnom…), depuis le menu
+    # de son compte. Vide : la tuile affiche le prénom.
+    display_name: Mapped[str | None] = mapped_column(String(32), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)

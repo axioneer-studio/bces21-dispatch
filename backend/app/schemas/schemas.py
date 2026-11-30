@@ -55,6 +55,8 @@ class UserResponse(BaseModel):
     super_admin_enabled: bool = True
     # Chef de service (grade le plus élevé) : super-admin par son grade.
     is_service_chief: bool = False
+    # Une tuile active est liée au compte : son titulaire peut en changer le nom.
+    has_tile: bool = False
     page_access: list[str] = Field(default_factory=list)
     app_permissions: list[str] = Field(default_factory=list)
     grade_permissions: list[str] = Field(default_factory=list)
@@ -135,6 +137,8 @@ class EmployeeOut(BaseModel):
     id: int
     first_name: str
     last_name: str
+    # Nom choisi par le titulaire pour sa tuile ; vide : le prénom.
+    display_name: str | None = None
     phone: str | None
     email: str | None = None
     arrival_date: date | None = None
@@ -429,6 +433,36 @@ class DirectionSuperAdminsOut(BaseModel):
 
 class SuperAdminToggleRequest(BaseModel):
     enabled: bool
+
+
+TILE_NAME_MAX_LENGTH = 24
+# Caractères de contrôle et d'inversion du sens du texte : ils casseraient
+# l'affichage de la tuile. Le liant des emojis composés (U+200D) reste permis.
+_TILE_NAME_FORBIDDEN = re.compile(
+    "[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]"
+)
+
+
+class MyTileUpdateRequest(BaseModel):
+    """Nom affiché sur la tuile du compte connecté ; vide ou absent : le prénom."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, max_length=64)
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if _TILE_NAME_FORBIDDEN.search(value):
+            raise ValueError("Le nom contient un caractère non autorisé.")
+        value = " ".join(value.split())
+        if len(value) > TILE_NAME_MAX_LENGTH:
+            raise ValueError(
+                f"{TILE_NAME_MAX_LENGTH} caractères au plus (un emoji en compte parfois plusieurs)."
+            )
+        return value or None
 
 
 class AdminUserOut(BaseModel):

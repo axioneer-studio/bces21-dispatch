@@ -2,6 +2,8 @@ export interface Agent {
   id: number;
   first_name: string;
   last_name: string;
+  /** Nom choisi par le titulaire pour sa tuile (menu du compte) ; vide : le prénom. */
+  display_name?: string | null;
   phone: string | null;
   email: string | null;
   arrival_date: string | null;
@@ -51,15 +53,24 @@ export function agentFirstName(a: Agent): string {
   return a.first_name || a.account_username || "Employé";
 }
 
-/** Prénom + initiale du nom uniquement s'il y a un homonyme. */
+/** Nom choisi par le titulaire, sinon le prénom. */
+function agentTileName(a: Agent): string {
+  return a.display_name?.trim() || agentFirstName(a);
+}
+
+/**
+ * Nom choisi par le titulaire s'il en a un ; sinon le prénom, suivi de
+ * l'initiale du nom seulement si une autre tuile affiche le même prénom.
+ */
 export function agentDisplayName(a: Agent, allAgents?: Agent[]): string {
+  if (a.display_name?.trim()) return a.display_name.trim();
   const first = agentFirstName(a);
   const last = a.last_name || "";
   if (!last || !allAgents) return first;
-  const sameFirst = allAgents.filter(
-    (x) => agentFirstName(x).toLowerCase() === first.toLowerCase(),
+  const sameName = allAgents.filter(
+    (x) => agentTileName(x).toLowerCase() === first.toLowerCase(),
   );
-  if (sameFirst.length <= 1) return first;
+  if (sameName.length <= 1) return first;
   return `${first} ${last.charAt(0).toUpperCase()}.`;
 }
 

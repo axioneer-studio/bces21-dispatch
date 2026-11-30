@@ -15,6 +15,7 @@ from app.schemas import (
     EmployeeUpdateRequest,
     GradeOption,
     MessageResponse,
+    MyTileUpdateRequest,
 )
 from app.services.grade_permissions import parse_grade_permissions
 from app.services.service_chief import ensure_chief_grade_free
@@ -32,6 +33,7 @@ def _employee_out(
         id=employee.id,
         first_name=employee.first_name,
         last_name=employee.last_name,
+        display_name=employee.display_name,
         phone=employee.phone,
         email=employee.email if include_hr_details else None,
         arrival_date=employee.arrival_date,
@@ -61,6 +63,59 @@ def _employee_out(
         created_at=employee.created_at,
         updated_at=employee.updated_at,
     )
+
+
+async def _own_tile(db: AsyncSession, user: User) -> Employee | None:
+    return await db.scalar(
+        select(Employee).where(
+            Employee.account_user_id == user.id, Employee.is_active.is_(True)
+        )
+    )
+
+
+def _tile_name(employee: Employee) -> str:
+    return (employee.display_name or employee.first_name or "").strip()
+
+
+async def get_my_tile(db: AsyncSession, user: User) -> EmployeeOut | None:
+    """Tuile active liée au compte connecté, ou None s'il n'en a pas."""
+    employee = await _own_tile(db, user)
+    return _employee_out(employee) if employee else None
+
+
+async def update_my_tile(
+    payload: MyTileUpdateRequest, db: AsyncSession, user: User
+) -> EmployeeOut:
+    """Le titulaire change le nom affiché sur sa tuile. Deux tuiles actives ne
+    peuvent pas afficher le même nom : c'est justement ce qui les distingue."""
+    employee = await _own_tile(db, user)
+    if employee is None:
+        raise HTTPException(
+            status_code=404, detail="Aucune tuile n'est liée à votre compte."
+        )
+    name = payload.display_name
+    if name and name.casefold() != employee.first_name.strip().casefold():
+        others = (
+            await db.execute(
+                select(Employee).where(
+                    Employee.is_active.is_(True), Employee.id != employee.id
+                )
+            )
+        ).scalars()
+        taken = next(
+            (other for other in others if _tile_name(other).casefold() == name.casefold()),
+            None,
+        )
+        if taken is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"« {name} » est déjà affiché sur une autre tuile. Choisissez un autre nom.",
+            )
+    employee.display_name = None if name == employee.first_name.strip() else name
+    await db.commit()
+    await db.refresh(employee)
+    await push_employees_changed()
+    return _employee_out(employee)
 
 
 async def _validate_account_link(
