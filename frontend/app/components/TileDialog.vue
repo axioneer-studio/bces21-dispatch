@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AgentTile from "~/components/AgentTile.vue";
 import EmojiField from "~/components/EmojiField.vue";
-import type { Agent } from "~/utils/agent";
+import { agentDisplayName, type Agent } from "~/utils/agent";
 
 /** Même limite que le back (MyTileUpdateRequest), en caractères réels. */
 const MAX_LENGTH = 24;
@@ -92,7 +92,7 @@ async function save(name: string | null) {
     draft.value = tile.value.display_name ?? "";
     toast.success(
       tile.value.display_name
-        ? `Votre tuile affiche maintenant « ${tile.value.display_name} ».`
+        ? `Votre tuile affiche maintenant « ${agentDisplayName(tile.value)} ».`
         : "Votre tuile affiche de nouveau votre prénom.",
     );
     visible.value = false;
@@ -194,7 +194,8 @@ watch(visible, async (isVisible) => {
               />
             </div>
             <p class="tile-hint">
-              Vide : votre prénom (« {{ tile.first_name }} »), suivi de
+              Un nom remplace votre prénom. Des emojis seuls s'ajoutent après
+              lui (« {{ tile.first_name }} 🚑 »). Vide : votre prénom, suivi de
               l'initiale de votre nom si quelqu'un porte le même. Votre nom aux
               Ressources humaines ne change pas.
             </p>

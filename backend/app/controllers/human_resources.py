@@ -1,6 +1,7 @@
 """Contrôleur des ressources humaines : employés, grades, comptes."""
 
 import json
+import unicodedata
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -73,8 +74,37 @@ async def _own_tile(db: AsyncSession, user: User) -> Employee | None:
     )
 
 
+def is_emoji_only(text: str) -> bool:
+    """Rien que des emojis (et des espaces) : ils s'ajoutent après le prénom au
+    lieu de le remplacer. Même règle que `isEmojiOnly` (frontend, utils/agent.ts)."""
+    has_symbol = False
+    for char in text:
+        if char.isspace():
+            continue
+        category = unicodedata.category(char)
+        if category == "So":
+            has_symbol = True
+        elif category in ("Sk", "Mn", "Me"):
+            continue
+        # Liant des emojis composés et marques des drapeaux de région.
+        elif char == "‍" or "\U000e0020" <= char <= "\U000e007f":
+            continue
+        else:
+            return False
+    return has_symbol
+
+
+def _shown_name(first_name: str, display_name: str | None) -> str:
+    """Nom affiché sur la tuile : le nom choisi, ou le prénom suivi des emojis choisis."""
+    first = (first_name or "").strip()
+    chosen = (display_name or "").strip()
+    if not chosen:
+        return first
+    return f"{first} {chosen}" if is_emoji_only(chosen) else chosen
+
+
 def _tile_name(employee: Employee) -> str:
-    return (employee.display_name or employee.first_name or "").strip()
+    return _shown_name(employee.first_name, employee.display_name)
 
 
 async def get_my_tile(db: AsyncSession, user: User) -> EmployeeOut | None:
@@ -86,8 +116,9 @@ async def get_my_tile(db: AsyncSession, user: User) -> EmployeeOut | None:
 async def update_my_tile(
     payload: MyTileUpdateRequest, db: AsyncSession, user: User
 ) -> EmployeeOut:
-    """Le titulaire change le nom affiché sur sa tuile. Deux tuiles actives ne
-    peuvent pas afficher le même nom : c'est justement ce qui les distingue."""
+    """Le titulaire change le nom affiché sur sa tuile : un nom remplace le
+    prénom, des emojis seuls s'y ajoutent. Deux tuiles actives ne peuvent pas
+    afficher le même nom : c'est justement ce qui les distingue."""
     employee = await _own_tile(db, user)
     if employee is None:
         raise HTTPException(
@@ -95,6 +126,7 @@ async def update_my_tile(
         )
     name = payload.display_name
     if name and name.casefold() != employee.first_name.strip().casefold():
+        shown = _shown_name(employee.first_name, name)
         others = (
             await db.execute(
                 select(Employee).where(
@@ -103,13 +135,13 @@ async def update_my_tile(
             )
         ).scalars()
         taken = next(
-            (other for other in others if _tile_name(other).casefold() == name.casefold()),
+            (other for other in others if _tile_name(other).casefold() == shown.casefold()),
             None,
         )
         if taken is not None:
             raise HTTPException(
                 status_code=409,
-                detail=f"« {name} » est déjà affiché sur une autre tuile. Choisissez un autre nom.",
+                detail=f"« {shown} » est déjà affiché sur une autre tuile. Choisissez un autre nom.",
             )
     employee.display_name = None if name == employee.first_name.strip() else name
     await db.commit()

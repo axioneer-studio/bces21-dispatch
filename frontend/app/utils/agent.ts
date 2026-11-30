@@ -53,25 +53,43 @@ export function agentFirstName(a: Agent): string {
   return a.first_name || a.account_username || "Employé";
 }
 
-/** Nom choisi par le titulaire, sinon le prénom. */
-function agentTileName(a: Agent): string {
-  return a.display_name?.trim() || agentFirstName(a);
+const EMOJI_ONLY = /^(?:[\p{So}\p{Sk}\p{Mn}\p{Me}‍\u{E0020}-\u{E007F}]|\s)+$/u;
+const SYMBOL = /\p{So}/u;
+
+/**
+ * Rien que des emojis (et des espaces) : ils s'ajoutent après le prénom au lieu
+ * de le remplacer. Même règle que `is_emoji_only` (backend, controllers/human_resources).
+ */
+export function isEmojiOnly(text: string): boolean {
+  return EMOJI_ONLY.test(text) && SYMBOL.test(text);
+}
+
+/** Nom choisi par le titulaire qui remplace son prénom (pas des emojis seuls). */
+function chosenName(a: Agent): string {
+  const chosen = a.display_name?.trim() ?? "";
+  return chosen && !isEmojiOnly(chosen) ? chosen : "";
 }
 
 /**
- * Nom choisi par le titulaire s'il en a un ; sinon le prénom, suivi de
- * l'initiale du nom seulement si une autre tuile affiche le même prénom.
+ * Nom choisi par le titulaire s'il en a un. Sinon le prénom, suivi de l'initiale
+ * du nom si une autre tuile affiche le même prénom, puis des emojis choisis
+ * (« FranFran 🚑 »).
  */
 export function agentDisplayName(a: Agent, allAgents?: Agent[]): string {
-  if (a.display_name?.trim()) return a.display_name.trim();
+  const chosen = chosenName(a);
+  if (chosen) return chosen;
+  const emojis = a.display_name?.trim() ?? "";
   const first = agentFirstName(a);
   const last = a.last_name || "";
-  if (!last || !allAgents) return first;
-  const sameName = allAgents.filter(
-    (x) => agentTileName(x).toLowerCase() === first.toLowerCase(),
-  );
-  if (sameName.length <= 1) return first;
-  return `${first} ${last.charAt(0).toUpperCase()}.`;
+  const homonym =
+    Boolean(last && allAgents) &&
+    allAgents!.filter(
+      (x) =>
+        (chosenName(x) || agentFirstName(x)).toLowerCase() ===
+        first.toLowerCase(),
+    ).length > 1;
+  const base = homonym ? `${first} ${last.charAt(0).toUpperCase()}.` : first;
+  return emojis ? `${base} ${emojis}` : base;
 }
 
 /**
