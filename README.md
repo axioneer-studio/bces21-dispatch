@@ -180,6 +180,14 @@ Le **chef de service** est l'employé du grade le plus élevé (en tête de Dire
 - elle est servie à tout compte connecté par `GET /api/users/{id}/avatar`, avec une adresse versionnée ;
 - le serveur n'accepte que du PNG, du JPEG ou du WebP, reconnus à leurs premiers octets, 512 Ko au plus. Le SVG est refusé.
 
+**Détail d'une tuile** : un double-clic sur une tuile ouvre une fenêtre « Détail » qui reprend le style d'une carte de profil Discord (`TileDetailDialog`, une seule dans le layout, ouverte par `useTileDetail`). Elle affiche :
+- l'image de profil du compte lié, sinon les initiales ;
+- le nom affiché, le prénom, le nom, le grade et les emojis de compétences ;
+- le téléphone, le mail (flouté, révélé au survol ou au clic, comme aux RH), la date de naissance et l'âge ;
+- les formations de Pôles & Spé avec leur rôle (Responsable, Second, Validé, En cours), y compris celles sans emoji.
+
+Tout compte validé la voit (`GET /api/employees/{id}/profile`). Une tuile désactivée reste réservée au droit RH.
+
 **Apparence** (menu du compte, en haut à droite) : chacun active ou crée des presets de couleurs pour lui seul. Ils sont gardés dans le navigateur, rangés par compte, et ne changent rien pour les autres utilisateurs. Un preset fixe l'accent, le fond, les panneaux, le texte et les bordures ; les nuances en sont calculées (`utils/appearance.ts`). Les presets fournis : « BCES » (l'apparence d'origine), « Rouge-vert » et « Bleu-jaune » pour les daltoniens, qui changent aussi les couleurs d'état, et « Contraste élevé ». Toute couleur d'interface doit passer par les variables `--dp-*` de `assets/css/dispatch.css` (ou un `color-mix()` / `oklch(from …)` de ces variables) pour suivre les presets.
 
 ---

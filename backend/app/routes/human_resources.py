@@ -15,6 +15,7 @@ from app.schemas import (
     EmployeeAccountLinkRequest,
     EmployeeCreateRequest,
     EmployeeOut,
+    EmployeeProfileOut,
     EmployeeUpdateRequest,
     GradeOption,
     MessageResponse,
@@ -33,6 +34,18 @@ async def list_employees(
     current_user: User = Depends(require_page_access("dispatch")),
 ) -> list[EmployeeOut]:
     return await chr_.list_employees(db, current_user)
+
+
+@router.get(
+    "/employees/{employee_id}/profile",
+    response_model=EmployeeProfileOut,
+)
+async def employee_profile(
+    employee_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_page_access("dispatch")),
+) -> EmployeeProfileOut:
+    return await chr_.get_employee_profile(employee_id, db, current_user)
 
 
 @router.get(

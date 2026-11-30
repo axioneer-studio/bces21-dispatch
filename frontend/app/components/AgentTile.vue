@@ -9,14 +9,23 @@ const props = withDefaults(
     draggable?: boolean;
     tone?: "default" | "assigned" | "pool";
     compact?: boolean;
+    /** Double-clic : fenêtre « Détail » de l'employé (faux pour un simple aperçu). */
+    detail?: boolean;
   }>(),
   {
     agents: () => [],
     draggable: false,
     tone: "default",
     compact: false,
+    detail: true,
   },
 );
+
+const tileDetail = useTileDetail();
+
+function onDoubleClick() {
+  if (props.detail) tileDetail.open(props.agent.id);
+}
 
 const emit = defineEmits<{
   dragstart: [];
@@ -78,8 +87,9 @@ function onDragStart(e: DragEvent) {
         : undefined
     "
     :draggable="draggable"
-    :title="`${agentDisplayName(agent, agents)} — ${agent.phone || 'sans numéro'}`"
+    :title="`${agentDisplayName(agent, agents)} — ${agent.phone || 'sans numéro'}${detail ? ' · double-clic : détail' : ''}`"
     @dragstart="onDragStart"
+    @dblclick="onDoubleClick"
   >
     <span class="at__name">{{ agentDisplayName(agent, agents) }}</span>
     <span class="at__skills">

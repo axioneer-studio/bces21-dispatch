@@ -437,6 +437,37 @@ class SuperAdminToggleRequest(BaseModel):
     enabled: bool
 
 
+class ProfileTrainingOut(BaseModel):
+    """Formation de Pôles & Spé tenue par l'employé, avec ou sans emoji."""
+
+    id: int
+    name: str
+    emoji: str | None
+    # « pole » ou « specialty ».
+    category: str
+    # « lead » (Responsable), « second », « validated » (Validé) ou « in_progress » (En cours).
+    status: str
+
+
+class EmployeeProfileOut(BaseModel):
+    """Fenêtre « Détail » d'une tuile (double-clic au Dispatch), visible par tout compte validé."""
+
+    id: int
+    first_name: str
+    last_name: str
+    display_name: str | None
+    phone: str | None
+    email: str | None
+    birth_date: date | None
+    age: int | None
+    grade_name: str | None
+    grade_color: str | None
+    competencies: list[str]
+    # Image de profil du compte lié à la tuile ; absente : les initiales.
+    avatar_url: str | None
+    trainings: list[ProfileTrainingOut]
+
+
 class AvatarOut(BaseModel):
     """Image de profil du compte connecté, après envoi ou retrait."""
 

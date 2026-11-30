@@ -2,25 +2,43 @@
 
 import json
 import unicodedata
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.controllers.avatars import user_avatar_url
 from app.controllers.dispatch import push_employees_changed
-from app.models import DispatchAssignment, DispatchRadio, Employee, Grade, User
+from app.models import (
+    DispatchAssignment,
+    DispatchRadio,
+    Employee,
+    Grade,
+    Training,
+    TrainingMember,
+    User,
+)
 from app.schemas import (
     EmployeeAccountLinkRequest,
     EmployeeCreateRequest,
     EmployeeOut,
+    EmployeeProfileOut,
     EmployeeUpdateRequest,
     GradeOption,
     MessageResponse,
     MyTileUpdateRequest,
+    ProfileTrainingOut,
 )
 from app.services.grade_permissions import parse_grade_permissions
 from app.services.service_chief import ensure_chief_grade_free
-from app.services.training_rights import user_has_hr_access
+from app.services.training_rights import (
+    emoji_key,
+    employee_competencies,
+    user_has_hr_access,
+)
 
 
 def _employee_out(
@@ -148,6 +166,86 @@ async def update_my_tile(
     await db.refresh(employee)
     await push_employees_changed()
     return _employee_out(employee)
+
+
+def _age(birth_date: date | None) -> int | None:
+    if birth_date is None:
+        return None
+    today = datetime.now(ZoneInfo(get_settings().app_timezone)).date()
+    before_birthday = (today.month, today.day) < (birth_date.month, birth_date.day)
+    return today.year - birth_date.year - before_birthday
+
+
+async def _profile_trainings(
+    db: AsyncSession, employee: Employee
+) -> list[ProfileTrainingOut]:
+    """Formations de Pôles & Spé tenues par l'employé. Son rôle vient de sa ligne
+    TrainingMember ; sans ligne, l'emoji de la formation dans ses compétences
+    vaut « Validé ». Une formation sans emoji n'est donc listée que par sa ligne."""
+    statuses = {
+        member.training_id: member.status
+        for member in (
+            await db.execute(
+                select(TrainingMember).where(TrainingMember.employee_id == employee.id)
+            )
+        ).scalars()
+    }
+    owned = {emoji_key(item) for item in employee_competencies(employee)}
+    trainings = (
+        await db.execute(
+            select(Training)
+            .where(Training.kind == "general")
+            .order_by(Training.category.asc(), Training.name.asc())
+        )
+    ).scalars()
+    result = []
+    for training in trainings:
+        status = statuses.get(training.id)
+        if status is None and training.emoji and emoji_key(training.emoji) in owned:
+            status = "validated"
+        if status is not None:
+            result.append(
+                ProfileTrainingOut(
+                    id=training.id,
+                    name=training.name,
+                    emoji=training.emoji,
+                    category=training.category,
+                    status=status,
+                )
+            )
+    return result
+
+
+async def get_employee_profile(
+    employee_id: int, db: AsyncSession, current_user: User
+) -> EmployeeProfileOut:
+    """Profil d'une tuile pour la fenêtre « Détail » : identité, image du compte
+    lié, contact, naissance et formations. Visible par tout compte validé ; une
+    tuile désactivée reste réservée au droit RH, comme dans la liste."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None or (
+        not employee.is_active and not await user_has_hr_access(db, current_user)
+    ):
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    return EmployeeProfileOut(
+        id=employee.id,
+        first_name=employee.first_name,
+        last_name=employee.last_name,
+        display_name=employee.display_name,
+        phone=employee.phone,
+        email=employee.email,
+        birth_date=employee.birth_date,
+        age=_age(employee.birth_date),
+        grade_name=employee.grade.name if employee.grade else None,
+        grade_color=employee.grade.color if employee.grade else None,
+        competencies=employee_competencies(employee),
+        avatar_url=(
+            await user_avatar_url(db, employee.account_user_id)
+            if employee.account_user_id
+            else None
+        ),
+        trainings=await _profile_trainings(db, employee),
+    )
 
 
 async def _validate_account_link(

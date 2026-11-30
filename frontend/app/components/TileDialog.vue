@@ -321,7 +321,11 @@ watch(visible, async (isVisible) => {
             </div>
 
             <div class="tile-preview" aria-label="Aperçu de votre tuile">
-              <AgentTile v-if="previewAgent" :agent="previewAgent" />
+              <AgentTile
+                v-if="previewAgent"
+                :agent="previewAgent"
+                :detail="false"
+              />
               <small>Aperçu</small>
             </div>
 

@@ -30,6 +30,7 @@ onBeforeUnmount(() => {
       <AppHeader />
       <slot />
     </div>
+    <TileDetailDialog />
   </div>
 </template>
 
