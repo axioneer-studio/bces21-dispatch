@@ -1,12 +1,12 @@
 <script setup lang="ts">
 interface AccountUser {
-  discord_id: string;
   discord_username: string;
-  discord_avatar: string | null;
   prenom_rp: string | null;
   nom_rp: string | null;
   /** Une tuile active est liée au compte. */
   has_tile: boolean;
+  /** Image de profil choisie dans Ma tuile ; absente : les initiales. */
+  avatar_url: string | null;
 }
 
 const requestHeaders = import.meta.server
@@ -70,18 +70,21 @@ const initials = computed(() =>
     .join(""),
 );
 
-const avatarUrl = computed(() => {
-  const user = account.value;
-  if (!user?.discord_avatar || avatarFailed.value) return null;
-  return `https://cdn.discordapp.com/avatars/${user.discord_id}/${user.discord_avatar}.png?size=64`;
-});
+const avatarUrl = computed(() =>
+  avatarFailed.value ? null : (account.value?.avatar_url ?? null),
+);
 
 watch(
-  () => account.value?.discord_avatar,
+  () => account.value?.avatar_url,
   () => {
     avatarFailed.value = false;
   },
 );
+
+/** Image envoyée ou retirée depuis Ma tuile : le menu suit sans recharger. */
+function onAvatarChanged(url: string | null) {
+  if (account.value) account.value = { ...account.value, avatar_url: url };
+}
 
 function menuItems(): HTMLElement[] {
   return Array.from(
@@ -273,7 +276,13 @@ onBeforeUnmount(() => {
     </div>
 
     <AppearanceDialog v-model:visible="appearanceOpen" />
-    <TileDialog v-if="account.has_tile" v-model:visible="tileOpen" />
+    <TileDialog
+      v-if="account.has_tile"
+      v-model:visible="tileOpen"
+      :avatar-url="account.avatar_url"
+      :initials="initials"
+      @avatar-changed="onAvatarChanged"
+    />
   </div>
 </template>
 

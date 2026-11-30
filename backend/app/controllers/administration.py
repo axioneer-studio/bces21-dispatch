@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.config import get_settings
 from app.controllers.dispatch import manager as ws_manager, push_employees_changed
 from app.deps import PAGE_KEYS, user_has_page_access
-from app.models import ApplicationSetting, Employee, Role, User, user_roles
+from app.models import ApplicationSetting, Employee, Role, User, UserAvatar, user_roles
 from app.schemas import (
     AdminUserOut,
     AdminUserRolesUpdateRequest,
@@ -261,6 +261,8 @@ async def delete_user(
     if employee is not None:
         employee.account_user = None
 
+    # SQLite n'applique pas les clés étrangères : l'image part explicitement avec le compte.
+    await db.execute(delete(UserAvatar).where(UserAvatar.user_id == target.id))
     await db.delete(target)
     await db.commit()
     await ws_manager.revoke_user(user_id)

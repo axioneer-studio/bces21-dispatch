@@ -57,6 +57,8 @@ class UserResponse(BaseModel):
     is_service_chief: bool = False
     # Une tuile active est liée au compte : son titulaire peut en changer le nom.
     has_tile: bool = False
+    # Image de profil choisie (adresse versionnée) ; absente : les initiales.
+    avatar_url: str | None = None
     page_access: list[str] = Field(default_factory=list)
     app_permissions: list[str] = Field(default_factory=list)
     grade_permissions: list[str] = Field(default_factory=list)
@@ -433,6 +435,12 @@ class DirectionSuperAdminsOut(BaseModel):
 
 class SuperAdminToggleRequest(BaseModel):
     enabled: bool
+
+
+class AvatarOut(BaseModel):
+    """Image de profil du compte connecté, après envoi ou retrait."""
+
+    avatar_url: str | None
 
 
 TILE_NAME_MAX_LENGTH = 24

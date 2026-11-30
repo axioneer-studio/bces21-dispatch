@@ -5,8 +5,17 @@ import { agentDisplayName, type Agent } from "~/utils/agent";
 
 /** Même limite que le back (MyTileUpdateRequest), en caractères réels. */
 const MAX_LENGTH = 24;
+/** L'image est recadrée au centre en carré de 256 px avant l'envoi (512 Ko au plus côté serveur). */
+const AVATAR_SIZE = 256;
+const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 
 const visible = defineModel<boolean>("visible", { default: false });
+const props = defineProps<{
+  /** Image de profil actuelle du compte ; null : les initiales. */
+  avatarUrl: string | null;
+  initials: string;
+}>();
+const emit = defineEmits<{ "avatar-changed": [url: string | null] }>();
 
 const toast = useAppToast();
 const panel = ref<HTMLElement | null>(null);
@@ -25,6 +34,85 @@ const cleaned = computed(() => draft.value.split(/\s+/).filter(Boolean).join(" "
 const previewAgent = computed<Agent | null>(() =>
   tile.value ? { ...tile.value, display_name: cleaned.value || null } : null,
 );
+
+// --- Image de profil : gardée en attente jusqu'à « Enregistrer » ---
+
+const pendingImage = ref<Blob | null>(null);
+const pendingPreview = ref<string | null>(null);
+const removeImage = ref(false);
+const preparing = ref(false);
+
+const shownAvatar = computed(
+  () => pendingPreview.value ?? (removeImage.value ? null : props.avatarUrl),
+);
+const imageChanged = computed(
+  () => pendingImage.value !== null || removeImage.value,
+);
+
+function clearPendingImage() {
+  if (pendingPreview.value) URL.revokeObjectURL(pendingPreview.value);
+  pendingPreview.value = null;
+  pendingImage.value = null;
+  removeImage.value = false;
+}
+
+/** Recadrage au centre et réduction dans le navigateur ; un GIF animé devient fixe. */
+async function toAvatarBlob(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = AVATAR_SIZE;
+  canvas.height = AVATAR_SIZE;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas indisponible");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(
+    bitmap,
+    (bitmap.width - side) / 2,
+    (bitmap.height - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    AVATAR_SIZE,
+    AVATAR_SIZE,
+  );
+  bitmap.close();
+  // Sans encodeur WebP (Safari), le navigateur rend du PNG, accepté aussi.
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/webp", 0.9),
+  );
+  if (!blob) throw new Error("encodage impossible");
+  return blob;
+}
+
+async function onFileChosen(event: Event) {
+  const target = event.target as HTMLInputElement;
+  const file = target.files?.[0];
+  target.value = "";
+  if (!file) return;
+  error.value = "";
+  if (file.size > MAX_SOURCE_BYTES) {
+    error.value = "Image trop lourde : 10 Mo au plus.";
+    return;
+  }
+  preparing.value = true;
+  try {
+    const blob = await toAvatarBlob(file);
+    clearPendingImage();
+    pendingImage.value = blob;
+    pendingPreview.value = URL.createObjectURL(blob);
+  } catch {
+    error.value = "Image illisible : choisissez un PNG, un JPEG ou un WebP.";
+  } finally {
+    preparing.value = false;
+  }
+}
+
+function onRemoveImage() {
+  clearPendingImage();
+  removeImage.value = Boolean(props.avatarUrl);
+}
 
 async function load() {
   loading.value = true;
@@ -71,33 +159,62 @@ function messageFromError(cause: unknown): string {
   return "Enregistrement impossible, réessayez.";
 }
 
+/** Enregistre l'image (envoi ou retrait) puis le nom, chacun seulement s'il a changé. */
 async function save(name: string | null) {
-  if (saving.value) return;
-  if (name === (tile.value?.display_name ?? null)) {
+  if (saving.value || preparing.value) return;
+  const nameChanged = name !== (tile.value?.display_name ?? null);
+  if (!nameChanged && !imageChanged.value) {
     close();
     return;
   }
-  if (name && [...name].length > MAX_LENGTH) {
+  if (nameChanged && name && [...name].length > MAX_LENGTH) {
     error.value = `${MAX_LENGTH} caractères au plus.`;
     return;
   }
   saving.value = true;
   error.value = "";
+  const done: string[] = [];
   try {
-    tile.value = await $fetch<Agent>("/api/me/tile", {
-      method: "PATCH",
-      body: { display_name: name },
-      credentials: "include",
-    });
-    draft.value = tile.value.display_name ?? "";
-    toast.success(
-      tile.value.display_name
-        ? `Votre tuile affiche maintenant « ${agentDisplayName(tile.value)} ».`
-        : "Votre tuile affiche de nouveau votre prénom.",
-    );
+    if (pendingImage.value) {
+      const result = await $fetch<{ avatar_url: string | null }>(
+        "/api/me/avatar",
+        {
+          method: "PUT",
+          body: pendingImage.value,
+          headers: { "Content-Type": pendingImage.value.type || "image/png" },
+          credentials: "include",
+        },
+      );
+      emit("avatar-changed", result.avatar_url);
+      clearPendingImage();
+      done.push("Image de profil enregistrée.");
+    } else if (removeImage.value) {
+      await $fetch("/api/me/avatar", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      emit("avatar-changed", null);
+      clearPendingImage();
+      done.push("Image de profil retirée.");
+    }
+    if (nameChanged) {
+      tile.value = await $fetch<Agent>("/api/me/tile", {
+        method: "PATCH",
+        body: { display_name: name },
+        credentials: "include",
+      });
+      draft.value = tile.value.display_name ?? "";
+      done.push(
+        tile.value.display_name
+          ? `Votre tuile affiche maintenant « ${agentDisplayName(tile.value)} ».`
+          : "Votre tuile affiche de nouveau votre prénom.",
+      );
+    }
+    toast.success(done.join(" "));
     visible.value = false;
   } catch (failure) {
     error.value = messageFromError(failure);
+    if (done.length) toast.success(done.join(" "));
   } finally {
     saving.value = false;
   }
@@ -108,6 +225,7 @@ function close() {
 }
 
 watch(visible, async (isVisible) => {
+  clearPendingImage();
   if (!isVisible) return;
   await load();
   await nextTick();
@@ -138,10 +256,6 @@ watch(visible, async (isVisible) => {
             </div>
             <div class="tile-header__info">
               <h2 id="tile-title">Ma tuile</h2>
-              <p>
-                Le nom affiché sur votre tuile du Dispatch, visible par tout le
-                monde.
-              </p>
             </div>
           </div>
           <button
@@ -165,6 +279,47 @@ watch(visible, async (isVisible) => {
             Aucune tuile n'est liée à votre compte.
           </p>
           <template v-else>
+            <div class="tile-avatar">
+              <span class="tile-avatar__image" aria-hidden="true">
+                <img v-if="shownAvatar" :src="shownAvatar" alt="" />
+                <template v-else>{{ props.initials }}</template>
+              </span>
+              <div class="tile-avatar__info">
+                <span class="tile-field__label">Image de profil</span>
+                <div class="tile-avatar__actions">
+                  <!-- Champ fichier dans sa label : le navigateur ouvre l'explorateur
+                       lui-même, sans click() en JavaScript (refusé par certains). -->
+                  <label
+                    class="tile-button tile-avatar__pick"
+                    :class="{ 'is-disabled': preparing || saving }"
+                  >
+                    <input
+                      class="tile-avatar__file"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                      :disabled="preparing || saving"
+                      @change="onFileChosen"
+                    />
+                    <Icon
+                      :name="preparing ? 'lucide:loader-circle' : 'lucide:image-up'"
+                      size="14"
+                      :class="{ 'tile-spin': preparing }"
+                    />
+                    {{ shownAvatar ? "Changer" : "Choisir une image" }}
+                  </label>
+                  <button
+                    v-if="shownAvatar"
+                    type="button"
+                    class="tile-button tile-button--ghost"
+                    :disabled="preparing || saving"
+                    @click="onRemoveImage"
+                  >
+                    <Icon name="lucide:trash-2" size="14" /> Retirer
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div class="tile-preview" aria-label="Aperçu de votre tuile">
               <AgentTile v-if="previewAgent" :agent="previewAgent" />
               <small>Aperçu</small>
@@ -193,12 +348,6 @@ watch(visible, async (isVisible) => {
                 @update:model-value="insertEmoji"
               />
             </div>
-            <p class="tile-hint">
-              Un nom remplace votre prénom. Des emojis seuls s'ajoutent après
-              lui (« {{ tile.first_name }} 🚑 »). Vide : votre prénom, suivi de
-              l'initiale de votre nom si quelqu'un porte le même. Votre nom aux
-              Ressources humaines ne change pas.
-            </p>
             <p v-if="error" class="tile-error" role="alert">{{ error }}</p>
           </template>
         </form>
@@ -300,13 +449,6 @@ watch(visible, async (isVisible) => {
   letter-spacing: -0.02em;
 }
 
-.tile-header p {
-  margin: 3px 0 0;
-  color: var(--dp-text-2);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
 .tile-close {
   display: grid;
   place-items: center;
@@ -333,6 +475,80 @@ watch(visible, async (isVisible) => {
   min-height: 0;
   overflow-y: auto;
   padding: 18px 22px;
+}
+
+.tile-avatar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tile-avatar__image {
+  display: grid;
+  place-items: center;
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 50%;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.tile-avatar__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tile-avatar__info {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tile-avatar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tile-avatar__pick {
+  position: relative;
+}
+
+.tile-avatar__pick.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.tile-avatar__pick:focus-within {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+
+/* Invisible mais présent : il reste joignable au clavier (Tab, puis Espace). */
+.tile-avatar__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  white-space: nowrap;
+}
+
+.tile-spin {
+  animation: tile-spin 1s linear infinite;
+}
+
+@keyframes tile-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .tile-preview {
@@ -396,7 +612,6 @@ watch(visible, async (isVisible) => {
   border-color: var(--dp-danger-line);
 }
 
-.tile-hint,
 .tile-note {
   margin: 0;
   color: var(--dp-text-2);
