@@ -7,8 +7,6 @@ interface AccountUser {
   has_tile: boolean;
   /** Image de profil choisie dans Ma tuile ; absente : les initiales. */
   avatar_url: string | null;
-  /** Stockage S3 configuré : sans lui, l'envoi d'image est masqué. */
-  can_upload_avatar: boolean;
   /** Message court visible par tous dans le détail de sa tuile. */
   profile_message: string | null;
 }
@@ -289,7 +287,6 @@ onBeforeUnmount(() => {
       v-if="account.has_tile"
       v-model:visible="tileOpen"
       :avatar-url="account.avatar_url"
-      :can-upload-avatar="account.can_upload_avatar"
       :profile-message="account.profile_message"
       :initials="initials"
       @avatar-changed="onAvatarChanged"

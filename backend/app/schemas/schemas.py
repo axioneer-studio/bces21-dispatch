@@ -61,8 +61,6 @@ class UserResponse(BaseModel):
     has_tile: bool = False
     # Image de profil choisie (adresse versionnée) ; absente : les initiales.
     avatar_url: str | None = None
-    # Stockage S3 configuré : sans lui, l'envoi d'image est masqué.
-    can_upload_avatar: bool = False
     page_access: list[str] = Field(default_factory=list)
     app_permissions: list[str] = Field(default_factory=list)
     grade_permissions: list[str] = Field(default_factory=list)

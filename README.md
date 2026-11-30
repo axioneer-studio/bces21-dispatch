@@ -177,7 +177,12 @@ Le **chef de service** est l'employé du grade le plus élevé (en tête de Dire
 **Ma tuile** (menu du compte, si une tuile active est liée au compte) : son titulaire change le nom affiché sur sa tuile (emoji, surnom…) pour tout le monde, au Dispatch et dans les radios (`GET`/`PATCH /api/me/tile`, champ `employees.display_name`). Un nom remplace le prénom ; des emojis seuls s'ajoutent après lui (« FranFran 🚑 »), et suivent donc un changement de prénom aux RH. 24 caractères au plus. Un nom déjà affiché sur une autre tuile active est refusé (`409`). Vide, la tuile affiche le prénom. Le nom aux Ressources humaines ne change pas. On y choisit aussi son **image de profil**, affichée pour l'instant dans le menu du compte (sinon les initiales) :
 - le navigateur la recadre au centre en carré de 256 px ;
 - elle est stockée sur le S3, dans le dossier `images/profiles/`, en objet privé ; la base n'en garde que la clé, dans la table `user_avatar_objects` (`PUT`/`DELETE /api/me/avatar`) ;
-- sans S3 configuré (`S3_*`), l'envoi est refusé (`503`) et la section image est masquée ;
+- la configuration S3 est lue dans `backend/.env` (`S3_*`). Sans elle, la section image reste visible mais l'envoi est refusé (`503`), avec un message d'erreur. En local, un faux S3 suffit, par exemple `moto_server` :
+  - `pip install "moto[server]"`, puis `moto_server -p 5055` ;
+  - créer le bucket ;
+  - pointer `S3_ENDPOINT` sur `http://127.0.0.1:5055`.
+
+  Les images d'un faux S3 en mémoire disparaissent quand il s'arrête ;
 - elle est servie à tout compte connecté par `GET /api/users/{id}/avatar`, avec une adresse versionnée ;
 - le serveur n'accepte que du PNG, du JPEG ou du WebP, reconnus à leurs premiers octets, 512 Ko au plus. Le SVG est refusé.
 

@@ -13,8 +13,6 @@ const visible = defineModel<boolean>("visible", { default: false });
 const props = defineProps<{
   /** Image de profil actuelle du compte ; null : les initiales. */
   avatarUrl: string | null;
-  /** Stockage des images (S3) configuré côté serveur ; sinon la section est masquée. */
-  canUploadAvatar: boolean;
   /** Message court du compte, visible par tous dans le détail de sa tuile. */
   profileMessage: string | null;
   initials: string;
@@ -313,7 +311,7 @@ watch(visible, async (isVisible) => {
             Aucune tuile n'est liée à votre compte.
           </p>
           <template v-else>
-            <div v-if="props.canUploadAvatar" class="tile-avatar">
+            <div class="tile-avatar">
               <span class="tile-avatar__image" aria-hidden="true">
                 <img v-if="shownAvatar" :src="shownAvatar" alt="" />
                 <template v-else>{{ props.initials }}</template>

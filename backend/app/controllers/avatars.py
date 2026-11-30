@@ -29,7 +29,7 @@ _EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 
 def avatar_storage_available() -> bool:
-    """Sans S3 configuré, l'envoi d'image est impossible : l'interface le masque."""
+    """Sans S3 configuré (`S3_*` dans la .env), l'envoi d'image est refusé avec une erreur."""
     return s3_service.configured
 
 
@@ -68,7 +68,7 @@ def _ensure_storage() -> None:
     if not avatar_storage_available():
         raise HTTPException(
             status_code=503,
-            detail="Stockage des images non configuré (S3).",
+            detail="Envoi impossible : le stockage des images (S3) n'est pas configuré.",
         )
 
 

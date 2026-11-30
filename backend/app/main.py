@@ -237,7 +237,6 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
             "is_service_chief": user.is_service_chief,
             "has_tile": has_tile,
             "avatar_url": await avatars_controller.user_avatar_url(db, user.id),
-            "can_upload_avatar": avatars_controller.avatar_storage_available(),
             "super_admin_enabled": user.super_admin_enabled,
             "page_access": page_access,
             "app_permissions": user_role_permissions(user),
