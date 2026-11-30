@@ -13,9 +13,21 @@ const visible = defineModel<boolean>("visible", { default: false });
 const props = defineProps<{
   /** Image de profil actuelle du compte ; null : les initiales. */
   avatarUrl: string | null;
+  /** Stockage des images (S3) configuré côté serveur ; sinon la section est masquée. */
+  canUploadAvatar: boolean;
+  /** Message court du compte, visible par tous dans le détail de sa tuile. */
+  profileMessage: string | null;
   initials: string;
 }>();
-const emit = defineEmits<{ "avatar-changed": [url: string | null] }>();
+const emit = defineEmits<{
+  "avatar-changed": [url: string | null];
+  "profile-message-changed": [message: string | null];
+}>();
+
+/** Même limite que le back (ProfileMessageUpdateRequest), en caractères réels. */
+const MESSAGE_MAX_LENGTH = 255;
+const messageDraft = ref("");
+const messageLength = computed(() => [...messageDraft.value.trim()].length);
 
 const toast = useAppToast();
 const panel = ref<HTMLElement | null>(null);
@@ -159,16 +171,22 @@ function messageFromError(cause: unknown): string {
   return "Enregistrement impossible, réessayez.";
 }
 
-/** Enregistre l'image (envoi ou retrait) puis le nom, chacun seulement s'il a changé. */
+/** Enregistre l'image, le nom puis le message, chacun seulement s'il a changé. */
 async function save(name: string | null) {
   if (saving.value || preparing.value) return;
   const nameChanged = name !== (tile.value?.display_name ?? null);
-  if (!nameChanged && !imageChanged.value) {
+  const message = messageDraft.value.trim() || null;
+  const messageChanged = message !== (props.profileMessage ?? null);
+  if (!nameChanged && !imageChanged.value && !messageChanged) {
     close();
     return;
   }
   if (nameChanged && name && [...name].length > MAX_LENGTH) {
     error.value = `${MAX_LENGTH} caractères au plus.`;
+    return;
+  }
+  if (messageLength.value > MESSAGE_MAX_LENGTH) {
+    error.value = `Message : ${MESSAGE_MAX_LENGTH} caractères au plus.`;
     return;
   }
   saving.value = true;
@@ -210,6 +228,21 @@ async function save(name: string | null) {
           : "Votre tuile affiche de nouveau votre prénom.",
       );
     }
+    if (messageChanged) {
+      const result = await $fetch<{ profile_message: string | null }>(
+        "/api/me/profile-message",
+        {
+          method: "PUT",
+          body: { message },
+          credentials: "include",
+        },
+      );
+      emit("profile-message-changed", result.profile_message);
+      messageDraft.value = result.profile_message ?? "";
+      done.push(
+        result.profile_message ? "Message enregistré." : "Message retiré.",
+      );
+    }
     toast.success(done.join(" "));
     visible.value = false;
   } catch (failure) {
@@ -227,6 +260,7 @@ function close() {
 watch(visible, async (isVisible) => {
   clearPendingImage();
   if (!isVisible) return;
+  messageDraft.value = props.profileMessage ?? "";
   await load();
   await nextTick();
   (input.value ?? panel.value)?.focus();
@@ -279,7 +313,7 @@ watch(visible, async (isVisible) => {
             Aucune tuile n'est liée à votre compte.
           </p>
           <template v-else>
-            <div class="tile-avatar">
+            <div v-if="props.canUploadAvatar" class="tile-avatar">
               <span class="tile-avatar__image" aria-hidden="true">
                 <img v-if="shownAvatar" :src="shownAvatar" alt="" />
                 <template v-else>{{ props.initials }}</template>
@@ -352,6 +386,21 @@ watch(visible, async (isVisible) => {
                 @update:model-value="insertEmoji"
               />
             </div>
+            <label class="tile-field">
+              <span class="tile-field__label">
+                Message
+                <small
+                  :class="{ 'is-over': messageLength > MESSAGE_MAX_LENGTH }"
+                  >{{ messageLength }}/{{ MESSAGE_MAX_LENGTH }}</small
+                >
+              </span>
+              <textarea
+                v-model="messageDraft"
+                class="tile-field__message"
+                rows="3"
+                :aria-invalid="messageLength > MESSAGE_MAX_LENGTH"
+              />
+            </label>
             <p v-if="error" class="tile-error" role="alert">{{ error }}</p>
           </template>
         </form>
@@ -612,7 +661,21 @@ watch(visible, async (isVisible) => {
   font-size: 13px;
 }
 
-.tile-field input[aria-invalid="true"] {
+.tile-field__message {
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.tile-field input[aria-invalid="true"],
+.tile-field__message[aria-invalid="true"] {
   border-color: var(--dp-danger-line);
 }
 
@@ -694,7 +757,8 @@ watch(visible, async (isVisible) => {
 
 .tile-button:focus-visible,
 .tile-close:focus-visible,
-.tile-field input:focus-visible {
+.tile-field input:focus-visible,
+.tile-field__message:focus-visible {
   outline: 2px solid var(--dp-accent);
   outline-offset: 2px;
 }

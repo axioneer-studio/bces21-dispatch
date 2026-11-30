@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.engine import CursorResult
 
 from app.config import get_settings
+from app.controllers.avatars import delete_stored_object
 from app.database import SessionLocal
 from app.models import RevokedSession, User, UserAvatar
 
@@ -44,13 +45,20 @@ async def purge_expired_revoked_sessions() -> int:
 
 async def purge_orphan_avatars() -> int:
     """Images de comptes supprimés (purge des comptes jamais complétés) : SQLite
-    n'applique pas la suppression en cascade."""
+    n'applique pas la suppression en cascade. L'objet part aussi du S3."""
     async with SessionLocal() as session:
-        result = await session.execute(
-            delete(UserAvatar).where(UserAvatar.user_id.not_in(select(User.id)))
-        )
+        orphans = (
+            await session.execute(
+                select(UserAvatar).where(UserAvatar.user_id.not_in(select(User.id)))
+            )
+        ).scalars().all()
+        keys = [orphan.object_key for orphan in orphans]
+        for orphan in orphans:
+            await session.delete(orphan)
         await session.commit()
-        return cast(CursorResult, result).rowcount or 0
+    for key in keys:
+        await delete_stored_object(key)
+    return len(keys)
 
 
 async def cleanup_loop(stop_event: asyncio.Event) -> None:

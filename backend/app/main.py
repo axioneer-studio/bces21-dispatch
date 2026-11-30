@@ -36,6 +36,8 @@ from app.schemas import (
     EmployeeOut,
     HealthResponse,
     MyTileUpdateRequest,
+    ProfileMessageOut,
+    ProfileMessageUpdateRequest,
     SuperAdminToggleRequest,
     UserResponse,
 )
@@ -155,6 +157,17 @@ async def update_my_tile(
     return await human_resources_controller.update_my_tile(payload, db, user)
 
 
+@app.put("/api/me/profile-message", response_model=ProfileMessageOut)
+async def update_my_profile_message(
+    payload: ProfileMessageUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileMessageOut:
+    return await human_resources_controller.update_my_profile_message(
+        payload, db, user
+    )
+
+
 @app.put("/api/me/avatar", response_model=AvatarOut)
 async def upload_my_avatar(
     request: Request,
@@ -224,6 +237,7 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
             "is_service_chief": user.is_service_chief,
             "has_tile": has_tile,
             "avatar_url": await avatars_controller.user_avatar_url(db, user.id),
+            "can_upload_avatar": avatars_controller.avatar_storage_available(),
             "super_admin_enabled": user.super_admin_enabled,
             "page_access": page_access,
             "app_permissions": user_role_permissions(user),

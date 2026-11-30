@@ -9,7 +9,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    LargeBinary,
     String,
     Table,
     Text,
@@ -49,6 +48,9 @@ class User(Base):
     nom_rp: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Message court du compte (menu du compte › Ma tuile), visible par tous dans
+    # le détail de sa tuile. 255 caractères au plus.
+    profile_message: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(
         String(16), default="active", nullable=False, index=True
     )
@@ -203,17 +205,19 @@ class RevokedSession(Base):
 
 
 class UserAvatar(Base):
-    """Image de profil choisie par le compte (menu du compte › Ma tuile). À part
-    de `users` pour ne pas charger l'image à chaque requête authentifiée."""
+    """Image de profil choisie par le compte (menu du compte › Ma tuile). L'image
+    est sur le S3 (dossier `images/profiles/`, voir controllers/avatars) ; la base
+    n'en garde que la clé, pour la servir et la remplacer."""
 
-    __tablename__ = "user_avatars"
+    __tablename__ = "user_avatar_objects"
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+    # Nouvelle clé à chaque envoi : l'ancien objet est supprimé après coup.
+    object_key: Mapped[str] = mapped_column(String(255), nullable=False)
     # Type relevé dans les premiers octets de l'image, jamais celui annoncé par le navigateur.
     content_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )

@@ -1,8 +1,9 @@
-"""Service de stockage S3 pour les credentials Google Service Account.
+"""Service de stockage S3 : credentials Google Service Account et images de profil.
 
 Les fichiers JSON des comptes de service Google sont stockés sur un stockage
 compatible S3 (MinIO, AWS S3, etc.) et jamais en base de données ni sur le
-système de fichiers local de l'application.
+système de fichiers local de l'application. Les images de profil y sont aussi,
+dans `images/profiles/`, non chiffrées : l'API les sert aux comptes connectés.
 
 Sécurité :
   - Les credentials S3 proviennent exclusivement des variables d'environnement.
@@ -161,6 +162,54 @@ class S3Service:
             ) from exc
         except BotoCoreError as exc:
             logger.error("Échec S3 delete (clé=%s): %s", full_key, exc, exc_info=True)
+            raise S3ServiceError(f"Échec de la suppression depuis S3 : {exc}") from exc
+
+    # --- Objets bruts (images de profil) ---
+
+    def put_bytes(self, key: str, content: bytes, content_type: str) -> None:
+        """Envoie un objet privé tel quel (sans chiffrement)."""
+        client = self._get_client()
+        try:
+            client.put_object(
+                Bucket=self._bucket,
+                Key=key,
+                Body=content,
+                ContentType=content_type,
+                ACL="private",
+            )
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            logger.error("Échec S3 put (clé=%s): %s", key, code)
+            raise S3ServiceError(f"Échec de l'envoi vers S3 : {code}") from exc
+        except BotoCoreError as exc:
+            logger.error("Échec S3 put (clé=%s): %s", key, exc, exc_info=True)
+            raise S3ServiceError(f"Échec de l'envoi vers S3 : {exc}") from exc
+
+    def get_bytes(self, key: str) -> bytes | None:
+        """Contenu de l'objet, ou None s'il n'existe pas."""
+        client = self._get_client()
+        try:
+            return client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            if code in ("404", "NoSuchKey"):
+                return None
+            logger.error("Échec S3 get (clé=%s): %s", key, code)
+            raise S3ServiceError(f"Échec de la lecture depuis S3 : {code}") from exc
+        except BotoCoreError as exc:
+            logger.error("Échec S3 get (clé=%s): %s", key, exc, exc_info=True)
+            raise S3ServiceError(f"Échec de la lecture depuis S3 : {exc}") from exc
+
+    def delete_key(self, key: str) -> None:
+        client = self._get_client()
+        try:
+            client.delete_object(Bucket=self._bucket, Key=key)
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            logger.error("Échec S3 delete (clé=%s): %s", key, code)
+            raise S3ServiceError(f"Échec de la suppression depuis S3 : {code}") from exc
+        except BotoCoreError as exc:
+            logger.error("Échec S3 delete (clé=%s): %s", key, exc, exc_info=True)
             raise S3ServiceError(f"Échec de la suppression depuis S3 : {exc}") from exc
 
     def object_exists(self, key: str, prefix: str = "") -> bool:

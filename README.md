@@ -176,14 +176,16 @@ Le **chef de service** est l'employé du grade le plus élevé (en tête de Dire
 
 **Ma tuile** (menu du compte, si une tuile active est liée au compte) : son titulaire change le nom affiché sur sa tuile (emoji, surnom…) pour tout le monde, au Dispatch et dans les radios (`GET`/`PATCH /api/me/tile`, champ `employees.display_name`). Un nom remplace le prénom ; des emojis seuls s'ajoutent après lui (« FranFran 🚑 »), et suivent donc un changement de prénom aux RH. 24 caractères au plus. Un nom déjà affiché sur une autre tuile active est refusé (`409`). Vide, la tuile affiche le prénom. Le nom aux Ressources humaines ne change pas. On y choisit aussi son **image de profil**, affichée pour l'instant dans le menu du compte (sinon les initiales) :
 - le navigateur la recadre au centre en carré de 256 px ;
-- elle est stockée en base, dans la table `user_avatars` (`PUT`/`DELETE /api/me/avatar`) ;
+- elle est stockée sur le S3, dans le dossier `images/profiles/`, en objet privé ; la base n'en garde que la clé, dans la table `user_avatar_objects` (`PUT`/`DELETE /api/me/avatar`) ;
+- sans S3 configuré (`S3_*`), l'envoi est refusé (`503`) et la section image est masquée ;
 - elle est servie à tout compte connecté par `GET /api/users/{id}/avatar`, avec une adresse versionnée ;
 - le serveur n'accepte que du PNG, du JPEG ou du WebP, reconnus à leurs premiers octets, 512 Ko au plus. Le SVG est refusé.
 
 **Détail d'une tuile** : un double-clic sur une tuile ouvre une fenêtre « Détail » qui reprend le style d'une carte de profil Discord (`TileDetailDialog`, une seule dans le layout, ouverte par `useTileDetail`). Elle affiche :
 - l'image de profil du compte lié, sinon les initiales ;
 - le nom affiché, le prénom, le nom, le grade et les emojis de compétences ;
-- le téléphone, le mail (flouté, révélé au survol ou au clic, comme aux RH), la date de naissance et l'âge ;
+- le téléphone, la date de naissance et l'âge ;
+- le message court du compte lié, s'il en a un : 255 caractères au plus, retours à la ligne permis. Il est choisi dans Ma tuile, gardé dans `users.profile_message` et modifié par `PUT /api/me/profile-message` ;
 - les formations de Pôles & Spé avec leur rôle (Responsable, Second, Validé, En cours), y compris celles sans emoji.
 
 Tout compte validé la voit (`GET /api/employees/{id}/profile`). Une tuile désactivée reste réservée au droit RH.

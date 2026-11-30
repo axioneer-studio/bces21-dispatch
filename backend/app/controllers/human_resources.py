@@ -30,6 +30,8 @@ from app.schemas import (
     GradeOption,
     MessageResponse,
     MyTileUpdateRequest,
+    ProfileMessageOut,
+    ProfileMessageUpdateRequest,
     ProfileTrainingOut,
 )
 from app.services.grade_permissions import parse_grade_permissions
@@ -220,7 +222,7 @@ async def get_employee_profile(
     employee_id: int, db: AsyncSession, current_user: User
 ) -> EmployeeProfileOut:
     """Profil d'une tuile pour la fenêtre « Détail » : identité, image du compte
-    lié, contact, naissance et formations. Visible par tout compte validé ; une
+    lié, téléphone, naissance et formations. Visible par tout compte validé ; une
     tuile désactivée reste réservée au droit RH, comme dans la liste."""
     employee = await db.get(Employee, employee_id)
     if employee is None or (
@@ -233,7 +235,6 @@ async def get_employee_profile(
         last_name=employee.last_name,
         display_name=employee.display_name,
         phone=employee.phone,
-        email=employee.email,
         birth_date=employee.birth_date,
         age=_age(employee.birth_date),
         grade_name=employee.grade.name if employee.grade else None,
@@ -244,8 +245,20 @@ async def get_employee_profile(
             if employee.account_user_id
             else None
         ),
+        profile_message=(
+            employee.account_user.profile_message if employee.account_user else None
+        ),
         trainings=await _profile_trainings(db, employee),
     )
+
+
+async def update_my_profile_message(
+    payload: ProfileMessageUpdateRequest, db: AsyncSession, user: User
+) -> ProfileMessageOut:
+    """Message court du compte connecté, visible par tous dans le détail de sa tuile."""
+    user.profile_message = payload.message
+    await db.commit()
+    return ProfileMessageOut(profile_message=user.profile_message)
 
 
 async def _validate_account_link(

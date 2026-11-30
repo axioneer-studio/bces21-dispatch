@@ -43,6 +43,8 @@ class UserResponse(BaseModel):
     prenom_rp: str | None
     nom_rp: str | None
     phone: str | None
+    # Message court affiché dans le détail de sa tuile.
+    profile_message: str | None = None
     status: str | None = "active"
     competencies: list[str]
     rp_name_deadline: datetime | None
@@ -59,6 +61,8 @@ class UserResponse(BaseModel):
     has_tile: bool = False
     # Image de profil choisie (adresse versionnée) ; absente : les initiales.
     avatar_url: str | None = None
+    # Stockage S3 configuré : sans lui, l'envoi d'image est masqué.
+    can_upload_avatar: bool = False
     page_access: list[str] = Field(default_factory=list)
     app_permissions: list[str] = Field(default_factory=list)
     grade_permissions: list[str] = Field(default_factory=list)
@@ -457,7 +461,6 @@ class EmployeeProfileOut(BaseModel):
     last_name: str
     display_name: str | None
     phone: str | None
-    email: str | None
     birth_date: date | None
     age: int | None
     grade_name: str | None
@@ -465,7 +468,44 @@ class EmployeeProfileOut(BaseModel):
     competencies: list[str]
     # Image de profil du compte lié à la tuile ; absente : les initiales.
     avatar_url: str | None
+    # Message court du compte lié à la tuile.
+    profile_message: str | None
     trainings: list[ProfileTrainingOut]
+
+
+PROFILE_MESSAGE_MAX_LENGTH = 255
+# Comme pour le nom de tuile, sauf le retour à la ligne, permis dans le message.
+_PROFILE_MESSAGE_FORBIDDEN = re.compile(
+    "[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]"
+)
+
+
+class ProfileMessageUpdateRequest(BaseModel):
+    """Message court du compte connecté ; vide ou absent : pas de message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str | None = Field(default=None, max_length=1024)
+
+    @field_validator("message")
+    @classmethod
+    def clean_message(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+        if _PROFILE_MESSAGE_FORBIDDEN.search(value):
+            raise ValueError("Le message contient un caractère non autorisé.")
+        lines = [line.rstrip() for line in value.split("\n")]
+        value = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+        if len(value) > PROFILE_MESSAGE_MAX_LENGTH:
+            raise ValueError(
+                f"{PROFILE_MESSAGE_MAX_LENGTH} caractères au plus (un emoji en compte parfois plusieurs)."
+            )
+        return value or None
+
+
+class ProfileMessageOut(BaseModel):
+    profile_message: str | None
 
 
 class AvatarOut(BaseModel):

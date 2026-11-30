@@ -15,13 +15,14 @@ interface EmployeeProfile {
   last_name: string;
   display_name: string | null;
   phone: string | null;
-  email: string | null;
   birth_date: string | null;
   age: number | null;
   grade_name: string | null;
   grade_color: string | null;
   competencies: string[];
   avatar_url: string | null;
+  /** Message court du compte lié, choisi dans Ma tuile. */
+  profile_message: string | null;
   trainings: ProfileTraining[];
 }
 
@@ -42,7 +43,6 @@ const { employeeId, close } = useTileDetail();
 const profile = ref<EmployeeProfile | null>(null);
 const loading = ref(false);
 const error = ref("");
-const emailRevealed = ref(false);
 const avatarFailed = ref(false);
 const closeButton = ref<HTMLButtonElement | null>(null);
 
@@ -100,7 +100,6 @@ async function load(id: number) {
   loading.value = true;
   error.value = "";
   profile.value = null;
-  emailRevealed.value = false;
   avatarFailed.value = false;
   try {
     const result = await $fetch<EmployeeProfile>(
@@ -202,23 +201,6 @@ watch(employeeId, async (id) => {
                   </dd>
                 </div>
                 <div>
-                  <dt><Icon name="lucide:mail" size="13" /> Mail</dt>
-                  <dd v-if="profile.email">
-                    <button
-                      type="button"
-                      class="td-email"
-                      :class="{ 'td-email--revealed': emailRevealed }"
-                      :aria-label="
-                        emailRevealed ? profile.email : 'Afficher le mail'
-                      "
-                      @click="emailRevealed = !emailRevealed"
-                    >
-                      {{ profile.email }}
-                    </button>
-                  </dd>
-                  <dd v-else class="td-empty">Non renseigné</dd>
-                </div>
-                <div>
                   <dt><Icon name="lucide:cake" size="13" /> Naissance</dt>
                   <dd v-if="birthDate">
                     {{ birthDate }}
@@ -227,6 +209,15 @@ watch(employeeId, async (id) => {
                   <dd v-else class="td-empty">Non renseignée</dd>
                 </div>
               </dl>
+            </section>
+
+            <section
+              v-if="profile.profile_message"
+              class="td-section"
+              aria-labelledby="td-message-title"
+            >
+              <h3 id="td-message-title">Message</h3>
+              <p class="td-message">{{ profile.profile_message }}</p>
             </section>
 
             <section
@@ -495,32 +486,20 @@ watch(employeeId, async (id) => {
   color: var(--dp-text-2);
 }
 
+.td-message {
+  margin: 0;
+  color: var(--dp-text);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .td-empty {
   margin: 0;
   color: var(--dp-text-dim);
   font-size: 13px;
   font-style: italic;
-}
-
-/* Comme aux Ressources humaines : flouté, visible au survol ou au clic. */
-.td-email {
-  padding: 0;
-  border: 0;
-  color: var(--dp-text);
-  background: none;
-  font: inherit;
-  text-align: left;
-  filter: blur(3px);
-  cursor: pointer;
-  user-select: none;
-  transition: filter 0.15s ease;
-}
-
-.td-email:hover,
-.td-email:focus-visible,
-.td-email--revealed {
-  filter: none;
-  user-select: text;
 }
 
 .td-body > .td-section--trainings {
