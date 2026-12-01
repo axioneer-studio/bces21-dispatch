@@ -15,10 +15,12 @@ from app.schemas import (
     EmployeeAccountLinkRequest,
     EmployeeCreateRequest,
     EmployeeOut,
+    EmployeeProfileOut,
     EmployeeUpdateRequest,
     GradeOption,
     MessageResponse,
 )
+from app.services.profile_moderation import require_profile_moderator
 from app.services.training_rights import require_hr_access
 
 router = APIRouter(prefix="/api", tags=["human resources"])
@@ -33,6 +35,40 @@ async def list_employees(
     current_user: User = Depends(require_page_access("dispatch")),
 ) -> list[EmployeeOut]:
     return await chr_.list_employees(db, current_user)
+
+
+@router.get(
+    "/employees/{employee_id}/profile",
+    response_model=EmployeeProfileOut,
+)
+async def employee_profile(
+    employee_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_page_access("dispatch")),
+) -> EmployeeProfileOut:
+    return await chr_.get_employee_profile(employee_id, db, current_user)
+
+
+@router.delete(
+    "/employees/{employee_id}/display-name",
+    response_model=EmployeeOut,
+    dependencies=[Depends(require_profile_moderator)],
+)
+async def revoke_display_name(
+    employee_id: int, db: AsyncSession = Depends(get_db)
+) -> EmployeeOut:
+    return await chr_.revoke_display_name(employee_id, db)
+
+
+@router.delete(
+    "/employees/{employee_id}/avatar",
+    response_model=MessageResponse,
+    dependencies=[Depends(require_profile_moderator)],
+)
+async def revoke_avatar(
+    employee_id: int, db: AsyncSession = Depends(get_db)
+) -> MessageResponse:
+    return await chr_.revoke_avatar(employee_id, db)
 
 
 @router.get(

@@ -21,6 +21,16 @@ interface AppPermission {
   label: string;
 }
 
+/** Ce que le compte ne peut pas changer (`GET /api/admin/role-locks`). */
+interface RoleLocks {
+  user_id: number;
+  /** Permissions et pages qu'il ne peut ni ajouter ni retirer à un rôle. */
+  permissions: string[];
+  pages: string[];
+  /** Il ne peut pas changer ses propres rôles. */
+  own_roles: boolean;
+}
+
 interface AppUser {
   id: number;
   discord_username: string;
@@ -134,6 +144,7 @@ const [
   { data: initialUsers },
   { data: initialRoles },
   { data: permissionOptions },
+  { data: roleLocks, refresh: refreshRoleLocks },
   { data: initialRequests },
   { data: initialSettings },
   { data: initialVehicles },
@@ -156,6 +167,12 @@ const [
   ),
   useAsyncData("admin-permissions", () =>
     $fetch<AppPermission[]>("/api/admin/permissions", {
+      credentials: "include",
+      headers: requestHeaders,
+    }),
+  ),
+  useAsyncData("admin-role-locks", () =>
+    $fetch<RoleLocks>("/api/admin/role-locks", {
       credentials: "include",
       headers: requestHeaders,
     }),
@@ -206,6 +223,43 @@ const [
 
 const users = ref<AppUser[]>(initialUsers.value ?? []);
 const roles = ref<AppRole[]>(initialRoles.value ?? []);
+const lockedPermissionKeys = computed(
+  () => new Set(roleLocks.value?.permissions ?? []),
+);
+const lockedPageKeys = computed(() => new Set(roleLocks.value?.pages ?? []));
+const editablePermissions = computed(() =>
+  (permissionOptions.value ?? []).filter(
+    (permission) => !lockedPermissionKeys.value.has(permission.key),
+  ),
+);
+const editablePages = computed(() =>
+  pageOptions.filter((page) => !lockedPageKeys.value.has(page.key)),
+);
+/** Pages et permissions du rôle que le compte ne peut pas changer : affichées sans case, et le rôle ne se supprime pas. */
+function lockedPagesOf(role: AppRole) {
+  return pageOptions.filter(
+    (page) => lockedPageKeys.value.has(page.key) && role.pages.includes(page.key),
+  );
+}
+function lockedPermissionsOf(role: AppRole) {
+  return (permissionOptions.value ?? []).filter(
+    (permission) =>
+      lockedPermissionKeys.value.has(permission.key) &&
+      role.permissions.includes(permission.key),
+  );
+}
+function roleHasLocks(role: AppRole) {
+  return lockedPagesOf(role).length > 0 || lockedPermissionsOf(role).length > 0;
+}
+/** Un rôle qui donne une page verrouillée ne se donne ni ne se retire. */
+function roleAssignmentLocked(role: AppRole) {
+  return role.pages.some((page) => lockedPageKeys.value.has(page));
+}
+function ownRolesLocked(user: AppUser) {
+  return Boolean(
+    roleLocks.value?.own_roles && roleLocks.value.user_id === user.id,
+  );
+}
 const registrations = ref<Registration[]>(initialRequests.value?.users ?? []);
 const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 async function refreshRegistrations() {
@@ -486,9 +540,11 @@ async function saveRole(role: AppRole) {
 }
 
 async function refreshRoles() {
-  roles.value = await $fetch<AppRole[]>("/api/admin/roles", {
-    credentials: "include",
-  });
+  const [nextRoles] = await Promise.all([
+    $fetch<AppRole[]>("/api/admin/roles", { credentials: "include" }),
+    refreshRoleLocks(),
+  ]);
+  roles.value = nextRoles;
 }
 
 async function deleteRole(role: AppRole) {
@@ -508,7 +564,7 @@ async function deleteRole(role: AppRole) {
       credentials: "include",
     });
     roles.value = roles.value.filter((item) => item.id !== role.id);
-    await refreshUsers();
+    await Promise.all([refreshUsers(), refreshRoleLocks()]);
   } catch (cause) {
     adminError.value = messageFromError(
       cause,
@@ -550,6 +606,7 @@ async function toggleUserRole(user: AppUser, roleId: number, event: Event) {
     if (role) role.users_count += updated.role_ids.includes(roleId) ? 1 : -1;
     user.role_ids = updated.role_ids;
     user.role_names = updated.role_names;
+    await refreshRoleLocks();
   } catch (cause) {
     adminError.value = messageFromError(
       cause,
@@ -1039,7 +1096,7 @@ async function saveStatus(status: AdminInterventionStatus) {
   });
 }
 
-/** Passe un statut dans les lieux (ou l'inverse) : enregistré tout de suite, il arrive en fin de liste. */
+/** Change le type d'un statut (statut, lieu, consultation) : enregistré tout de suite, il arrive en fin de liste. */
 async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
   const previous = status.kind;
   status.kind = (event.target as HTMLSelectElement)
@@ -1701,7 +1758,17 @@ function statusLabel(status: string) {
             Super-admin</span
           >
         </div>
-        <details class="admin-role">
+        <div
+          v-if="ownRolesLocked(user)"
+          class="admin-role admin-role--fixed"
+          :aria-label="`Rôles applicatifs de ${user.discord_username}`"
+          title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas changer vos propres rôles."
+        >
+          <span>{{
+            user.role_names.length ? user.role_names.join(", ") : "Aucun rôle"
+          }}</span>
+        </div>
+        <details v-else class="admin-role">
           <summary
             :aria-label="`Rôles applicatifs de ${user.discord_username}`"
           >
@@ -1715,15 +1782,23 @@ function statusLabel(status: string) {
             />
           </summary>
           <div class="admin-role__menu">
-            <label v-for="role in roles" :key="role.id">
-              <input
-                type="checkbox"
-                :checked="user.role_ids.includes(role.id)"
-                :disabled="workingUserIds.includes(user.id)"
-                @change="toggleUserRole(user, role.id, $event)"
-              />
-              {{ role.name }}
-            </label>
+            <template v-for="role in roles" :key="role.id">
+              <label v-if="!roleAssignmentLocked(role)">
+                <input
+                  type="checkbox"
+                  :checked="user.role_ids.includes(role.id)"
+                  :disabled="workingUserIds.includes(user.id)"
+                  @change="toggleUserRole(user, role.id, $event)"
+                />
+                {{ role.name }}
+              </label>
+              <span
+                v-else-if="user.role_ids.includes(role.id)"
+                class="admin-role__locked"
+                title="Vous avez « Gérer l’hôpital » : vous ne pouvez ni donner ni retirer un rôle qui donne la page Direction."
+                ><Icon name="lucide:check" size="12" />{{ role.name }}</span
+              >
+            </template>
             <p v-if="!roles.length" class="admin-muted">Aucun rôle créé.</p>
           </div>
         </details>
@@ -1813,9 +1888,9 @@ function statusLabel(status: string) {
             maxlength="64"
             placeholder="Ex. RH"
         /></label>
-        <fieldset>
+        <fieldset v-if="editablePages.length">
           <legend>Pages accessibles</legend>
-          <label v-for="page in pageOptions" :key="page.key">
+          <label v-for="page in editablePages" :key="page.key">
             <input
               v-model="roleForm.pages"
               type="checkbox"
@@ -1823,9 +1898,9 @@ function statusLabel(status: string) {
             />{{ page.label }}
           </label>
         </fieldset>
-        <fieldset>
+        <fieldset v-if="editablePermissions.length">
           <legend>Permissions applicatives</legend>
-          <label v-for="permission in permissionOptions" :key="permission.key">
+          <label v-for="permission in editablePermissions" :key="permission.key">
             <input
               v-model="roleForm.permissions"
               type="checkbox"
@@ -1880,18 +1955,27 @@ function statusLabel(status: string) {
               lié{{ role.users_count > 1 ? "s" : "" }}</span
             >
           </div>
-          <fieldset>
+          <fieldset v-if="editablePages.length || lockedPagesOf(role).length">
             <legend>Pages accessibles</legend>
-            <label v-for="page in pageOptions" :key="page.key">
+            <label v-for="page in editablePages" :key="page.key">
               <input v-model="role.pages" type="checkbox" :value="page.key" />{{
                 page.label
               }}
             </label>
+            <span
+              v-for="page in lockedPagesOf(role)"
+              :key="page.key"
+              class="admin-role-card__locked"
+              title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette page de ce rôle."
+              ><Icon name="lucide:check" size="12" />{{ page.label }}</span
+            >
           </fieldset>
-          <fieldset>
+          <fieldset
+            v-if="editablePermissions.length || lockedPermissionsOf(role).length"
+          >
             <legend>Permissions applicatives</legend>
             <label
-              v-for="permission in permissionOptions"
+              v-for="permission in editablePermissions"
               :key="permission.key"
             >
               <input
@@ -1900,6 +1984,13 @@ function statusLabel(status: string) {
                 :value="permission.key"
               />{{ permission.label }}
             </label>
+            <span
+              v-for="permission in lockedPermissionsOf(role)"
+              :key="permission.key"
+              class="admin-role-card__locked"
+              title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette permission de ce rôle."
+              ><Icon name="lucide:check" size="12" />{{ permission.label }}</span
+            >
           </fieldset>
           <div class="admin-row__actions">
             <button
@@ -1924,6 +2015,7 @@ function statusLabel(status: string) {
               }}
             </button>
             <button
+              v-if="!roleHasLocks(role)"
               type="button"
               class="admin-button admin-button--danger"
               :disabled="deletingRoleIds.includes(role.id)"
@@ -2174,10 +2266,11 @@ function statusLabel(status: string) {
           <div>
             <h2>Statuts d’intervention</h2>
             <p>
-              Statuts et lieux proposés sur les interventions du Dispatch, dans
-              cet ordre : les statuts d’abord, puis les lieux. Une couleur
-              teinte l’intervention ; « Primo Inter » lie l’intervention à la
-              page Crise.
+              Statuts, consultations et lieux proposés sur les interventions
+              du Dispatch, dans cet ordre. Une couleur teinte l’intervention ;
+              « Primo Inter » lie l’intervention à la page Crise. Une
+              consultation remplace le ZIP de l’intervention par une salle
+              (chambres et lits cochés « Lieu de consultation »).
             </p>
           </div>
         </div>
@@ -2194,7 +2287,7 @@ function statusLabel(status: string) {
               :key="kind.value"
               :value="kind.value"
             >
-              {{ kind.value === "status" ? "Statut" : "Lieu" }}
+              {{ kind.singular }}
             </option>
           </select>
         </label>
@@ -2209,7 +2302,11 @@ function statusLabel(status: string) {
             required
             maxlength="64"
             :placeholder="
-              statusForm.kind === 'status' ? 'Ex. Patrouille' : 'Ex. BCES'
+              statusForm.kind === 'status'
+                ? 'Ex. Patrouille'
+                : statusForm.kind === 'place'
+                  ? 'Ex. BCES'
+                  : 'Ex. Consultation'
             "
         /></label>
         <div class="admin-status-row__color">
@@ -2247,7 +2344,9 @@ function statusLabel(status: string) {
               ? "Création…"
               : statusForm.kind === "status"
                 ? "Ajouter ce statut"
-                : "Ajouter ce lieu"
+                : statusForm.kind === "place"
+                  ? "Ajouter ce lieu"
+                  : "Ajouter cette consultation"
           }}
         </button>
       </form>
@@ -2275,7 +2374,7 @@ function statusLabel(status: string) {
                 :key="kind.value"
                 :value="kind.value"
               >
-                {{ kind.value === "status" ? "Statut" : "Lieu" }}
+                {{ kind.singular }}
               </option>
             </select>
           </label>
@@ -2354,7 +2453,13 @@ function statusLabel(status: string) {
           v-if="!group.items.length"
           class="admin-muted admin-status-group__empty"
         >
-          {{ group.value === "status" ? "Aucun statut." : "Aucun lieu." }}
+          {{
+            group.value === "status"
+              ? "Aucun statut."
+              : group.value === "place"
+                ? "Aucun lieu."
+                : "Aucune consultation."
+          }}
         </p>
       </template>
     </section>
@@ -3599,7 +3704,7 @@ function statusLabel(status: string) {
   background:
     radial-gradient(
       ellipse at 86% 0,
-      rgba(70, 153, 109, 0.11),
+      color-mix(in srgb, var(--dp-accent) 11%, transparent),
       transparent 40%
     ),
     var(--dp-bg);
@@ -3621,7 +3726,7 @@ function statusLabel(status: string) {
   border: 1px solid var(--dp-line);
   border-radius: 22px;
   background:
-    linear-gradient(110deg, rgba(70, 153, 109, 0.12), transparent 72%),
+    linear-gradient(110deg, color-mix(in srgb, var(--dp-accent) 12%, transparent), transparent 72%),
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
@@ -3653,7 +3758,7 @@ function statusLabel(status: string) {
   padding: 13px 15px;
   border: 1px solid var(--dp-line);
   border-radius: 13px;
-  background: rgba(15, 18, 22, 0.45);
+  background: color-mix(in srgb, var(--dp-bg) 45%, transparent);
   color: var(--dp-accent);
 }
 .admin-count strong {
@@ -3735,7 +3840,7 @@ function statusLabel(status: string) {
 .admin-nav button.is-active span {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
-  background: rgba(70, 153, 109, 0.13);
+  background: color-mix(in srgb, var(--dp-accent) 13%, transparent);
 }
 .admin-section {
   min-height: 300px;
@@ -3744,7 +3849,7 @@ function statusLabel(status: string) {
   border: 1px solid var(--dp-line);
   border-radius: 18px;
   background:
-    linear-gradient(140deg, rgba(255, 255, 255, 0.025), transparent 55%),
+    linear-gradient(140deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
     var(--dp-panel);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14);
 }
@@ -3992,6 +4097,30 @@ function statusLabel(status: string) {
 .admin-role__menu label:hover {
   background: var(--dp-panel-3);
 }
+.admin-role__locked {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  color: var(--dp-text-2);
+  font-size: 11px;
+}
+.admin-role--fixed {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font-size: 11px;
+}
+.admin-role--fixed > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .admin-role__menu .admin-muted {
   margin: 0;
   padding: 7px 8px;
@@ -4041,7 +4170,7 @@ function statusLabel(status: string) {
   background: var(--dp-danger-soft);
 }
 .admin-button--primary {
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   border-color: transparent;
   background: var(--dp-accent);
 }
@@ -4094,6 +4223,17 @@ function statusLabel(status: string) {
   color: var(--dp-text-2);
   font-size: 10px;
 }
+.admin-role-card__locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dp-text-2);
+  font-size: 10px;
+}
+.admin-role-card__locked .iconify,
+.admin-role__locked .iconify {
+  color: var(--dp-accent);
+}
 .admin-role-card {
   display: block;
   padding: 0;
@@ -4104,7 +4244,7 @@ function statusLabel(status: string) {
 }
 .admin-role-card:hover {
   border-color: var(--dp-line-strong);
-  background: #202730;
+  background: var(--dp-panel-3);
 }
 .admin-role-card__summary {
   display: flex;
@@ -4228,7 +4368,7 @@ function statusLabel(status: string) {
   padding: 12px 14px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 12px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }

@@ -47,6 +47,7 @@ from app.schemas import (
 )
 from app.services import crisis_link as cl
 from app.services.frequency_settings import read_all_bounds
+from app.services.hospital_places import consultation_rooms, hospital_places
 from app.services.google_sheets_service import (
     GoogleSheetsError,
     GoogleSheetsService,
@@ -374,9 +375,15 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
     parking_spots = (
         await db.execute(select(ParkingSpot).order_by(ParkingSpot.name.asc()))
     ).scalars().all()
-    statuses = (
-        await db.execute(select(InterventionStatus).order_by(*intervention_status_order()))
-    ).scalars().all()
+    statuses = [
+        InterventionStatusOut.model_validate(s).model_dump(mode="json")
+        for s in (
+            await db.execute(select(InterventionStatus).order_by(*intervention_status_order()))
+        ).scalars()
+    ]
+    # Chambres et lits cochés « Lieu d'intervention » : après les lieux
+    # d'Administration, qui ferment la liste.
+    statuses += [place.model_dump(mode="json") for place in await hospital_places(db)]
 
     return {
         "slots": [SlotOut.model_validate(s).model_dump(mode="json") for s in slots],
@@ -386,7 +393,8 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         "fleet": [FleetEntryOut.model_validate(f).model_dump(mode="json") for f in fleet],
         "vehicles": [VehicleOut.model_validate(v).model_dump(mode="json") for v in vehicles],
         "parking_spots": [ParkingSpotOut.model_validate(p).model_dump(mode="json") for p in parking_spots],
-        "statuses": [InterventionStatusOut.model_validate(s).model_dump(mode="json") for s in statuses],
+        "statuses": statuses,
+        "consultation_rooms": [room.model_dump(mode="json") for room in await consultation_rooms(db)],
         "frequency_bounds": {
             kind: bounds.model_dump(mode="json") for kind, bounds in (await read_all_bounds(db)).items()
         },
@@ -465,7 +473,7 @@ async def reset_dispatch(db: AsyncSession, delete_interventions: bool = False) -
         await db.execute(
             update(DispatchSlot)
             .where(DispatchSlot.kind == "centrale")
-            .values(status=None, location=None, zip_code=None)
+            .values(status=None, location=None, zip_code=None, consultation_room=None)
         )
     state = await db.get(DispatchState, 1)
     if state is None:
@@ -527,9 +535,26 @@ async def update_slot(
         raise HTTPException(status_code=404, detail="Slot introuvable")
 
     data = payload.model_dump(exclude_unset=True)
+    if data.get("consultation_room") is not None and data["consultation_room"] not in {
+        room.key for room in await consultation_rooms(db)
+    }:
+        raise HTTPException(
+            status_code=422,
+            detail="Cette salle n'est pas proposée en consultation.",
+        )
     for k, v in data.items():
         setattr(slot, k, v)
     if "status" in data:
+        # La salle ne vaut que pour une consultation : un autre statut la retire.
+        kind = (
+            await db.scalar(
+                select(InterventionStatus.kind).where(InterventionStatus.key == slot.status)
+            )
+            if slot.status
+            else None
+        )
+        if kind != "consultation":
+            slot.consultation_room = None
         await cl.sync_crisis_from_slot(db, slot)
     await db.commit()
     await db.refresh(slot)

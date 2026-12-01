@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers.dispatch import push_snapshot
@@ -98,6 +98,13 @@ async def update_status(
     pas. Un changement de type place l'entrée à la fin de son nouveau type."""
     item = await _get_status(db, status_id)
     if payload.kind != item.kind:
+        if item.kind == "consultation":
+            # Plus une consultation : ses interventions perdent leur salle.
+            await db.execute(
+                update(DispatchSlot)
+                .where(DispatchSlot.status == item.key)
+                .values(consultation_room=None)
+            )
         item.order = await _next_order(db, payload.kind)
         item.kind = payload.kind
     item.label = payload.label

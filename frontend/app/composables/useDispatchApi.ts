@@ -66,6 +66,7 @@ export async function updateSlot(
     title: string | null;
     status: string | null;
     zip_code: string | null;
+    consultation_room: string | null;
     location: string | null;
     type_label: string | null;
   }>,

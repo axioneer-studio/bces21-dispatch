@@ -43,9 +43,9 @@ async def update_user_roles(
     user_id: int,
     payload: AdminUserRolesUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> AdminUserOut:
-    return await cad.update_user_roles(user_id, payload, db)
+    return await cad.update_user_roles(user_id, payload, current_user, db)
 
 
 @router.patch("/users/{user_id}/super-admin", response_model=MessageResponse)
@@ -93,13 +93,18 @@ async def list_app_permissions(_: User = Depends(require_admin)):
     return await cad.list_app_permissions()
 
 
+@router.get("/role-locks")
+async def role_locks(current_user: User = Depends(require_admin)):
+    return cad.role_locks(current_user)
+
+
 @router.post("/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
 async def create_role(
     payload: RoleCreateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> RoleOut:
-    return await cad.create_role(payload, db)
+    return await cad.create_role(payload, current_user, db)
 
 
 @router.patch("/roles/{role_id}", response_model=RoleOut)
@@ -107,18 +112,18 @@ async def update_role(
     role_id: int,
     payload: RoleUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> RoleOut:
-    return await cad.update_role(role_id, payload, db)
+    return await cad.update_role(role_id, payload, current_user, db)
 
 
 @router.delete("/roles/{role_id}", response_model=MessageResponse)
 async def delete_role(
     role_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> MessageResponse:
-    return await cad.delete_role(role_id, db)
+    return await cad.delete_role(role_id, current_user, db)
 
 
 # --- Paramètres ---

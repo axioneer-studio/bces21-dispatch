@@ -5,6 +5,10 @@ interface HospitalBed {
   id: number;
   room_id: number;
   label: string;
+  /** Proposé dans les lieux des interventions du Dispatch, sous « chambre - lit ». */
+  is_place: boolean;
+  /** Lieu de consultation (fonctionnalité de consultation à venir). */
+  is_consultation: boolean;
   patient_name: string | null;
   accident: string;
   arrival_date: string | null;
@@ -50,6 +54,10 @@ const OTHER_REASON = "__other__";
 interface HospitalRoom {
   id: number;
   name: string;
+  /** Proposée dans les lieux des interventions du Dispatch. */
+  is_place: boolean;
+  /** Lieu de consultation (fonctionnalité de consultation à venir). */
+  is_consultation: boolean;
   beds: HospitalBed[];
 }
 
@@ -81,12 +89,22 @@ const roomDialog = ref<HTMLDialogElement | null>(null);
 /** Chambre renommée, ou `null` pour une nouvelle chambre. */
 const editingRoom = ref<HospitalRoom | null>(null);
 const roomName = ref("");
+const roomIsPlace = ref(false);
+const roomIsConsultation = ref(false);
 const roomError = ref("");
 
 const bedDialog = ref<HTMLDialogElement | null>(null);
 const renamedBed = ref<HospitalBed | null>(null);
 const bedLabel = ref("");
+const bedIsPlace = ref(false);
+const bedIsConsultation = ref(false);
 const bedError = ref("");
+/** Nom de la chambre du lit modifié : son lieu s'appelle « chambre - lit ». */
+const renamedBedRoomName = computed(
+  () =>
+    rooms.value.find((room) => room.id === renamedBed.value?.room_id)?.name ??
+    "",
+);
 
 const patientDialog = ref<HTMLDialogElement | null>(null);
 const editingBed = ref<HospitalBed | null>(null);
@@ -252,6 +270,8 @@ async function run(
 function openRoomDialog(room?: HospitalRoom) {
   editingRoom.value = room ?? null;
   roomName.value = room?.name ?? "";
+  roomIsPlace.value = room?.is_place ?? false;
+  roomIsConsultation.value = room?.is_consultation ?? false;
   roomError.value = "";
   roomDialog.value?.showModal();
 }
@@ -263,7 +283,12 @@ async function saveRoom() {
     return;
   }
   const room = editingRoom.value;
-  if (room && name === room.name) {
+  if (
+    room &&
+    name === room.name &&
+    roomIsPlace.value === room.is_place &&
+    roomIsConsultation.value === room.is_consultation
+  ) {
     roomDialog.value?.close();
     return;
   }
@@ -276,17 +301,21 @@ async function saveRoom() {
       {
         method: room ? "PATCH" : "POST",
         credentials: "include",
-        body: { name },
+        body: {
+          name,
+          is_place: roomIsPlace.value,
+          is_consultation: roomIsConsultation.value,
+        },
       },
     );
     roomDialog.value?.close();
     await load();
-    toast.success(room ? "Chambre renommée." : `Chambre « ${name} » ajoutée.`);
+    toast.success(room ? "Chambre modifiée." : `Chambre « ${name} » ajoutée.`);
   } catch (cause) {
     roomError.value = messageFromError(
       cause,
       room
-        ? "Impossible de renommer la chambre."
+        ? "Impossible de modifier la chambre."
         : "Impossible d’ajouter la chambre.",
     );
   } finally {
@@ -327,6 +356,8 @@ function addBed(room: HospitalRoom) {
 function openBedDialog(bed: HospitalBed) {
   renamedBed.value = bed;
   bedLabel.value = bed.label;
+  bedIsPlace.value = bed.is_place;
+  bedIsConsultation.value = bed.is_consultation;
   bedError.value = "";
   bedDialog.value?.showModal();
 }
@@ -339,7 +370,11 @@ async function saveBedLabel() {
     bedError.value = "Le nom du lit est obligatoire.";
     return;
   }
-  if (label === bed.label) {
+  if (
+    label === bed.label &&
+    bedIsPlace.value === bed.is_place &&
+    bedIsConsultation.value === bed.is_consultation
+  ) {
     bedDialog.value?.close();
     return;
   }
@@ -350,13 +385,17 @@ async function saveBedLabel() {
     await $fetch(`/api/hospital/beds/${bed.id}`, {
       method: "PATCH",
       credentials: "include",
-      body: { label },
+      body: {
+        label,
+        is_place: bedIsPlace.value,
+        is_consultation: bedIsConsultation.value,
+      },
     });
     bedDialog.value?.close();
     await load();
-    toast.success("Lit renommé.");
+    toast.success("Lit modifié.");
   } catch (cause) {
-    bedError.value = messageFromError(cause, "Impossible de renommer le lit.");
+    bedError.value = messageFromError(cause, "Impossible de modifier le lit.");
   } finally {
     busy.value = false;
   }
@@ -590,7 +629,7 @@ function deleteReason(reason: BedReason) {
             :disabled="busy"
             @click="openRoomDialog(room)"
           >
-            <Icon name="lucide:pencil" size="13" /> Renommer
+            <Icon name="lucide:pencil" size="13" /> Modifier
           </button>
           <button
             type="button"
@@ -620,8 +659,8 @@ function deleteReason(reason: BedReason) {
                 type="button"
                 class="bed__rename"
                 :disabled="busy"
-                :aria-label="`Renommer le ${bed.label}`"
-                title="Renommer le lit"
+                :aria-label="`Modifier le ${bed.label}`"
+                title="Modifier le lit"
                 @click="openBedDialog(bed)"
               >
                 <Icon name="lucide:pencil" size="11" />
@@ -882,12 +921,12 @@ function deleteReason(reason: BedReason) {
     <dialog
       ref="bedDialog"
       class="rooms-dialog rooms-dialog--small"
-      aria-labelledby="bed-dialog-title"
+      aria-labelledby="bed-edit-dialog-title"
       @cancel.prevent="!busy && bedDialog?.close()"
     >
       <form class="rooms-dialog__content" @submit.prevent="saveBedLabel">
         <header class="rooms-dialog__header">
-          <h2 id="bed-dialog-title">Renommer le lit</h2>
+          <h2 id="bed-edit-dialog-title">Modifier le lit</h2>
           <button
             type="button"
             class="rooms-dialog__close"
@@ -908,6 +947,20 @@ function deleteReason(reason: BedReason) {
               placeholder="Ex. Lit 1, Lit fenêtre…"
               required
             />
+          </label>
+          <label class="rooms-check rooms-form__wide">
+            <input v-model="bedIsPlace" type="checkbox" />
+            <span
+              >Lieu d’intervention
+              <small
+                >Proposé dans les lieux du Dispatch : « {{ renamedBedRoomName }}
+                - {{ bedLabel.trim() || renamedBed?.label }} »</small
+              ></span
+            >
+          </label>
+          <label class="rooms-check rooms-form__wide">
+            <input v-model="bedIsConsultation" type="checkbox" />
+            <span>Lieu de consultation</span>
           </label>
         </div>
         <p v-if="bedError" class="rooms__error" role="alert">
@@ -935,7 +988,7 @@ function deleteReason(reason: BedReason) {
               size="14"
               class="rooms-spin"
             />
-            Renommer
+            Enregistrer
           </button>
         </footer>
       </form>
@@ -950,7 +1003,7 @@ function deleteReason(reason: BedReason) {
       <form class="rooms-dialog__content" @submit.prevent="saveRoom">
         <header class="rooms-dialog__header">
           <h2 id="room-dialog-title">
-            {{ editingRoom ? "Renommer la chambre" : "Ajouter une chambre" }}
+            {{ editingRoom ? "Modifier la chambre" : "Ajouter une chambre" }}
           </h2>
           <button
             type="button"
@@ -972,6 +1025,17 @@ function deleteReason(reason: BedReason) {
               placeholder="Ex. Chambre 1, Soins intensifs…"
               required
             />
+          </label>
+          <label class="rooms-check rooms-form__wide">
+            <input v-model="roomIsPlace" type="checkbox" />
+            <span
+              >Lieu d’intervention
+              <small>Proposée dans les lieux du Dispatch</small></span
+            >
+          </label>
+          <label class="rooms-check rooms-form__wide">
+            <input v-model="roomIsConsultation" type="checkbox" />
+            <span>Lieu de consultation</span>
           </label>
         </div>
         <p v-if="roomError" class="rooms__error" role="alert">
@@ -999,7 +1063,7 @@ function deleteReason(reason: BedReason) {
               size="14"
               class="rooms-spin"
             />
-            {{ editingRoom ? "Renommer" : "Ajouter" }}
+            {{ editingRoom ? "Enregistrer" : "Ajouter" }}
           </button>
         </footer>
       </form>
@@ -1135,7 +1199,7 @@ function deleteReason(reason: BedReason) {
 }
 .rooms__add input:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 
@@ -1444,12 +1508,12 @@ function deleteReason(reason: BedReason) {
 }
 .rooms-button--primary {
   border-color: transparent;
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .rooms-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .rooms-button--danger {
@@ -1486,7 +1550,7 @@ function deleteReason(reason: BedReason) {
   padding: 10px 12px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 10px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -1624,6 +1688,40 @@ function deleteReason(reason: BedReason) {
 .rooms-form select {
   cursor: pointer;
 }
+/* Case à cocher sur une ligne : « Lieu d'intervention », « Lieu de consultation ». */
+.rooms-form > label.rooms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.rooms-check input {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--dp-accent);
+  cursor: pointer;
+}
+.rooms-check span {
+  display: grid;
+  gap: 3px;
+}
+.rooms-check small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+.rooms-check:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
 .rooms-form__choices {
   display: flex;
   flex-wrap: wrap;
@@ -1672,7 +1770,7 @@ function deleteReason(reason: BedReason) {
 .rooms-form select:focus-visible,
 .rooms-form input:focus-visible {
   border-color: var(--dp-accent-line);
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .rooms-form__wide {
@@ -1701,5 +1799,12 @@ function deleteReason(reason: BedReason) {
   .rooms-dialog__footer > button {
     width: 100%;
   }
+}
+</style>
+
+<style>
+/* Preset à fond clair : texte du motif foncé, dans sa teinte. */
+:root[data-scheme="light"] .bed__reason:not(.bed__reason--none) {
+  color: hsl(var(--reason-hue) 65% 30%);
 }
 </style>

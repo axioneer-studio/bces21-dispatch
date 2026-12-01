@@ -1,24 +1,46 @@
 """Contrôleur des ressources humaines : employés, grades, comptes."""
 
 import json
+import unicodedata
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.controllers.avatars import delete_user_avatar, user_avatar_url
 from app.controllers.dispatch import push_employees_changed
-from app.models import DispatchAssignment, DispatchRadio, Employee, Grade, User
+from app.models import (
+    DispatchAssignment,
+    DispatchRadio,
+    Employee,
+    Grade,
+    Training,
+    TrainingMember,
+    User,
+)
 from app.schemas import (
     EmployeeAccountLinkRequest,
     EmployeeCreateRequest,
     EmployeeOut,
+    EmployeeProfileOut,
     EmployeeUpdateRequest,
     GradeOption,
     MessageResponse,
+    MyTileUpdateRequest,
+    ProfileMessageOut,
+    ProfileMessageUpdateRequest,
+    ProfileTrainingOut,
 )
 from app.services.grade_permissions import parse_grade_permissions
 from app.services.service_chief import ensure_chief_grade_free
-from app.services.training_rights import user_has_hr_access
+from app.services.training_rights import (
+    emoji_key,
+    employee_competencies,
+    user_has_hr_access,
+)
 
 
 def _employee_out(
@@ -32,6 +54,7 @@ def _employee_out(
         id=employee.id,
         first_name=employee.first_name,
         last_name=employee.last_name,
+        display_name=employee.display_name,
         phone=employee.phone,
         email=employee.email if include_hr_details else None,
         arrival_date=employee.arrival_date,
@@ -61,6 +84,210 @@ def _employee_out(
         created_at=employee.created_at,
         updated_at=employee.updated_at,
     )
+
+
+async def _own_tile(db: AsyncSession, user: User) -> Employee | None:
+    return await db.scalar(
+        select(Employee).where(
+            Employee.account_user_id == user.id, Employee.is_active.is_(True)
+        )
+    )
+
+
+def is_emoji_only(text: str) -> bool:
+    """Rien que des emojis (et des espaces) : ils s'ajoutent après le prénom au
+    lieu de le remplacer. Même règle que `isEmojiOnly` (frontend, utils/agent.ts)."""
+    has_symbol = False
+    for char in text:
+        if char.isspace():
+            continue
+        category = unicodedata.category(char)
+        if category == "So":
+            has_symbol = True
+        elif category in ("Sk", "Mn", "Me"):
+            continue
+        # Liant des emojis composés et marques des drapeaux de région.
+        elif char == "‍" or "\U000e0020" <= char <= "\U000e007f":
+            continue
+        else:
+            return False
+    return has_symbol
+
+
+def _shown_name(first_name: str, display_name: str | None) -> str:
+    """Nom affiché sur la tuile : le nom choisi, ou le prénom suivi des emojis choisis."""
+    first = (first_name or "").strip()
+    chosen = (display_name or "").strip()
+    if not chosen:
+        return first
+    return f"{first} {chosen}" if is_emoji_only(chosen) else chosen
+
+
+def _tile_name(employee: Employee) -> str:
+    return _shown_name(employee.first_name, employee.display_name)
+
+
+async def get_my_tile(db: AsyncSession, user: User) -> EmployeeOut | None:
+    """Tuile active liée au compte connecté, ou None s'il n'en a pas."""
+    employee = await _own_tile(db, user)
+    return _employee_out(employee) if employee else None
+
+
+async def update_my_tile(
+    payload: MyTileUpdateRequest, db: AsyncSession, user: User
+) -> EmployeeOut:
+    """Le titulaire change le nom affiché sur sa tuile : un nom remplace le
+    prénom, des emojis seuls s'y ajoutent. Deux tuiles actives ne peuvent pas
+    afficher le même nom : c'est justement ce qui les distingue."""
+    employee = await _own_tile(db, user)
+    if employee is None:
+        raise HTTPException(
+            status_code=404, detail="Aucune tuile n'est liée à votre compte."
+        )
+    name = payload.display_name
+    if name and name.casefold() != employee.first_name.strip().casefold():
+        shown = _shown_name(employee.first_name, name)
+        others = (
+            await db.execute(
+                select(Employee).where(
+                    Employee.is_active.is_(True), Employee.id != employee.id
+                )
+            )
+        ).scalars()
+        taken = next(
+            (other for other in others if _tile_name(other).casefold() == shown.casefold()),
+            None,
+        )
+        if taken is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"« {shown} » est déjà affiché sur une autre tuile. Choisissez un autre nom.",
+            )
+    employee.display_name = None if name == employee.first_name.strip() else name
+    await db.commit()
+    await db.refresh(employee)
+    await push_employees_changed()
+    return _employee_out(employee)
+
+
+def _age(birth_date: date | None) -> int | None:
+    if birth_date is None:
+        return None
+    today = datetime.now(ZoneInfo(get_settings().app_timezone)).date()
+    before_birthday = (today.month, today.day) < (birth_date.month, birth_date.day)
+    return today.year - birth_date.year - before_birthday
+
+
+async def _profile_trainings(
+    db: AsyncSession, employee: Employee
+) -> list[ProfileTrainingOut]:
+    """Formations de Pôles & Spé tenues par l'employé. Son rôle vient de sa ligne
+    TrainingMember ; sans ligne, l'emoji de la formation dans ses compétences
+    vaut « Validé ». Une formation sans emoji n'est donc listée que par sa ligne."""
+    statuses = {
+        member.training_id: member.status
+        for member in (
+            await db.execute(
+                select(TrainingMember).where(TrainingMember.employee_id == employee.id)
+            )
+        ).scalars()
+    }
+    owned = {emoji_key(item) for item in employee_competencies(employee)}
+    trainings = (
+        await db.execute(
+            select(Training)
+            .where(Training.kind == "general")
+            .order_by(Training.category.asc(), Training.name.asc())
+        )
+    ).scalars()
+    result = []
+    for training in trainings:
+        status = statuses.get(training.id)
+        if status is None and training.emoji and emoji_key(training.emoji) in owned:
+            status = "validated"
+        if status is not None:
+            result.append(
+                ProfileTrainingOut(
+                    id=training.id,
+                    name=training.name,
+                    emoji=training.emoji,
+                    category=training.category,
+                    status=status,
+                )
+            )
+    return result
+
+
+async def get_employee_profile(
+    employee_id: int, db: AsyncSession, current_user: User
+) -> EmployeeProfileOut:
+    """Profil d'une tuile pour la fenêtre « Détail » : identité, image du compte
+    lié, téléphone, naissance et formations. Visible par tout compte validé ; une
+    tuile désactivée reste réservée au droit RH, comme dans la liste."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None or (
+        not employee.is_active and not await user_has_hr_access(db, current_user)
+    ):
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    return EmployeeProfileOut(
+        id=employee.id,
+        first_name=employee.first_name,
+        last_name=employee.last_name,
+        display_name=employee.display_name,
+        phone=employee.phone,
+        birth_date=employee.birth_date,
+        age=_age(employee.birth_date),
+        grade_name=employee.grade.name if employee.grade else None,
+        grade_color=employee.grade.color if employee.grade else None,
+        competencies=employee_competencies(employee),
+        avatar_url=(
+            await user_avatar_url(db, employee.account_user_id)
+            if employee.account_user_id
+            else None
+        ),
+        profile_message=(
+            employee.account_user.profile_message if employee.account_user else None
+        ),
+        trainings=await _profile_trainings(db, employee),
+    )
+
+
+async def revoke_display_name(employee_id: int, db: AsyncSession) -> EmployeeOut:
+    """Direction ou super-admin : la tuile revient au prénom. Son titulaire peut
+    ensuite en choisir un autre."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    if employee.display_name is not None:
+        employee.display_name = None
+        await db.commit()
+        await db.refresh(employee)
+        await push_employees_changed()
+    return _employee_out(employee, include_hr_details=True)
+
+
+async def revoke_avatar(employee_id: int, db: AsyncSession) -> MessageResponse:
+    """Direction ou super-admin : retire l'image de profil du compte lié à la tuile."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    if employee.account_user_id is None or not await delete_user_avatar(
+        db, employee.account_user_id
+    ):
+        raise HTTPException(
+            status_code=404, detail="Ce compte n'a pas d'image de profil."
+        )
+    await push_employees_changed()
+    return MessageResponse(message="Image de profil retirée.")
+
+
+async def update_my_profile_message(
+    payload: ProfileMessageUpdateRequest, db: AsyncSession, user: User
+) -> ProfileMessageOut:
+    """Description du compte connecté, visible par tous dans le détail de sa tuile."""
+    user.profile_message = payload.message
+    await db.commit()
+    return ProfileMessageOut(profile_message=user.profile_message)
 
 
 async def _validate_account_link(

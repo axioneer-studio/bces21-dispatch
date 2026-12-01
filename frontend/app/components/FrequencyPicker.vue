@@ -365,7 +365,7 @@ async function goToFrequencySettings() {
   padding: 12px 16px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 10px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -413,7 +413,7 @@ async function goToFrequencySettings() {
 }
 
 .fp-input-group input:focus-visible {
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
   border-color: var(--dp-accent-line);
 }
@@ -460,7 +460,7 @@ async function goToFrequencySettings() {
 
 .fp-button--apply {
   border-color: var(--dp-accent);
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
   min-width: 90px;
 }

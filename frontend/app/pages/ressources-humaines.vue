@@ -25,6 +25,14 @@ interface CurrentUser {
   is_super_admin: boolean;
   /** Droits donnés par les formations (et droits RH de la Direction). */
   training_permissions: string[];
+  /** Direction ou super-admin : peut retirer le surnom et la photo de n'importe qui. */
+  can_moderate_profiles: boolean;
+}
+
+/** Surnom et photo choisis par l'employé dans Ma tuile. */
+interface TileCustomization {
+  display_name: string | null;
+  avatar_url: string | null;
 }
 
 const requestHeaders = import.meta.server
@@ -45,6 +53,10 @@ const isHr = computed(() =>
 );
 const canManageEmployees = isHr;
 const canLinkAccounts = isHr;
+/** Retirer le surnom et la photo : la Direction et les super-admins, pas tout le droit RH. */
+const canModerateProfiles = computed(() =>
+  Boolean(currentUser.value?.can_moderate_profiles),
+);
 const [{ data: initialEmployees }, { data: initialGrades }] = await Promise.all(
   [
     useAsyncData("hr-employees", () =>
@@ -236,11 +248,79 @@ function resetEmployeeForm() {
   employeeForm.account_id = "";
 }
 
+// --- Surnom et photo de la tuile : la Direction et les super-admins peuvent les retirer ---
+
+const tileCustomization = ref<TileCustomization | null>(null);
+const revokingCustomization = ref(false);
+/** Gardé à part : ConfirmDialog signale sa fermeture avant la confirmation. */
+const pendingRevoke = ref<"display_name" | "avatar" | null>(null);
+const revokeConfirmVisible = ref(false);
+
+async function loadTileCustomization(employeeId: number) {
+  tileCustomization.value = null;
+  if (!canModerateProfiles.value) return;
+  try {
+    const profile = await $fetch<TileCustomization>(
+      `/api/employees/${employeeId}/profile`,
+      { credentials: "include" },
+    );
+    if (editingEmployeeId.value === employeeId)
+      tileCustomization.value = {
+        display_name: profile.display_name,
+        avatar_url: profile.avatar_url,
+      };
+  } catch {
+    // Profil indisponible : le bloc reste masqué.
+  }
+}
+
+function askRevoke(kind: "display_name" | "avatar") {
+  pendingRevoke.value = kind;
+  revokeConfirmVisible.value = true;
+}
+
+async function confirmRevoke() {
+  const kind = pendingRevoke.value;
+  const employeeId = editingEmployeeId.value;
+  pendingRevoke.value = null;
+  if (!kind || employeeId === null || revokingCustomization.value) return;
+  revokingCustomization.value = true;
+  employeeDialogError.value = "";
+  const toast = useAppToast();
+  try {
+    if (kind === "display_name") {
+      const saved = await $fetch<Agent>(
+        `/api/employees/${employeeId}/display-name`,
+        { method: "DELETE", credentials: "include" },
+      );
+      employees.value = employees.value.map((item) =>
+        item.id === employeeId ? { ...item, ...saved } : item,
+      );
+      if (tileCustomization.value) tileCustomization.value.display_name = null;
+      toast.success("Surnom retiré : la tuile affiche de nouveau le prénom.");
+    } else {
+      await $fetch(`/api/employees/${employeeId}/avatar`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (tileCustomization.value) tileCustomization.value.avatar_url = null;
+      toast.success("Photo de profil retirée.");
+    }
+  } catch (cause) {
+    employeeDialogError.value =
+      messageFromError(cause, "") || "Retrait impossible, réessayez.";
+  } finally {
+    revokingCustomization.value = false;
+  }
+}
+
 async function openEmployeeDialog(employee?: Agent) {
   resetEmployeeForm();
   employeeDialogError.value = "";
+  tileCustomization.value = null;
   if (employee) {
     editingEmployeeId.value = employee.id;
+    void loadTileCustomization(employee.id);
     employeeForm.first_name = employee.first_name;
     employeeForm.last_name = employee.last_name;
     employeeForm.phone = employee.phone ?? "";
@@ -553,7 +633,7 @@ async function confirmDeleteEmployee() {
               :title="`${grade.name} : ${grade.percent.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`"
               :style="{
                 width: `${grade.percent}%`,
-                backgroundColor: grade.color || '#68737e',
+                backgroundColor: grade.color || 'var(--dp-text-dim)',
               }"
             ></span>
           </div>
@@ -562,7 +642,7 @@ async function confirmDeleteEmployee() {
               v-for="grade in gradeDistribution"
               :key="grade.key"
               class="hr-grade-stat"
-              :style="{ '--hr-stat-color': grade.color || '#68737e' }"
+              :style="{ '--hr-stat-color': grade.color || 'var(--dp-text-dim)' }"
             >
               <div class="hr-grade-stat__label">
                 <span class="hr-grade-stat__name"><i></i>{{ grade.name }}</span>
@@ -876,6 +956,65 @@ async function confirmDeleteEmployee() {
                 </label>
               </div>
             </section>
+
+            <section
+              v-if="canModerateProfiles && editingEmployeeId && tileCustomization"
+              class="hr-form-block"
+            >
+              <header class="hr-form-block__heading">
+                <span class="hr-form-block__icon"
+                  ><Icon name="lucide:id-card" size="16"
+                /></span>
+                <div>
+                  <h3>Personnalisation de la tuile</h3>
+                  <p>
+                    Choisie par l’employé dans Ma tuile. La retirer ne l’empêche
+                    pas d’en choisir une autre.
+                  </p>
+                </div>
+              </header>
+              <div class="hr-customization">
+                <div class="hr-customization__row">
+                  <span class="hr-customization__label">Surnom</span>
+                  <strong
+                    v-if="tileCustomization.display_name"
+                    class="hr-customization__value"
+                    >{{ tileCustomization.display_name }}</strong
+                  >
+                  <span v-else class="hr-customization__empty"
+                    >Aucun, la tuile affiche le prénom</span
+                  >
+                  <button
+                    v-if="tileCustomization.display_name"
+                    type="button"
+                    class="hr-customization__revoke"
+                    :disabled="revokingCustomization"
+                    @click="askRevoke('display_name')"
+                  >
+                    <Icon name="lucide:eraser" size="14" /> Retirer
+                  </button>
+                </div>
+                <div class="hr-customization__row">
+                  <span class="hr-customization__label">Photo de profil</span>
+                  <img
+                    v-if="tileCustomization.avatar_url"
+                    class="hr-customization__avatar"
+                    :src="tileCustomization.avatar_url"
+                    alt=""
+                  />
+                  <span v-else class="hr-customization__empty">Aucune</span>
+                  <button
+                    v-if="tileCustomization.avatar_url"
+                    type="button"
+                    class="hr-customization__revoke"
+                    :disabled="revokingCustomization"
+                    @click="askRevoke('avatar')"
+                  >
+                    <Icon name="lucide:trash-2" size="14" /> Retirer
+                  </button>
+                </div>
+              </div>
+            </section>
           </div>
         </template>
       </ShareDialog>
@@ -1094,6 +1233,25 @@ async function confirmDeleteEmployee() {
       danger
       @confirm="confirmDeleteEmployee"
     />
+
+    <ConfirmDialog
+      v-model:visible="revokeConfirmVisible"
+      :title="
+        pendingRevoke === 'avatar'
+          ? 'Retirer la photo de profil ?'
+          : 'Retirer le surnom ?'
+      "
+      :message="
+        pendingRevoke === 'avatar'
+          ? 'La photo est supprimée ; le menu du compte et le détail de la tuile afficheront les initiales.'
+          : 'La tuile affichera de nouveau le prénom.'
+      "
+      confirm-label="Retirer"
+      cancel-label="Annuler"
+      danger
+      @confirm="confirmRevoke"
+      @cancel="pendingRevoke = null"
+    />
   </main>
 </template>
 
@@ -1120,10 +1278,10 @@ async function confirmDeleteEmployee() {
   background:
     radial-gradient(
       ellipse at 100% 0,
-      rgba(70, 153, 109, 0.08),
+      color-mix(in srgb, var(--dp-accent) 8%, transparent),
       transparent 46%
     ),
-    linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 60%),
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 60%),
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
@@ -1194,8 +1352,8 @@ async function confirmDeleteEmployee() {
   border-radius: 15px;
   color: var(--hr-stat-color, var(--dp-accent));
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 70%),
-    rgba(12, 16, 19, 0.55);
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 3.5%, transparent), transparent 70%),
+    color-mix(in srgb, var(--dp-bg) 55%, transparent);
   transition:
     border-color 0.16s ease,
     transform 0.16s ease,
@@ -1242,28 +1400,29 @@ async function confirmDeleteEmployee() {
   font-size: 9px;
   line-height: 1.2;
 }
+/* Teintes éclaircies vers --dp-lift : pastel sur fond sombre, foncées sur fond clair. */
 .hr-stat--total {
-  --hr-stat-color: #83bdf0;
+  --hr-stat-color: color-mix(in srgb, #077be1 50%, var(--dp-lift));
 }
 .hr-stat--male {
-  --hr-stat-color: #71c4d1;
+  --hr-stat-color: color-mix(in srgb, #129db2 60%, var(--dp-lift));
 }
 .hr-stat--female {
-  --hr-stat-color: #d99dbb;
+  --hr-stat-color: color-mix(in srgb, #b33b77 50%, var(--dp-lift));
 }
 .hr-stat--other {
-  --hr-stat-color: #b4a2f7;
+  --hr-stat-color: color-mix(in srgb, #6945ef 50%, var(--dp-lift));
 }
 .hr-stat--age {
-  --hr-stat-color: #e0b661;
+  --hr-stat-color: color-mix(in srgb, #d3971d 70%, var(--dp-lift));
 }
 .hr-grade-summary {
   padding: 16px 18px 15px;
   border: 1px solid var(--dp-line);
   border-radius: 17px;
   background:
-    linear-gradient(120deg, rgba(70, 153, 109, 0.045), transparent 55%),
-    rgba(9, 12, 15, 0.34);
+    linear-gradient(120deg, color-mix(in srgb, var(--dp-accent) 4.5%, transparent), transparent 55%),
+    color-mix(in srgb, var(--dp-bg) 34%, transparent);
 }
 .hr-grade-summary__heading {
   display: flex;
@@ -1316,7 +1475,7 @@ async function confirmDeleteEmployee() {
   height: 13px;
   margin-bottom: 13px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid color-mix(in srgb, var(--dp-lift) 6%, transparent);
   border-radius: 999px;
   background: var(--dp-panel-3);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
@@ -1340,7 +1499,7 @@ async function confirmDeleteEmployee() {
   border: 1px solid var(--dp-line);
   border-left: 2px solid var(--hr-stat-color);
   border-radius: 11px;
-  background: rgba(12, 16, 19, 0.55);
+  background: color-mix(in srgb, var(--dp-bg) 55%, transparent);
   transition:
     border-color 0.15s ease,
     background 0.15s ease;
@@ -1502,13 +1661,80 @@ async function confirmDeleteEmployee() {
   display: grid;
   gap: 14px;
 }
+.hr-customization {
+  display: grid;
+  gap: 8px;
+}
+.hr-customization__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-bg);
+}
+.hr-customization__label {
+  flex: 0 0 110px;
+  color: var(--dp-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hr-customization__value {
+  flex: 1;
+  min-width: 0;
+  color: var(--dp-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hr-customization__empty {
+  flex: 1;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  font-style: italic;
+}
+.hr-customization__avatar {
+  width: 32px;
+  height: 32px;
+  margin-right: auto;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hr-customization__revoke {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-danger-line);
+  border-radius: 8px;
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.hr-customization__revoke:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.hr-customization__revoke:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.hr-customization__revoke:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
 .hr-form-block {
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--dp-line);
   border-radius: 14px;
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 65%),
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 65%),
     var(--dp-panel-2);
 }
 .hr-form-block__heading {
@@ -1577,7 +1803,7 @@ async function confirmDeleteEmployee() {
 .hr-form-grid input:focus,
 .hr-form-grid select:focus {
   border-color: var(--dp-accent);
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
 }
 .hr-form-grid__wide {
   grid-column: 1 / -1;
@@ -1599,7 +1825,7 @@ async function confirmDeleteEmployee() {
   padding: 14px;
   border: 1px solid var(--dp-line);
   border-radius: 13px;
-  background: rgba(10, 13, 16, 0.34);
+  background: color-mix(in srgb, var(--dp-bg) 34%, transparent);
   transition:
     border-color 0.15s ease,
     background 0.15s ease;
@@ -1618,7 +1844,7 @@ async function confirmDeleteEmployee() {
   background: linear-gradient(
     110deg,
     var(--dp-accent-soft),
-    rgba(70, 153, 109, 0.025)
+    color-mix(in srgb, var(--dp-accent) 2.5%, transparent)
   );
 }
 .hr-qualification__symbol {
@@ -1699,7 +1925,7 @@ async function confirmDeleteEmployee() {
 }
 .hr-license__date input:focus-visible {
   border-color: var(--dp-accent);
-  outline: 2px solid rgba(70, 153, 109, 0.18);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 18%, transparent);
   outline-offset: 1px;
 }
 .hr-license__hint {
@@ -1784,7 +2010,7 @@ async function confirmDeleteEmployee() {
     transform 0.16s ease;
 }
 .hr-primary {
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .hr-primary:disabled {
@@ -1982,7 +2208,7 @@ async function confirmDeleteEmployee() {
   padding: 12px 14px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 12px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -2095,7 +2321,7 @@ async function confirmDeleteEmployee() {
   background:
     radial-gradient(
       ellipse at 86% 0,
-      rgba(70, 153, 109, 0.11),
+      color-mix(in srgb, var(--dp-accent) 11%, transparent),
       transparent 40%
     ),
     var(--dp-bg);
@@ -2103,7 +2329,7 @@ async function confirmDeleteEmployee() {
 .hr-section {
   border-color: var(--dp-line);
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 55%),
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
     var(--dp-panel);
 }
 .hr-form {
@@ -2116,7 +2342,7 @@ async function confirmDeleteEmployee() {
 }
 .hr-employee:hover {
   border-color: var(--dp-line-strong);
-  background: #1b2228;
+  background: var(--dp-panel-2);
   border-left-color: var(--hr-grade-color, transparent);
 }
 .hr-fields input:focus-visible,
@@ -2125,7 +2351,7 @@ async function confirmDeleteEmployee() {
 .hr-role input:focus-visible,
 .hr-user select:focus-visible,
 .hr-filter:focus-within {
-  outline: 2px solid rgba(70, 153, 109, 0.24);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
 .hr-primary:hover:not(:disabled) {

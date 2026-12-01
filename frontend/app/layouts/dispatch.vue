@@ -27,8 +27,10 @@ onBeforeUnmount(() => {
   <div class="dispatch-layout">
     <Sidebar />
     <div class="dispatch-layout__main">
+      <AppHeader />
       <slot />
     </div>
+    <TileDetailDialog />
   </div>
 </template>
 

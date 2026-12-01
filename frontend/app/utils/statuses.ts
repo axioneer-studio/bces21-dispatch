@@ -11,17 +11,32 @@ export interface InterventionStatus {
   color: string | null;
   /** Statut « Primo Inter » : l'intervention est liée à la page Crise. */
   is_primo: boolean;
-  /** Statut (Patrouille, Inter…) ou lieu (BCES, Zombie…) : les statuts passent en premier. */
+  /**
+   * Statut (Patrouille, Inter…), consultation ou lieu (BCES, Zombie…), proposés
+   * dans cet ordre. Une intervention en consultation remplace son ZIP par une salle.
+   */
   kind: InterventionStatusKind;
 }
 
-export type InterventionStatusKind = "status" | "place";
+export type InterventionStatusKind = "status" | "place" | "consultation";
 
-export const STATUS_KINDS: { value: InterventionStatusKind; label: string }[] =
-  [
-    { value: "status", label: "Statuts" },
-    { value: "place", label: "Lieux" },
-  ];
+export const STATUS_KINDS: {
+  value: InterventionStatusKind;
+  /** Titre du groupe (pluriel). */
+  label: string;
+  /** Nom du type (singulier), dans les menus d'Administration. */
+  singular: string;
+}[] = [
+  { value: "status", label: "Statuts", singular: "Statut" },
+  { value: "consultation", label: "Consultations", singular: "Consultation" },
+  { value: "place", label: "Lieux", singular: "Lieu" },
+];
+
+/** Salle proposée à une intervention en consultation (chambre ou lit « Lieu de consultation »). */
+export interface ConsultationRoom {
+  key: string;
+  label: string;
+}
 
 export function findStatus(
   statuses: InterventionStatus[],

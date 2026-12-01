@@ -2437,20 +2437,20 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 .fiche-level-control.is-none .fiche-level {
-  border: 1px solid #ff8585;
-  background: rgba(217, 83, 79, 0.18);
+  border: 1px solid oklch(from var(--dp-danger) 0.753 0.149 h);
+  background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
 }
 .fiche-level-control.is-seen .fiche-level {
-  border: 1px solid #83c7ff;
-  background: rgba(61, 127, 184, 0.2);
+  border: 1px solid oklch(from var(--dp-info) 0.806 0.105 h);
+  background: color-mix(in srgb, var(--dp-info) 20%, transparent);
 }
 .fiche-level-control.is-practiced .fiche-level {
-  border: 1px solid #ffd166;
-  background: rgba(201, 138, 46, 0.2);
+  border: 1px solid oklch(from var(--dp-warn) 0.88 0.135 h);
+  background: color-mix(in srgb, var(--dp-warn) 20%, transparent);
 }
 .fiche-level-control.is-done .fiche-level {
-  border: 1px solid #79e3a5;
-  background: rgba(70, 153, 109, 0.2);
+  border: 1px solid oklch(from var(--dp-accent) 0.836 0.133 h);
+  background: color-mix(in srgb, var(--dp-accent) 20%, transparent);
 }
 .fiche-level:focus-visible {
   outline: 2px solid var(--dp-text);

@@ -1,7 +1,32 @@
 <script setup lang="ts">
+import { APPEARANCE_BOOT_SCRIPT } from "~/utils/appearance";
+
 const config = useRuntimeConfig();
 const route = useRoute();
 const toast = useAppToast();
+const appearance = useAppearance();
+
+useHead({
+  script: [
+    {
+      key: "bces-appearance",
+      innerHTML: APPEARANCE_BOOT_SCRIPT,
+      tagPriority: "critical",
+    },
+  ],
+});
+
+/** Presets d'apparence du compte connecté (navigateur seulement, cf. useAppearance). */
+async function loadAppearance() {
+  try {
+    const me = await $fetch<{ id: number }>("/api/me", {
+      credentials: "include",
+    });
+    appearance.loadForUser(me.id);
+  } catch {
+    // Pas de session : l'écran de connexion n'utilise pas les couleurs du Dispatch.
+  }
+}
 const revision = useState("realtime-data-revision", () => 0);
 const { agendaEvents, agendaLoaded } = useRealtimeData();
 let socket: WebSocket | null = null;
@@ -91,6 +116,7 @@ async function connect() {
 async function handleAccountRevoked() {
   alive = false;
   clearSocket();
+  appearance.clear();
   toast.warning(
     "Ton compte a été désactivé ou supprimé. Tu as été déconnecté.",
   );
@@ -105,7 +131,10 @@ async function handleAccountRevoked() {
   await navigateTo("/", { replace: true });
 }
 
-onMounted(() => void connect());
+onMounted(() => {
+  void connect();
+  void loadAppearance();
+});
 watch(
   () => route.fullPath,
   () => {

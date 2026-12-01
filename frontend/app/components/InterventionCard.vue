@@ -34,6 +34,10 @@ const statusColor = computed(
 const currentStatus = computed(() =>
   findStatus(snapshot.value.statuses, props.slot.status),
 );
+/** Statut de type « Consultation » : le ZIP laisse la place à la salle. */
+const isConsultation = computed(
+  () => currentStatus.value?.kind === "consultation",
+);
 const statusPickerOpen = ref(false);
 const dropOver = ref<boolean>(false);
 const removing = ref<boolean>(false);
@@ -47,6 +51,12 @@ function setStatus(statusId: string | null) {
 
 function setZip(zip: string | null) {
   updateSlot(props.slot.id, { zip_code: zip }).catch(() => {
+    toast.error("Mise à jour impossible.");
+  });
+}
+
+function setConsultationRoom(room: string | null) {
+  updateSlot(props.slot.id, { consultation_room: room }).catch(() => {
     toast.error("Mise à jour impossible.");
   });
 }
@@ -162,7 +172,16 @@ function unassign(agentId: number) {
     <div class="iv__bar">
       <span class="iv__label">{{ label ?? slot.title ?? "Intervention" }}</span>
       <div class="iv__controls">
-        <ZipPicker :model-value="slot.zip_code" @update:model-value="setZip" />
+        <ConsultationRoomPicker
+          v-if="isConsultation"
+          :model-value="slot.consultation_room"
+          @update:model-value="setConsultationRoom"
+        />
+        <ZipPicker
+          v-else
+          :model-value="slot.zip_code"
+          @update:model-value="setZip"
+        />
         <div class="iv__status-popup">
           <button
             type="button"

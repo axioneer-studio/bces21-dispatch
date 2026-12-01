@@ -68,6 +68,7 @@ _USER_ALTER_STATEMENTS = [
     "ALTER TABLE users ADD COLUMN is_super_admin BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE users ADD COLUMN role_id INTEGER REFERENCES roles(id) ON DELETE SET NULL",
     "ALTER TABLE users ADD COLUMN super_admin_enabled BOOLEAN DEFAULT TRUE NOT NULL",
+    "ALTER TABLE users ADD COLUMN profile_message VARCHAR(255)",
 ]
 
 _ROLE_ALTER_STATEMENTS = [
@@ -85,6 +86,7 @@ _EMPLOYEE_ALTER_STATEMENTS = [
     "ALTER TABLE employees ADD COLUMN boat_license_date DATE",
     "ALTER TABLE employees ADD COLUMN helicopter_license BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE employees ADD COLUMN helicopter_license_date DATE",
+    "ALTER TABLE employees ADD COLUMN display_name VARCHAR(32)",
 ]
 
 _GRADE_ALTER_STATEMENTS = [
@@ -96,6 +98,13 @@ _GRADE_ALTER_STATEMENTS = [
 
 _VEHICLE_ALTER_STATEMENTS = [
     "ALTER TABLE vehicles ADD COLUMN model VARCHAR(64)",
+]
+
+_HOSPITAL_ALTER_STATEMENTS = [
+    "ALTER TABLE hospital_rooms ADD COLUMN is_place BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_rooms ADD COLUMN is_consultation BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_beds ADD COLUMN is_place BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_beds ADD COLUMN is_consultation BOOLEAN DEFAULT FALSE NOT NULL",
 ]
 
 _MORGUE_ALTER_STATEMENTS = [
@@ -235,6 +244,15 @@ async def _run_vehicle_migrations(conn) -> None:
             pass
 
 
+async def _run_hospital_migrations(conn) -> None:
+    for stmt in _HOSPITAL_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
+
 async def _run_morgue_migrations(conn) -> None:
     for stmt in _MORGUE_ALTER_STATEMENTS:
         try:
@@ -308,7 +326,19 @@ _DISPATCH_FREQUENCY_STATEMENTS = [
 ]
 
 
+_DISPATCH_SLOT_ALTER_STATEMENTS = [
+    "ALTER TABLE dispatch_slots ADD COLUMN consultation_room VARCHAR(32)",
+]
+
+
 async def _run_dispatch_migrations(conn) -> None:
+    for stmt in _DISPATCH_SLOT_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
     for stmt in _DISPATCH_FREQUENCY_STATEMENTS:
         try:
             async with conn.begin_nested():
@@ -563,6 +593,7 @@ async def init_db() -> None:
         await _run_employee_migrations(conn)
         await _run_grade_migrations(conn)
         await _run_vehicle_migrations(conn)
+        await _run_hospital_migrations(conn)
         await _run_morgue_migrations(conn)
         await _run_group_migrations(conn)
         await _run_training_migrations(conn)

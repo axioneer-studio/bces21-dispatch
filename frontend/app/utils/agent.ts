@@ -2,6 +2,8 @@ export interface Agent {
   id: number;
   first_name: string;
   last_name: string;
+  /** Nom choisi par le titulaire pour sa tuile (menu du compte) ; vide : le prénom. */
+  display_name?: string | null;
   phone: string | null;
   email: string | null;
   arrival_date: string | null;
@@ -51,16 +53,60 @@ export function agentFirstName(a: Agent): string {
   return a.first_name || a.account_username || "Employé";
 }
 
-/** Prénom + initiale du nom uniquement s'il y a un homonyme. */
-export function agentDisplayName(a: Agent, allAgents?: Agent[]): string {
+const EMOJI_ONLY = /^(?:[\p{So}\p{Sk}\p{Mn}\p{Me}‍\u{E0020}-\u{E007F}]|\s)+$/u;
+const SYMBOL = /\p{So}/u;
+
+/**
+ * Rien que des emojis (et des espaces) : ils s'ajoutent après le prénom au lieu
+ * de le remplacer. Même règle que `is_emoji_only` (backend, controllers/human_resources).
+ */
+export function isEmojiOnly(text: string): boolean {
+  return EMOJI_ONLY.test(text) && SYMBOL.test(text);
+}
+
+/**
+ * Vrai nom, pour l'affectation des radios : le prénom, suivi de l'initiale du
+ * nom si un autre employé a le même prénom. Le surnom et les emojis de la tuile
+ * n'y figurent pas.
+ */
+export function agentRealName(a: Agent, allAgents?: Agent[]): string {
   const first = agentFirstName(a);
   const last = a.last_name || "";
   if (!last || !allAgents) return first;
-  const sameFirst = allAgents.filter(
+  const homonyms = allAgents.filter(
     (x) => agentFirstName(x).toLowerCase() === first.toLowerCase(),
   );
-  if (sameFirst.length <= 1) return first;
-  return `${first} ${last.charAt(0).toUpperCase()}.`;
+  return homonyms.length > 1
+    ? `${first} ${last.charAt(0).toUpperCase()}.`
+    : first;
+}
+
+/** Nom choisi par le titulaire qui remplace son prénom (pas des emojis seuls). */
+function chosenName(a: Agent): string {
+  const chosen = a.display_name?.trim() ?? "";
+  return chosen && !isEmojiOnly(chosen) ? chosen : "";
+}
+
+/**
+ * Nom choisi par le titulaire s'il en a un. Sinon le prénom, suivi de l'initiale
+ * du nom si une autre tuile affiche le même prénom, puis des emojis choisis
+ * (« FranFran 🚑 »).
+ */
+export function agentDisplayName(a: Agent, allAgents?: Agent[]): string {
+  const chosen = chosenName(a);
+  if (chosen) return chosen;
+  const emojis = a.display_name?.trim() ?? "";
+  const first = agentFirstName(a);
+  const last = a.last_name || "";
+  const homonym =
+    Boolean(last && allAgents) &&
+    allAgents!.filter(
+      (x) =>
+        (chosenName(x) || agentFirstName(x)).toLowerCase() ===
+        first.toLowerCase(),
+    ).length > 1;
+  const base = homonym ? `${first} ${last.charAt(0).toUpperCase()}.` : first;
+  return emojis ? `${base} ${emojis}` : base;
 }
 
 /**

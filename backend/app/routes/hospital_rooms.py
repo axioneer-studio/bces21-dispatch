@@ -49,7 +49,11 @@ async def create_room(
     return await chr.create_room(payload, db)
 
 
-@router.patch("/rooms/{room_id}", response_model=HospitalRoomOut)
+@router.patch(
+    "/rooms/{room_id}",
+    response_model=HospitalRoomOut,
+    dependencies=[Depends(require_hospital_manage)],
+)
 async def rename_room(
     room_id: int,
     payload: HospitalRoomRequest,
@@ -59,7 +63,11 @@ async def rename_room(
     return await chr.rename_room(room_id, payload, db)
 
 
-@router.delete("/rooms/{room_id}", response_model=MessageResponse)
+@router.delete(
+    "/rooms/{room_id}",
+    response_model=MessageResponse,
+    dependencies=[Depends(require_hospital_manage)],
+)
 async def delete_room(
     room_id: int,
     db: AsyncSession = Depends(get_db),
@@ -82,7 +90,11 @@ async def create_bed(
     return await chr.create_bed(room_id, db)
 
 
-@router.patch("/beds/{bed_id}", response_model=HospitalBedOut)
+@router.patch(
+    "/beds/{bed_id}",
+    response_model=HospitalBedOut,
+    dependencies=[Depends(require_hospital_manage)],
+)
 async def rename_bed(
     bed_id: int,
     payload: HospitalBedRenameRequest,
@@ -92,7 +104,11 @@ async def rename_bed(
     return await chr.rename_bed(bed_id, payload, db)
 
 
-@router.delete("/beds/{bed_id}", response_model=MessageResponse)
+@router.delete(
+    "/beds/{bed_id}",
+    response_model=MessageResponse,
+    dependencies=[Depends(require_hospital_manage)],
+)
 async def delete_bed(
     bed_id: int,
     db: AsyncSession = Depends(get_db),

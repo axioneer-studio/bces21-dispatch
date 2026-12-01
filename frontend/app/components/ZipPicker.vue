@@ -73,7 +73,7 @@ function onBlur() {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.3);
+  background: color-mix(in srgb, var(--dp-sink) 30%, transparent);
   border: 1px solid var(--bces-border);
   color: var(--bces-text);
   font-size: 11px;

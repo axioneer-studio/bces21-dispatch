@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: "dispatch" });
+definePageMeta({ layout: "dispatch", title: "Accès refusé" });
 useHead({ title: "Accès refusé • BCES" });
 </script>
 

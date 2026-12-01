@@ -474,43 +474,46 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 
 <template>
   <main class="agenda-page">
-    <header class="agenda-header">
-      <div class="agenda-header__brand">
-        <span class="agenda-header__title">Agenda</span>
+    <AppHeaderResources>
+      <div class="agenda-header-resources">
+        <div class="agenda-header__group">
+          <span class="agenda-header__chip agenda-header__chip--status">
+            <span
+              class="agenda-header__chip-dot"
+              :class="{
+                'agenda-header__chip-dot--loading': loading,
+                'agenda-header__chip-dot--error': loadError,
+              }"
+              aria-hidden="true"
+            ></span>
+            {{
+              loading
+                ? "Synchronisation…"
+                : loadError
+                  ? "Indisponible"
+                  : "À jour"
+            }}
+          </span>
+          <span class="agenda-header__chip agenda-header__chip--info">
+            <Icon name="lucide:calendar" size="12" />
+            <strong>{{ events.length }}</strong> événement{{
+              events.length > 1 ? "s" : ""
+            }}
+          </span>
+        </div>
+        <div class="agenda-header__actions">
+          <button
+            v-if="canManageEvents"
+            class="agenda-create agenda-create--header"
+            type="button"
+            @click="openEditor()"
+          >
+            <Icon name="lucide:plus" size="15" />
+            <span class="agenda-create__label">Créer un événement</span>
+          </button>
+        </div>
       </div>
-      <div class="agenda-header__group">
-        <span class="agenda-header__chip agenda-header__chip--status">
-          <span
-            class="agenda-header__chip-dot"
-            :class="{
-              'agenda-header__chip-dot--loading': loading,
-              'agenda-header__chip-dot--error': loadError,
-            }"
-            aria-hidden="true"
-          ></span>
-          {{
-            loading ? "Synchronisation…" : loadError ? "Indisponible" : "À jour"
-          }}
-        </span>
-        <span class="agenda-header__chip agenda-header__chip--info">
-          <Icon name="lucide:calendar" size="12" />
-          <strong>{{ events.length }}</strong> événement{{
-            events.length > 1 ? "s" : ""
-          }}
-        </span>
-      </div>
-      <div class="agenda-header__actions">
-        <button
-          v-if="canManageEvents"
-          class="agenda-create agenda-create--header"
-          type="button"
-          @click="openEditor()"
-        >
-          <Icon name="lucide:plus" size="15" />
-          <span class="agenda-create__label">Créer un événement</span>
-        </button>
-      </div>
-    </header>
+    </AppHeaderResources>
 
     <div class="agenda-workspace">
       <aside class="agenda-sidebar">
@@ -1213,16 +1216,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 </template>
 
 <style scoped>
-.agenda-page {
-  --agenda-bg: #101419;
-  --agenda-surface: #171d23;
-  --agenda-surface-raised: #1c232a;
-  --agenda-border: #29323b;
-  --agenda-text: #e6edf2;
-  --agenda-muted: #93a0ab;
-  --agenda-dim: #64717d;
-  --agenda-accent: #65bd89;
+/* Aussi sur les informations de l'Agenda placées dans le header commun, hors de la page. */
+.agenda-page,
+.agenda-header-resources {
+  --agenda-bg: var(--dp-bg);
+  --agenda-surface: var(--dp-panel);
+  --agenda-surface-raised: var(--dp-panel-2);
+  --agenda-border: var(--dp-line);
+  --agenda-text: var(--dp-text);
+  --agenda-muted: color-mix(in srgb, var(--dp-text-2) 85%, var(--dp-text-dim));
+  --agenda-dim: var(--dp-text-dim);
+  --agenda-accent: oklch(from var(--dp-accent) 0.729 0.115 h);
+}
 
+.agenda-header-resources {
+  display: contents;
+  color: var(--agenda-text);
+}
+
+.agenda-page {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1232,33 +1244,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   overflow: hidden;
   color: var(--agenda-text);
   background: var(--agenda-bg);
-}
-
-.agenda-header {
-  display: flex;
-  flex: 0 0 52px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 30px;
-  border-bottom: 1px solid var(--agenda-border);
-  background: var(--agenda-surface);
-  flex-wrap: wrap;
-}
-
-.agenda-header__brand {
-  display: flex;
-  align-items: center;
-  padding-right: 8px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.agenda-header__title {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--agenda-accent);
 }
 
 .agenda-header__group {
@@ -1273,8 +1258,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   gap: 7px;
   padding: 5px 11px;
   border-radius: 0;
-  background: rgba(101, 189, 137, 0.1);
-  border: 1px solid rgba(101, 189, 137, 0.4);
+  background: color-mix(in srgb, var(--agenda-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agenda-accent) 40%, transparent);
   color: var(--agenda-text);
   font-size: 11px;
   font-weight: 600;
@@ -1286,23 +1271,24 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   height: 7px;
   border-radius: 50%;
   background: var(--agenda-accent);
-  box-shadow: 0 0 10px rgba(101, 189, 137, 0.4);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--agenda-accent) 40%, transparent);
 }
 
 .agenda-header__chip-dot--loading {
-  background: #d3a85e;
-  box-shadow: 0 0 10px rgba(211, 168, 94, 0.35);
+  background: color-mix(in srgb, var(--dp-warn) 75%, white);
+  box-shadow: 0 0 10px color-mix(in srgb, color-mix(in srgb, var(--dp-warn) 75%, white) 35%, transparent);
 }
 
 .agenda-header__chip-dot--error {
-  background: #e27872;
-  box-shadow: 0 0 10px rgba(226, 120, 114, 0.3);
+  background: color-mix(in srgb, var(--dp-danger) 80%, white);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--dp-danger) 30%, transparent);
 }
 
 .agenda-header__actions {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin-left: auto;
 }
 
 .agenda-create {
@@ -1312,10 +1298,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   gap: 9px;
   min-height: 40px;
   padding: 0 15px;
-  border: 1px solid rgba(101, 189, 137, 0.3);
+  border: 1px solid color-mix(in srgb, var(--agenda-accent) 30%, transparent);
   border-radius: 8px;
-  color: #dff3e6;
-  background: #234634;
+  color: color-mix(in srgb, var(--dp-accent) 15%, white);
+  background: color-mix(in srgb, var(--dp-accent) 45%, black);
   font-size: 12px;
   font-weight: 650;
   transition:
@@ -1326,8 +1312,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 
 .agenda-create:hover {
   transform: translateY(-1px);
-  border-color: rgba(101, 189, 137, 0.55);
-  background: #2b5940;
+  border-color: color-mix(in srgb, var(--agenda-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--dp-accent) 60%, black);
 }
 .agenda-create--side {
   width: 100%;
@@ -1427,13 +1413,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 }
 .mini-calendar__grid button:hover {
   color: var(--agenda-accent);
-  background: rgba(101, 189, 137, 0.1);
+  background: color-mix(in srgb, var(--agenda-accent) 10%, transparent);
 }
 .mini-calendar__grid button.is-muted {
-  color: #4e5a65;
+  color: color-mix(in srgb, var(--dp-text-dim) 50%, var(--dp-line-strong));
 }
 .mini-calendar__grid button.is-today {
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--agenda-accent);
   font-weight: 750;
 }
@@ -1465,7 +1451,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   cursor: pointer;
 }
 .agenda-calendar-toggle:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: color-mix(in srgb, var(--dp-lift) 3.5%, transparent);
 }
 .agenda-calendar-toggle input {
   position: absolute;
@@ -1521,7 +1507,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   place-items: center;
   border-radius: 8px;
   color: var(--agenda-accent);
-  background: rgba(101, 189, 137, 0.1);
+  background: color-mix(in srgb, var(--agenda-accent) 10%, transparent);
 }
 .agenda-sidebar__summary p {
   color: var(--agenda-muted);
@@ -1586,7 +1572,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-weight: 600;
 }
 .agenda-today:hover {
-  border-color: #45515b;
+  border-color: color-mix(in srgb, var(--dp-text-dim) 30%, var(--dp-line-strong));
   background: var(--agenda-surface-raised);
 }
 .agenda-toolbar h2 {
@@ -1625,9 +1611,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   color: var(--agenda-text);
 }
 .agenda-view-switch button.is-active {
-  border-color: rgba(101, 189, 137, 0.23);
-  color: #c3edd1;
-  background: rgba(101, 189, 137, 0.13);
+  border-color: color-mix(in srgb, var(--agenda-accent) 23%, transparent);
+  color: color-mix(in srgb, var(--dp-accent) 27%, var(--dp-lift));
+  background: color-mix(in srgb, var(--agenda-accent) 13%, transparent);
 }
 
 .agenda-notice {
@@ -1636,13 +1622,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   gap: 12px;
   margin: 16px 18px 0;
   padding: 13px 15px;
-  border: 1px solid rgba(211, 168, 94, 0.25);
+  border: 1px solid color-mix(in srgb, var(--dp-warn) 25%, transparent);
   border-radius: 8px;
-  background: rgba(211, 168, 94, 0.07);
+  background: color-mix(in srgb, var(--dp-warn) 7%, transparent);
 }
 .agenda-notice--auth {
-  border-color: rgba(101, 189, 137, 0.24);
-  background: rgba(101, 189, 137, 0.06);
+  border-color: color-mix(in srgb, var(--agenda-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--agenda-accent) 6%, transparent);
 }
 .agenda-notice__icon {
   display: grid;
@@ -1651,12 +1637,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   flex: 0 0 34px;
   place-items: center;
   border-radius: 8px;
-  color: #d3a85e;
-  background: rgba(211, 168, 94, 0.1);
+  color: color-mix(in srgb, var(--dp-warn) 75%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-warn) 10%, transparent);
 }
 .agenda-notice--auth .agenda-notice__icon {
   color: var(--agenda-accent);
-  background: rgba(101, 189, 137, 0.1);
+  background: color-mix(in srgb, var(--agenda-accent) 10%, transparent);
 }
 .agenda-notice strong {
   color: var(--agenda-text);
@@ -1675,7 +1661,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   white-space: nowrap;
 }
 .agenda-notice__link:hover {
-  color: #a0e2b6;
+  color: oklch(from var(--dp-accent) 0.857 0.091 h);
 }
 .agenda-action-error {
   display: flex;
@@ -1683,10 +1669,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   gap: 9px;
   margin: 12px 18px 0;
   padding: 10px 12px;
-  border: 1px solid rgba(226, 120, 114, 0.24);
+  border: 1px solid color-mix(in srgb, var(--dp-danger) 24%, transparent);
   border-radius: 7px;
-  color: #f0a29d;
-  background: rgba(226, 120, 114, 0.08);
+  color: color-mix(in srgb, var(--dp-danger) 55%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-danger) 8%, transparent);
   font-size: 11px;
 }
 .agenda-action-error span {
@@ -1757,19 +1743,19 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   padding: 5px 6px 6px;
   border-right: 1px solid var(--agenda-border);
   border-bottom: 1px solid var(--agenda-border);
-  background: #151a1f;
+  background: var(--dp-panel);
 }
 .month-day:nth-child(7n) {
   border-right: 0;
 }
 .month-day.is-outside {
-  background: #12171b;
+  background: var(--dp-bg);
 }
 .month-day.is-outside .month-day__number {
-  color: #596570;
+  color: color-mix(in srgb, var(--dp-text-dim) 75%, var(--dp-line-strong));
 }
 .month-day.is-today .month-day__number > span {
-  color: #0d1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--agenda-accent);
   font-weight: 750;
 }
@@ -1811,11 +1797,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   border-left: 2px solid var(--event-color);
   border-radius: 3px;
   color: var(--agenda-text);
-  background: color-mix(in srgb, var(--event-color) 12%, #1a2026);
+  background: color-mix(in srgb, var(--event-color) 12%, var(--dp-panel-2));
   text-align: left;
 }
 .month-event:hover {
-  background: color-mix(in srgb, var(--event-color) 21%, #1a2026);
+  background: color-mix(in srgb, var(--event-color) 21%, var(--dp-panel-2));
 }
 .month-event time {
   flex: 0 0 auto;
@@ -1855,14 +1841,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   border: 1px solid var(--agenda-border);
   border-radius: 10px;
   color: var(--agenda-text);
-  background: #151a1f;
+  background: var(--dp-panel);
   text-align: left;
   transition:
     border-color 0.15s ease,
     background 0.15s ease;
 }
 .year-month:hover {
-  border-color: rgba(101, 189, 137, 0.45);
+  border-color: color-mix(in srgb, var(--agenda-accent) 45%, transparent);
   background: var(--agenda-surface-raised);
 }
 .year-month:focus-visible {
@@ -1920,8 +1906,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-variant-numeric: tabular-nums;
 }
 .year-month__day.has-event {
-  color: #c3edd1;
-  background: rgba(101, 189, 137, 0.14);
+  color: color-mix(in srgb, var(--dp-accent) 27%, var(--dp-lift));
+  background: color-mix(in srgb, var(--agenda-accent) 14%, transparent);
   font-weight: 650;
 }
 .year-month__day > i {
@@ -1933,12 +1919,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   background: var(--agenda-accent);
 }
 .year-month__day.is-today {
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--agenda-accent);
   font-weight: 750;
 }
 .year-month__day.is-today > i {
-  background: #0c1710;
+  background: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
 }
 .year-month__arrow {
   position: absolute;
@@ -2002,7 +1988,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   padding: 12px;
   border: 1px solid var(--agenda-border);
   border-radius: 8px;
-  background: #151a1f;
+  background: var(--dp-panel);
 }
 .event-card__main {
   display: flex;
@@ -2062,11 +2048,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 }
 .event-card > button:not(.event-card__main):hover {
   color: var(--agenda-accent);
-  background: rgba(101, 189, 137, 0.09);
+  background: color-mix(in srgb, var(--agenda-accent) 9%, transparent);
 }
 .event-card > button:not(.event-card__main):last-child:hover {
-  color: #e78d87;
-  background: rgba(226, 120, 114, 0.09);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-danger) 9%, transparent);
 }
 .agenda-empty {
   display: flex;
@@ -2085,7 +2071,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   border: 1px solid var(--agenda-border);
   border-radius: 14px;
   color: var(--agenda-accent);
-  background: rgba(101, 189, 137, 0.08);
+  background: color-mix(in srgb, var(--agenda-accent) 8%, transparent);
 }
 .agenda-empty h3 {
   font-size: 14px;
@@ -2137,7 +2123,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-size: 13px;
 }
 .week-day.is-today .week-day__header > strong {
-  color: #0d1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--agenda-accent);
 }
 .week-day__events {
@@ -2183,7 +2169,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-size: 10px;
 }
 .week-day__empty:hover {
-  border-color: rgba(101, 189, 137, 0.4);
+  border-color: color-mix(in srgb, var(--agenda-accent) 40%, transparent);
   color: var(--agenda-accent);
 }
 
@@ -2225,15 +2211,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   height: 40px;
   flex: 0 0 40px;
   place-items: center;
-  border: 1px solid rgba(101, 189, 137, 0.28);
+  border: 1px solid color-mix(in srgb, var(--agenda-accent) 28%, transparent);
   border-radius: 10px;
   color: var(--agenda-accent);
-  background: rgba(101, 189, 137, 0.12);
+  background: color-mix(in srgb, var(--agenda-accent) 12%, transparent);
 }
 .agenda-dialog__icon--danger {
-  border-color: rgba(226, 120, 114, 0.3);
-  color: #e78d87;
-  background: rgba(226, 120, 114, 0.1);
+  border-color: color-mix(in srgb, var(--dp-danger) 30%, transparent);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-danger) 10%, transparent);
 }
 .agenda-dialog__heading {
   min-width: 0;
@@ -2291,7 +2277,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-weight: 550;
 }
 .agenda-field > span i {
-  color: #e78d87;
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   font-style: normal;
 }
 .agenda-field input:not([type="color"]),
@@ -2299,17 +2285,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   width: 100%;
   min-width: 0;
   padding: 10px 11px;
-  border: 1px solid #35404b;
+  border: 1px solid var(--dp-line-strong);
   border-radius: 6px;
   outline: none;
   color: var(--agenda-text);
-  background: #101419;
+  background: var(--dp-bg);
   font-size: 12px;
 }
 .agenda-field input:focus,
 .agenda-field textarea:focus {
   border-color: var(--agenda-accent);
-  box-shadow: 0 0 0 2px rgba(101, 189, 137, 0.12);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--agenda-accent) 12%, transparent);
 }
 .agenda-field textarea {
   resize: vertical;
@@ -2327,13 +2313,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   width: 37px;
   height: 29px;
   padding: 2px;
-  border: 1px solid #35404b;
+  border: 1px solid var(--dp-line-strong);
   border-radius: 5px;
-  background: #101419;
+  background: var(--dp-bg);
 }
 .agenda-dialog__error {
   margin: 10px 0 0;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 55%, var(--dp-lift));
   font-size: 11px;
 }
 .agenda-dialog__footer {
@@ -2372,29 +2358,29 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   flex: 1;
 }
 .agenda-button--danger {
-  border-color: rgba(226, 120, 114, 0.28);
-  color: #e78d87;
+  border-color: color-mix(in srgb, var(--dp-danger) 28%, transparent);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 .agenda-button--danger:hover:not(:disabled) {
-  border-color: rgba(226, 120, 114, 0.5);
-  background: rgba(226, 120, 114, 0.09);
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--dp-danger) 80%, var(--dp-lift)) 50%, transparent);
+  background: color-mix(in srgb, var(--dp-danger) 9%, transparent);
 }
 .agenda-button--danger-solid {
-  border-color: #b95e59;
-  color: #1c0b0a;
-  background: #e78d87;
+  border-color: color-mix(in srgb, var(--dp-danger) 75%, var(--dp-text-dim));
+  color: color-mix(in srgb, var(--dp-danger) 15%, black);
+  background: color-mix(in srgb, var(--dp-danger) 65%, white);
 }
 .agenda-button--danger-solid:hover:not(:disabled) {
-  border-color: #d17670;
-  background: #f0a29d;
+  border-color: color-mix(in srgb, var(--dp-danger) 80%, var(--dp-text));
+  background: color-mix(in srgb, var(--dp-danger) 55%, white);
 }
 .agenda-button--primary {
-  border-color: #4a9b69;
-  color: #08130b;
+  border-color: var(--dp-accent);
+  color: color-mix(in srgb, var(--dp-accent) 10%, var(--dp-on-accent));
   background: var(--agenda-accent);
 }
 .agenda-button--primary:hover:not(:disabled) {
-  background: #81d29f;
+  background: oklch(from var(--dp-accent) 0.798 0.108 h);
 }
 .agenda-detail__body,
 .agenda-confirm__body {
@@ -2437,7 +2423,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   color: var(--agenda-text);
 }
 .agenda-confirm__body > .agenda-dialog__error {
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 55%, var(--dp-lift));
   font-size: 11px;
 }
 .agenda-dialog--confirm {
@@ -2490,14 +2476,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
     grid-template-columns: 1fr;
     gap: 13px;
   }
+  /* Le layout ne défile pas : sur téléphone, c'est la page qui défile. */
   .agenda-page {
     height: auto;
-    min-height: 100%;
-    overflow: visible;
-  }
-  .agenda-header {
-    flex-basis: 52px;
-    padding: 0 15px;
+    overflow-y: auto;
   }
   .agenda-heading {
     gap: 9px;
@@ -2532,6 +2514,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   }
   .agenda-workspace {
     display: flex;
+    flex: 0 0 auto;
     flex-direction: column;
     gap: 12px;
     min-height: 0;
@@ -2751,5 +2734,29 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+</style>
+
+<style>
+/* Preset à fond clair : l'accent lui-même, assez foncé, à la place des verts éclaircis. */
+:root[data-scheme="light"] .agenda-page,
+:root[data-scheme="light"] .agenda-header-resources {
+  --agenda-accent: var(--dp-accent);
+}
+
+:root[data-scheme="light"] .agenda-create--side {
+  color: var(--dp-accent);
+}
+
+:root[data-scheme="light"] .agenda-create--side:hover {
+  color: color-mix(in srgb, var(--dp-accent) 15%, white);
+}
+
+:root[data-scheme="light"] .agenda-notice__link:hover {
+  color: color-mix(in srgb, var(--dp-accent) 80%, var(--dp-lift));
+}
+
+:root[data-scheme="light"] .agenda-button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dp-accent) 88%, var(--dp-lift));
 }
 </style>

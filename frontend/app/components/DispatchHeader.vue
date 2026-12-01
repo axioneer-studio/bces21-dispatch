@@ -180,11 +180,7 @@ const safdClass = computed(() => {
 </script>
 
 <template>
-  <header class="dh">
-    <div class="dh__brand">
-      <span class="dh__title">Dispatch</span>
-    </div>
-
+  <AppHeaderResources>
     <div class="dh__group dh__freqs">
       <button
         v-for="frequency in frequencies"
@@ -283,7 +279,7 @@ const safdClass = computed(() => {
         {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
       </button>
     </div>
-  </header>
+  </AppHeaderResources>
   <Teleport to="body">
     <ConfirmDialog
       v-model:visible="confirmVisible"
@@ -318,32 +314,6 @@ const safdClass = computed(() => {
 </template>
 
 <style scoped>
-.dh {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: #16191e;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  flex-wrap: wrap;
-  min-height: 52px;
-}
-
-.dh__brand {
-  display: flex;
-  align-items: center;
-  padding-right: 8px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.dh__title {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--dp-accent);
-}
-
 .dh__group {
   display: flex;
   align-items: center;
@@ -356,8 +326,8 @@ const safdClass = computed(() => {
   gap: 6px;
   padding: 5px 10px;
   border-radius: 0;
-  background: rgba(70, 153, 109, 0.1);
-  border: 1px solid rgba(70, 153, 109, 0.4);
+  background: color-mix(in srgb, var(--dp-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 40%, transparent);
   color: var(--dp-text);
   font-size: 11px;
   font-weight: 600;
@@ -371,81 +341,81 @@ const safdClass = computed(() => {
 }
 
 .dh__chip--ouvert {
-  background: rgba(70, 153, 109, 0.12);
-  border-color: rgba(70, 153, 109, 0.45);
-  color: #46996d;
+  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
+  color: var(--dp-accent);
 }
 
 .dh__chip--ouvert strong {
-  color: #46996d;
+  color: var(--dp-accent);
 }
 
 .dh__chip--on {
-  background: rgba(70, 153, 109, 0.12);
-  border-color: rgba(70, 153, 109, 0.45);
-  color: #46996d;
+  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
+  color: var(--dp-accent);
 }
 
 .dh__chip--on strong {
-  color: #46996d;
+  color: var(--dp-accent);
 }
 
 .dh__chip--off {
-  background: rgba(210, 85, 79, 0.12);
-  border-color: rgba(210, 85, 79, 0.45);
-  color: #ec8a86;
+  background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--off strong {
-  color: #ec8a86;
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--ferme {
-  background: rgba(210, 85, 79, 0.18);
-  border-color: rgba(210, 85, 79, 0.5);
-  color: #ec8a86;
+  background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
+  border-color: color-mix(in srgb, var(--dp-danger) 50%, transparent);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--ferme strong {
-  color: #ec8a86;
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--nuit {
   background: rgba(120, 110, 200, 0.18);
   border-color: rgba(120, 110, 200, 0.5);
-  color: #c8c0f0;
+  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
 }
 
 .dh__chip--nuit strong {
-  color: #c8c0f0;
+  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
 }
 
 .dh__chip--bug {
-  background: rgba(210, 160, 60, 0.18);
-  border-color: rgba(210, 160, 60, 0.5);
-  color: #e8c878;
+  background: color-mix(in srgb, var(--dp-warn) 18%, transparent);
+  border-color: color-mix(in srgb, var(--dp-warn) 50%, transparent);
+  color: oklch(from var(--dp-warn) 0.843 0.106 h);
 }
 
 .dh__chip--bug strong {
-  color: #e8c878;
+  color: oklch(from var(--dp-warn) 0.843 0.106 h);
 }
 
 .dh__chip--syncing {
-  background: rgba(0, 150, 255, 0.15);
-  border-color: rgba(0, 150, 255, 0.45);
-  color: #6fb4ff;
+  background: oklch(from var(--dp-info) 0.662 0.187 h / 0.15);
+  border-color: oklch(from var(--dp-info) 0.662 0.187 h / 0.45);
+  color: oklch(from var(--dp-info) 0.755 0.129 h);
 }
 
 .dh__chip--success {
-  background: rgba(70, 153, 109, 0.15);
-  border-color: rgba(70, 153, 109, 0.45);
-  color: #46996d;
+  background: color-mix(in srgb, var(--dp-accent) 15%, transparent);
+  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
+  color: var(--dp-accent);
 }
 
 .dh__chip--error {
-  background: rgba(210, 85, 79, 0.15);
-  border-color: rgba(210, 85, 79, 0.45);
-  color: #ec8a86;
+  background: color-mix(in srgb, var(--dp-danger) 15%, transparent);
+  border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--readonly {
@@ -453,8 +423,8 @@ const safdClass = computed(() => {
 }
 
 .dh__chip--freq {
-  background: rgba(0, 0, 0, 0.3);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--dp-sink) 30%, transparent);
+  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
   color: var(--dp-text);
   font: inherit;
   font-size: 11px;
@@ -532,10 +502,10 @@ const safdClass = computed(() => {
   gap: 6px;
   min-height: 30px;
   padding: 5px 10px;
-  border: 1px solid rgba(210, 85, 79, 0.45);
+  border: 1px solid color-mix(in srgb, var(--dp-danger) 45%, transparent);
   border-radius: 0;
-  color: #ec8a86;
-  background: rgba(210, 85, 79, 0.12);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
   font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
@@ -543,7 +513,7 @@ const safdClass = computed(() => {
 }
 
 .dh__reset-button:hover:not(:disabled) {
-  background: rgba(210, 85, 79, 0.2);
+  background: color-mix(in srgb, var(--dp-danger) 20%, transparent);
 }
 
 .dh__reset-button:disabled {
@@ -766,5 +736,17 @@ const safdClass = computed(() => {
 .dh-reset-option__label small {
   color: var(--dp-text-dim);
   font-size: 10px;
+}
+</style>
+
+<style>
+/* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
+:root[data-scheme="light"] .dh__chip--bug,
+:root[data-scheme="light"] .dh__chip--bug strong {
+  color: var(--dp-warn);
+}
+
+:root[data-scheme="light"] .dh__chip--syncing {
+  color: var(--dp-info);
 }
 </style>

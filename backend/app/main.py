@@ -2,7 +2,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.controllers import agenda as agenda_controller
+from app.controllers import avatars as avatars_controller
+from app.controllers import human_resources as human_resources_controller
 from app.controllers.dispatch import manager as ws_manager
 from app.database import SessionLocal, get_db, init_db
 from app.deps import get_current_user, user_role_pages
@@ -29,7 +31,17 @@ from app.routes.human_resources import router as human_resources_router
 from app.routes.intervention_statuses import router as intervention_statuses_router
 from app.routes.morgue import router as morgue_router
 from app.routes.trainings import router as trainings_router
-from app.schemas import HealthResponse, SuperAdminToggleRequest, UserResponse
+from app.services.profile_moderation import user_can_moderate_profiles
+from app.schemas import (
+    AvatarOut,
+    EmployeeOut,
+    HealthResponse,
+    MyTileUpdateRequest,
+    ProfileMessageOut,
+    ProfileMessageUpdateRequest,
+    SuperAdminToggleRequest,
+    UserResponse,
+)
 from app.services.app_permissions import user_role_permissions
 from app.services.cleanup import cleanup_loop
 from app.services.grade_permissions import parse_grade_permissions
@@ -129,6 +141,61 @@ async def me(
     return await _me_response(db, user)
 
 
+@app.get("/api/me/tile", response_model=EmployeeOut | None)
+async def my_tile(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut | None:
+    return await human_resources_controller.get_my_tile(db, user)
+
+
+@app.patch("/api/me/tile", response_model=EmployeeOut)
+async def update_my_tile(
+    payload: MyTileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut:
+    return await human_resources_controller.update_my_tile(payload, db, user)
+
+
+@app.put("/api/me/profile-message", response_model=ProfileMessageOut)
+async def update_my_profile_message(
+    payload: ProfileMessageUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileMessageOut:
+    return await human_resources_controller.update_my_profile_message(
+        payload, db, user
+    )
+
+
+@app.put("/api/me/avatar", response_model=AvatarOut)
+async def upload_my_avatar(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AvatarOut:
+    """Corps de la requête : l'image elle-même (PNG, JPEG ou WebP, 512 Ko au plus)."""
+    return await avatars_controller.save_my_avatar(request, user, db)
+
+
+@app.delete("/api/me/avatar", response_model=AvatarOut)
+async def delete_my_avatar(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AvatarOut:
+    return await avatars_controller.delete_my_avatar(user, db)
+
+
+@app.get("/api/users/{user_id}/avatar")
+async def user_avatar(
+    user_id: int,
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    return await avatars_controller.get_avatar(user_id, db)
+
+
 @app.patch("/api/me/super-admin", response_model=UserResponse)
 async def toggle_own_super_admin(
     payload: SuperAdminToggleRequest,
@@ -156,12 +223,22 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
     page_access = [page for page in user_role_pages(user) if page != "human-resources"]
     if await user_has_hr_access(db, user):
         page_access.append("human-resources")
+    has_tile = (
+        await db.scalar(
+            select(Employee.id).where(
+                Employee.account_user_id == user.id, Employee.is_active.is_(True)
+            )
+        )
+    ) is not None
     return response.model_copy(
         update={
             "role_names": [role.name for role in user.roles],
             "is_super_admin": user.has_super_admin_rights,
             "super_admin_available": user.is_super_admin or user.is_service_chief,
             "is_service_chief": user.is_service_chief,
+            "has_tile": has_tile,
+            "avatar_url": await avatars_controller.user_avatar_url(db, user.id),
+            "can_moderate_profiles": await user_can_moderate_profiles(db, user),
             "super_admin_enabled": user.super_admin_enabled,
             "page_access": page_access,
             "app_permissions": user_role_permissions(user),

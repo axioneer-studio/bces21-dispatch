@@ -23,24 +23,36 @@
 
   /* Accent */
   --dp-accent: #46996d;
-  --dp-accent-soft: rgba(70, 153, 109, 0.14);
-  --dp-accent-line: rgba(70, 153, 109, 0.42);
 
   /* Sémantique */
   --dp-danger: #d9534f;
-  --dp-danger-soft: rgba(217, 83, 79, 0.14);
-  --dp-danger-line: rgba(217, 83, 79, 0.4);
   --dp-warn: #c98a2e;
-  --dp-warn-soft: rgba(201, 138, 46, 0.14);
-  --dp-warn-line: rgba(201, 138, 46, 0.4);
   --dp-info: #3d7fb8;
-  --dp-info-soft: rgba(61, 127, 184, 0.14);
 
   /* Tuiles agent (tailles fixes, cf. AgentTile) */
   --dp-tile-bg: #1e242c;
   --dp-tile-border: #303945;
   --dp-tile-bg-active: #232c33;
-  --dp-tile-border-active: rgba(70, 153, 109, 0.45);
+
+  /* Sens du contraste, inversés par un preset à fond clair :
+     - lift : survols, reflets et textes éclaircis (blanc ici, encre foncée sur fond clair) ;
+     - sink : champs et zones creusées (noir ici, blanc sur fond clair) ;
+     - on-accent : texte posé sur l'accent (boutons pleins). */
+  --dp-lift: #ffffff;
+  --dp-sink: #000000;
+  --dp-on-accent: #000000;
+
+  /* Teintes transparentes calculées depuis les couleurs de base : un preset
+     d'apparence (utils/appearance) n'a que les bases à redéfinir. */
+  --dp-accent-soft: color-mix(in srgb, var(--dp-accent) 14%, transparent);
+  --dp-accent-line: color-mix(in srgb, var(--dp-accent) 42%, transparent);
+  --dp-danger-soft: color-mix(in srgb, var(--dp-danger) 14%, transparent);
+  --dp-danger-line: color-mix(in srgb, var(--dp-danger) 40%, transparent);
+  --dp-warn-soft: color-mix(in srgb, var(--dp-warn) 14%, transparent);
+  --dp-warn-line: color-mix(in srgb, var(--dp-warn) 40%, transparent);
+  --dp-info-soft: color-mix(in srgb, var(--dp-info) 14%, transparent);
+  --dp-info-line: color-mix(in srgb, var(--dp-info) 40%, transparent);
+  --dp-tile-border-active: color-mix(in srgb, var(--dp-accent) 45%, transparent);
 }
 
 /* Le body porte son image de fond pour les écrans d'authentification.
@@ -49,4 +61,22 @@ body[data-layout="dispatch"] {
   background-image: none !important;
   background-color: var(--dp-bg) !important;
   color: var(--dp-text) !important;
+}
+
+/* Avec un preset (data-appearance), les styles globaux de main.css (titres,
+   paragraphes, champs) suivent eux aussi la palette du Dispatch. */
+:root[data-appearance] body[data-layout="dispatch"] {
+  --bces-bg: var(--dp-bg);
+  --bces-bg-elevated: var(--dp-panel-3);
+  --bces-bg-card: var(--dp-panel);
+  --bces-border: color-mix(in srgb, var(--dp-accent) 28%, transparent);
+  --bces-border-strong: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  --bces-accent: var(--dp-accent);
+  --bces-accent-hover: color-mix(in srgb, var(--dp-accent) 85%, var(--dp-lift));
+  --bces-accent-active: color-mix(in srgb, var(--dp-accent) 85%, var(--dp-sink));
+  --bces-accent-soft: var(--dp-accent-soft);
+  --bces-text: var(--dp-text);
+  --bces-text-muted: var(--dp-text-2);
+  --bces-text-dim: var(--dp-text-dim);
+  --bces-danger: var(--dp-danger);
 }
