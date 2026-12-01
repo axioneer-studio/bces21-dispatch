@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.controllers import affiliation_groups as cg_affiliation
 from app.controllers import hospital_rooms as chr_
 from app.controllers.dispatch import (
+    FIXED_SLOT_KINDS,
     _renumber_slot_orders,
     _sync_employee_to_google_sheets,
     push_snapshot,
@@ -330,7 +331,20 @@ async def delete_victim(victim_id: int, db: AsyncSession) -> MessageResponse:
 
 async def reset_crisis(db: AsyncSession) -> MessageResponse:
     """Tempête : vide la liste des blessés, l'équipe et le code postal de la crise,
-    et libère les lits où des blessés de la crise étaient installés."""
+    libère les lits où des blessés de la crise étaient installés et supprime
+    l'intervention « Primo » du Dispatch si elle existe encore (ses agents
+    repartent dans la liste des disponibles). Une case fixe, comme la Centrale,
+    ne se supprime pas : elle perd son statut, son lieu, son code postal et sa
+    salle, et garde ses agents."""
+    slot = await primo_slot(db, await db.get(CrisisState, 1))
+    if slot is not None:
+        if slot.kind in FIXED_SLOT_KINDS:
+            slot.status = None
+            slot.location = None
+            slot.zip_code = None
+            slot.consultation_room = None
+        else:
+            await db.delete(slot)
     for victim in (
         await db.execute(select(CrisisVictim).where(CrisisVictim.bed_id.is_not(None)))
     ).scalars():
@@ -339,4 +353,7 @@ async def reset_crisis(db: AsyncSession) -> MessageResponse:
     await db.execute(delete(CrisisMember))
     await db.execute(delete(CrisisState))
     await db.commit()
+    if slot is not None:
+        await push_snapshot(db)
+        asyncio.create_task(_sync_employee_to_google_sheets())
     return MessageResponse(message="Crise réinitialisée.")

@@ -1508,12 +1508,12 @@ function deleteReason(reason: BedReason) {
 }
 .rooms-button--primary {
   border-color: transparent;
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .rooms-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .rooms-button--danger {
@@ -1550,7 +1550,7 @@ function deleteReason(reason: BedReason) {
   padding: 10px 12px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 10px;
-  color: color-mix(in srgb, var(--dp-danger) 50%, white);
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -1799,5 +1799,12 @@ function deleteReason(reason: BedReason) {
   .rooms-dialog__footer > button {
     width: 100%;
   }
+}
+</style>
+
+<style>
+/* Preset à fond clair : texte du motif foncé, dans sa teinte. */
+:root[data-scheme="light"] .bed__reason:not(.bed__reason--none) {
+  color: hsl(var(--reason-hue) 65% 30%);
 }
 </style>

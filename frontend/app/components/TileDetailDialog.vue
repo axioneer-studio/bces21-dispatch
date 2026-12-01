@@ -378,7 +378,7 @@ watch(employeeId, async (id) => {
 }
 
 .td-state--error {
-  color: color-mix(in srgb, var(--dp-danger) 55%, white);
+  color: color-mix(in srgb, var(--dp-danger) 55%, var(--dp-lift));
 }
 
 .td-identity {
@@ -617,5 +617,16 @@ watch(employeeId, async (id) => {
   .td-overlay {
     padding: 12px;
   }
+}
+</style>
+
+<style>
+/* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
+:root[data-scheme="light"] .td-status--second {
+  color: var(--dp-info);
+}
+
+:root[data-scheme="light"] .td-status--in_progress {
+  color: var(--dp-warn);
 }
 </style>

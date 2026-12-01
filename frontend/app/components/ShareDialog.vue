@@ -184,7 +184,7 @@ function onCancel() {
   padding: 0 10px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 8px;
-  color: color-mix(in srgb, var(--dp-danger) 50%, white);
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 11px;
   line-height: 1.4;
@@ -269,13 +269,13 @@ function onCancel() {
 
 .share-button--confirm {
   border-color: transparent;
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 
 .share-button--confirm:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 

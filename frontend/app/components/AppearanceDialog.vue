@@ -769,7 +769,7 @@ onBeforeUnmount(() => {
 
 .appearance-button--primary {
   border-color: transparent;
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 

@@ -71,7 +71,7 @@ function onChange(event: Event) {
   padding: 0 4px;
   border: 1px solid var(--bces-border);
   color: var(--bces-text);
-  background: rgba(0, 0, 0, 0.3);
+  background: color-mix(in srgb, var(--dp-sink) 30%, transparent);
   font-size: 11px;
   font-weight: 600;
   outline: none;

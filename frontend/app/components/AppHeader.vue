@@ -35,7 +35,7 @@ const title = computed(() => {
   flex: 0 0 auto;
   align-items: stretch;
   min-height: 52px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid color-mix(in srgb, var(--dp-lift) 6%, transparent);
   background: var(--dp-panel);
 }
 
@@ -58,7 +58,7 @@ const title = computed(() => {
   display: flex;
   align-items: center;
   padding-right: 8px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid color-mix(in srgb, var(--dp-lift) 8%, transparent);
 }
 
 .app-header__title {

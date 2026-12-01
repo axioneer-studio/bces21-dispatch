@@ -43,10 +43,13 @@ function paint(preset: AppearancePreset | null) {
   for (const key of VARIABLE_KEYS) root.style.removeProperty(key);
   root.style.removeProperty("color-scheme");
   root.removeAttribute("data-appearance");
+  root.removeAttribute("data-scheme");
   if (!preset || preset.id === DEFAULT_PRESET_ID) return;
   for (const [key, value] of Object.entries(presetVariables(preset)))
     root.style.setProperty(key, value);
-  root.style.colorScheme = presetColorScheme(preset);
+  const scheme = presetColorScheme(preset);
+  root.style.colorScheme = scheme;
+  root.setAttribute("data-scheme", scheme);
   root.setAttribute("data-appearance", preset.id);
 }
 

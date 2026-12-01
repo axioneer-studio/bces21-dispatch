@@ -152,7 +152,7 @@ function moveSectionTab(step: -1 | 1) {
   border: 1px solid var(--dp-line);
   border-radius: 18px;
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 55%),
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
     var(--dp-panel);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14);
 }

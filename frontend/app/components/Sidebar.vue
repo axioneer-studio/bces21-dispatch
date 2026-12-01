@@ -400,7 +400,7 @@ const { logout, loggingOut } = useLogout();
   background: linear-gradient(
     180deg,
     var(--dp-panel-2),
-    rgba(255, 255, 255, 0.02)
+    color-mix(in srgb, var(--dp-lift) 2%, transparent)
   );
 }
 
@@ -665,7 +665,7 @@ const { logout, loggingOut } = useLogout();
 }
 
 .sidebar__link--button:hover {
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   background: color-mix(in srgb, var(--dp-danger) 10%, transparent);
 }
 
@@ -714,7 +714,7 @@ const { logout, loggingOut } = useLogout();
 }
 
 .sidebar__superadmin--off:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--dp-lift) 3%, transparent);
   border-color: var(--dp-line);
   color: var(--dp-text-2);
 }

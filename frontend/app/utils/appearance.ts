@@ -70,6 +70,20 @@ export const BUILT_IN_PRESETS: readonly BuiltInPreset[] = [
     },
   },
   {
+    id: "clair",
+    name: "Clair",
+    description:
+      "Panneaux bleu glacier sur fond bleu-vert pétrole : couleurs froides et contrastées, sans blanc éclatant.",
+    colors: {
+      accent: "#17694f",
+      background: "#859ea1",
+      panel: "#bfcbd6",
+      text: "#0c1726",
+      line: "#7790a0",
+    },
+    states: { danger: "#a3302a", warn: "#7f4c00", info: "#2a4f9a" },
+  },
+  {
     id: "rouge-vert",
     name: "Rouge-vert",
     description:
@@ -168,6 +182,7 @@ export function presetVariables(
 ): Record<string, string> {
   if (preset.id === DEFAULT_PRESET_ID) return {};
   const { accent, background, panel, text, line } = preset.colors;
+  const light = presetColorScheme(preset) === "light";
   const tile = mix(panel, text, 0.04);
   const variables: Record<string, string> = {
     "--dp-bg": background,
@@ -177,12 +192,20 @@ export function presetVariables(
     "--dp-line": line,
     "--dp-line-strong": mix(line, text, 0.085),
     "--dp-text": text,
-    "--dp-text-2": mix(text, background, 0.3),
-    "--dp-text-dim": mix(text, background, 0.56),
+    // Sur fond clair, le fond est une teinte moyenne : les textes secondaires
+    // s'en éloignent davantage pour rester lisibles posés dessus.
+    "--dp-text-2": mix(text, background, light ? 0.22 : 0.3),
+    "--dp-text-dim": mix(text, background, light ? 0.42 : 0.56),
     "--dp-accent": accent,
     "--dp-tile-bg": tile,
     "--dp-tile-border": mix(line, text, 0.04),
     "--dp-tile-bg-active": mix(tile, accent, 0.06),
+    "--dp-lift": light ? mix(text, "#000000", 0.35) : "#ffffff",
+    "--dp-sink": light ? "#ffffff" : "#000000",
+    "--dp-on-accent":
+      contrastRatio(accent, "#000000") >= contrastRatio(accent, "#ffffff")
+        ? "#000000"
+        : "#ffffff",
   };
   if (preset.states) {
     variables["--dp-danger"] = preset.states.danger;
@@ -192,9 +215,15 @@ export function presetVariables(
   return variables;
 }
 
-/** Fond clair : les champs et barres de défilement du navigateur suivent. */
+/**
+ * Texte plus foncé que les panneaux : thème clair, même sur un fond moyen.
+ * Les contrastes (--dp-lift, --dp-sink), les champs et les barres de
+ * défilement du navigateur suivent.
+ */
 export function presetColorScheme(preset: AppearancePreset): "light" | "dark" {
-  return luminance(preset.colors.background) > 0.4 ? "light" : "dark";
+  return luminance(preset.colors.text) < luminance(preset.colors.panel)
+    ? "light"
+    : "dark";
 }
 
 // --- Stockage dans le navigateur ---
@@ -307,4 +336,4 @@ export function writeAppliedAppearance(applied: AppliedAppearance | null) {
  * premier affichage, sans attendre l'application (pas de flash des couleurs
  * d'origine). Seules des variables `--dp-*` sont acceptées.
  */
-export const APPEARANCE_BOOT_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem(${JSON.stringify(APPLIED_STORAGE_KEY)})||"null");if(!s||!s.variables||typeof s.variables!=="object")return;var r=document.documentElement,v=s.variables;for(var k in v){if(/^--dp-[a-z0-9-]+$/.test(k)&&/^#[0-9a-f]{6}$/i.test(v[k]))r.style.setProperty(k,v[k])}if(s.colorScheme==="light"||s.colorScheme==="dark")r.style.colorScheme=s.colorScheme;r.setAttribute("data-appearance",String(s.id))}catch(e){}})();`;
+export const APPEARANCE_BOOT_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem(${JSON.stringify(APPLIED_STORAGE_KEY)})||"null");if(!s||!s.variables||typeof s.variables!=="object")return;var r=document.documentElement,v=s.variables;for(var k in v){if(/^--dp-[a-z0-9-]+$/.test(k)&&/^#[0-9a-f]{6}$/i.test(v[k]))r.style.setProperty(k,v[k])}if(s.colorScheme==="light"||s.colorScheme==="dark"){r.style.colorScheme=s.colorScheme;r.setAttribute("data-scheme",s.colorScheme)}r.setAttribute("data-appearance",String(s.id))}catch(e){}})();`;

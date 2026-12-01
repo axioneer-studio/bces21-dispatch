@@ -365,7 +365,7 @@ async function goToFrequencySettings() {
   padding: 12px 16px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 10px;
-  color: color-mix(in srgb, var(--dp-danger) 50%, white);
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }
@@ -460,7 +460,7 @@ async function goToFrequencySettings() {
 
 .fp-button--apply {
   border-color: var(--dp-accent);
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
   min-width: 90px;
 }

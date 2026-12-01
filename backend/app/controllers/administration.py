@@ -41,6 +41,11 @@ from app.services.google_sheets_service import (
     build_from_db,
     load_settings_from_db,
 )
+from app.services.role_locks import (
+    is_restricted,
+    locked_labels,
+    role_locks as account_role_locks,
+)
 from app.services.s3_service import S3ServiceError, s3_service
 from app.services.service_chief import ensure_chief_grade_free
 
@@ -127,6 +132,27 @@ def _validate_app_permissions(permissions: list[str] | None) -> list[str]:
     return list(dict.fromkeys(permissions))
 
 
+def _refuse_locked(action: str) -> None:
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"Vous avez « Gérer l’hôpital » : vous ne pouvez pas {action}.",
+    )
+
+
+def _ensure_unlocked(
+    current_user: User,
+    action: str,
+    *,
+    permissions: set[str] = frozenset(),
+    pages: set[str] = frozenset(),
+) -> None:
+    """Refuse de changer ce que le compte ne peut pas toucher (voir
+    services/role_locks.py). `action` reçoit les libellés concernés."""
+    labels = locked_labels(current_user, permissions=set(permissions), pages=set(pages))
+    if labels:
+        _refuse_locked(action.format(" et ".join(labels)))
+
+
 def _is_app_admin(user: User) -> bool:
     return user.is_super_admin or user_has_page_access(user, "administration")
 
@@ -166,7 +192,10 @@ async def list_users(db: AsyncSession) -> list[AdminUserOut]:
 
 
 async def update_user_roles(
-    user_id: int, payload: AdminUserRolesUpdateRequest, db: AsyncSession
+    user_id: int,
+    payload: AdminUserRolesUpdateRequest,
+    current_user: User,
+    db: AsyncSession,
 ) -> AdminUserOut:
     """Remplace les rôles du compte : il cumule les pages et permissions de chacun."""
     target = await db.get(User, user_id)
@@ -180,6 +209,18 @@ async def update_user_roles(
     )
     if len(next_roles) != len(role_ids):
         raise HTTPException(status_code=404, detail="Rôle introuvable.")
+    current_ids = {role.id for role in target.roles}
+    changed_roles = [role for role in next_roles if role.id not in current_ids] + [
+        role for role in target.roles if role.id not in set(role_ids)
+    ]
+    if changed_roles and target.id == current_user.id and is_restricted(current_user):
+        _refuse_locked("changer vos propres rôles")
+    for role in changed_roles:
+        _ensure_unlocked(
+            current_user,
+            "donner ou retirer un rôle qui donne {}",
+            pages=set(_parse_pages(role.pages)),
+        )
 
     removes_admin_access = _is_app_admin(target) and not (
         target.is_super_admin
@@ -305,7 +346,21 @@ async def list_app_permissions() -> list[dict]:
     ]
 
 
-async def create_role(payload: RoleCreateRequest, db: AsyncSession) -> RoleOut:
+def role_locks(current_user: User) -> dict:
+    return account_role_locks(current_user)
+
+
+async def create_role(
+    payload: RoleCreateRequest, current_user: User, db: AsyncSession
+) -> RoleOut:
+    pages = _validate_pages(payload.pages)
+    permissions = _validate_app_permissions(payload.permissions)
+    _ensure_unlocked(
+        current_user,
+        "donner {} à un rôle",
+        permissions=set(permissions),
+        pages=set(pages),
+    )
     name = payload.name.strip()
     existing = await db.scalar(
         select(Role.id).where(func.lower(Role.name) == name.lower())
@@ -314,8 +369,8 @@ async def create_role(payload: RoleCreateRequest, db: AsyncSession) -> RoleOut:
         raise HTTPException(status_code=409, detail="Ce rôle existe déjà.")
     role = Role(
         name=name,
-        pages=json.dumps(_validate_pages(payload.pages)),
-        permissions=json.dumps(_validate_app_permissions(payload.permissions)),
+        pages=json.dumps(pages),
+        permissions=json.dumps(permissions),
     )
     db.add(role)
     try:
@@ -328,7 +383,7 @@ async def create_role(payload: RoleCreateRequest, db: AsyncSession) -> RoleOut:
 
 
 async def update_role(
-    role_id: int, payload: RoleUpdateRequest, db: AsyncSession
+    role_id: int, payload: RoleUpdateRequest, current_user: User, db: AsyncSession
 ) -> RoleOut:
     role = await db.get(Role, role_id)
     if role is None:
@@ -345,6 +400,11 @@ async def update_role(
             raise HTTPException(status_code=409, detail="Ce rôle existe déjà.")
     if "pages" in data:
         next_pages = _validate_pages(data["pages"])
+        _ensure_unlocked(
+            current_user,
+            "changer {} sur un rôle",
+            pages=set(next_pages) ^ set(_parse_pages(role.pages)),
+        )
         if (
             "administration" in _parse_pages(role.pages)
             and "administration" not in next_pages
@@ -373,7 +433,14 @@ async def update_role(
                 )
         data["pages"] = json.dumps(next_pages)
     if "permissions" in data:
-        data["permissions"] = json.dumps(_validate_app_permissions(data["permissions"]))
+        next_permissions = _validate_app_permissions(data["permissions"])
+        _ensure_unlocked(
+            current_user,
+            "changer {} sur un rôle",
+            permissions=set(next_permissions)
+            ^ set(_parse_app_permissions(role.permissions)),
+        )
+        data["permissions"] = json.dumps(next_permissions)
     for key, value in data.items():
         setattr(role, key, value)
     try:
@@ -385,10 +452,18 @@ async def update_role(
     return _role_out(role, await _role_users_count(db, role_id))
 
 
-async def delete_role(role_id: int, db: AsyncSession) -> MessageResponse:
+async def delete_role(
+    role_id: int, current_user: User, db: AsyncSession
+) -> MessageResponse:
     role = await db.get(Role, role_id)
     if role is None:
         raise HTTPException(status_code=404, detail="Rôle introuvable.")
+    _ensure_unlocked(
+        current_user,
+        "supprimer un rôle qui donne {}",
+        permissions=set(_parse_app_permissions(role.permissions)),
+        pages=set(_parse_pages(role.pages)),
+    )
 
     if "administration" in _parse_pages(role.pages):
         users = (

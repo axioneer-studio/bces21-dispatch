@@ -203,9 +203,22 @@ Tout compte validé la voit (`GET /api/employees/{id}/profile`). Une tuile désa
 
 Modifier ou supprimer une chambre ou un lit demande « Gérer l'hôpital », comme les créer.
 
+**Ce qu'un compte « Gérer l'hôpital » ne peut pas faire dans Administration** : un compte qui tient cette permission d'un de ses rôles, hors super-admin, a des verrous (`services/role_locks.py`, refus en `403`) :
+- dans Rôles, il ne peut ni ajouter ni retirer « Gérer l'hôpital » ou la page Direction à un rôle, y compris au sien, ni à la création d'un rôle. Il ne peut pas non plus supprimer un rôle qui les donne. Le reste du rôle (nom, autres pages) se modifie ;
+- dans Utilisateurs, il ne peut ni donner ni retirer à un compte un rôle qui donne la page Direction ;
+- il ne peut pas changer ses propres rôles.
+
+Dans la page, les cases verrouillées sont masquées : ce que le rôle ou le compte a déjà s'affiche sans case, et le bouton « Supprimer le rôle » est masqué sur un rôle verrouillé. Sur sa propre ligne, il voit ses rôles sans menu. `GET /api/admin/role-locks` renvoie les verrous du compte. Les super-admins n'en ont aucun. La Direction n'a « Gérer l'hôpital » que par son grade, pas par un rôle : elle n'est pas concernée.
+
+**Tempête de la Crise** : le bouton « Tempête » de la page Crise vide la liste des blessés, l'équipe et le code postal de la crise, et libère les lits occupés par ses blessés. Il supprime aussi du Dispatch l'intervention « Primo » de la crise si elle existe encore ; ses agents repartent dans la liste des disponibles. Si c'est une case fixe, comme la Centrale, elle n'est pas supprimée : elle perd son statut, son lieu, son code postal et sa salle, et garde ses agents (`controllers/crisis.py`, `reset_crisis`). Les autres interventions au statut « Primo Inter » restent.
+
 **Consultations** : Administration › Statuts d'intervention a un troisième type, « Consultation », à côté de « Statut » et « Lieu ». Le Dispatch les liste entre les statuts et les lieux. Sur une intervention dont le statut est une consultation, le champ « ZIP » devient « Salle » : on y choisit une chambre ou un lit coché « Lieu de consultation » (`snapshot.consultation_rooms`, gardé dans `dispatch_slots.consultation_room`, toute autre valeur refusée en `422`). La salle est retirée dès que l'intervention passe à un statut qui n'est pas une consultation, ou que le statut change de type dans Administration ; le ZIP, lui, est gardé.
 
-**Apparence** (menu du compte, en haut à droite) : chacun active ou crée des presets de couleurs pour lui seul. Ils sont gardés dans le navigateur, rangés par compte, et ne changent rien pour les autres utilisateurs. Un preset fixe l'accent, le fond, les panneaux, le texte et les bordures ; les nuances en sont calculées (`utils/appearance.ts`). Les presets fournis : « BCES » (l'apparence d'origine), « Rouge-vert » et « Bleu-jaune » pour les daltoniens, qui changent aussi les couleurs d'état, et « Contraste élevé ». Toute couleur d'interface doit passer par les variables `--dp-*` de `assets/css/dispatch.css` (ou un `color-mix()` / `oklch(from …)` de ces variables) pour suivre les presets.
+**Apparence** (menu du compte, en haut à droite) : chacun active ou crée des presets de couleurs pour lui seul. Ils sont gardés dans le navigateur, rangés par compte, et ne changent rien pour les autres utilisateurs. Un preset fixe l'accent, le fond, les panneaux, le texte et les bordures ; les nuances en sont calculées (`utils/appearance.ts`). Les presets fournis : « BCES » (l'apparence d'origine), « Clair » (panneaux bleu glacier sur fond bleu-vert pétrole : froid et contrasté, sans blanc éclatant), « Rouge-vert » et « Bleu-jaune » pour les daltoniens, qui changent aussi les couleurs d'état, et « Contraste élevé ». Toute couleur d'interface doit passer par les variables `--dp-*` de `assets/css/dispatch.css` (ou un `color-mix()` / `oklch(from …)` de ces variables) pour suivre les presets. Un preset est clair quand son texte est plus foncé que ses panneaux (`presetColorScheme`). Pour qu'une couleur marche aussi sur un preset clair :
+- un survol, un reflet ou un texte éclairci se mélange à `--dp-lift` (blanc sur fond sombre, encre foncée sur fond clair), jamais à `white` ;
+- un champ ou une zone creusée prend `--dp-sink` (noir sur fond sombre, blanc sur fond clair) ;
+- un texte sur l'accent prend `--dp-on-accent` (noir ou blanc, le plus contrasté) ;
+- une teinte à luminosité fixe (`oklch(from … 0.84 …)`, `hsl(… 72%)`) a sa variante foncée dans un bloc `<style>` non scoped, sous `:root[data-scheme="light"]`. Pas de `light-dark()` : Lightning CSS la réécrit au build d'après le `color-scheme` du CSS, et ignore celui que pose le preset.
 
 ---
 

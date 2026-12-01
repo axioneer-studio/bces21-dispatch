@@ -363,31 +363,31 @@ const safdClass = computed(() => {
 .dh__chip--off {
   background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
   border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--off strong {
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--ferme {
   background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
   border-color: color-mix(in srgb, var(--dp-danger) 50%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--ferme strong {
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--nuit {
   background: rgba(120, 110, 200, 0.18);
   border-color: rgba(120, 110, 200, 0.5);
-  color: #c8c0f0;
+  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
 }
 
 .dh__chip--nuit strong {
-  color: #c8c0f0;
+  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
 }
 
 .dh__chip--bug {
@@ -415,7 +415,7 @@ const safdClass = computed(() => {
 .dh__chip--error {
   background: color-mix(in srgb, var(--dp-danger) 15%, transparent);
   border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--readonly {
@@ -423,8 +423,8 @@ const safdClass = computed(() => {
 }
 
 .dh__chip--freq {
-  background: rgba(0, 0, 0, 0.3);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--dp-sink) 30%, transparent);
+  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
   color: var(--dp-text);
   font: inherit;
   font-size: 11px;
@@ -504,7 +504,7 @@ const safdClass = computed(() => {
   padding: 5px 10px;
   border: 1px solid color-mix(in srgb, var(--dp-danger) 45%, transparent);
   border-radius: 0;
-  color: color-mix(in srgb, var(--dp-danger) 65%, white);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
   font-size: 11px;
   font-weight: 650;
@@ -736,5 +736,17 @@ const safdClass = computed(() => {
 .dh-reset-option__label small {
   color: var(--dp-text-dim);
   font-size: 10px;
+}
+</style>
+
+<style>
+/* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
+:root[data-scheme="light"] .dh__chip--bug,
+:root[data-scheme="light"] .dh__chip--bug strong {
+  color: var(--dp-warn);
+}
+
+:root[data-scheme="light"] .dh__chip--syncing {
+  color: var(--dp-info);
 }
 </style>

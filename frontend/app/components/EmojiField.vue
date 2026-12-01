@@ -2,7 +2,8 @@
 /**
  * Choix d'un emoji : un clic sur l'emoji ouvre le menu (catégories, recherche en
  * français), et « Autre » permet de coller n'importe quel emoji. Avec
- * `clearable` (emoji facultatif), un clic sur l'emoji déjà choisi le retire.
+ * `clearable` (emoji facultatif), le bouton « Retirer » à côté de l'emoji, ou un
+ * clic sur l'emoji déjà choisi dans le menu, le retire.
  */
 const props = withDefaults(
   defineProps<{
@@ -268,20 +269,32 @@ function chooseOther() {
   <div class="emoji-field">
     <div class="emoji-field__cell">
       <span class="emoji-field__label">{{ label }}</span>
-      <button
-        type="button"
-        class="emoji-field__button"
-        :class="{ 'is-open': open, 'is-empty': !modelValue }"
-        :aria-label="
-          modelValue
-            ? `${label} : ${modelValue}, changer`
-            : `Choisir ${label.toLowerCase()}`
-        "
-        :aria-expanded="open"
-        @click="toggle"
-      >
-        {{ modelValue || "＋" }}
-      </button>
+      <div class="emoji-field__controls">
+        <button
+          type="button"
+          class="emoji-field__button"
+          :class="{ 'is-open': open, 'is-empty': !modelValue }"
+          :aria-label="
+            modelValue
+              ? `${label} : ${modelValue}, changer`
+              : `Choisir ${label.toLowerCase()}`
+          "
+          :aria-expanded="open"
+          @click="toggle"
+        >
+          {{ modelValue || "＋" }}
+        </button>
+        <button
+          v-if="clearable && modelValue"
+          type="button"
+          class="emoji-field__clear"
+          aria-label="Retirer l’emoji"
+          title="Retirer l’emoji"
+          @click="choose('')"
+        >
+          <Icon name="lucide:x" size="14" />
+        </button>
+      </div>
     </div>
 
     <div
@@ -357,13 +370,18 @@ function chooseOther() {
   display: grid;
   gap: 5px;
 }
+.emoji-field__controls {
+  display: flex;
+  gap: 4px;
+}
 .emoji-field__label {
   color: var(--dp-text-2);
   font-size: 10px;
 }
 .emoji-field__button {
   display: grid;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 36px;
   place-items: center;
   border: 1px solid var(--dp-line);
@@ -381,6 +399,22 @@ function chooseOther() {
 .emoji-field__button.is-empty {
   color: var(--dp-text-dim);
   font-size: 15px;
+}
+.emoji-field__clear {
+  display: grid;
+  width: 26px;
+  min-height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  color: var(--dp-text-dim);
+  background: var(--dp-bg);
+  cursor: pointer;
+}
+.emoji-field__clear:hover {
+  border-color: color-mix(in srgb, var(--dp-danger) 55%, transparent);
+  color: var(--dp-danger);
 }
 .emoji-menu {
   display: grid;

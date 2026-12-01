@@ -1390,7 +1390,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   border: 1px solid var(--dp-line);
   border-radius: 14px;
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 70%),
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 70%),
     var(--dp-panel);
   color: var(--dp-accent);
 }
@@ -1519,7 +1519,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
 }
 .direction-button--primary {
   justify-self: start;
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   border-color: transparent;
   background: var(--dp-accent);
 }
@@ -1579,13 +1579,13 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   border: 1px solid var(--dp-line);
   border-radius: 999px;
   color: var(--dp-text-2);
-  background: rgba(255, 255, 255, 0.025);
+  background: color-mix(in srgb, var(--dp-lift) 2.5%, transparent);
   font-size: 10px;
 }
 .direction-grade__swatch {
   width: 11px;
   height: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid color-mix(in srgb, var(--dp-lift) 25%, transparent);
   border-radius: 50%;
 }
 .direction-permissions {
@@ -1599,7 +1599,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   border: 1px solid var(--dp-line);
   border-radius: 999px;
   color: var(--dp-text-2);
-  background: rgba(255, 255, 255, 0.025);
+  background: color-mix(in srgb, var(--dp-lift) 2.5%, transparent);
   font-size: 10px;
 }
 .direction-permissions small,
@@ -1697,7 +1697,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
 }
 .direction-section {
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.025), transparent 55%),
+    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
     var(--dp-panel);
 }
 .direction-grade {
@@ -1727,7 +1727,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
 }
 .direction-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .direction-dialog {
@@ -2197,7 +2197,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   padding: 12px 14px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 12px;
-  color: color-mix(in srgb, var(--dp-danger) 50%, white);
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 12px;
 }

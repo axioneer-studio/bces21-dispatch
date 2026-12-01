@@ -211,7 +211,7 @@ function onDragStart(e: DragEvent) {
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1.15;
-  color: #fff;
+  color: var(--dp-lift);
   text-align: center;
   width: 100%;
   min-width: 0;

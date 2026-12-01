@@ -830,9 +830,9 @@ async function remove(entry: MorgueEntry) {
 
 /* Bois du cercueil, et sa silhouette : épaules larges, tête et pied plus étroits. */
 .morgue {
-  --coffin: #c08b5c;
-  --coffin-soft: rgba(192, 139, 92, 0.14);
-  --coffin-line: rgba(192, 139, 92, 0.5);
+  --coffin: color-mix(in srgb, #a55916 70%, var(--dp-lift));
+  --coffin-soft: color-mix(in srgb, var(--coffin) 14%, transparent);
+  --coffin-line: color-mix(in srgb, var(--coffin) 50%, transparent);
   --coffin-shape: polygon(26% 0, 74% 0, 100% 15%, 90% 100%, 10% 100%, 0 15%);
 }
 
@@ -945,7 +945,7 @@ async function remove(entry: MorgueEntry) {
 }
 .morgue-case__affiliation--colored {
   border-color: color-mix(in srgb, var(--affiliation-color) 60%, transparent);
-  color: color-mix(in srgb, var(--affiliation-color) 65%, #fff);
+  color: color-mix(in srgb, var(--affiliation-color) 65%, var(--dp-lift));
   background: color-mix(in srgb, var(--affiliation-color) 18%, transparent);
 }
 .morgue-case__affiliation--none {
@@ -1129,13 +1129,13 @@ async function remove(entry: MorgueEntry) {
   min-height: 40px;
   padding: 0 14px;
   border-color: transparent;
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
   font-size: 11px;
 }
 .morgue-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: color-mix(in srgb, var(--dp-accent) 15%, black);
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 .morgue-button--warn {
@@ -1300,5 +1300,12 @@ async function remove(entry: MorgueEntry) {
   .morgue-dialog__footer > button {
     width: 100%;
   }
+}
+</style>
+
+<style>
+/* Preset à fond clair : texte de l'appartenance foncé, dans sa teinte. */
+:root[data-scheme="light"] .morgue-case__affiliation:not(.morgue-case__affiliation--colored) {
+  color: hsl(var(--affiliation-hue) 65% 30%);
 }
 </style>

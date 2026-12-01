@@ -750,7 +750,7 @@ async function resetCrisis() {
       <ConfirmDialog
         v-model:visible="resetVisible"
         title="Réinitialiser la crise ?"
-        message="La liste des blessés sera vidée, le Primo et les agents retirés de l’équipe, et les lits occupés par la crise libérés."
+        message="La liste des blessés sera vidée, le Primo et les agents retirés de l’équipe, les lits occupés par la crise libérés, et l’intervention « Primo » supprimée du Dispatch."
         confirm-label="Tempête"
         danger
         @confirm="resetCrisis"
