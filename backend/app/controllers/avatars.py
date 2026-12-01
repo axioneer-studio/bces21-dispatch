@@ -124,13 +124,20 @@ async def save_my_avatar(request: Request, user: User, db: AsyncSession) -> Avat
     return AvatarOut(avatar_url=_avatar_url(user.id, avatar.updated_at))
 
 
+async def delete_user_avatar(db: AsyncSession, user_id: int) -> bool:
+    """Retire l'image de profil du compte (base puis S3) ; faux s'il n'en avait pas."""
+    avatar = await db.get(UserAvatar, user_id)
+    if avatar is None:
+        return False
+    key = avatar.object_key
+    await db.delete(avatar)
+    await db.commit()
+    await delete_stored_object(key)
+    return True
+
+
 async def delete_my_avatar(user: User, db: AsyncSession) -> AvatarOut:
-    avatar = await db.get(UserAvatar, user.id)
-    if avatar is not None:
-        key = avatar.object_key
-        await db.delete(avatar)
-        await db.commit()
-        await delete_stored_object(key)
+    await delete_user_avatar(db, user.id)
     return AvatarOut(avatar_url=None)
 
 

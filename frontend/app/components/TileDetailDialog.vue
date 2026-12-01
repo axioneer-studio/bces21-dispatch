@@ -21,7 +21,7 @@ interface EmployeeProfile {
   grade_color: string | null;
   competencies: string[];
   avatar_url: string | null;
-  /** Message court du compte lié, choisi dans Ma tuile. */
+  /** Description du compte lié, choisie dans Ma tuile. */
   profile_message: string | null;
   trainings: ProfileTraining[];
 }
@@ -216,7 +216,7 @@ watch(employeeId, async (id) => {
               class="td-section"
               aria-labelledby="td-message-title"
             >
-              <h3 id="td-message-title">Message</h3>
+              <h3 id="td-message-title">Description</h3>
               <p class="td-message">{{ profile.profile_message }}</p>
             </section>
 

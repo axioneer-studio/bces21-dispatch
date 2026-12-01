@@ -174,7 +174,7 @@ Le **chef de service** est l'employé du grade le plus élevé (en tête de Dire
 
 **Header commun** : comme la barre latérale, le header est dans le layout `dispatch` (`components/AppHeader.vue`), donc sur toute page qui l'utilise, y compris une nouvelle. Il affiche le titre de la page (son libellé dans la barre latérale, ou `definePageMeta({ title })`) et le menu du compte. Chaque page y ajoute ses propres informations dans son gabarit avec `<AppHeaderResources>…</AppHeaderResources>`. Elles s'affichent une fois la page chargée dans le navigateur.
 
-**Ma tuile** (menu du compte, si une tuile active est liée au compte) : son titulaire change le nom affiché sur sa tuile (emoji, surnom…) pour tout le monde, au Dispatch et dans les radios (`GET`/`PATCH /api/me/tile`, champ `employees.display_name`). Un nom remplace le prénom ; des emojis seuls s'ajoutent après lui (« FranFran 🚑 »), et suivent donc un changement de prénom aux RH. 24 caractères au plus. Un nom déjà affiché sur une autre tuile active est refusé (`409`). Vide, la tuile affiche le prénom. Le nom aux Ressources humaines ne change pas. On y choisit aussi son **image de profil**, affichée pour l'instant dans le menu du compte (sinon les initiales) :
+**Ma tuile** (menu du compte, si une tuile active est liée au compte) : son titulaire change le nom affiché sur sa tuile (emoji, surnom…) pour tout le monde, sur sa tuile du Dispatch et dans le détail de sa tuile (`GET`/`PATCH /api/me/tile`, champ `employees.display_name`). L'affectation des radios garde le vrai nom : le prénom, plus l'initiale du nom en cas d'homonyme. Un nom remplace le prénom ; des emojis seuls s'ajoutent après lui (« FranFran 🚑 »), et suivent donc un changement de prénom aux RH. 24 caractères au plus. Un nom déjà affiché sur une autre tuile active est refusé (`409`). Vide, la tuile affiche le prénom. Le nom aux Ressources humaines ne change pas. On y choisit aussi son **image de profil**, affichée pour l'instant dans le menu du compte (sinon les initiales) :
 - le navigateur la recadre au centre en carré de 256 px ;
 - elle est stockée sur le S3, dans le dossier `images/profiles/`, en objet privé ; la base n'en garde que la clé, dans la table `user_avatar_objects` (`PUT`/`DELETE /api/me/avatar`) ;
 - la configuration S3 est lue dans `backend/.env` (`S3_*`). Sans elle, la section image reste visible mais l'envoi est refusé (`503`), avec un message d'erreur. En local, un faux S3 suffit, par exemple `moto_server` :
@@ -190,10 +190,20 @@ Le **chef de service** est l'employé du grade le plus élevé (en tête de Dire
 - l'image de profil du compte lié, sinon les initiales ;
 - le nom affiché, le prénom, le nom, le grade et les emojis de compétences ;
 - le téléphone, la date de naissance et l'âge ;
-- le message court du compte lié, s'il en a un : 255 caractères au plus, retours à la ligne permis. Il est choisi dans Ma tuile, gardé dans `users.profile_message` et modifié par `PUT /api/me/profile-message` ;
+- la description du compte lié, s'il en a une : 255 caractères au plus, retours à la ligne permis. Elle est choisie dans Ma tuile, gardée dans `users.profile_message` et modifiée par `PUT /api/me/profile-message` ;
 - les formations de Pôles & Spé avec leur rôle (Responsable, Second, Validé, En cours), y compris celles sans emoji.
 
 Tout compte validé la voit (`GET /api/employees/{id}/profile`). Une tuile désactivée reste réservée au droit RH.
+
+**Retrait du surnom et de la photo** : dans la page Ressources humaines, la fenêtre de modification d'un employé a un bloc « Personnalisation de la tuile ». La Direction (tuile active d'un grade « Direction ») et les super-admins y retirent le surnom ou la photo de profil de n'importe qui (`DELETE /api/employees/{id}/display-name` et `/avatar`, `services/profile_moderation.py`). Le reste du droit RH ne le permet pas. L'employé peut ensuite en choisir d'autres.
+
+**Chambres et lits comme lieux** : dans la page Hôpital, la fenêtre « Modifier » d'une chambre ou d'un lit a deux cases (`is_place`, `is_consultation`).
+- **« Lieu d'intervention »** : l'élément est proposé dans les lieux des interventions du Dispatch, après ceux d'Administration. La chambre y figure sous son nom, le lit sous « chambre - lit », précédés de 🛏️. Ils suivent les renommages, en direct (`services/hospital_places.py`, clés `room:<id>` et `bed:<id>`). Comme pour un lieu d'Administration, on ne peut ni décocher ni supprimer une chambre ou un lit qu'une intervention affiche (`409`).
+- **« Lieu de consultation »** : l'élément est proposé comme salle des interventions en consultation (voir ci-dessous), sous le même nom. Une chambre ou un lit qu'une intervention a pour salle ne peut être ni décoché ni supprimé (`409`).
+
+Modifier ou supprimer une chambre ou un lit demande « Gérer l'hôpital », comme les créer.
+
+**Consultations** : Administration › Statuts d'intervention a un troisième type, « Consultation », à côté de « Statut » et « Lieu ». Le Dispatch les liste entre les statuts et les lieux. Sur une intervention dont le statut est une consultation, le champ « ZIP » devient « Salle » : on y choisit une chambre ou un lit coché « Lieu de consultation » (`snapshot.consultation_rooms`, gardé dans `dispatch_slots.consultation_room`, toute autre valeur refusée en `422`). La salle est retirée dès que l'intervention passe à un statut qui n'est pas une consultation, ou que le statut change de type dans Administration ; le ZIP, lui, est gardé.
 
 **Apparence** (menu du compte, en haut à droite) : chacun active ou crée des presets de couleurs pour lui seul. Ils sont gardés dans le navigateur, rangés par compte, et ne changent rien pour les autres utilisateurs. Un preset fixe l'accent, le fond, les panneaux, le texte et les bordures ; les nuances en sont calculées (`utils/appearance.ts`). Les presets fournis : « BCES » (l'apparence d'origine), « Rouge-vert » et « Bleu-jaune » pour les daltoniens, qui changent aussi les couleurs d'état, et « Contraste élevé ». Toute couleur d'interface doit passer par les variables `--dp-*` de `assets/css/dispatch.css` (ou un `color-mix()` / `oklch(from …)` de ces variables) pour suivre les presets.
 

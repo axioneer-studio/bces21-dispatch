@@ -43,7 +43,7 @@ class UserResponse(BaseModel):
     prenom_rp: str | None
     nom_rp: str | None
     phone: str | None
-    # Message court affiché dans le détail de sa tuile.
+    # Description affichée dans le détail de sa tuile.
     profile_message: str | None = None
     status: str | None = "active"
     competencies: list[str]
@@ -61,6 +61,8 @@ class UserResponse(BaseModel):
     has_tile: bool = False
     # Image de profil choisie (adresse versionnée) ; absente : les initiales.
     avatar_url: str | None = None
+    # Direction ou super-admin : peut retirer le surnom et l'image de n'importe qui (page RH).
+    can_moderate_profiles: bool = False
     page_access: list[str] = Field(default_factory=list)
     app_permissions: list[str] = Field(default_factory=list)
     grade_permissions: list[str] = Field(default_factory=list)
@@ -466,7 +468,7 @@ class EmployeeProfileOut(BaseModel):
     competencies: list[str]
     # Image de profil du compte lié à la tuile ; absente : les initiales.
     avatar_url: str | None
-    # Message court du compte lié à la tuile.
+    # Description du compte lié à la tuile.
     profile_message: str | None
     trainings: list[ProfileTrainingOut]
 
@@ -479,7 +481,7 @@ _PROFILE_MESSAGE_FORBIDDEN = re.compile(
 
 
 class ProfileMessageUpdateRequest(BaseModel):
-    """Message court du compte connecté ; vide ou absent : pas de message."""
+    """Description du compte connecté ; vide ou absente : pas de description."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -492,7 +494,7 @@ class ProfileMessageUpdateRequest(BaseModel):
             return None
         value = value.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
         if _PROFILE_MESSAGE_FORBIDDEN.search(value):
-            raise ValueError("Le message contient un caractère non autorisé.")
+            raise ValueError("La description contient un caractère non autorisé.")
         lines = [line.rstrip() for line in value.split("\n")]
         value = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
         if len(value) > PROFILE_MESSAGE_MAX_LENGTH:
@@ -748,6 +750,8 @@ class SlotOut(BaseModel):
     title: str | None
     status: str | None
     zip_code: str | None
+    # Salle d'une consultation (« room:<id> » ou « bed:<id> »).
+    consultation_room: str | None = None
     location: str | None
     type_label: str | None
     order: int
@@ -771,6 +775,7 @@ class SlotUpdateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=64)
     status: str | None = Field(default=None, max_length=32)
     zip_code: str | None = Field(default=None, max_length=16)
+    consultation_room: str | None = Field(default=None, max_length=32)
     location: str | None = Field(default=None, max_length=64)
     type_label: str | None = Field(default=None, max_length=32)
 
@@ -1044,6 +1049,8 @@ class DispatchSnapshot(BaseModel):
     parking_spots: list[ParkingSpotOut] = Field(default_factory=list)
     # Statuts d'intervention proposés, gérés dans Administration.
     statuses: list["InterventionStatusOut"] = Field(default_factory=list)
+    # Salles proposées aux consultations : chambres et lits cochés « Lieu de consultation ».
+    consultation_rooms: list["ConsultationRoomOut"] = Field(default_factory=list)
     # Bornes des fréquences, pour le message de confirmation du tirage aléatoire.
     frequency_bounds: dict[FrequencyKind, FrequencyBounds] = Field(default_factory=dict)
 
@@ -1177,6 +1184,9 @@ class HospitalRoomRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=64)
+    # Absents : inchangés (et faux pour une nouvelle chambre).
+    is_place: bool | None = None
+    is_consultation: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -1188,6 +1198,9 @@ class HospitalBedRenameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1, max_length=32)
+    # Absents : inchangés.
+    is_place: bool | None = None
+    is_consultation: bool | None = None
 
     @field_validator("label")
     @classmethod
@@ -1253,6 +1266,8 @@ class HospitalBedOut(BaseModel):
     id: int
     room_id: int
     label: str
+    is_place: bool = False
+    is_consultation: bool = False
     patient_name: str | None
     accident: str
     arrival_date: date | None
@@ -1266,6 +1281,8 @@ class HospitalRoomOut(BaseModel):
 
     id: int
     name: str
+    is_place: bool = False
+    is_consultation: bool = False
     beds: list[HospitalBedOut]
 
 
@@ -1298,7 +1315,7 @@ def _optional_color(value: str | None) -> str | None:
 
 
 # Statut (Patrouille, Inter…) ou lieu (BCES, Zombie…) : les statuts passent en premier.
-InterventionStatusKind = Literal["status", "place"]
+InterventionStatusKind = Literal["status", "place", "consultation"]
 
 
 class InterventionStatusOut(BaseModel):
@@ -1311,6 +1328,13 @@ class InterventionStatusOut(BaseModel):
     color: str | None
     is_primo: bool
     kind: InterventionStatusKind
+
+
+class ConsultationRoomOut(BaseModel):
+    """Salle proposée à une intervention en consultation."""
+
+    key: str
+    label: str
 
 
 class InterventionStatusRequest(BaseModel):

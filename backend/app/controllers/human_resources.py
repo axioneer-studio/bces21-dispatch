@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.controllers.avatars import user_avatar_url
+from app.controllers.avatars import delete_user_avatar, user_avatar_url
 from app.controllers.dispatch import push_employees_changed
 from app.models import (
     DispatchAssignment,
@@ -252,10 +252,39 @@ async def get_employee_profile(
     )
 
 
+async def revoke_display_name(employee_id: int, db: AsyncSession) -> EmployeeOut:
+    """Direction ou super-admin : la tuile revient au prénom. Son titulaire peut
+    ensuite en choisir un autre."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    if employee.display_name is not None:
+        employee.display_name = None
+        await db.commit()
+        await db.refresh(employee)
+        await push_employees_changed()
+    return _employee_out(employee, include_hr_details=True)
+
+
+async def revoke_avatar(employee_id: int, db: AsyncSession) -> MessageResponse:
+    """Direction ou super-admin : retire l'image de profil du compte lié à la tuile."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    if employee.account_user_id is None or not await delete_user_avatar(
+        db, employee.account_user_id
+    ):
+        raise HTTPException(
+            status_code=404, detail="Ce compte n'a pas d'image de profil."
+        )
+    await push_employees_changed()
+    return MessageResponse(message="Image de profil retirée.")
+
+
 async def update_my_profile_message(
     payload: ProfileMessageUpdateRequest, db: AsyncSession, user: User
 ) -> ProfileMessageOut:
-    """Message court du compte connecté, visible par tous dans le détail de sa tuile."""
+    """Description du compte connecté, visible par tous dans le détail de sa tuile."""
     user.profile_message = payload.message
     await db.commit()
     return ProfileMessageOut(profile_message=user.profile_message)

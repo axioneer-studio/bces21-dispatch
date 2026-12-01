@@ -64,6 +64,23 @@ export function isEmojiOnly(text: string): boolean {
   return EMOJI_ONLY.test(text) && SYMBOL.test(text);
 }
 
+/**
+ * Vrai nom, pour l'affectation des radios : le prénom, suivi de l'initiale du
+ * nom si un autre employé a le même prénom. Le surnom et les emojis de la tuile
+ * n'y figurent pas.
+ */
+export function agentRealName(a: Agent, allAgents?: Agent[]): string {
+  const first = agentFirstName(a);
+  const last = a.last_name || "";
+  if (!last || !allAgents) return first;
+  const homonyms = allAgents.filter(
+    (x) => agentFirstName(x).toLowerCase() === first.toLowerCase(),
+  );
+  return homonyms.length > 1
+    ? `${first} ${last.charAt(0).toUpperCase()}.`
+    : first;
+}
+
 /** Nom choisi par le titulaire qui remplace son prénom (pas des emojis seuls). */
 function chosenName(a: Agent): string {
   const chosen = a.display_name?.trim() ?? "";

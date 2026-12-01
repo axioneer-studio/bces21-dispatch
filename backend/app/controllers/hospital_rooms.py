@@ -19,8 +19,14 @@ from app.schemas import (
     HospitalRoomsOut,
     MessageResponse,
 )
+from app.controllers.dispatch import push_snapshot
 from app.services.hospital_access import (
     user_can_manage_hospital,
+)
+from app.services.hospital_places import (
+    bed_place_key,
+    ensure_places_unused,
+    room_place_key,
 )
 
 _BED_LABEL = re.compile(r"^lit (\d+)$", re.IGNORECASE)
@@ -98,21 +104,51 @@ async def create_room(
 ) -> HospitalRoomOut:
     await _ensure_room_name_available(db, payload.name)
     last_order = await db.scalar(select(func.max(HospitalRoom.order)))
-    room = HospitalRoom(name=payload.name, order=(last_order or 0) + 1)
+    room = HospitalRoom(
+        name=payload.name,
+        order=(last_order or 0) + 1,
+        is_place=bool(payload.is_place),
+        is_consultation=bool(payload.is_consultation),
+    )
     db.add(room)
     await db.commit()
     await db.refresh(room, ["beds"])
+    if room.is_place or room.is_consultation:
+        await push_snapshot(db)
     return HospitalRoomOut.model_validate(room)
+
+
+def _shown_in_dispatch(item: HospitalRoom | HospitalBed) -> bool:
+    """Lieu d'intervention ou salle de consultation : le Dispatch l'affiche."""
+    return item.is_place or item.is_consultation
 
 
 async def rename_room(
     room_id: int, payload: HospitalRoomRequest, db: AsyncSession
 ) -> HospitalRoomOut:
+    """Renomme la chambre et règle ses cases « Lieu d'intervention » et « Lieu
+    de consultation ». Son nom figure aussi dans le lieu de ses lits."""
     room = await _get_room(db, room_id)
     await _ensure_room_name_available(db, payload.name, room.id)
+    key = room_place_key(room.id)
+    if payload.is_place is False and room.is_place:
+        await ensure_places_unused(db, [key], "cette chambre", as_consultation=False)
+    if payload.is_consultation is False and room.is_consultation:
+        await ensure_places_unused(db, [key], "cette chambre", as_place=False)
+    places_changed = _shown_in_dispatch(room) or any(
+        _shown_in_dispatch(bed) for bed in room.beds
+    )
     room.name = payload.name
+    if payload.is_place is not None:
+        places_changed = places_changed or payload.is_place
+        room.is_place = payload.is_place
+    if payload.is_consultation is not None:
+        places_changed = places_changed or payload.is_consultation
+        room.is_consultation = payload.is_consultation
     await db.commit()
     await db.refresh(room, ["beds"])
+    if places_changed:
+        await push_snapshot(db)
     return HospitalRoomOut.model_validate(room)
 
 
@@ -123,8 +159,15 @@ async def delete_room(room_id: int, db: AsyncSession) -> MessageResponse:
             status_code=409,
             detail="Libérez les lits occupés avant de supprimer la chambre.",
         )
+    place_keys = [room_place_key(room.id)] + [bed_place_key(bed.id) for bed in room.beds]
+    await ensure_places_unused(db, place_keys, "cette chambre ou l'un de ses lits")
+    was_place = _shown_in_dispatch(room) or any(
+        _shown_in_dispatch(bed) for bed in room.beds
+    )
     await db.delete(room)
     await db.commit()
+    if was_place:
+        await push_snapshot(db)
     return MessageResponse(message="Chambre supprimée.")
 
 
@@ -140,8 +183,14 @@ async def create_bed(room_id: int, db: AsyncSession) -> HospitalBedOut:
 async def rename_bed(
     bed_id: int, payload: HospitalBedRenameRequest, db: AsyncSession
 ) -> HospitalBedOut:
-    """Renomme le lit, sans changer sa place : les lits restent dans l'ordre de création."""
+    """Renomme le lit, sans changer sa place (les lits restent dans l'ordre de
+    création), et règle ses cases « Lieu d'intervention » et « Lieu de consultation »."""
     bed = await _get_bed(db, bed_id)
+    key = bed_place_key(bed.id)
+    if payload.is_place is False and bed.is_place:
+        await ensure_places_unused(db, [key], "ce lit", as_consultation=False)
+    if payload.is_consultation is False and bed.is_consultation:
+        await ensure_places_unused(db, [key], "ce lit", as_place=False)
     duplicate = await db.scalar(
         select(HospitalBed.id)
         .where(
@@ -155,9 +204,18 @@ async def rename_bed(
         raise HTTPException(
             status_code=409, detail="Un lit de cette chambre porte déjà ce nom."
         )
+    places_changed = _shown_in_dispatch(bed)
     bed.label = payload.label
+    if payload.is_place is not None:
+        places_changed = places_changed or payload.is_place
+        bed.is_place = payload.is_place
+    if payload.is_consultation is not None:
+        places_changed = places_changed or payload.is_consultation
+        bed.is_consultation = payload.is_consultation
     await db.commit()
     await db.refresh(bed)
+    if places_changed:
+        await push_snapshot(db)
     return HospitalBedOut.model_validate(bed)
 
 
@@ -167,8 +225,12 @@ async def delete_bed(bed_id: int, db: AsyncSession) -> MessageResponse:
         raise HTTPException(
             status_code=409, detail="Libérez ce lit avant de le supprimer."
         )
+    await ensure_places_unused(db, [bed_place_key(bed.id)], "ce lit")
+    was_place = _shown_in_dispatch(bed)
     await db.delete(bed)
     await db.commit()
+    if was_place:
+        await push_snapshot(db)
     return MessageResponse(message="Lit supprimé.")
 
 

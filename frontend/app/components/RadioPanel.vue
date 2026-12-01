@@ -2,7 +2,7 @@
 import type { DispatchRadio } from "~/composables/useDispatchStore";
 import type { RealtimeAgendaEvent } from "~/composables/useRealtimeData";
 import type { Agent } from "~/utils/agent";
-import { agentDisplayName, sortAgentsByGradeAndArrival } from "~/utils/agent";
+import { agentRealName, sortAgentsByGradeAndArrival } from "~/utils/agent";
 import { isDirectionRadio, radioStatus, splitRadios } from "~/utils/radios";
 import type { RadioStatus } from "~/utils/radios";
 import { updateRadio } from "~/composables/useDispatchApi";
@@ -311,7 +311,7 @@ const doctorOf = (radio: DispatchRadio) =>
 
 const doctorName = (radio: DispatchRadio) => {
   const d = doctorOf(radio);
-  return d ? agentDisplayName(d, props.agents) : "—";
+  return d ? agentRealName(d, props.agents) : "—";
 };
 
 async function setDoctor(radio: DispatchRadio, agentId: number | null) {
@@ -509,7 +509,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
         <template v-if="openMenu.kind === 'holder'">
           <template v-if="doctorOf(menuRadio)">
             <div class="rp__doctor-current">
-              <span>{{ agentDisplayName(doctorOf(menuRadio)!, agents) }}</span>
+              <span>{{ agentRealName(doctorOf(menuRadio)!, agents) }}</span>
             </div>
             <button
               type="button"
@@ -529,7 +529,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             class="rp__doctor-item"
             @click="setDoctor(menuRadio, a.id)"
           >
-            <span>{{ agentDisplayName(a, agents) }}</span>
+            <span>{{ agentRealName(a, agents) }}</span>
           </button>
           <p v-if="!candidatesFor(menuRadio).length" class="rp__doctor-none">
             {{ noCandidateMessage(menuRadio) }}

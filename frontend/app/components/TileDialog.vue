@@ -13,7 +13,7 @@ const visible = defineModel<boolean>("visible", { default: false });
 const props = defineProps<{
   /** Image de profil actuelle du compte ; null : les initiales. */
   avatarUrl: string | null;
-  /** Message court du compte, visible par tous dans le détail de sa tuile. */
+  /** Description du compte, visible par tous dans le détail de sa tuile. */
   profileMessage: string | null;
   initials: string;
 }>();
@@ -184,7 +184,7 @@ async function save(name: string | null) {
     return;
   }
   if (messageLength.value > MESSAGE_MAX_LENGTH) {
-    error.value = `Message : ${MESSAGE_MAX_LENGTH} caractères au plus.`;
+    error.value = `Description : ${MESSAGE_MAX_LENGTH} caractères au plus.`;
     return;
   }
   saving.value = true;
@@ -238,7 +238,9 @@ async function save(name: string | null) {
       emit("profile-message-changed", result.profile_message);
       messageDraft.value = result.profile_message ?? "";
       done.push(
-        result.profile_message ? "Message enregistré." : "Message retiré.",
+        result.profile_message
+          ? "Description enregistrée."
+          : "Description retirée.",
       );
     }
     toast.success(done.join(" "));
@@ -386,7 +388,7 @@ watch(visible, async (isVisible) => {
             </div>
             <label class="tile-field">
               <span class="tile-field__label">
-                Message
+                Description
                 <small
                   :class="{ 'is-over': messageLength > MESSAGE_MAX_LENGTH }"
                   >{{ messageLength }}/{{ MESSAGE_MAX_LENGTH }}</small

@@ -1,5 +1,5 @@
 import type { Ref } from "vue";
-import type { InterventionStatus } from "~/utils/statuses";
+import type { ConsultationRoom, InterventionStatus } from "~/utils/statuses";
 
 export type DispatchKind =
   | "centrale"
@@ -13,6 +13,8 @@ export interface DispatchSlot {
   title: string | null;
   status: string | null;
   zip_code: string | null;
+  /** Salle d'une consultation (« room:<id> » ou « bed:<id> »), à la place du ZIP. */
+  consultation_room?: string | null;
   location: string | null;
   type_label: string | null;
   order: number;
@@ -93,6 +95,8 @@ export interface DispatchSnapshot {
   parking_spots: ParkingSpot[];
   /** Statuts d'intervention, gérés dans Administration. */
   statuses: InterventionStatus[];
+  /** Salles des consultations : chambres et lits cochés « Lieu de consultation ». */
+  consultation_rooms?: ConsultationRoom[];
   frequency_bounds: Partial<Record<FrequencyKind, FrequencyBounds>>;
 }
 
@@ -123,6 +127,7 @@ export const useDispatchStore = () => {
     vehicles: [],
     parking_spots: [],
     statuses: [],
+    consultation_rooms: [],
     frequency_bounds: {},
   }));
   const pendingMoves = useState<Record<string, PendingEmployeeMove>>(

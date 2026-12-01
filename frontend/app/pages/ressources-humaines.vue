@@ -25,6 +25,14 @@ interface CurrentUser {
   is_super_admin: boolean;
   /** Droits donnés par les formations (et droits RH de la Direction). */
   training_permissions: string[];
+  /** Direction ou super-admin : peut retirer le surnom et la photo de n'importe qui. */
+  can_moderate_profiles: boolean;
+}
+
+/** Surnom et photo choisis par l'employé dans Ma tuile. */
+interface TileCustomization {
+  display_name: string | null;
+  avatar_url: string | null;
 }
 
 const requestHeaders = import.meta.server
@@ -45,6 +53,10 @@ const isHr = computed(() =>
 );
 const canManageEmployees = isHr;
 const canLinkAccounts = isHr;
+/** Retirer le surnom et la photo : la Direction et les super-admins, pas tout le droit RH. */
+const canModerateProfiles = computed(() =>
+  Boolean(currentUser.value?.can_moderate_profiles),
+);
 const [{ data: initialEmployees }, { data: initialGrades }] = await Promise.all(
   [
     useAsyncData("hr-employees", () =>
@@ -236,11 +248,79 @@ function resetEmployeeForm() {
   employeeForm.account_id = "";
 }
 
+// --- Surnom et photo de la tuile : la Direction et les super-admins peuvent les retirer ---
+
+const tileCustomization = ref<TileCustomization | null>(null);
+const revokingCustomization = ref(false);
+/** Gardé à part : ConfirmDialog signale sa fermeture avant la confirmation. */
+const pendingRevoke = ref<"display_name" | "avatar" | null>(null);
+const revokeConfirmVisible = ref(false);
+
+async function loadTileCustomization(employeeId: number) {
+  tileCustomization.value = null;
+  if (!canModerateProfiles.value) return;
+  try {
+    const profile = await $fetch<TileCustomization>(
+      `/api/employees/${employeeId}/profile`,
+      { credentials: "include" },
+    );
+    if (editingEmployeeId.value === employeeId)
+      tileCustomization.value = {
+        display_name: profile.display_name,
+        avatar_url: profile.avatar_url,
+      };
+  } catch {
+    // Profil indisponible : le bloc reste masqué.
+  }
+}
+
+function askRevoke(kind: "display_name" | "avatar") {
+  pendingRevoke.value = kind;
+  revokeConfirmVisible.value = true;
+}
+
+async function confirmRevoke() {
+  const kind = pendingRevoke.value;
+  const employeeId = editingEmployeeId.value;
+  pendingRevoke.value = null;
+  if (!kind || employeeId === null || revokingCustomization.value) return;
+  revokingCustomization.value = true;
+  employeeDialogError.value = "";
+  const toast = useAppToast();
+  try {
+    if (kind === "display_name") {
+      const saved = await $fetch<Agent>(
+        `/api/employees/${employeeId}/display-name`,
+        { method: "DELETE", credentials: "include" },
+      );
+      employees.value = employees.value.map((item) =>
+        item.id === employeeId ? { ...item, ...saved } : item,
+      );
+      if (tileCustomization.value) tileCustomization.value.display_name = null;
+      toast.success("Surnom retiré : la tuile affiche de nouveau le prénom.");
+    } else {
+      await $fetch(`/api/employees/${employeeId}/avatar`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (tileCustomization.value) tileCustomization.value.avatar_url = null;
+      toast.success("Photo de profil retirée.");
+    }
+  } catch (cause) {
+    employeeDialogError.value =
+      messageFromError(cause, "") || "Retrait impossible, réessayez.";
+  } finally {
+    revokingCustomization.value = false;
+  }
+}
+
 async function openEmployeeDialog(employee?: Agent) {
   resetEmployeeForm();
   employeeDialogError.value = "";
+  tileCustomization.value = null;
   if (employee) {
     editingEmployeeId.value = employee.id;
+    void loadTileCustomization(employee.id);
     employeeForm.first_name = employee.first_name;
     employeeForm.last_name = employee.last_name;
     employeeForm.phone = employee.phone ?? "";
@@ -876,6 +956,65 @@ async function confirmDeleteEmployee() {
                 </label>
               </div>
             </section>
+
+            <section
+              v-if="canModerateProfiles && editingEmployeeId && tileCustomization"
+              class="hr-form-block"
+            >
+              <header class="hr-form-block__heading">
+                <span class="hr-form-block__icon"
+                  ><Icon name="lucide:id-card" size="16"
+                /></span>
+                <div>
+                  <h3>Personnalisation de la tuile</h3>
+                  <p>
+                    Choisie par l’employé dans Ma tuile. La retirer ne l’empêche
+                    pas d’en choisir une autre.
+                  </p>
+                </div>
+              </header>
+              <div class="hr-customization">
+                <div class="hr-customization__row">
+                  <span class="hr-customization__label">Surnom</span>
+                  <strong
+                    v-if="tileCustomization.display_name"
+                    class="hr-customization__value"
+                    >{{ tileCustomization.display_name }}</strong
+                  >
+                  <span v-else class="hr-customization__empty"
+                    >Aucun, la tuile affiche le prénom</span
+                  >
+                  <button
+                    v-if="tileCustomization.display_name"
+                    type="button"
+                    class="hr-customization__revoke"
+                    :disabled="revokingCustomization"
+                    @click="askRevoke('display_name')"
+                  >
+                    <Icon name="lucide:eraser" size="14" /> Retirer
+                  </button>
+                </div>
+                <div class="hr-customization__row">
+                  <span class="hr-customization__label">Photo de profil</span>
+                  <img
+                    v-if="tileCustomization.avatar_url"
+                    class="hr-customization__avatar"
+                    :src="tileCustomization.avatar_url"
+                    alt=""
+                  />
+                  <span v-else class="hr-customization__empty">Aucune</span>
+                  <button
+                    v-if="tileCustomization.avatar_url"
+                    type="button"
+                    class="hr-customization__revoke"
+                    :disabled="revokingCustomization"
+                    @click="askRevoke('avatar')"
+                  >
+                    <Icon name="lucide:trash-2" size="14" /> Retirer
+                  </button>
+                </div>
+              </div>
+            </section>
           </div>
         </template>
       </ShareDialog>
@@ -1093,6 +1232,25 @@ async function confirmDeleteEmployee() {
       cancel-label="Annuler"
       danger
       @confirm="confirmDeleteEmployee"
+    />
+
+    <ConfirmDialog
+      v-model:visible="revokeConfirmVisible"
+      :title="
+        pendingRevoke === 'avatar'
+          ? 'Retirer la photo de profil ?'
+          : 'Retirer le surnom ?'
+      "
+      :message="
+        pendingRevoke === 'avatar'
+          ? 'La photo est supprimée ; le menu du compte et le détail de la tuile afficheront les initiales.'
+          : 'La tuile affichera de nouveau le prénom.'
+      "
+      confirm-label="Retirer"
+      cancel-label="Annuler"
+      danger
+      @confirm="confirmRevoke"
+      @cancel="pendingRevoke = null"
     />
   </main>
 </template>
@@ -1501,6 +1659,73 @@ async function confirmDeleteEmployee() {
 .hr-employee-form {
   display: grid;
   gap: 14px;
+}
+.hr-customization {
+  display: grid;
+  gap: 8px;
+}
+.hr-customization__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-bg);
+}
+.hr-customization__label {
+  flex: 0 0 110px;
+  color: var(--dp-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hr-customization__value {
+  flex: 1;
+  min-width: 0;
+  color: var(--dp-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hr-customization__empty {
+  flex: 1;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  font-style: italic;
+}
+.hr-customization__avatar {
+  width: 32px;
+  height: 32px;
+  margin-right: auto;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hr-customization__revoke {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-danger-line);
+  border-radius: 8px;
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.hr-customization__revoke:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.hr-customization__revoke:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.hr-customization__revoke:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
 }
 .hr-form-block {
   min-width: 0;

@@ -31,6 +31,7 @@ from app.routes.human_resources import router as human_resources_router
 from app.routes.intervention_statuses import router as intervention_statuses_router
 from app.routes.morgue import router as morgue_router
 from app.routes.trainings import router as trainings_router
+from app.services.profile_moderation import user_can_moderate_profiles
 from app.schemas import (
     AvatarOut,
     EmployeeOut,
@@ -237,6 +238,7 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
             "is_service_chief": user.is_service_chief,
             "has_tile": has_tile,
             "avatar_url": await avatars_controller.user_avatar_url(db, user.id),
+            "can_moderate_profiles": await user_can_moderate_profiles(db, user),
             "super_admin_enabled": user.super_admin_enabled,
             "page_access": page_access,
             "app_permissions": user_role_permissions(user),

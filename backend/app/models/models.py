@@ -48,7 +48,7 @@ class User(Base):
     nom_rp: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    # Message court du compte (menu du compte › Ma tuile), visible par tous dans
+    # Description du compte (menu du compte › Ma tuile), visible par tous dans
     # le détail de sa tuile. 255 caractères au plus.
     profile_message: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(
@@ -231,6 +231,9 @@ class DispatchSlot(Base):
     title: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     zip_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Salle d'une intervention en consultation (statut de type « consultation ») :
+    # « room:<id> » ou « bed:<id> », parmi ceux cochés « Lieu de consultation ».
+    consultation_room: Mapped[str | None] = mapped_column(String(32), nullable=True)
     location: Mapped[str | None] = mapped_column(String(64), nullable=True)
     type_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -421,6 +424,10 @@ class HospitalRoom(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Proposée dans les lieux des interventions du Dispatch, après ceux d'Administration.
+    is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Lieu de consultation (fonctionnalité de consultation à venir).
+    is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -443,6 +450,10 @@ class HospitalBed(Base):
     )
     room: Mapped["HospitalRoom"] = relationship(back_populates="beds")
     label: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Proposé dans les lieux des interventions sous « chambre - lit ».
+    is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Lieu de consultation (fonctionnalité de consultation à venir).
+    is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     patient_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     accident: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -523,8 +534,9 @@ class InterventionStatus(Base):
     # Couleur « #rrggbb » de l'intervention ; aucune par défaut.
     color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     is_primo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # « status » (Patrouille, Inter…) ou « place » (BCES, Zombie…) : les statuts
-    # sont toujours proposés avant les lieux ; `order` range chaque type.
+    # « status » (Patrouille, Inter…), « place » (BCES, Zombie…) ou
+    # « consultation » : proposés dans cet ordre ; `order` range chaque type.
+    # Une intervention en consultation remplace son ZIP par une salle.
     kind: Mapped[str] = mapped_column(String(16), default="status", nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -533,9 +545,14 @@ class InterventionStatus(Base):
 
 
 def intervention_status_order():
-    """Tri des statuts d'intervention : les statuts, puis les lieux, chacun dans son ordre."""
+    """Tri des statuts d'intervention : les statuts, les consultations, puis les lieux,
+    chacun dans son ordre."""
     return (
-        case((InterventionStatus.kind == "place", 1), else_=0),
+        case(
+            (InterventionStatus.kind == "consultation", 1),
+            (InterventionStatus.kind == "place", 2),
+            else_=0,
+        ),
         InterventionStatus.order,
         InterventionStatus.id,
     )

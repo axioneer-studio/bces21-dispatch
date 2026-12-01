@@ -1039,7 +1039,7 @@ async function saveStatus(status: AdminInterventionStatus) {
   });
 }
 
-/** Passe un statut dans les lieux (ou l'inverse) : enregistré tout de suite, il arrive en fin de liste. */
+/** Change le type d'un statut (statut, lieu, consultation) : enregistré tout de suite, il arrive en fin de liste. */
 async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
   const previous = status.kind;
   status.kind = (event.target as HTMLSelectElement)
@@ -2174,10 +2174,11 @@ function statusLabel(status: string) {
           <div>
             <h2>Statuts d’intervention</h2>
             <p>
-              Statuts et lieux proposés sur les interventions du Dispatch, dans
-              cet ordre : les statuts d’abord, puis les lieux. Une couleur
-              teinte l’intervention ; « Primo Inter » lie l’intervention à la
-              page Crise.
+              Statuts, consultations et lieux proposés sur les interventions
+              du Dispatch, dans cet ordre. Une couleur teinte l’intervention ;
+              « Primo Inter » lie l’intervention à la page Crise. Une
+              consultation remplace le ZIP de l’intervention par une salle
+              (chambres et lits cochés « Lieu de consultation »).
             </p>
           </div>
         </div>
@@ -2194,7 +2195,7 @@ function statusLabel(status: string) {
               :key="kind.value"
               :value="kind.value"
             >
-              {{ kind.value === "status" ? "Statut" : "Lieu" }}
+              {{ kind.singular }}
             </option>
           </select>
         </label>
@@ -2209,7 +2210,11 @@ function statusLabel(status: string) {
             required
             maxlength="64"
             :placeholder="
-              statusForm.kind === 'status' ? 'Ex. Patrouille' : 'Ex. BCES'
+              statusForm.kind === 'status'
+                ? 'Ex. Patrouille'
+                : statusForm.kind === 'place'
+                  ? 'Ex. BCES'
+                  : 'Ex. Consultation'
             "
         /></label>
         <div class="admin-status-row__color">
@@ -2247,7 +2252,9 @@ function statusLabel(status: string) {
               ? "Création…"
               : statusForm.kind === "status"
                 ? "Ajouter ce statut"
-                : "Ajouter ce lieu"
+                : statusForm.kind === "place"
+                  ? "Ajouter ce lieu"
+                  : "Ajouter cette consultation"
           }}
         </button>
       </form>
@@ -2275,7 +2282,7 @@ function statusLabel(status: string) {
                 :key="kind.value"
                 :value="kind.value"
               >
-                {{ kind.value === "status" ? "Statut" : "Lieu" }}
+                {{ kind.singular }}
               </option>
             </select>
           </label>
@@ -2354,7 +2361,13 @@ function statusLabel(status: string) {
           v-if="!group.items.length"
           class="admin-muted admin-status-group__empty"
         >
-          {{ group.value === "status" ? "Aucun statut." : "Aucun lieu." }}
+          {{
+            group.value === "status"
+              ? "Aucun statut."
+              : group.value === "place"
+                ? "Aucun lieu."
+                : "Aucune consultation."
+          }}
         </p>
       </template>
     </section>
