@@ -27,9 +27,28 @@ const dynamicInterventions = computed(() =>
 const hasAssignments = computed(() =>
   snapshot.value.slots.some((slot) => slot.assignments.length > 0),
 );
+const hasCentraleData = computed(() => {
+  const centrale = snapshot.value.slots.find((slot) => slot.kind === "centrale");
+  return Boolean(
+    centrale?.status ||
+      centrale?.location ||
+      centrale?.zip_code ||
+      centrale?.consultation_room,
+  );
+});
+const resetExtraLabel = computed(() => {
+  if (dynamicInterventions.value.length > 0 && hasCentraleData.value) {
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`} et vider la Centrale`;
+  }
+  if (dynamicInterventions.value.length > 0) {
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`}`;
+  }
+  return hasCentraleData.value ? "Vider aussi la Centrale" : undefined;
+});
 const canResetDispatch = computed(
   () =>
     hasAssignments.value ||
+    hasCentraleData.value ||
     state.value.hospital_status !== "ferme" ||
     (props.canDeleteInterventions && dynamicInterventions.value.length > 0),
 );
@@ -271,11 +290,7 @@ const safdClass = computed(() => {
         :disabled="resettingAssignments || !canResetDispatch"
         @click="confirmVisible = true"
       >
-        <Icon
-          :name="resettingAssignments ? 'lucide:tornado' : 'lucide:tornado'"
-          size="14"
-          :class="{ dh__spin: resettingAssignments }"
-        />
+        <Icon name="lucide:tornado" size="14" />
         {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
       </button>
     </div>
@@ -288,11 +303,7 @@ const safdClass = computed(() => {
       confirm-label="Confirmer"
       cancel-label="Annuler"
       danger
-      :checkbox-label="
-        dynamicInterventions.length > 0
-          ? `Supprimer aussi ${dynamicInterventions.length === 1 ? 'l\'intervention' : `les ${dynamicInterventions.length} interventions`}`
-          : undefined
-      "
+      :checkbox-label="resetExtraLabel"
       :checkbox-checked="deleteInterventions"
       @confirm="resetDispatchAssignments"
       @cancel="confirmVisible = false"

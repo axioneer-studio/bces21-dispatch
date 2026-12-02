@@ -5,11 +5,13 @@ import {
   createSlot,
   fetchSnapshot,
   saveDispatchNote,
+  updateSlot,
   unassignUser,
 } from "~/composables/useDispatchApi";
 import { useDispatchSocket } from "~/composables/useDispatchSocket";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
+import ConfirmDialog from "~/components/ConfirmDialog.vue";
 
 definePageMeta({ layout: "dispatch" });
 useHead({ title: "Dispatch • BCES" });
@@ -62,6 +64,12 @@ const { data: agentsData, pending: agentsPending } = await useAsyncData<
 
 const agents = computed<Agent[]>(() => agentsData.value ?? []);
 const toast = useAppToast();
+const canManageSlots = computed(() =>
+  Boolean(
+    meData.value?.is_super_admin ||
+      meData.value?.grade_permissions.includes("dispatch.manage_slots"),
+  ),
+);
 
 async function refreshAgents() {
   try {
@@ -131,6 +139,16 @@ const conges = computed(() => byKind("conges"));
 const ipt = computed(() => byKind("ipt"));
 const astreinteFin = computed(() => byKind("astreinte-fin"));
 const pause = computed(() => byKind("pause"));
+const clearCentraleVisible = ref(false);
+const clearingCentrale = ref(false);
+const hasCentraleInfo = computed(() =>
+  Boolean(
+    centrale.value?.status ||
+      centrale.value?.location ||
+      centrale.value?.zip_code ||
+      centrale.value?.consultation_room,
+  ),
+);
 
 // Agents pas encore assignés → pool "Hors service BCES"
 const pool = computed(() => {
@@ -187,6 +205,25 @@ async function addIntervention() {
     toast.error("Création impossible.");
   } finally {
     adding.value = false;
+  }
+}
+
+async function clearCentraleInfo() {
+  if (!centrale.value || clearingCentrale.value || !hasCentraleInfo.value) return;
+  clearingCentrale.value = true;
+  try {
+    await updateSlot(centrale.value.id, {
+      status: null,
+      location: null,
+      zip_code: null,
+      consultation_room: null,
+    });
+    clearCentraleVisible.value = false;
+    toast.success("Les informations de Centrale ont été vidées.");
+  } catch {
+    toast.error("Impossible de vider les informations de Centrale.");
+  } finally {
+    clearingCentrale.value = false;
   }
 }
 
@@ -254,6 +291,18 @@ async function finishNoteEdit() {
       )
     "
   />
+  <ConfirmDialog
+    v-model:visible="clearCentraleVisible"
+    title="Vider l'intervention de Centrale"
+    message="Le statut, le lieu et le code postal seront effacés."
+    icon="lucide:eraser"
+    confirm-label="Vider"
+    cancel-label="Annuler"
+    :busy="clearingCentrale"
+    :close-on-confirm="false"
+    @confirm="clearCentraleInfo"
+    @cancel="clearCentraleVisible = false"
+  />
 
   <main class="dp">
     <div class="dp__board">
@@ -261,6 +310,17 @@ async function finishNoteEdit() {
         <header class="z__head">
           <Icon name="lucide:phone" size="12" />
           <span>Centrale</span>
+          <button
+            v-if="canManageSlots"
+            type="button"
+            class="z__plus z__clear"
+            :disabled="!hasCentraleInfo || clearingCentrale"
+            title="Vider les informations de Centrale"
+            aria-label="Vider les informations de Centrale"
+            @click="clearCentraleVisible = true"
+          >
+            <Icon name="lucide:eraser" size="13" />
+          </button>
         </header>
         <div class="z__rail z__rail--one">
           <InterventionCard
