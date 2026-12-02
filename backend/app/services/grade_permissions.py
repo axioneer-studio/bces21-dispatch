@@ -14,7 +14,6 @@ GRADE_PERMISSION_CATALOG = {
     "dispatch.manage_radios": "Modifier les radios et leurs affectations",
     "dispatch.manage_state": "Modifier l’état et les fréquences du service",
     "agenda.manage_events": "Créer, modifier et supprimer les événements de l’agenda",
-    "human_resources.manage_employees": "Gérer les fiches et les tuiles des employés",
 }
 
 
@@ -25,7 +24,11 @@ def parse_grade_permissions(value: str | None) -> list[str]:
         return []
     if not isinstance(permissions, list):
         return []
-    return [permission for permission in permissions if permission in GRADE_PERMISSION_CATALOG]
+    return [
+        permission
+        for permission in permissions
+        if permission in GRADE_PERMISSION_CATALOG
+    ]
 
 
 async def user_has_grade_permission(

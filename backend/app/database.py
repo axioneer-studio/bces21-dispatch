@@ -1,9 +1,10 @@
 import json
+import logging
 import re
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import MetaData, inspect, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -12,6 +13,8 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 from app.config import get_settings
+
+logger = logging.getLogger("bces.database")
 
 
 class Base(DeclarativeBase):
@@ -34,7 +37,9 @@ _database_url = _settings.database_url
 if _database_url.startswith("postgres://"):
     _database_url = "postgresql+asyncpg://" + _database_url.removeprefix("postgres://")
 elif _database_url.startswith("postgresql://"):
-    _database_url = "postgresql+asyncpg://" + _database_url.removeprefix("postgresql://")
+    _database_url = "postgresql+asyncpg://" + _database_url.removeprefix(
+        "postgresql://"
+    )
 
 engine = create_async_engine(
     _database_url,
@@ -63,6 +68,7 @@ _USER_ALTER_STATEMENTS = [
     "ALTER TABLE users ADD COLUMN is_super_admin BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE users ADD COLUMN role_id INTEGER REFERENCES roles(id) ON DELETE SET NULL",
     "ALTER TABLE users ADD COLUMN super_admin_enabled BOOLEAN DEFAULT TRUE NOT NULL",
+    "ALTER TABLE users ADD COLUMN profile_message VARCHAR(255)",
 ]
 
 _ROLE_ALTER_STATEMENTS = [
@@ -73,15 +79,37 @@ _EMPLOYEE_ALTER_STATEMENTS = [
     "ALTER TABLE employees ADD COLUMN grade_id INTEGER REFERENCES grades(id) ON DELETE SET NULL",
     "ALTER TABLE employees ADD COLUMN email VARCHAR(254)",
     "ALTER TABLE employees ADD COLUMN arrival_date DATE",
+    "ALTER TABLE employees ADD COLUMN gender VARCHAR(12)",
+    "ALTER TABLE employees ADD COLUMN birth_date DATE",
+    "ALTER TABLE employees ADD COLUMN diploma BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE employees ADD COLUMN boat_license BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE employees ADD COLUMN boat_license_date DATE",
+    "ALTER TABLE employees ADD COLUMN helicopter_license BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE employees ADD COLUMN helicopter_license_date DATE",
+    "ALTER TABLE employees ADD COLUMN display_name VARCHAR(32)",
+    "ALTER TABLE employees ADD COLUMN astreinte_validated BOOLEAN DEFAULT FALSE NOT NULL",
 ]
 
 _GRADE_ALTER_STATEMENTS = [
     "ALTER TABLE grades ADD COLUMN color VARCHAR(7) DEFAULT '#46996d' NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_direction BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE grades ADD COLUMN is_trial BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE grades ADD COLUMN is_training BOOLEAN DEFAULT FALSE NOT NULL",
 ]
 
 _VEHICLE_ALTER_STATEMENTS = [
     "ALTER TABLE vehicles ADD COLUMN model VARCHAR(64)",
+]
+
+_HOSPITAL_ALTER_STATEMENTS = [
+    "ALTER TABLE hospital_rooms ADD COLUMN is_place BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_rooms ADD COLUMN is_consultation BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_rooms ADD COLUMN color VARCHAR(7)",
+    "ALTER TABLE hospital_beds ADD COLUMN is_place BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_beds ADD COLUMN is_consultation BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_beds ADD COLUMN assigned_by VARCHAR(120)",
+    "ALTER TABLE hospital_beds ADD COLUMN color VARCHAR(7)",
+    "ALTER TABLE hospital_bed_reasons ADD COLUMN color VARCHAR(7)",
 ]
 
 _MORGUE_ALTER_STATEMENTS = [
@@ -90,6 +118,14 @@ _MORGUE_ALTER_STATEMENTS = [
 
 _GROUP_ALTER_STATEMENTS = [
     "ALTER TABLE affiliation_groups ADD COLUMN color VARCHAR(7)",
+]
+
+_TRAINING_ALTER_STATEMENTS = [
+    "ALTER TABLE trainings ADD COLUMN permissions TEXT DEFAULT '[]' NOT NULL",
+    "ALTER TABLE trainings ADD COLUMN category VARCHAR(16) DEFAULT 'pole' NOT NULL",
+    "ALTER TABLE intern_modules ADD COLUMN is_required BOOLEAN DEFAULT FALSE NOT NULL",
+    # Emoji facultatif. SQLite n'a pas d'ALTER COLUMN : voir _make_training_emoji_optional_sqlite.
+    "ALTER TABLE trainings ALTER COLUMN emoji DROP NOT NULL",
 ]
 
 
@@ -133,9 +169,7 @@ async def _move_user_role_to_user_roles(conn) -> None:
     pour que la reprise ne se refasse pas après un retrait de rôle."""
     try:
         async with conn.begin_nested():
-            await conn.execute(
-                text(
-                    """
+            await conn.execute(text("""
                     INSERT INTO user_roles (user_id, role_id)
                     SELECT u.id, u.role_id FROM users u
                     WHERE u.role_id IS NOT NULL
@@ -144,10 +178,10 @@ async def _move_user_role_to_user_roles(conn) -> None:
                           SELECT 1 FROM user_roles ur
                           WHERE ur.user_id = u.id AND ur.role_id = u.role_id
                       )
-                    """
-                )
+                    """))
+            await conn.execute(
+                text("UPDATE users SET role_id = NULL WHERE role_id IS NOT NULL")
             )
-            await conn.execute(text("UPDATE users SET role_id = NULL WHERE role_id IS NOT NULL"))
     except Exception:
         pass  # base créée sans la colonne users.role_id
 
@@ -180,6 +214,21 @@ async def _run_employee_migrations(conn) -> None:
                 await conn.execute(text(stmt))
         except Exception:
             pass
+    await conn.execute(
+        text(
+            "UPDATE employees SET diploma = FALSE WHERE diploma IS NULL"
+        )
+    )
+    await conn.execute(
+        text(
+            "UPDATE employees SET boat_license = FALSE WHERE boat_license IS NULL"
+        )
+    )
+    await conn.execute(
+        text(
+            "UPDATE employees SET helicopter_license = FALSE WHERE helicopter_license IS NULL"
+        )
+    )
 
 
 async def _run_grade_migrations(conn) -> None:
@@ -193,6 +242,15 @@ async def _run_grade_migrations(conn) -> None:
 
 async def _run_vehicle_migrations(conn) -> None:
     for stmt in _VEHICLE_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
+
+async def _run_hospital_migrations(conn) -> None:
+    for stmt in _HOSPITAL_ALTER_STATEMENTS:
         try:
             async with conn.begin_nested():
                 await conn.execute(text(stmt))
@@ -218,6 +276,36 @@ async def _run_group_migrations(conn) -> None:
             pass
 
 
+async def _run_training_migrations(conn) -> None:
+    for stmt in _TRAINING_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+    if conn.dialect.name == "sqlite":
+        await _make_training_emoji_optional_sqlite(conn)
+
+
+async def _make_training_emoji_optional_sqlite(conn) -> None:
+    """SQLite ne sait pas retirer le NOT NULL de `trainings.emoji` : la table est
+    recréée d'après le modèle et ses lignes recopiées. Seulement sans clés
+    étrangères actives, pour que la suppression de l'ancienne table ne vide pas
+    `training_members`."""
+    from app.models import Training
+
+    columns = (await conn.execute(text("PRAGMA table_info(trainings)"))).mappings().all()
+    emoji = next((column for column in columns if column["name"] == "emoji"), None)
+    if emoji is None or not emoji["notnull"] or (await conn.execute(text("PRAGMA foreign_keys"))).scalar():
+        return
+    rebuilt = Training.__table__.to_metadata(MetaData(), name="trainings_rebuilt")
+    names = ", ".join(column["name"] for column in columns if column["name"] in rebuilt.columns)
+    await conn.run_sync(rebuilt.create)
+    await conn.execute(text(f"INSERT INTO trainings_rebuilt ({names}) SELECT {names} FROM trainings"))
+    await conn.execute(text("DROP TABLE trainings"))
+    await conn.execute(text("ALTER TABLE trainings_rebuilt RENAME TO trainings"))
+
+
 _DISPATCH_STATE_RENAMES = [
     ("freq_147", "freq_bces"),
     ("freq_570", "freq_shared"),
@@ -228,7 +316,10 @@ _DISPATCH_STATE_RENAMES = [
 # connaît pas (SQLite n'a pas d'ALTER COLUMN).
 _DISPATCH_FREQUENCY_STATEMENTS = [
     # Fréquences actuelles : aucune valeur par défaut, vides tant qu'elles ne sont pas réglées.
-    *(f"ALTER TABLE dispatch_state RENAME COLUMN {old} TO {new}" for old, new in _DISPATCH_STATE_RENAMES),
+    *(
+        f"ALTER TABLE dispatch_state RENAME COLUMN {old} TO {new}"
+        for old, new in _DISPATCH_STATE_RENAMES
+    ),
     *(
         f"ALTER TABLE dispatch_state ALTER COLUMN {column} {change}"
         for column in ("freq_bces", "freq_shared")
@@ -240,7 +331,19 @@ _DISPATCH_FREQUENCY_STATEMENTS = [
 ]
 
 
+_DISPATCH_SLOT_ALTER_STATEMENTS = [
+    "ALTER TABLE dispatch_slots ADD COLUMN consultation_room VARCHAR(32)",
+]
+
+
 async def _run_dispatch_migrations(conn) -> None:
+    for stmt in _DISPATCH_SLOT_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
     for stmt in _DISPATCH_FREQUENCY_STATEMENTS:
         try:
             async with conn.begin_nested():
@@ -259,9 +362,7 @@ async def _run_dispatch_migrations(conn) -> None:
     except Exception:
         pass
 
-    await conn.execute(
-        text(
-            """
+    await conn.execute(text("""
             UPDATE dispatch_slots
             SET status = NULL
             WHERE lower(trim(status)) IN (
@@ -269,24 +370,18 @@ async def _run_dispatch_migrations(conn) -> None:
                 'a prendre'
             )
             OR upper(trim(status)) LIKE '%A PRENDRE%'
-            """
-        )
-    )
+            """))
 
 
 async def _run_access_migrations(conn) -> None:
-    await conn.execute(
-        text(
-            """
+    await conn.execute(text("""
             UPDATE users
             SET is_super_admin = TRUE
             WHERE id = (
                 SELECT id FROM users ORDER BY created_at ASC, id ASC LIMIT 1
             )
             AND NOT EXISTS (SELECT 1 FROM users WHERE is_super_admin = TRUE)
-            """
-        )
-    )
+            """))
 
 
 async def _seed_intervention_statuses(conn) -> None:
@@ -294,12 +389,18 @@ async def _seed_intervention_statuses(conn) -> None:
 
     Une base où la colonne `kind` vient d'être ajoutée range ses lieux d'origine
     (BCES, Zombie, salles de l'hôpital…) dans les lieux, une seule fois."""
-    from app.services.intervention_status_defaults import DEFAULT_INTERVENTION_STATUSES, DEFAULT_PLACES, PLACE_KIND
+    from app.services.intervention_status_defaults import (
+        DEFAULT_INTERVENTION_STATUSES,
+        DEFAULT_PLACES,
+        PLACE_KIND,
+    )
 
     try:
         async with conn.begin_nested():
             await conn.execute(
-                text("ALTER TABLE intervention_statuses ADD COLUMN kind VARCHAR(16) DEFAULT 'status' NOT NULL")
+                text(
+                    "ALTER TABLE intervention_statuses ADD COLUMN kind VARCHAR(16) DEFAULT 'status' NOT NULL"
+                )
             )
         kind_added = True
     except Exception:
@@ -307,7 +408,9 @@ async def _seed_intervention_statuses(conn) -> None:
     if kind_added:
         for order, (key, _label, _emoji) in enumerate(DEFAULT_PLACES):
             await conn.execute(
-                text('UPDATE intervention_statuses SET kind = :kind, "order" = :order WHERE key = :key'),
+                text(
+                    'UPDATE intervention_statuses SET kind = :kind, "order" = :order WHERE key = :key'
+                ),
                 {"kind": PLACE_KIND, "order": order, "key": key},
             )
 
@@ -325,7 +428,7 @@ async def _seed_intervention_statuses(conn) -> None:
                 "is_primo": is_primo,
                 "kind": kind,
                 "order": orders[kind],
-                "created_at": datetime.now(timezone.utc),
+                "created_at": datetime.now(UTC),
             }
         )
     await conn.execute(
@@ -334,6 +437,85 @@ async def _seed_intervention_statuses(conn) -> None:
             "VALUES (:key, :label, :emoji, NULL, :is_primo, :kind, :order, :created_at)"
         ),
         rows,
+    )
+
+
+async def _seed_once(
+    conn, key: str, statement: str, rows: list[dict] | None = None
+) -> None:
+    """Injecte des valeurs par défaut une seule fois : la clé dans
+    application_settings empêche de les recréer après les avoir supprimées.
+    Sans `rows`, l'instruction s'exécute une fois, sans paramètre."""
+    if await conn.scalar(
+        text("SELECT COUNT(*) FROM application_settings WHERE key = :key"), {"key": key}
+    ):
+        return
+    if rows is None:
+        await conn.execute(text(statement))
+    elif rows:
+        await conn.execute(text(statement), rows)
+    await conn.execute(
+        text(
+            "INSERT INTO application_settings (key, value, updated_at) VALUES (:key, 'true', :now)"
+        ),
+        {"key": key, "now": datetime.now(UTC)},
+    )
+
+
+async def _seed_intern_defaults(conn) -> None:
+    """Modules et questionnaire de la page Formation (feuille de suivi du BCES)."""
+    from app.services.intern_defaults import (
+        DEFAULT_INTERN_MODULES,
+        DEFAULT_INTERN_QUESTIONS,
+        DEFAULT_RESIDENT_MODULES,
+        REQUIRED_CATEGORIES,
+    )
+
+    now = datetime.now(UTC)
+    module_statement = (
+        "INSERT INTO intern_modules (category, name, emoji, is_required, created_at) "
+        "VALUES (:category, :name, NULL, :is_required, :now)"
+    )
+
+    def module_rows(modules: list[tuple[str, str]]) -> list[dict]:
+        return [
+            {
+                "category": category,
+                "name": name,
+                "is_required": category in REQUIRED_CATEGORIES,
+                "now": now,
+            }
+            for category, name in modules
+        ]
+
+    await _seed_once(
+        conn,
+        "intern_defaults_seeded",
+        module_statement,
+        module_rows(DEFAULT_INTERN_MODULES),
+    )
+    await _seed_once(
+        conn,
+        "intern_questions_seeded",
+        "INSERT INTO intern_questions (question, answer, created_at) VALUES (:question, :answer, :now)",
+        [
+            {"question": question, "answer": answer, "now": now}
+            for question, answer in DEFAULT_INTERN_QUESTIONS
+        ],
+    )
+    await _seed_once(
+        conn,
+        "resident_defaults_seeded",
+        module_statement,
+        module_rows(DEFAULT_RESIDENT_MODULES),
+    )
+    # Modules créés avant la case « Obligatoire » : ceux des types qui la
+    # cochent par défaut la reçoivent une fois.
+    categories = ", ".join(f"'{category}'" for category in REQUIRED_CATEGORIES)
+    await _seed_once(
+        conn,
+        "intern_required_seeded",
+        f"UPDATE intern_modules SET is_required = TRUE WHERE category IN ({categories})",
     )
 
 
@@ -347,22 +529,34 @@ async def _backfill_employees() -> None:
 
     async with SessionLocal() as session:
         employees = (
-            await session.execute(select(Employee).where(Employee.account_user_id.is_not(None)))
-        ).scalars().all()
+            (
+                await session.execute(
+                    select(Employee).where(Employee.account_user_id.is_not(None))
+                )
+            )
+            .scalars()
+            .all()
+        )
         by_user = {employee.account_user_id: employee for employee in employees}
 
         if has_legacy_assignments:
             legacy_rows = (
-                await session.execute(
-                    text(
-                        'SELECT slot_id, user_id, "order", created_at '
-                        "FROM dispatch_assignments ORDER BY id"
+                (
+                    await session.execute(
+                        text(
+                            'SELECT slot_id, user_id, "order", created_at '
+                            "FROM dispatch_assignments ORDER BY id"
+                        )
                     )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
             existing = (
-                await session.execute(select(DispatchAssignment.employee_id))
-            ).scalars().all()
+                (await session.execute(select(DispatchAssignment.employee_id)))
+                .scalars()
+                .all()
+            )
             assigned_employee_ids = set(existing)
             for row in legacy_rows:
                 employee = by_user.get(row["user_id"])
@@ -373,7 +567,7 @@ async def _backfill_employees() -> None:
                             created_at.replace("Z", "+00:00")
                         )
                     if created_at is None:
-                        created_at = datetime.now(timezone.utc)
+                        created_at = datetime.now(UTC)
                     session.add(
                         DispatchAssignment(
                             slot_id=row["slot_id"],
@@ -392,17 +586,9 @@ async def _backfill_employees() -> None:
 
 async def init_db() -> None:
     from app.models import (
-        DispatchAssignment,
-        AgendaEvent,
-        DispatchRadio,
+        DispatchNote,
         DispatchSlot,
         DispatchState,
-        DispatchNote,
-        Employee,
-        Grade,
-        ApplicationSetting,
-        Role,
-        User,
     )
 
     async with engine.begin() as conn:
@@ -412,11 +598,14 @@ async def init_db() -> None:
         await _run_employee_migrations(conn)
         await _run_grade_migrations(conn)
         await _run_vehicle_migrations(conn)
+        await _run_hospital_migrations(conn)
         await _run_morgue_migrations(conn)
         await _run_group_migrations(conn)
+        await _run_training_migrations(conn)
         await _run_access_migrations(conn)
         await _run_dispatch_migrations(conn)
         await _seed_intervention_statuses(conn)
+        await _seed_intern_defaults(conn)
 
     await _backfill_employees()
 
@@ -455,9 +644,7 @@ async def init_db() -> None:
                 )
             ).scalar_one_or_none()
             if not found:
-                session.add(
-                    DispatchSlot(kind=kind, title=title, order=order)
-                )
+                session.add(DispatchSlot(kind=kind, title=title, order=order))
             else:
                 # Normalise l'ordre des lignes créées avant l'introduction
                 # de cette table (les anciens ordre -600/-200 … se chevauchent).

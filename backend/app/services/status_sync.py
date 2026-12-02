@@ -14,23 +14,23 @@ import asyncio
 import logging
 
 from app.database import SessionLocal
+from app.models import DispatchState
 from app.services.google_sheets_service import (
     DEFAULT_S3_KEY,
     GoogleSheetsError,
     GoogleSheetsService,
     load_settings_from_db,
 )
-from app.models import DispatchState
 
 logger = logging.getLogger("bces.status_sync")
 
 STATUS_SYNC_INTERVAL_SECONDS = 10
 
-LSES_MIC = "\U0001F399"  # 🎙
-LSES_MOON = "\U0001F319"  # 🌙
+LSES_MIC = "\U0001f399"  # 🎙
+LSES_MOON = "\U0001f319"  # 🌙
 
 
-def map_lses(raw: str) -> str:
+def map_lses(raw: str | None) -> str:
     value = (raw or "").strip()
     if not value:
         return "bug"
@@ -48,7 +48,7 @@ def map_lses(raw: str) -> str:
     return "bug"
 
 
-def map_safd(raw: str) -> str:
+def map_safd(raw: str | None) -> str:
     value = (raw or "").strip()
     lower = value.lower()
     if lower in ("disponibles", "disponible", "oui", "yes", "true", "1"):
@@ -115,7 +115,9 @@ async def sync_statuses() -> tuple[bool, float]:
 
     Retourne (modifié, délai_avant_prochain_appel).
     """
-    from app.controllers.dispatch import push_snapshot  # import local pour éviter une référence circulaire
+    from app.controllers.dispatch import (
+        push_snapshot,  # import local pour éviter une référence circulaire
+    )
 
     statuses, delay = await fetch_statuses()
     if not statuses:
@@ -152,5 +154,5 @@ async def status_sync_loop(stop_event: asyncio.Event) -> None:
             logger.exception("Échec de l'itération de synchronisation.")
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=delay)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue

@@ -1,12 +1,20 @@
 ﻿"""Routes Dispatch (couche transport mince)."""
 
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.session import decode_token, get_session_cookie_name
+from app.auth.session import decode_token, get_session_cookie_name, is_token_revoked
+from app.controllers import agenda as ca
 from app.controllers import dispatch as cd
 from app.database import SessionLocal
-from app.deps import get_current_user, get_db, require_page_access, user_has_page_access
+from app.deps import get_db, require_page_access, user_has_page_access
 from app.models import User
 from app.schemas import (
     AssignRequest,
@@ -54,25 +62,35 @@ async def dispatch_ws(
         return
 
     async with SessionLocal() as db:
+        if await is_token_revoked(db, raw_cookie):
+            await ws.close(code=1008, reason="Session terminée")
+            return
         user = await db.get(User, user_id)
         if (
             not user
             or (user.status or "active") != "active"
-            or not user_has_page_access(user, "dispatch")
         ):
             await ws.close(code=1008, reason="Compte non autorisé")
             return
 
-    await cd.manager.connect(ws)
+    await cd.manager.connect(ws, user.id)
     try:
-        async with cd.snapshot_lock:
+        if user_has_page_access(user, "dispatch"):
+            async with cd.snapshot_lock:
+                async with SessionLocal() as db:
+                    snap = await cd.build_snapshot(db)
+                await cd.manager.send(ws, {"type": "snapshot", "data": snap})
+        if user_has_page_access(user, "agenda"):
             async with SessionLocal() as db:
-                snap = await cd.build_snapshot(db)
-            await ws.send_json({"type": "snapshot", "data": snap})
+                events = await ca.list_events(None, None, db)
+            await cd.manager.send(
+                ws,
+                {"type": "agenda_events", "data": [event.model_dump(mode="json") for event in events]},
+            )
         while True:
             msg = await ws.receive_text()
             if msg == "ping":
-                await ws.send_json({"type": "pong"})
+                await cd.manager.send(ws, {"type": "pong"})
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # pylint: disable=broad-except

@@ -1,18 +1,25 @@
-"""Contrôleur Direction : grades, radios et fréquences."""
+"""Contrôleur Direction : grades, radios, fréquences et statut super-admin des
+comptes (onglet du chef de service, voir services/service_chief)."""
 
 import json
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.controllers.dispatch import push_employees_changed, push_snapshot, sorted_radios
+from app.config import get_settings
+from app.controllers.dispatch import (
+    push_employees_changed,
+    push_snapshot,
+    sorted_radios,
+)
 from app.models import DispatchRadio, DispatchState, Employee, Grade, User
 from app.schemas import (
     DirectionRadioCreateRequest,
     DirectionRadioOut,
     DirectionRadioUpdateRequest,
+    DirectionSuperAdminsOut,
     FrequencyKind,
     FrequencySettingOut,
     FrequencySettingUpdateRequest,
@@ -20,16 +27,21 @@ from app.schemas import (
     GradeOut,
     GradeUpdateRequest,
     MessageResponse,
+    SuperAdminAccountOut,
+    SuperAdminUpdateRequest,
 )
+from app.services.service_chief import chief_employees, chief_grade, ensure_single_chief
 from app.services.frequency_settings import (
     FREQUENCY_KINDS,
-    LABELS,
     current_frequency,
     read_bounds,
     set_current_frequency,
     write_bounds,
 )
-from app.services.grade_permissions import GRADE_PERMISSION_CATALOG
+from app.services.grade_permissions import (
+    GRADE_PERMISSION_CATALOG,
+    parse_grade_permissions,
+)
 
 
 def _validated_permissions(permissions: list[str] | None) -> list[str]:
@@ -45,41 +57,50 @@ def _validated_permissions(permissions: list[str] | None) -> list[str]:
 
 
 async def _grade_out(db: AsyncSession, grade: Grade) -> GradeOut:
-    try:
-        permissions = json.loads(grade.permissions or "[]")
-    except (TypeError, ValueError):
-        permissions = []
     count = await db.scalar(
         select(func.count(Employee.id)).where(Employee.grade_id == grade.id)
     )
+    chief = await chief_grade(db)
     return GradeOut(
+        is_service_chief=chief is not None and chief.id == grade.id,
         id=grade.id,
         name=grade.name,
         level=grade.level,
         color=grade.color,
-        permissions=_validated_permissions(permissions if isinstance(permissions, list) else []),
+        permissions=parse_grade_permissions(grade.permissions),
         is_direction=grade.is_direction,
+        is_trial=grade.is_trial,
+        is_training=grade.is_training,
         employees_count=count or 0,
     )
 
 
+def _check_training_flags(grade: Grade) -> None:
+    """Un grade est en période d'essai (formation initiale) ou en formation
+    (formation complémentaire), pas les deux."""
+    if grade.is_trial and grade.is_training:
+        raise HTTPException(
+            status_code=422,
+            detail="Un grade ne peut pas être à la fois « Période d’essai » et « En formation ».",
+        )
+
+
 async def list_grade_permissions() -> list[dict]:
     return [
-        {"key": key, "label": label}
-        for key, label in GRADE_PERMISSION_CATALOG.items()
+        {"key": key, "label": label} for key, label in GRADE_PERMISSION_CATALOG.items()
     ]
 
 
 async def list_grades(db: AsyncSession) -> list[GradeOut]:
     grades = (
-        await db.execute(select(Grade).order_by(Grade.level.asc(), Grade.name.asc()))
-    ).scalars().all()
+        (await db.execute(select(Grade).order_by(Grade.level.asc(), Grade.name.asc())))
+        .scalars()
+        .all()
+    )
     return [await _grade_out(db, grade) for grade in grades]
 
 
-async def create_grade(
-    payload: GradeCreateRequest, db: AsyncSession
-) -> GradeOut:
+async def create_grade(payload: GradeCreateRequest, db: AsyncSession) -> GradeOut:
     name = payload.name.strip()
     existing = await db.scalar(
         select(Grade.id).where(func.lower(Grade.name) == name.lower())
@@ -92,9 +113,12 @@ async def create_grade(
         color=payload.color,
         permissions=json.dumps(_validated_permissions(payload.permissions)),
         is_direction=payload.is_direction,
+        is_trial=payload.is_trial,
+        is_training=payload.is_training,
     )
     db.add(grade)
     try:
+        _check_training_flags(grade)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -122,9 +146,12 @@ async def update_grade(
             raise HTTPException(status_code=409, detail="Ce grade existe déjà.")
     if "permissions" in data:
         data["permissions"] = json.dumps(_validated_permissions(data["permissions"]))
+    previous_chief = await chief_grade(db)
     for key, value in data.items():
         setattr(grade, key, value)
     try:
+        _check_training_flags(grade)
+        await ensure_single_chief(db, previous_chief.id if previous_chief else None)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -146,7 +173,9 @@ async def delete_grade(grade_id: int, db: AsyncSession) -> MessageResponse:
             status_code=409,
             detail="Réattribuez d’abord ce grade aux employés concernés.",
         )
+    previous_chief = await chief_grade(db)
     await db.delete(grade)
+    await ensure_single_chief(db, previous_chief.id if previous_chief else None)
     await db.commit()
     return MessageResponse(message="Grade supprimé.")
 
@@ -157,9 +186,11 @@ async def _radio_out(db: AsyncSession, radio: DispatchRadio) -> DirectionRadioOu
         id=radio.id,
         serial=radio.serial,
         employee_id=radio.employee_id,
-        employee_name=" ".join(filter(None, [employee.first_name, employee.last_name]))
-        if employee
-        else None,
+        employee_name=(
+            " ".join(filter(None, [employee.first_name, employee.last_name]))
+            if employee
+            else None
+        ),
         is_on=radio.is_on,
         is_loading=radio.is_loading,
         is_direction=bool(employee and employee.grade and employee.grade.is_direction),
@@ -183,7 +214,9 @@ async def list_radios(db: AsyncSession) -> list[DirectionRadioOut]:
     out = [await _radio_out(db, radio) for radio in radios]
     return sorted(
         out,
-        key=lambda radio: 0 if radio.is_direction else 1 if radio.employee_id is not None else 2,
+        key=lambda radio: (
+            0 if radio.is_direction else 1 if radio.employee_id is not None else 2
+        ),
     )
 
 
@@ -266,13 +299,93 @@ async def update_frequency(
     state = await _direction_state(db)
     if payload.min is not None or payload.max is not None:
         current_bounds = await read_bounds(db, kind)
+        low = payload.min if payload.min is not None else current_bounds.min
+        high = payload.max if payload.max is not None else current_bounds.max
+        if low is None or high is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Renseignez les deux bornes de la fréquence.",
+            )
         await write_bounds(
             db,
             kind,
-            payload.min if payload.min is not None else current_bounds.min,
-            payload.max if payload.max is not None else current_bounds.max,
+            low,
+            high,
         )
     set_current_frequency(state, kind, payload.current)
     await db.commit()
     await push_snapshot(db)
     return await _frequency_setting_out(db, state, kind)
+
+
+# --- Super-admins (chef de service et super-admins) ---
+
+
+def _account_name(user: User) -> str:
+    return " ".join(filter(None, [user.prenom_rp, user.nom_rp])) or user.discord_username
+
+
+async def list_super_admins(current_user: User, db: AsyncSession) -> DirectionSuperAdminsOut:
+    """Comptes validés, avec leur tuile et leur statut super-admin."""
+    grade = await chief_grade(db)
+    chiefs = await chief_employees(db, grade)
+    chief_user_ids = {employee.account_user_id for employee in chiefs if employee.account_user_id is not None}
+    users = (await db.execute(select(User).where(User.status == "active"))).scalars().all()
+    employees = {
+        employee.account_user_id: employee
+        for employee in (
+            await db.execute(select(Employee).where(Employee.account_user_id.is_not(None)))
+        ).scalars().all()
+    }
+    settings = get_settings()
+    dev_ids = settings.discord_dev_user_id_list
+    staff_21_ids = settings.discord_staff_21_user_id_list
+
+    accounts = []
+    for user in users:
+        employee = employees.get(user.id)
+        accounts.append(
+            SuperAdminAccountOut(
+                id=user.id,
+                name=_account_name(user),
+                discord_username=user.discord_username,
+                discord_avatar=user.discord_avatar,
+                employee_name=(
+                    " ".join(filter(None, [employee.first_name, employee.last_name])) if employee else None
+                ),
+                grade_name=employee.grade.name if employee and employee.grade else None,
+                grade_color=employee.grade.color if employee and employee.grade else None,
+                is_super_admin=user.is_super_admin,
+                is_service_chief=user.id in chief_user_ids,
+                is_self=user.id == current_user.id,
+                is_dev=str(user.discord_id) in dev_ids,
+                is_staff_21=str(user.discord_id) in staff_21_ids,
+            )
+        )
+    accounts.sort(key=lambda account: (account.name.casefold(), account.id))
+    return DirectionSuperAdminsOut(
+        accounts=accounts,
+        chief_grade_name=grade.name if grade else None,
+        chief_count=len(chiefs),
+    )
+
+
+async def update_super_admin_status(
+    user_id: int, payload: SuperAdminUpdateRequest, current_user: User, db: AsyncSession
+) -> DirectionSuperAdminsOut:
+    """Donne ou retire le statut super-admin d'un autre compte. Le chef de
+    service garde ses droits par son grade : son statut ne compte que s'il en
+    change."""
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Votre propre statut super-admin ne se change pas ici.",
+        )
+    target = await db.get(User, user_id)
+    if target is None or target.status != "active":
+        raise HTTPException(status_code=404, detail="Compte introuvable.")
+    if payload.is_super_admin and not target.is_super_admin:
+        target.super_admin_enabled = True
+    target.is_super_admin = payload.is_super_admin
+    await db.commit()
+    return await list_super_admins(current_user, db)

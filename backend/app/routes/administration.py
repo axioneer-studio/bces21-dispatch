@@ -19,6 +19,8 @@ from app.schemas import (
     RoleCreateRequest,
     RoleOut,
     RoleUpdateRequest,
+    StormSettingsOut,
+    StormSettingsUpdateRequest,
     SuperAdminUpdateRequest,
 )
 
@@ -41,9 +43,9 @@ async def update_user_roles(
     user_id: int,
     payload: AdminUserRolesUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> AdminUserOut:
-    return await cad.update_user_roles(user_id, payload, db)
+    return await cad.update_user_roles(user_id, payload, current_user, db)
 
 
 @router.patch("/users/{user_id}/super-admin", response_model=MessageResponse)
@@ -91,15 +93,18 @@ async def list_app_permissions(_: User = Depends(require_admin)):
     return await cad.list_app_permissions()
 
 
-@router.post(
-    "/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED
-)
+@router.get("/role-locks")
+async def role_locks(current_user: User = Depends(require_admin)):
+    return cad.role_locks(current_user)
+
+
+@router.post("/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
 async def create_role(
     payload: RoleCreateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> RoleOut:
-    return await cad.create_role(payload, db)
+    return await cad.create_role(payload, current_user, db)
 
 
 @router.patch("/roles/{role_id}", response_model=RoleOut)
@@ -107,18 +112,18 @@ async def update_role(
     role_id: int,
     payload: RoleUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> RoleOut:
-    return await cad.update_role(role_id, payload, db)
+    return await cad.update_role(role_id, payload, current_user, db)
 
 
 @router.delete("/roles/{role_id}", response_model=MessageResponse)
 async def delete_role(
     role_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
 ) -> MessageResponse:
-    return await cad.delete_role(role_id, db)
+    return await cad.delete_role(role_id, current_user, db)
 
 
 # --- Paramètres ---
@@ -141,6 +146,23 @@ async def update_application_settings(
     return await cad.update_application_settings(payload, db)
 
 
+@router.get("/settings/storm", response_model=StormSettingsOut)
+async def get_storm_settings(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> StormSettingsOut:
+    return await cad.get_storm_settings(db)
+
+
+@router.put("/settings/storm", response_model=StormSettingsOut)
+async def update_storm_settings(
+    payload: StormSettingsUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> StormSettingsOut:
+    return await cad.update_storm_settings(payload, db)
+
+
 # --- Google Sheets ---
 
 
@@ -161,9 +183,7 @@ async def update_google_sheets_config(
     return await cad.update_google_sheets_config(payload, db)
 
 
-@router.post(
-    "/settings/google-sheets/service-account", response_model=MessageResponse
-)
+@router.post("/settings/google-sheets/service-account", response_model=MessageResponse)
 async def upload_google_service_account(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
@@ -182,9 +202,7 @@ async def delete_google_service_account(
     return await cad.delete_google_service_account(db)
 
 
-@router.post(
-    "/settings/google-sheets/test", response_model=GoogleSheetsTestResponse
-)
+@router.post("/settings/google-sheets/test", response_model=GoogleSheetsTestResponse)
 async def test_google_sheets_connection(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),
@@ -192,9 +210,7 @@ async def test_google_sheets_connection(
     return await cad.test_google_sheets_connection(db)
 
 
-@router.get(
-    "/settings/google-sheets/status", response_model=GoogleSheetsConfigOut
-)
+@router.get("/settings/google-sheets/status", response_model=GoogleSheetsConfigOut)
 async def get_google_sheets_status(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_admin),

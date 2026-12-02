@@ -1,87 +1,183 @@
 <script setup lang="ts">
-import type { Agent } from '~/utils/agent'
-import { agentDisplayName } from '~/utils/agent'
+import type { Agent } from "~/utils/agent";
+import { agentDisplayName } from "~/utils/agent";
+import { computed } from "vue";
+import { useTileDetail } from "~/composables/useTileDetail";
+
+const ASTREINTE_ALERT_DELAY_MS = 15 * 60_000;
 
 const props = withDefaults(
   defineProps<{
-    agent: Agent
-    agents?: Agent[]
-    draggable?: boolean
-    tone?: 'default' | 'assigned' | 'pool'
-    compact?: boolean
+    agent: Agent;
+    agents?: Agent[];
+    draggable?: boolean;
+    tone?: "default" | "assigned" | "pool";
+    compact?: boolean;
+    /** Double-clic : fenêtre « Détail » de l'employé (faux pour un simple aperçu). */
+    detail?: boolean;
+    /** Kind du slot où se trouve l'agent (ex: "astreinte") pour afficher une icône d'état. */
+    slotKind?: string;
+    assignmentCreatedAt?: string;
   }>(),
   {
     agents: () => [],
     draggable: false,
-    tone: 'default',
-    compact: false
+    tone: "default",
+    compact: false,
+    detail: true,
+    slotKind: undefined,
+    assignmentCreatedAt: undefined,
+  },
+);
+
+const tileDetail = useTileDetail();
+
+const now = ref(Date.now());
+let astreinteTimer: ReturnType<typeof setInterval> | undefined;
+
+onMounted(() => {
+  if (props.slotKind === "astreinte") {
+    astreinteTimer = setInterval(() => (now.value = Date.now()), 1000);
   }
-)
+});
+
+onBeforeUnmount(() => {
+  if (astreinteTimer !== undefined) clearInterval(astreinteTimer);
+});
+
+const astreinteExpired = computed(() => {
+  if (props.slotKind !== "astreinte" || props.agent.astreinte_validated)
+    return false;
+  const startedAt = Date.parse(props.assignmentCreatedAt ?? "");
+  return (
+    Number.isFinite(startedAt) &&
+    now.value - startedAt >= ASTREINTE_ALERT_DELAY_MS
+  );
+});
+
+function onDoubleClick() {
+  if (props.detail) tileDetail.open(props.agent.id, props.slotKind);
+}
 
 const emit = defineEmits<{
-  dragstart: []
-}>()
+  dragstart: [];
+}>();
 
 const gradeTextColor = computed(() => {
-  const hex = props.agent.grade_color
-  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return '#ffffff'
+  const hex = props.agent.grade_color;
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return "#ffffff";
 
   const linearize = (index: number) => {
-    const channel = parseInt(hex.slice(index, index + 2), 16) / 255
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-  }
+    const channel = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  };
   const luminance =
-    linearize(1) * 0.2126 + linearize(3) * 0.7152 + linearize(5) * 0.0722
+    linearize(1) * 0.2126 + linearize(3) * 0.7152 + linearize(5) * 0.0722;
 
-  return luminance > 0.179 ? '#111111' : '#ffffff'
-})
+  return luminance > 0.179 ? "#111111" : "#ffffff";
+});
+
+const MAX_VISIBLE_COMPETENCIES = 11;
+const MAX_TOTAL_BEFORE_COLLAPSE = 12;
+
+const hiddenCompetencyCount = computed(() => {
+  const total = props.agent.competencies.length;
+  if (total <= MAX_TOTAL_BEFORE_COLLAPSE) return 0;
+  return total - MAX_VISIBLE_COMPETENCIES;
+});
 
 const competencyRows = computed(() => {
-  const rows: string[][] = []
-  for (let index = 0; index < props.agent.competencies.length; index += 6) {
-    rows.push(props.agent.competencies.slice(index, index + 6))
+  const total = props.agent.competencies.length;
+  const visibleCount =
+    total <= MAX_TOTAL_BEFORE_COLLAPSE ? total : MAX_VISIBLE_COMPETENCIES;
+  const visible = props.agent.competencies.slice(0, visibleCount);
+  const rows: string[][] = [];
+  for (let index = 0; index < visible.length; index += 6) {
+    rows.push(visible.slice(index, index + 6));
   }
-  return rows
-})
+  const more = hiddenCompetencyCount.value;
+  if (more > 0) {
+    const last = rows[rows.length - 1];
+    if (last) last.push(`+${more}`);
+    else rows.push([`+${more}`]);
+  }
+  return rows;
+});
 
 function onDragStart(e: DragEvent) {
   if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = 'move'
-    e.dataTransfer.setData('application/json', JSON.stringify({ employeeId: props.agent.id }))
-    e.dataTransfer.setData('text/plain', String(props.agent.id))
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData(
+      "application/json",
+      JSON.stringify({ employeeId: props.agent.id }),
+    );
+    e.dataTransfer.setData("text/plain", String(props.agent.id));
   }
-  emit('dragstart')
+  emit("dragstart");
 }
-
-
 </script>
 
 <template>
   <div
     class="at"
-    :class="[`at--${tone}`, {
-      'at--compact': compact,
-      'at--graded': agent.grade_color
-    }]"
-    :style="agent.grade_color
-      ? { '--at-grade-color': agent.grade_color, '--at-grade-text': gradeTextColor }
-      : undefined"
+    :class="[
+      `at--${tone}`,
+      {
+        'at--compact': compact,
+        'at--graded': agent.grade_color,
+      },
+    ]"
+    :style="
+      agent.grade_color
+        ? {
+            '--at-grade-color': agent.grade_color,
+            '--at-grade-text': gradeTextColor,
+          }
+        : undefined
+    "
     :draggable="draggable"
-    :title="`${agentDisplayName(agent, agents)} — ${agent.phone || 'sans numéro'}`"
+    :title="`${detail ? 'Double-cliquez pour voir les détails' : ''}`"
     @dragstart="onDragStart"
+    @dblclick="onDoubleClick"
   >
     <span class="at__name">{{ agentDisplayName(agent, agents) }}</span>
+    <span
+      v-if="slotKind === 'astreinte' && !agent.astreinte_validated"
+      class="at__badge"
+      :class="{
+        'at__badge--astreinte': !astreinteExpired,
+        'at__badge--astreinte-expired': astreinteExpired,
+      }"
+      :aria-label="astreinteExpired ? 'Astreinte non validée depuis plus d’une minute' : 'Astreinte en attente'"
+    >
+      <Icon
+        :name="
+          astreinteExpired ? 'lucide:triangle-alert' : 'lucide:shield-alert'
+        "
+        size="10"
+      />
+    </span>
     <span class="at__skills">
       <span v-if="!competencyRows.length" class="at__skills-empty">·</span>
-      <span v-for="(row, rowIndex) in competencyRows" :key="rowIndex" class="at__skills-row">
+      <span
+        v-for="(row, rowIndex) in competencyRows"
+        :key="rowIndex"
+        class="at__skills-row"
+      >
         <span
           v-for="(competency, index) in row"
           :key="`${competency}-${index}`"
-          class="at__skill"
-        >{{ competency }}</span>
+          :class="[
+            'at__skill',
+            { 'at__skills-more': competency.startsWith('+') },
+          ]"
+          >{{ competency }}</span
+        >
       </span>
     </span>
-    <span class="at__num">{{ agent.phone || '—' }}</span>
+    <span class="at__num">{{ agent.phone || "—" }}</span>
   </div>
 </template>
 
@@ -131,7 +227,11 @@ function onDragStart(e: DragEvent) {
 
 .at--graded {
   background: color-mix(in srgb, var(--at-grade-color) 20%, var(--dp-tile-bg));
-  border-color: color-mix(in srgb, var(--at-grade-color) 45%, var(--dp-tile-border));
+  border-color: color-mix(
+    in srgb,
+    var(--at-grade-color) 45%,
+    var(--dp-tile-border)
+  );
 }
 
 .at__name {
@@ -162,8 +262,59 @@ function onDragStart(e: DragEvent) {
 .at__skill,
 .at__skills-empty {
   flex: 0 0 calc(100% / 6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   overflow-wrap: anywhere;
   text-align: center;
+  line-height: 1;
+}
+
+.at__skills-more {
+  color: #999999;
+  font-weight: 700;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.at__badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--dp-warn);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  z-index: 2;
+}
+
+.at__badge--astreinte {
+  background: var(--dp-warn);
+}
+
+.at__badge--astreinte-expired {
+  background: var(--dp-danger);
+  animation: at-astreinte-alert 1.2s ease-in-out infinite;
+}
+
+@keyframes at-astreinte-alert {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.at__badge--astreinte-validated {
+  background: var(--dp-success);
 }
 
 .at__skills-row {
@@ -177,11 +328,11 @@ function onDragStart(e: DragEvent) {
 }
 
 .at__num {
-  font-family: ui-monospace, 'SFMono-Regular', monospace;
+  font-family: ui-monospace, "SFMono-Regular", monospace;
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1.15;
-  color: #fff;
+  color: var(--dp-lift);
   text-align: center;
   width: 100%;
   min-width: 0;
@@ -203,7 +354,9 @@ function onDragStart(e: DragEvent) {
   color: var(--dp-text-dim);
   opacity: 0;
   cursor: pointer;
-  transition: opacity 0.12s ease, color 0.12s ease;
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease;
 }
 
 .at:hover .at__x {

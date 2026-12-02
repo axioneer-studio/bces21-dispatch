@@ -1,14 +1,27 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, case, Date, DateTime, ForeignKey, Index, Integer, String, Table, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    case,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # Rôles applicatifs d'un compte : il cumule les pages et permissions de chacun.
@@ -29,23 +42,33 @@ class User(Base):
         String(32), unique=True, index=True, nullable=False
     )
     discord_username: Mapped[str] = mapped_column(String(64), nullable=False)
-    discord_avatar: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    discord_avatar: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
-    prenom_rp: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    nom_rp: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    prenom_rp: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    nom_rp: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
-    phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False, index=True)
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Description du compte (menu du compte › Ma tuile), visible par tous dans
+    # le détail de sa tuile. 255 caractères au plus.
+    profile_message: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="active", nullable=False, index=True
+    )
     competencies: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Interrupteur du super-admin lui-même (bouton « Superadmin ») : désactivé,
     # il garde son statut mais n'a plus que les accès de ses rôles et de son grade.
-    super_admin_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    super_admin_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
     roles: Mapped[list["Role"]] = relationship(
-        secondary=user_roles, back_populates="users", lazy="selectin", order_by="Role.name"
+        secondary=user_roles,
+        back_populates="users",
+        lazy="selectin",
+        order_by="Role.name",
     )
 
-    rp_name_deadline: Mapped[Optional[datetime]] = mapped_column(
+    rp_name_deadline: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 
@@ -59,17 +82,22 @@ class User(Base):
         nullable=False,
     )
 
+    # Chef de service (services/service_chief) : pas une colonne, posé à chaque
+    # requête par deps.get_current_user. Il a les droits super-admin même sans
+    # le statut `is_super_admin`.
+    is_service_chief = False
+
     @property
     def has_super_admin_rights(self) -> bool:
-        """Super-admin dont les droits sont actifs : à utiliser pour tout contrôle d'accès."""
-        return self.is_super_admin and self.super_admin_enabled
-    last_login_at: Mapped[Optional[datetime]] = mapped_column(
+        """Super-admin (ou chef de service) dont les droits sont actifs : à
+        utiliser pour tout contrôle d'accès."""
+        return (self.is_super_admin or self.is_service_chief) and self.super_admin_enabled
+
+    last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 
-    __table_args__ = (
-        Index("ix_users_rp_deadline", "rp_name_deadline"),
-    )
+    __table_args__ = (Index("ix_users_rp_deadline", "rp_name_deadline"),)
 
 
 class Role(Base):
@@ -79,8 +107,12 @@ class Role(Base):
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     pages: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     permissions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    users: Mapped[list["User"]] = relationship(secondary=user_roles, back_populates="roles")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    users: Mapped[list["User"]] = relationship(
+        secondary=user_roles, back_populates="roles"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class Employee(Base):
@@ -89,22 +121,43 @@ class Employee(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     first_name: Mapped[str] = mapped_column(String(64), nullable=False)
     last_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    email: Mapped[Optional[str]] = mapped_column(String(254), nullable=True)
-    arrival_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # Nom choisi par le titulaire pour sa tuile (emoji, surnom…), depuis le menu
+    # de son compte. Vide : la tuile affiche le prénom.
+    display_name: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    astreinte_validated: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    gender: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    diploma: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    boat_license: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    boat_license_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    helicopter_license: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    helicopter_license_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     competencies: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    account_user_id: Mapped[Optional[int]] = mapped_column(
+    account_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), unique=True, nullable=True
     )
     account_user: Mapped[Optional["User"]] = relationship(lazy="selectin")
-    grade_id: Mapped[Optional[int]] = mapped_column(
+    grade_id: Mapped[int | None] = mapped_column(
         ForeignKey("grades.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    grade: Mapped[Optional["Grade"]] = relationship(back_populates="employees", lazy="selectin")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
-    assignments: Mapped[list["DispatchAssignment"]] = relationship(back_populates="employee")
+    grade: Mapped[Optional["Grade"]] = relationship(
+        back_populates="employees", lazy="selectin"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+    assignments: Mapped[list["DispatchAssignment"]] = relationship(
+        back_populates="employee"
+    )
 
 
 class Grade(Base):
@@ -117,6 +170,11 @@ class Grade(Base):
     permissions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     # Les employés de ce grade peuvent recevoir une radio Direction.
     is_direction: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Grades en formation initiale (période d'essai : CDD, Interne) ou en formation
+    # complémentaire (CDI, Résident) : leurs employés sont suivis dans les tableaux
+    # de la page Formation.
+    is_trial: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_training: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     employees: Mapped[list["Employee"]] = relationship(back_populates="grade")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -136,16 +194,51 @@ class ApplicationSetting(Base):
     )
 
 
+class RevokedSession(Base):
+    """Jeton de session révoqué à la déconnexion : refusé jusqu'à sa date
+    d'expiration, puis purgé par le nettoyage périodique (services/cleanup)."""
+
+    __tablename__ = "revoked_sessions"
+
+    # Empreinte SHA-256 du jeton : le jeton lui-même n'est jamais stocké.
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
+class UserAvatar(Base):
+    """Image de profil choisie par le compte (menu du compte › Ma tuile). L'image
+    est sur le S3 (dossier `images/profiles/`, voir controllers/avatars) ; la base
+    n'en garde que la clé, pour la servir et la remplacer."""
+
+    __tablename__ = "user_avatar_objects"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Nouvelle clé à chaque envoi : l'ancien objet est supprimé après coup.
+    object_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Type relevé dans les premiers octets de l'image, jamais celui annoncé par le navigateur.
+    content_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 class DispatchSlot(Base):
     __tablename__ = "dispatch_slots"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    title: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    zip_code: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    location: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    type_label: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    zip_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Salle d'une intervention en consultation (statut de type « consultation ») :
+    # « room:<id> » ou « bed:<id> », parmi ceux cochés « Lieu de consultation ».
+    consultation_room: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    location: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    type_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -182,11 +275,17 @@ class DispatchAssignment(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("employee_id", name="uq_dispatch_employee_assignments_employee"),
+        UniqueConstraint(
+            "employee_id", name="uq_dispatch_employee_assignments_employee"
+        ),
     )
 
-    slot: Mapped["DispatchSlot"] = relationship("DispatchSlot", back_populates="assignments")
-    employee: Mapped["Employee"] = relationship("Employee", back_populates="assignments")
+    slot: Mapped["DispatchSlot"] = relationship(
+        "DispatchSlot", back_populates="assignments"
+    )
+    employee: Mapped["Employee"] = relationship(
+        "Employee", back_populates="assignments"
+    )
 
 
 class DispatchRadio(Base):
@@ -194,15 +293,17 @@ class DispatchRadio(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     serial: Mapped[str] = mapped_column(String(16), default="", nullable=False)
-    doctor_id: Mapped[Optional[int]] = mapped_column(
+    doctor_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    employee_id: Mapped[Optional[int]] = mapped_column(
+    employee_id: Mapped[int | None] = mapped_column(
         ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
     )
     is_on: Mapped[bool] = mapped_column(default=False, nullable=False)
     is_loading: Mapped[bool] = mapped_column(default=False, nullable=False)
-    is_direction: Mapped[bool] = mapped_column(default=False, nullable=False, index=True)
+    is_direction: Mapped[bool] = mapped_column(
+        default=False, nullable=False, index=True
+    )
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -224,8 +325,8 @@ class DispatchState(Base):
     )
     # Fréquences actuelles : BCES et commune (partagée avec les autres services).
     # Vides tant qu'elles n'ont pas été réglées (Paramètres) ou tirées (Dispatch).
-    freq_bces: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    freq_shared: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    freq_bces: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    freq_shared: Mapped[str | None] = mapped_column(String(16), nullable=True)
     radio_codes: Mapped[str] = mapped_column(Text, default="", nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -249,12 +350,20 @@ class AgendaEvent(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(120), nullable=False)
-    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    starts_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    ends_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     color: Mapped[str] = mapped_column(String(16), default="#46996d", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class Vehicle(Base):
@@ -264,10 +373,14 @@ class Vehicle(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
-    plate: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    plate: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class ParkingSpot(Base):
@@ -277,7 +390,9 @@ class ParkingSpot(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class FleetEntry(Base):
@@ -290,14 +405,18 @@ class FleetEntry(Base):
     __tablename__ = "dispatch_fleet_entries"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    vehicle_id: Mapped[Optional[int]] = mapped_column(
+    vehicle_id: Mapped[int | None] = mapped_column(
         ForeignKey("vehicles.id", ondelete="SET NULL"), nullable=True, index=True
     )
     location: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class HospitalRoom(Base):
@@ -308,7 +427,15 @@ class HospitalRoom(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # Proposée dans les lieux des interventions du Dispatch, après ceux d'Administration.
+    is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Lieu de consultation (fonctionnalité de consultation à venir).
+    is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Couleur affichée pour ce lieu d'intervention, comme pour un statut d'intervention.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
     beds: Mapped[list["HospitalBed"]] = relationship(
         back_populates="room",
         cascade="all, delete-orphan",
@@ -328,15 +455,28 @@ class HospitalBed(Base):
     )
     room: Mapped["HospitalRoom"] = relationship(back_populates="beds")
     label: Mapped[str] = mapped_column(String(32), nullable=False)
-    patient_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Proposé dans les lieux des interventions sous « chambre - lit ».
+    is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Lieu de consultation (fonctionnalité de consultation à venir).
+    is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Couleur affichée pour ce lieu d'intervention, comme pour un statut d'intervention.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    patient_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     accident: Mapped[str] = mapped_column(String(200), default="", nullable=False)
-    arrival_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     care_done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Forces de l'ordre : « none » (non concernées), « to_notify » (à prévenir), « notified » (prévenues).
-    police_status: Mapped[str] = mapped_column(String(16), default="none", nullable=False)
+    police_status: Mapped[str] = mapped_column(
+        String(16), default="none", nullable=False
+    )
     reason: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class HospitalBedReason(Base):
@@ -346,7 +486,10 @@ class HospitalBedReason(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class MorgueEntry(Base):
@@ -362,16 +505,26 @@ class MorgueEntry(Base):
     affiliation: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     info_shareable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     autopsy_done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    examiner_id: Mapped[Optional[int]] = mapped_column(
+    examiner_id: Mapped[int | None] = mapped_column(
         ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
     )
     examiner: Mapped[Optional["Employee"]] = relationship(lazy="selectin")
-    emergency_contacts: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    emergency_contacts: Mapped[str] = mapped_column(
+        String(500), default="", nullable=False
+    )
     recoverable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    incinerated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    coffined_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    incinerated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    coffined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class InterventionStatus(Base):
@@ -388,19 +541,27 @@ class InterventionStatus(Base):
     label: Mapped[str] = mapped_column(String(64), nullable=False)
     emoji: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     # Couleur « #rrggbb » de l'intervention ; aucune par défaut.
-    color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     is_primo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # « status » (Patrouille, Inter…) ou « place » (BCES, Zombie…) : les statuts
-    # sont toujours proposés avant les lieux ; `order` range chaque type.
+    # « status » (Patrouille, Inter…), « place » (BCES, Zombie…) ou
+    # « consultation » : proposés dans cet ordre ; `order` range chaque type.
+    # Une intervention en consultation remplace son ZIP par une salle.
     kind: Mapped[str] = mapped_column(String(16), default="status", nullable=False)
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 def intervention_status_order():
-    """Tri des statuts d'intervention : les statuts, puis les lieux, chacun dans son ordre."""
+    """Tri des statuts d'intervention : les statuts, les consultations, puis les lieux,
+    chacun dans son ordre."""
     return (
-        case((InterventionStatus.kind == "place", 1), else_=0),
+        case(
+            (InterventionStatus.kind == "consultation", 1),
+            (InterventionStatus.kind == "place", 2),
+            else_=0,
+        ),
         InterventionStatus.order,
         InterventionStatus.id,
     )
@@ -415,8 +576,10 @@ class AffiliationGroup(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     # Couleur « #rrggbb » de l'appartenance dans la Crise et la Morgue, ou aucune.
-    color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class CrisisState(Base):
@@ -426,8 +589,8 @@ class CrisisState(Base):
     __tablename__ = "crisis_state"
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
-    zip_code: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    slot_id: Mapped[Optional[int]] = mapped_column(
+    zip_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    slot_id: Mapped[int | None] = mapped_column(
         ForeignKey("dispatch_slots.id", ondelete="SET NULL"), nullable=True
     )
 
@@ -443,7 +606,9 @@ class CrisisMember(Base):
     employee: Mapped["Employee"] = relationship(lazy="selectin")
     # Un seul membre est le Primo Intervenant ; les autres l'assistent.
     is_primo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class CrisisVictim(Base):
@@ -459,15 +624,191 @@ class CrisisVictim(Base):
     severe: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     unconscious: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     injuries: Mapped[str] = mapped_column(String(500), default="", nullable=False)
-    repatriating_doctor: Mapped[str] = mapped_column(String(120), default="", nullable=False)
-    treating_doctor: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    repatriating_doctor: Mapped[str] = mapped_column(
+        String(120), default="", nullable=False
+    )
+    treating_doctor: Mapped[str] = mapped_column(
+        String(120), default="", nullable=False
+    )
     # Arrivée à l'hôpital : l'heure est prise au moment où on coche la case.
-    arrived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    arrived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     care_done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Cases de la Centrale : blessé ajouté au canal radio, et lit où il est installé.
     channel_added: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    bed_id: Mapped[Optional[int]] = mapped_column(
+    bed_id: Mapped[int | None] = mapped_column(
         ForeignKey("hospital_beds.id", ondelete="SET NULL"), nullable=True
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Training(Base):
+    """Formation de Pôles & Spé. La valider pour un employé ajoute son emoji aux
+    compétences de l'employé : l'emoji est la trace de la validation. L'emoji est
+    facultatif : sans emoji, la validation est une ligne « validated » de
+    TrainingMember.
+
+    `kind` : « general » (formation de Pôles & Spé, ex. Pilote Medicopter). Les
+    périodes d'essai et de formation ont leurs modules (InternModule).
+    """
+
+    __tablename__ = "trainings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    emoji: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), default="general", nullable=False)
+    # Formation générale : « pole » (ex. Pilote Medicopter, Stock, Formateur) ou
+    # « specialty » (ex. Médecin légiste). Sans effet sur les autres types.
+    category: Mapped[str] = mapped_column(String(16), default="pole", nullable=False)
+    # Droits donnés à ceux qui l'ont validée (formation générale), en JSON : voir
+    # training_rights.
+    permissions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class TrainingMember(Base):
+    """Rôle d'un employé dans une formation générale, quand ce n'est pas un simple
+    « Validé » (qui ne tient qu'à l'emoji dans ses compétences) : « lead »
+    (Responsable) et « second » (Second) ont l'emoji, « in_progress » (En cours)
+    ne l'a pas encore. Dans une formation sans emoji, un Validé a sa ligne
+    « validated »."""
+
+    __tablename__ = "training_members"
+
+    training_id: Mapped[int] = mapped_column(
+        ForeignKey("trainings.id", ondelete="CASCADE"), primary_key=True
+    )
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+# --- Fiches des Internes (page Formation) ---
+
+
+class InternModule(Base):
+    """Module de la page Formation, rangé par type.
+
+    Période d'essai : « basics » (Validations basiques), « tools » (Gestion des
+    outils), « interventions » (Type d'intervention), « injuries » (Blessures),
+    notés de 0 à 3. En formation : « mandatory » (formations obligatoires) et
+    « optional » (facultatives), notés de 0 à 2. Son emoji, facultatif, rejoint
+    les compétences de l'employé au niveau le plus haut. Obligatoire
+    (`is_required`) : à valider au plus haut pour le passage, même forcé."""
+
+    __tablename__ = "intern_modules"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    emoji: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class InternQuestion(Base):
+    """Question du questionnaire de passage Résident, avec la réponse attendue."""
+
+    __tablename__ = "intern_questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class InternRecord(Base):
+    """Fiche de formation d'un employé, de la période d'essai à la période de
+    formation : notes, simulations validantes et passage de grade.
+
+    `simulation` (période d'essai) et `resident_simulation` (en formation) :
+    notes de 1 à 5 par critère, en JSON. `resident_at` : passage au grade « En
+    formation » depuis la fiche ; `previous_grade_id` : grade d'avant, pour
+    pouvoir l'annuler. `completed_at` : fin de formation (passage au grade
+    au-dessus) ; `completed_from_grade_id` : grade « En formation » d'avant."""
+
+    __tablename__ = "intern_records"
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True
+    )
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    simulation: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    resident_simulation: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    resident_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    previous_grade_id: Mapped[int | None] = mapped_column(
+        ForeignKey("grades.id", ondelete="SET NULL"), nullable=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_from_grade_id: Mapped[int | None] = mapped_column(
+        ForeignKey("grades.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class InternMentor(Base):
+    """Mentor (un formateur) d'un Interne."""
+
+    __tablename__ = "intern_mentors"
+
+    intern_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True
+    )
+    mentor_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class InternModuleLevel(Base):
+    """Niveau d'un employé sur un module. Période d'essai : 1 Observé,
+    2 Pratiqué avec aide, 3 Pratiqué en autonomie. En formation : 1 Pratiqué,
+    2 Validé. Sans ligne : Non observé."""
+
+    __tablename__ = "intern_module_levels"
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True
+    )
+    module_id: Mapped[int] = mapped_column(
+        ForeignKey("intern_modules.id", ondelete="CASCADE"), primary_key=True
+    )
+    level: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class InternAnswer(Base):
+    """Bonne réponse d'un Interne à une question (sans ligne : pas la bonne réponse)."""
+
+    __tablename__ = "intern_answers"
+
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True
+    )
+    question_id: Mapped[int] = mapped_column(
+        ForeignKey("intern_questions.id", ondelete="CASCADE"), primary_key=True
+    )

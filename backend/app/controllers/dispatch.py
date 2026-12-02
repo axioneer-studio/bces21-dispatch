@@ -5,14 +5,12 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.services import crisis_link as cl
 from app.database import SessionLocal
-from app.deps import require_page_access, user_has_page_access
 from app.models import (
     DispatchAssignment,
     DispatchNote,
@@ -47,9 +45,17 @@ from app.schemas import (
     VehicleOut,
     mask_serial,
 )
+from app.services import crisis_link as cl
 from app.services.frequency_settings import read_all_bounds
-from app.services.grade_permissions import require_grade_permission, user_has_grade_permission
-from app.services.google_sheets_service import GoogleSheetsError, GoogleSheetsService, load_settings_from_db
+from app.services.hospital_places import consultation_rooms, hospital_places
+from app.services.google_sheets_service import (
+    GoogleSheetsError,
+    GoogleSheetsService,
+    load_settings_from_db,
+)
+from app.services.grade_permissions import (
+    user_has_grade_permission,
+)
 
 logger = logging.getLogger("bces.dispatch")
 
@@ -187,12 +193,13 @@ async def _sync_all_to_google_sheets(state: DispatchState) -> None:
             phone_cell = str(settings.get("write_phone_cell") or "B1")
             hospital_cell = str(settings.get("write_hospital_cell") or "C1")
             info_cell = str(settings.get("write_info_cell") or "D1")
+            info_text = str(settings.get("write_info_text") or "")
             await service.write_values_batch(
                 ranges=[
                     (name_cell, [[first_employee_name]]),
                     (phone_cell, [[first_employee_phone]]),
                     (hospital_cell, [[_hospital_status_label(state.hospital_status)]]),
-                    (info_cell, [[""]]),
+                    (info_cell, [[info_text]]),
                 ],
                 value_input_option="USER_ENTERED",
             )
@@ -241,10 +248,11 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
         try:
             hospital_cell = str(settings.get("write_hospital_cell") or "C1")
             info_cell = str(settings.get("write_info_cell") or "D1")
+            info_text = str(settings.get("write_info_text") or "")
             await service.write_values_batch(
                 ranges=[
                     (hospital_cell, [[_hospital_status_label(state.hospital_status)]]),
-                    (info_cell, [[""]]),
+                    (info_cell, [[info_text]]),
                 ],
                 value_input_option="USER_ENTERED",
             )
@@ -269,24 +277,58 @@ class ConnectionManager:
     def __init__(self) -> None:
         self.active: set = set()
         self._lock = asyncio.Lock()
+        self._send_locks: dict[Any, asyncio.Lock] = {}
+        self._user_ids: dict[Any, int] = {}
 
-    async def connect(self, ws) -> None:
+    async def connect(self, ws, user_id: int | None = None) -> None:
         await ws.accept()
         async with self._lock:
             self.active.add(ws)
+            self._send_locks[ws] = asyncio.Lock()
+            if user_id is not None:
+                self._user_ids[ws] = user_id
 
     async def disconnect(self, ws) -> None:
         async with self._lock:
             self.active.discard(ws)
+            self._send_locks.pop(ws, None)
+            self._user_ids.pop(ws, None)
+
+    async def send(self, ws, message: dict[str, Any]) -> None:
+        async with self._lock:
+            send_lock = self._send_locks.get(ws)
+        if send_lock is None:
+            return
+
+        try:
+            async with send_lock:
+                await ws.send_json(message)
+        except Exception:
+            await self.disconnect(ws)
+            try:
+                await ws.close(code=1011, reason="Envoi WebSocket impossible")
+            except Exception:
+                pass
+            raise
 
     async def broadcast(self, message: dict[str, Any]) -> None:
         async with self._lock:
             clients = list(self.active)
         for ws in clients:
             try:
-                await ws.send_json(message)
+                await self.send(ws, message)
             except Exception:
                 pass
+
+    async def revoke_user(self, user_id: int) -> None:
+        async with self._lock:
+            clients = [ws for ws, connected_user_id in self._user_ids.items() if connected_user_id == user_id]
+        for ws in clients:
+            try:
+                await self.send(ws, {"type": "account_revoked"})
+                await ws.close(code=4403, reason="Compte désactivé ou supprimé")
+            except Exception:
+                await self.disconnect(ws)
 
 
 manager = ConnectionManager()
@@ -310,6 +352,10 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         select(DispatchSlot)
         .options(selectinload(DispatchSlot.assignments))
         .order_by(DispatchSlot.order.asc(), DispatchSlot.id.asc())
+        # Mutation handlers may already have loaded these slots before commit.
+        # With expire_on_commit=False, refresh their relationships so the
+        # first broadcast reflects the committed assignments immediately.
+        .execution_options(populate_existing=True)
     )
     slots = (await db.execute(slots_q)).scalars().all()
 
@@ -331,9 +377,15 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
     parking_spots = (
         await db.execute(select(ParkingSpot).order_by(ParkingSpot.name.asc()))
     ).scalars().all()
-    statuses = (
-        await db.execute(select(InterventionStatus).order_by(*intervention_status_order()))
-    ).scalars().all()
+    statuses = [
+        InterventionStatusOut.model_validate(s).model_dump(mode="json")
+        for s in (
+            await db.execute(select(InterventionStatus).order_by(*intervention_status_order()))
+        ).scalars()
+    ]
+    # Chambres et lits cochés « Lieu d'intervention » : après les lieux
+    # d'Administration, qui ferment la liste.
+    statuses += [place.model_dump(mode="json") for place in await hospital_places(db)]
 
     return {
         "slots": [SlotOut.model_validate(s).model_dump(mode="json") for s in slots],
@@ -343,7 +395,8 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         "fleet": [FleetEntryOut.model_validate(f).model_dump(mode="json") for f in fleet],
         "vehicles": [VehicleOut.model_validate(v).model_dump(mode="json") for v in vehicles],
         "parking_spots": [ParkingSpotOut.model_validate(p).model_dump(mode="json") for p in parking_spots],
-        "statuses": [InterventionStatusOut.model_validate(s).model_dump(mode="json") for s in statuses],
+        "statuses": statuses,
+        "consultation_rooms": [room.model_dump(mode="json") for room in await consultation_rooms(db)],
         "frequency_bounds": {
             kind: bounds.model_dump(mode="json") for kind, bounds in (await read_all_bounds(db)).items()
         },
@@ -397,7 +450,13 @@ async def reset_assignments(
             status_code=403,
             detail="Votre grade ne vous autorise pas à supprimer les interventions.",
         )
+    return await reset_dispatch(db, payload.delete_interventions)
 
+
+async def reset_dispatch(db: AsyncSession, delete_interventions: bool = False) -> DispatchSnapshot:
+    """Tempête : retire les affectations, éteint les radios, ferme l'hôpital et,
+    sur demande, supprime les interventions. Lancée par le bouton « Tempête »
+    ou chaque nuit par `services/storm.py`."""
     linked_id = await cl.linked_slot_id(db)
     if linked_id is not None:
         await cl.slot_emptied(db, linked_id)
@@ -407,11 +466,16 @@ async def reset_assignments(
         .where((DispatchRadio.is_on.is_(True)) | (DispatchRadio.is_loading.is_(True)))
         .values(is_on=False, is_loading=False)
     )
-    if payload.delete_interventions:
+    if delete_interventions:
         await db.execute(
             delete(DispatchSlot).where(
                 DispatchSlot.kind.in_(("intervention", "consultation"))
             )
+        )
+        await db.execute(
+            update(DispatchSlot)
+            .where(DispatchSlot.kind == "centrale")
+            .values(status=None, location=None, zip_code=None, consultation_room=None)
         )
     state = await db.get(DispatchState, 1)
     if state is None:
@@ -473,9 +537,26 @@ async def update_slot(
         raise HTTPException(status_code=404, detail="Slot introuvable")
 
     data = payload.model_dump(exclude_unset=True)
+    if data.get("consultation_room") is not None and data["consultation_room"] not in {
+        room.key for room in await consultation_rooms(db)
+    }:
+        raise HTTPException(
+            status_code=422,
+            detail="Cette salle n'est pas proposée en consultation.",
+        )
     for k, v in data.items():
         setattr(slot, k, v)
     if "status" in data:
+        # La salle ne vaut que pour une consultation : un autre statut la retire.
+        kind = (
+            await db.scalar(
+                select(InterventionStatus.kind).where(InterventionStatus.key == slot.status)
+            )
+            if slot.status
+            else None
+        )
+        if kind != "consultation":
+            slot.consultation_room = None
         await cl.sync_crisis_from_slot(db, slot)
     await db.commit()
     await db.refresh(slot)
@@ -529,9 +610,15 @@ async def assign_user(
         select(DispatchAssignment).where(DispatchAssignment.employee_id == employee.id)
     )
     assignment = result.scalar_one_or_none()
+    from_pool = assignment is None
     joined = assignment is None or assignment.slot_id != slot.id
     if assignment is not None and joined:
         await cl.employee_left_slot(db, assignment.slot_id, employee.id)
+    if joined and slot.kind == "astreinte":
+        # La validation ne s'applique qu'à l'entrée en astreinte depuis le
+        # pool « Hors service BCES ». Une personne déplacée depuis une autre
+        # case est déjà en service et ne doit pas déclencher cette alerte.
+        employee.astreinte_validated = not from_pool
     if assignment is None:
         assignment = DispatchAssignment(employee_id=employee.id, order=0)
         assignment.slot_id = slot.id
@@ -545,6 +632,8 @@ async def assign_user(
     if joined:
         await cl.sync_crisis_from_slot(db, slot, joined_id=employee.id)
     await db.commit()
+    if joined and slot.kind == "astreinte":
+        await push_employees_changed()
     await _renumber_slot_orders(db, slot_id)
     await db.commit()
     await db.refresh(slot)

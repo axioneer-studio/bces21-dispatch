@@ -1,39 +1,78 @@
 const protectedPages: Record<string, string> = {
-  '/dispatch': 'dispatch',
-  '/crise': 'crisis',
-  '/hopital': 'hospital',
-  '/stock': 'stock',
-  '/agenda': 'agenda',
-  '/ressources-humaines': 'human-resources',
-  '/direction': 'direction',
-  '/administration': 'administration'
-}
+  "/dispatch": "dispatch",
+  "/crise": "crisis",
+  "/hopital": "hospital",
+  "/stock": "stock",
+  "/agenda": "agenda",
+  "/poles-specialites": "training",
+  "/formation": "trainer",
+  "/ressources-humaines": "human-resources",
+  "/direction": "direction",
+  "/administration": "administration",
+};
 
 /**
  * Pages ouvertes à tout compte validé, même sans rôle : elles n'ont pas de case à
  * cocher dans les rôles. Un compte en attente ou désactivé reçoit un 403 sur
  * /api/me et repart vers la connexion.
  */
-const publicPages = new Set(['dispatch', 'crisis', 'hospital', 'agenda', 'stock'])
+const publicPages = new Set([
+  "dispatch",
+  "crisis",
+  "hospital",
+  "agenda",
+  "stock",
+  "training",
+]);
+
+/** Formation : réservée aux formateurs (droit donné par une formation de Pôles & Spé). */
+const TRAINER_PERMISSION = "training.validate";
+
+interface AccessUser {
+  is_super_admin: boolean;
+  page_access: string[];
+  training_permissions: string[];
+}
 
 export default defineNuxtRouteMiddleware(async (to) => {
-  const page = protectedPages[to.path]
-  if (!page) return
+  const page = protectedPages[to.path];
+  if (!page && to.path !== "/") return;
+  if (
+    !page &&
+    (to.query.error !== undefined || to.query.status === "pending")
+  )
+    return;
 
-  const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
-  let user: { is_super_admin: boolean; page_access: string[] } | null
+  const headers = import.meta.server
+    ? useRequestHeaders(["cookie"])
+    : undefined;
+  let user: AccessUser | null;
   try {
-    user = await $fetch<{ is_super_admin: boolean; page_access: string[] }>(
-      '/api/me',
-      { credentials: 'include', headers }
-    )
+    user = await $fetch<AccessUser>("/api/me", {
+      credentials: "include",
+      headers,
+    });
   } catch {
-    return navigateTo('/')
+    if (page) return navigateTo("/");
+    return;
   }
-  if (!user) return navigateTo('/')
+  if (!user) {
+    if (page) return navigateTo("/");
+    return;
+  }
 
-  if (publicPages.has(page)) return
-  if (user.is_super_admin || user.page_access.includes(page)) return
+  if (!page) return navigateTo("/dispatch", { replace: true });
 
-  return navigateTo('/dispatch')
-})
+  if (publicPages.has(page)) return;
+  if (page === "trainer") {
+    if (
+      user.is_super_admin ||
+      user.training_permissions.includes(TRAINER_PERMISSION)
+    )
+      return;
+    return navigateTo("/dispatch");
+  }
+  if (user.is_super_admin || user.page_access.includes(page)) return;
+
+  return navigateTo("/dispatch");
+});

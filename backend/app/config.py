@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "BCES Dispatch API"
-    app_version: str = "0.1.0"
+    app_version: str = "1.0.0"
     debug: bool = False
 
     app_timezone: str = "Europe/Paris"
@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     discord_scopes: str = "identify"
     required_discord_guild_id: str = ""
     discord_bypass_user_ids: str = ""
+    discord_dev_user_ids: str = ""
+    discord_staff_21_user_ids: str = ""
 
     session_secret: str = "change-me-in-production"
     session_cookie_name: str = "bces_session"
@@ -56,7 +58,11 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_allow_origins.split(",") if origin.strip()]
+        return [
+            origin.strip()
+            for origin in self.cors_allow_origins.split(",")
+            if origin.strip()
+        ]
 
     @property
     def effective_google_sa_encryption_key(self) -> str:
@@ -64,11 +70,33 @@ class Settings(BaseSettings):
 
     @property
     def discord_scope_list(self) -> list[str]:
-        return [scope.strip() for scope in self.discord_scopes.split(",") if scope.strip()]
+        return [
+            scope.strip() for scope in self.discord_scopes.split(",") if scope.strip()
+        ]
 
     @property
-    def discord_bypass_user_ids(self) -> list[str]:
-        return [uid.strip() for uid in self.discord_bypass_user_ids.split(",") if uid.strip()]
+    def discord_bypass_user_id_list(self) -> list[str]:
+        return [
+            uid.strip()
+            for uid in self.discord_bypass_user_ids.split(",")
+            if uid.strip()
+        ]
+
+    @property
+    def discord_dev_user_id_list(self) -> list[str]:
+        return [
+            uid.strip()
+            for uid in self.discord_dev_user_ids.split(",")
+            if uid.strip()
+        ]
+
+    @property
+    def discord_staff_21_user_id_list(self) -> list[str]:
+        return [
+            uid.strip()
+            for uid in self.discord_staff_21_user_ids.split(",")
+            if uid.strip()
+        ]
 
 
 @lru_cache

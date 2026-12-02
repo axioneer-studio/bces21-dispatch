@@ -4,18 +4,19 @@ import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.controllers import affiliation_groups as cg_affiliation
 from app.controllers import hospital_rooms as chr_
 from app.controllers.dispatch import (
+    FIXED_SLOT_KINDS,
     _renumber_slot_orders,
     _sync_employee_to_google_sheets,
     push_snapshot,
 )
-from app.config import get_settings
 from app.models import (
     CrisisMember,
     CrisisState,
@@ -47,7 +48,9 @@ SURGERY_REASON = "En attente d’opération"
 
 
 def _employee_out(employee: Employee) -> CrisisEmployeeOut:
-    return CrisisEmployeeOut(id=employee.id, name=f"{employee.first_name} {employee.last_name}".strip())
+    return CrisisEmployeeOut(
+        id=employee.id, name=f"{employee.first_name} {employee.last_name}".strip()
+    )
 
 
 async def _user_display_name(db: AsyncSession, user: User) -> str:
@@ -141,19 +144,31 @@ async def _get_victim(db: AsyncSession, victim_id: int) -> CrisisVictim:
 
 async def get_crisis(db: AsyncSession, user: User) -> CrisisOut:
     members = (
-        await db.execute(select(CrisisMember).order_by(CrisisMember.created_at))
-    ).scalars().all()
+        (await db.execute(select(CrisisMember).order_by(CrisisMember.created_at)))
+        .scalars()
+        .all()
+    )
     primo = next((member.employee for member in members if member.is_primo), None)
     victims = (
-        await db.execute(select(CrisisVictim).order_by(CrisisVictim.created_at, CrisisVictim.id))
-    ).scalars().all()
-    employees = (
-        await db.execute(
-            select(Employee)
-            .where(Employee.is_active.is_(True))
-            .order_by(Employee.first_name, Employee.last_name)
+        (
+            await db.execute(
+                select(CrisisVictim).order_by(CrisisVictim.created_at, CrisisVictim.id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
+    employees = (
+        (
+            await db.execute(
+                select(Employee)
+                .where(Employee.is_active.is_(True))
+                .order_by(Employee.first_name, Employee.last_name)
+            )
+        )
+        .scalars()
+        .all()
+    )
     beds = (
         await db.execute(
             select(HospitalBed, HospitalRoom.name)
@@ -166,11 +181,17 @@ async def get_crisis(db: AsyncSession, user: User) -> CrisisOut:
     return CrisisOut(
         zip_code=slot.zip_code if slot else (state.zip_code if state else None),
         primo=_employee_out(primo) if primo else None,
-        helpers=[_employee_out(member.employee) for member in members if not member.is_primo],
+        helpers=[
+            _employee_out(member.employee) for member in members if not member.is_primo
+        ],
         victims=[CrisisVictimOut.model_validate(victim) for victim in victims],
         employees=[_employee_out(employee) for employee in employees],
         beds=[
-            CrisisBedOut(id=bed.id, label=f"{room_name} · {bed.label}", patient_name=bed.patient_name)
+            CrisisBedOut(
+                id=bed.id,
+                label=f"{room_name} · {bed.label}",
+                patient_name=bed.patient_name,
+            )
             for bed, room_name in beds
         ],
         groups=await cg_affiliation.group_choices(db),
@@ -202,25 +223,26 @@ async def set_team(
             ).scalars()
         )
         if found != set(wanted):
-            raise HTTPException(status_code=404, detail="Employé introuvable ou inactif.")
+            raise HTTPException(
+                status_code=404, detail="Employé introuvable ou inactif."
+            )
     await db.execute(delete(CrisisMember))
     if payload.primo_id is not None:
         db.add(CrisisMember(employee_id=payload.primo_id, is_primo=True))
     for employee_id in helper_ids:
         db.add(CrisisMember(employee_id=employee_id, is_primo=False))
-    on_dispatch = payload.primo_id is not None and payload.primo_id != previous_primo_id
-    if on_dispatch:
+    on_dispatch = False
+    if payload.primo_id is not None and payload.primo_id != previous_primo_id:
         await _assign_primo_on_dispatch(db, payload.primo_id)
+        on_dispatch = True
     await db.commit()
     if on_dispatch:
         await push_snapshot(db)
         asyncio.create_task(_sync_employee_to_google_sheets())
-    return {"message": "Équipe de crise mise à jour."}
+    return MessageResponse(message="Équipe de crise mise à jour.")
 
 
-async def set_zip(
-    payload: CrisisZipRequest, db: AsyncSession
-) -> MessageResponse:
+async def set_zip(payload: CrisisZipRequest, db: AsyncSession) -> MessageResponse:
     """Code postal de la crise, repris sur l'intervention « Primo » du Dispatch."""
     state = await crisis_state(db)
     state.zip_code = payload.zip_code
@@ -230,7 +252,7 @@ async def set_zip(
     await db.commit()
     if slot is not None:
         await push_snapshot(db)
-    return {"message": "Code postal de la crise mis à jour."}
+    return MessageResponse(message="Code postal de la crise mis à jour.")
 
 
 async def create_victim(
@@ -265,7 +287,9 @@ async def update_victim(
         victim.arrived_at = utcnow()
     if not victim.care_done:
         if data.get("channel_added"):
-            raise HTTPException(status_code=409, detail="Cochez « Soigné » avant « Canal ».")
+            raise HTTPException(
+                status_code=409, detail="Cochez « Soigné » avant « Canal »."
+            )
         victim.channel_added = False
 
     if (newly_arrived and not victim.repatriating_doctor) or (
@@ -280,7 +304,8 @@ async def update_victim(
     if bed_requested and next_bed_id != victim.bed_id:
         if next_bed_id is not None and victim.care_done:
             raise HTTPException(
-                status_code=409, detail="Ce blessé est déjà soigné : il n’a plus besoin de lit."
+                status_code=409,
+                detail="Ce blessé est déjà soigné : il n’a plus besoin de lit.",
             )
         await _release_bed(db, victim)
         if next_bed_id is not None:
@@ -301,12 +326,55 @@ async def delete_victim(victim_id: int, db: AsyncSession) -> MessageResponse:
     await _release_bed(db, victim)
     await db.delete(victim)
     await db.commit()
-    return {"message": "Blessé retiré de la liste."}
+    return MessageResponse(message="Blessé retiré de la liste.")
 
 
 async def reset_crisis(db: AsyncSession) -> MessageResponse:
     """Tempête : vide la liste des blessés, l'équipe et le code postal de la crise,
-    et libère les lits où des blessés de la crise étaient installés."""
+    libère les lits où des blessés de la crise étaient installés et supprime
+    l'intervention « Primo » du Dispatch si elle existe encore (ses assistants
+    repartent dans la liste des disponibles et le Primo rejoint l'Hôpital). Une case fixe, comme la Centrale,
+    ne se supprime pas : elle perd son statut, son lieu, son code postal et sa
+    salle, et garde ses agents."""
+    slot = await primo_slot(db, await db.get(CrisisState, 1))
+    # Le Primo de la crise reprend son service à l'Hôpital après la Tempête.
+    # Les assistants, eux, redeviennent disponibles dans « Hors service BCES ».
+    primo_employee_id = await db.scalar(
+        select(CrisisMember.employee_id).where(CrisisMember.is_primo.is_(True))
+    )
+    hospital_slot = await db.scalar(
+        select(DispatchSlot)
+        .where(DispatchSlot.kind == "hopital")
+        .order_by(DispatchSlot.id)
+        .limit(1)
+    )
+    if primo_employee_id is not None:
+        await db.execute(
+            delete(DispatchAssignment).where(
+                DispatchAssignment.employee_id == primo_employee_id
+            )
+        )
+        if hospital_slot is not None:
+            hospital_order = await db.scalar(
+                select(func.max(DispatchAssignment.order)).where(
+                    DispatchAssignment.slot_id == hospital_slot.id
+                )
+            )
+            db.add(
+                DispatchAssignment(
+                    employee_id=primo_employee_id,
+                    slot_id=hospital_slot.id,
+                    order=(hospital_order or -1) + 1,
+                )
+            )
+    if slot is not None:
+        if slot.kind in FIXED_SLOT_KINDS:
+            slot.status = None
+            slot.location = None
+            slot.zip_code = None
+            slot.consultation_room = None
+        else:
+            await db.delete(slot)
     for victim in (
         await db.execute(select(CrisisVictim).where(CrisisVictim.bed_id.is_not(None)))
     ).scalars():
@@ -315,4 +383,7 @@ async def reset_crisis(db: AsyncSession) -> MessageResponse:
     await db.execute(delete(CrisisMember))
     await db.execute(delete(CrisisState))
     await db.commit()
-    return {"message": "Crise réinitialisée."}
+    if slot is not None or (primo_employee_id is not None and hospital_slot is not None):
+        await push_snapshot(db)
+        asyncio.create_task(_sync_employee_to_google_sheets())
+    return MessageResponse(message="Crise réinitialisée.")

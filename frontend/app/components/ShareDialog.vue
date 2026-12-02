@@ -1,42 +1,55 @@
 <script setup lang="ts">
 interface ShareDialogProps {
-  visible?: boolean
-  title?: string
-  error?: string
-  confirmLabel?: string
-  cancelLabel?: string
-  danger?: boolean
+  visible?: boolean;
+  title?: string;
+  error?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  busy?: boolean;
 }
 
 const props = withDefaults(defineProps<ShareDialogProps>(), {
   visible: false,
-  title: 'Partager',
-  error: '',
-  confirmLabel: 'Enregistrer',
-  cancelLabel: 'Annuler',
-  danger: false
-})
+  title: "Partager",
+  error: "",
+  confirmLabel: "Enregistrer",
+  cancelLabel: "Annuler",
+  danger: false,
+  busy: false,
+});
 
 const emit = defineEmits<{
-  (e: 'confirm'): void
-  (e: 'cancel'): void
-  (e: 'update:visible', value: boolean): void
-}>()
+  (e: "confirm"): void;
+  (e: "cancel"): void;
+  (e: "update:visible", value: boolean): void;
+}>();
 
 function onConfirm() {
-  emit('confirm')
+  emit("confirm");
 }
 
 function onCancel() {
-  emit('update:visible', false)
-  emit('cancel')
+  if (props.busy) return;
+  emit("update:visible", false);
+  emit("cancel");
 }
 </script>
 
 <template>
   <Teleport to="body">
-    <div v-if="props.visible" class="share-overlay" @click.self="onCancel" @keydown.esc="onCancel">
-      <section class="share-panel" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <div
+      v-if="props.visible"
+      class="share-overlay"
+      @click.self="onCancel"
+      @keydown.esc="onCancel"
+    >
+      <section
+        class="share-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-title"
+      >
         <header class="share-header">
           <div class="share-header__start">
             <div class="share-header__icon">
@@ -46,7 +59,12 @@ function onCancel() {
               <h2 id="share-title">{{ props.title }}</h2>
             </div>
           </div>
-          <button type="button" class="share-close" aria-label="Fermer" @click="onCancel">
+          <button
+            type="button"
+            class="share-close"
+            aria-label="Fermer"
+            @click="onCancel"
+          >
             <Icon name="lucide:x" size="16" />
           </button>
         </header>
@@ -62,15 +80,22 @@ function onCancel() {
               <span>{{ props.error }}</span>
             </div>
             <div class="share-footer__actions">
-              <button type="button" class="share-button share-button--cancel" @click="onCancel">
+              <button
+                type="button"
+                class="share-button share-button--cancel"
+                :disabled="props.busy"
+                @click="onCancel"
+              >
                 {{ props.cancelLabel }}
               </button>
               <button
                 type="button"
                 class="share-button share-button--confirm"
                 :class="{ 'share-button--danger': props.danger }"
+                :disabled="props.busy"
                 @click="onConfirm"
               >
+                <Icon v-if="props.busy" name="lucide:loader-circle" size="14" class="share-spin" />
                 {{ props.confirmLabel }}
               </button>
             </div>
@@ -165,7 +190,7 @@ function onCancel() {
   padding: 0 10px;
   border: 1px solid var(--dp-danger-line);
   border-radius: 8px;
-  color: #f0a29d;
+  color: color-mix(in srgb, var(--dp-danger) 50%, var(--dp-lift));
   background: var(--dp-danger-soft);
   font-size: 11px;
   line-height: 1.4;
@@ -243,6 +268,15 @@ function onCancel() {
   background: var(--dp-panel-3);
 }
 
+.share-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.share-spin {
+  animation: share-spin 0.9s linear infinite;
+}
+
 .share-button--cancel {
   color: var(--dp-text-2);
   background: transparent;
@@ -250,13 +284,13 @@ function onCancel() {
 
 .share-button--confirm {
   border-color: transparent;
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 
 .share-button--confirm:hover:not(:disabled) {
   filter: brightness(1.08);
-  color: #0c1710;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
 
@@ -273,13 +307,29 @@ function onCancel() {
 }
 
 @keyframes share-overlay-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes share-panel-in {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes share-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 640px) {

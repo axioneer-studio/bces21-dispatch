@@ -3,17 +3,23 @@
 import re
 import unicodedata
 
-from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from fastapi import HTTPException
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers.dispatch import push_snapshot
 from app.models import DispatchSlot, InterventionStatus, intervention_status_order
-from app.schemas import InterventionStatusOut, InterventionStatusRequest, MessageResponse
+from app.schemas import (
+    InterventionStatusOut,
+    InterventionStatusRequest,
+    MessageResponse,
+)
 
 
 def _slug(label: str) -> str:
-    ascii_label = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
+    ascii_label = (
+        unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode()
+    )
     return re.sub(r"[^a-z0-9]+", "_", ascii_label.lower()).strip("_")[:28] or "statut"
 
 
@@ -21,7 +27,13 @@ async def _new_key(db: AsyncSession, label: str) -> str:
     """Clé stable dérivée du libellé, rendue unique (elle ne change plus ensuite)."""
     base = _slug(label)
     taken = set(
-        (await db.execute(select(InterventionStatus.key).where(InterventionStatus.key.like(f"{base}%")))).scalars()
+        (
+            await db.execute(
+                select(InterventionStatus.key).where(
+                    InterventionStatus.key.like(f"{base}%")
+                )
+            )
+        ).scalars()
     )
     key, number = base, 2
     while key in taken:
@@ -38,12 +50,20 @@ async def _get_status(db: AsyncSession, status_id: int) -> InterventionStatus:
 
 async def _ordered(db: AsyncSession) -> list[InterventionStatus]:
     """Les statuts, puis les lieux, chacun dans son ordre."""
-    return list((await db.execute(select(InterventionStatus).order_by(*intervention_status_order()))).scalars())
+    return list(
+        (
+            await db.execute(
+                select(InterventionStatus).order_by(*intervention_status_order())
+            )
+        ).scalars()
+    )
 
 
 async def _next_order(db: AsyncSession, kind: str) -> int:
     last_order = await db.scalar(
-        select(func.max(InterventionStatus.order)).where(InterventionStatus.kind == kind)
+        select(func.max(InterventionStatus.order)).where(
+            InterventionStatus.kind == kind
+        )
     )
     return (last_order + 1) if last_order is not None else 0
 
@@ -78,6 +98,13 @@ async def update_status(
     pas. Un changement de type place l'entrée à la fin de son nouveau type."""
     item = await _get_status(db, status_id)
     if payload.kind != item.kind:
+        if item.kind == "consultation":
+            # Plus une consultation : ses interventions perdent leur salle.
+            await db.execute(
+                update(DispatchSlot)
+                .where(DispatchSlot.status == item.key)
+                .values(consultation_room=None)
+            )
         item.order = await _next_order(db, payload.kind)
         item.kind = payload.kind
     item.label = payload.label
@@ -90,7 +117,9 @@ async def update_status(
     return InterventionStatusOut.model_validate(item)
 
 
-async def move_status(status_id: int, direction: int, db: AsyncSession) -> list[InterventionStatusOut]:
+async def move_status(
+    status_id: int, direction: int, db: AsyncSession
+) -> list[InterventionStatusOut]:
     """Monte (`direction=-1`) ou descend (`direction=1`) l'entrée dans la liste de son
     type (statuts ou lieux). Renvoie toute la liste, statuts puis lieux."""
     if direction not in (-1, 1):
@@ -110,7 +139,9 @@ async def move_status(status_id: int, direction: int, db: AsyncSession) -> list[
 
 async def delete_status(status_id: int, db: AsyncSession) -> MessageResponse:
     item = await _get_status(db, status_id)
-    in_use = await db.scalar(select(DispatchSlot.id).where(DispatchSlot.status == item.key).limit(1))
+    in_use = await db.scalar(
+        select(DispatchSlot.id).where(DispatchSlot.status == item.key).limit(1)
+    )
     if in_use is not None:
         raise HTTPException(
             status_code=409,
@@ -119,4 +150,4 @@ async def delete_status(status_id: int, db: AsyncSession) -> MessageResponse:
     await db.delete(item)
     await db.commit()
     await push_snapshot(db)
-    return {"message": "Statut supprimé."}
+    return MessageResponse(message="Statut supprimé.")

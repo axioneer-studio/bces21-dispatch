@@ -3,17 +3,19 @@
 import asyncio
 import json
 import logging
+from datetime import datetime, time
 
-from fastapi import File, HTTPException, UploadFile, status
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.controllers.dispatch import push_employees_changed
-from app.database import get_db
-from app.deps import PAGE_KEYS, require_admin, require_super_admin, user_has_page_access
-from app.models import ApplicationSetting, Employee, Role, User, user_roles
+from app.config import get_settings
+from app.controllers.avatars import delete_stored_object
+from app.controllers.dispatch import manager as ws_manager, push_employees_changed
+from app.deps import PAGE_KEYS, user_has_page_access
+from app.models import ApplicationSetting, Employee, Role, User, UserAvatar, user_roles
 from app.schemas import (
     AdminUserOut,
     AdminUserRolesUpdateRequest,
@@ -27,16 +29,25 @@ from app.schemas import (
     RoleCreateRequest,
     RoleOut,
     RoleUpdateRequest,
+    StormSettingsOut,
+    StormSettingsUpdateRequest,
     SuperAdminUpdateRequest,
 )
+from app.services import storm
 from app.services.app_permissions import APP_PERMISSION_CATALOG
+from app.services.service_chief import chief_employees, chief_grade
 from app.services.google_sheets_service import (
     GoogleSheetsError,
-    GoogleSheetsService,
     build_from_db,
     load_settings_from_db,
 )
+from app.services.role_locks import (
+    is_restricted,
+    locked_labels,
+    role_locks as account_role_locks,
+)
 from app.services.s3_service import S3ServiceError, s3_service
+from app.services.service_chief import ensure_chief_grade_free
 
 logger = logging.getLogger("bces.admin")
 
@@ -62,10 +73,24 @@ def _parse_app_permissions(value: str | None) -> list[str]:
         return []
     if not isinstance(permissions, list):
         return []
-    return [permission for permission in permissions if permission in APP_PERMISSION_CATALOG]
+    return [
+        permission for permission in permissions if permission in APP_PERMISSION_CATALOG
+    ]
 
 
-def _admin_user_out(user: User) -> AdminUserOut:
+def _discord_role_flags(discord_id: str) -> tuple[bool, bool]:
+    settings = get_settings()
+    dev_ids = settings.discord_dev_user_id_list
+    staff_21_ids = settings.discord_staff_21_user_id_list
+    return (discord_id in dev_ids, discord_id in staff_21_ids)
+
+
+def _admin_user_out(
+    user: User, chief_user_ids: set[int] | None = None
+) -> AdminUserOut:
+    if chief_user_ids is None:
+        chief_user_ids = set()
+    is_dev, is_staff_21 = _discord_role_flags(str(user.discord_id))
     return AdminUserOut(
         id=user.id,
         discord_username=user.discord_username,
@@ -76,6 +101,9 @@ def _admin_user_out(user: User) -> AdminUserOut:
         role_names=[role.name for role in user.roles],
         is_super_admin=user.is_super_admin,
         super_admin_enabled=user.super_admin_enabled,
+        is_service_chief=user.id in chief_user_ids,
+        is_dev=is_dev,
+        is_staff_21=is_staff_21,
         created_at=user.created_at,
     )
 
@@ -104,6 +132,27 @@ def _validate_app_permissions(permissions: list[str] | None) -> list[str]:
     return list(dict.fromkeys(permissions))
 
 
+def _refuse_locked(action: str) -> None:
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"Vous avez « Gérer l’hôpital » : vous ne pouvez pas {action}.",
+    )
+
+
+def _ensure_unlocked(
+    current_user: User,
+    action: str,
+    *,
+    permissions: set[str] = frozenset(),
+    pages: set[str] = frozenset(),
+) -> None:
+    """Refuse de changer ce que le compte ne peut pas toucher (voir
+    services/role_locks.py). `action` reçoit les libellés concernés."""
+    labels = locked_labels(current_user, permissions=set(permissions), pages=set(pages))
+    if labels:
+        _refuse_locked(action.format(" et ".join(labels)))
+
+
 def _is_app_admin(user: User) -> bool:
     return user.is_super_admin or user_has_page_access(user, "administration")
 
@@ -113,9 +162,7 @@ async def _ensure_another_admin_remains(db: AsyncSession, target: User) -> None:
         return
     users = (await db.execute(select(User).where(User.id != target.id))).scalars().all()
     if any(
-        _is_app_admin(user)
-        and (user.status or "active") == "active"
-        for user in users
+        _is_app_admin(user) and (user.status or "active") == "active" for user in users
     ):
         return
     raise HTTPException(
@@ -125,14 +172,30 @@ async def _ensure_another_admin_remains(db: AsyncSession, target: User) -> None:
 
 
 async def list_users(db: AsyncSession) -> list[AdminUserOut]:
+    grade = await chief_grade(db)
+    chiefs = await chief_employees(db, grade)
+    chief_user_ids = {
+        employee.account_user_id
+        for employee in chiefs
+        if employee.account_user_id is not None
+    }
     users = (
-        await db.execute(select(User).order_by(User.created_at.desc(), User.id.desc()))
-    ).scalars().all()
-    return [_admin_user_out(user) for user in users]
+        (
+            await db.execute(
+                select(User).order_by(User.created_at.desc(), User.id.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [_admin_user_out(user, chief_user_ids) for user in users]
 
 
 async def update_user_roles(
-    user_id: int, payload: AdminUserRolesUpdateRequest, db: AsyncSession
+    user_id: int,
+    payload: AdminUserRolesUpdateRequest,
+    current_user: User,
+    db: AsyncSession,
 ) -> AdminUserOut:
     """Remplace les rôles du compte : il cumule les pages et permissions de chacun."""
     target = await db.get(User, user_id)
@@ -146,6 +209,18 @@ async def update_user_roles(
     )
     if len(next_roles) != len(role_ids):
         raise HTTPException(status_code=404, detail="Rôle introuvable.")
+    current_ids = {role.id for role in target.roles}
+    changed_roles = [role for role in next_roles if role.id not in current_ids] + [
+        role for role in target.roles if role.id not in set(role_ids)
+    ]
+    if changed_roles and target.id == current_user.id and is_restricted(current_user):
+        _refuse_locked("changer vos propres rôles")
+    for role in changed_roles:
+        _ensure_unlocked(
+            current_user,
+            "donner ou retirer un rôle qui donne {}",
+            pages=set(_parse_pages(role.pages)),
+        )
 
     removes_admin_access = _is_app_admin(target) and not (
         target.is_super_admin
@@ -202,6 +277,8 @@ async def set_user_activation(
         await _ensure_another_admin_remains(db, target)
     target.status = "active" if payload.is_active else "disabled"
     await db.commit()
+    if not payload.is_active:
+        await ws_manager.revoke_user(target.id)
     return MessageResponse(
         message="Compte activé." if payload.is_active else "Compte désactivé."
     )
@@ -226,8 +303,16 @@ async def delete_user(
     if employee is not None:
         employee.account_user = None
 
+    # SQLite n'applique pas les clés étrangères : l'image part explicitement avec le compte.
+    avatar = await db.get(UserAvatar, target.id)
+    avatar_key = avatar.object_key if avatar else None
+    if avatar is not None:
+        await db.delete(avatar)
     await db.delete(target)
     await db.commit()
+    if avatar_key:
+        await delete_stored_object(avatar_key)
+    await ws_manager.revoke_user(user_id)
     if employee is not None:
         await push_employees_changed()
     return MessageResponse(message="Compte utilisateur supprimé.")
@@ -248,29 +333,44 @@ async def list_roles(db: AsyncSession) -> list[RoleOut]:
 
 async def _role_users_count(db: AsyncSession, role_id: int) -> int:
     count = await db.scalar(
-        select(func.count()).select_from(user_roles).where(user_roles.c.role_id == role_id)
+        select(func.count())
+        .select_from(user_roles)
+        .where(user_roles.c.role_id == role_id)
     )
     return count or 0
 
 
 async def list_app_permissions() -> list[dict]:
     return [
-        {"key": key, "label": label}
-        for key, label in APP_PERMISSION_CATALOG.items()
+        {"key": key, "label": label} for key, label in APP_PERMISSION_CATALOG.items()
     ]
 
 
+def role_locks(current_user: User) -> dict:
+    return account_role_locks(current_user)
+
+
 async def create_role(
-    payload: RoleCreateRequest, db: AsyncSession
+    payload: RoleCreateRequest, current_user: User, db: AsyncSession
 ) -> RoleOut:
+    pages = _validate_pages(payload.pages)
+    permissions = _validate_app_permissions(payload.permissions)
+    _ensure_unlocked(
+        current_user,
+        "donner {} à un rôle",
+        permissions=set(permissions),
+        pages=set(pages),
+    )
     name = payload.name.strip()
-    existing = await db.scalar(select(Role.id).where(func.lower(Role.name) == name.lower()))
+    existing = await db.scalar(
+        select(Role.id).where(func.lower(Role.name) == name.lower())
+    )
     if existing is not None:
         raise HTTPException(status_code=409, detail="Ce rôle existe déjà.")
     role = Role(
         name=name,
-        pages=json.dumps(_validate_pages(payload.pages)),
-        permissions=json.dumps(_validate_app_permissions(payload.permissions)),
+        pages=json.dumps(pages),
+        permissions=json.dumps(permissions),
     )
     db.add(role)
     try:
@@ -283,7 +383,7 @@ async def create_role(
 
 
 async def update_role(
-    role_id: int, payload: RoleUpdateRequest, db: AsyncSession
+    role_id: int, payload: RoleUpdateRequest, current_user: User, db: AsyncSession
 ) -> RoleOut:
     role = await db.get(Role, role_id)
     if role is None:
@@ -300,10 +400,19 @@ async def update_role(
             raise HTTPException(status_code=409, detail="Ce rôle existe déjà.")
     if "pages" in data:
         next_pages = _validate_pages(data["pages"])
-        if "administration" in _parse_pages(role.pages) and "administration" not in next_pages:
+        _ensure_unlocked(
+            current_user,
+            "changer {} sur un rôle",
+            pages=set(next_pages) ^ set(_parse_pages(role.pages)),
+        )
+        if (
+            "administration" in _parse_pages(role.pages)
+            and "administration" not in next_pages
+        ):
             all_users = (await db.execute(select(User))).scalars().all()
             role_has_users = any(
-                any(user_role.id == role_id for user_role in user.roles) for user in all_users
+                any(user_role.id == role_id for user_role in user.roles)
+                for user in all_users
             )
             admin_remains = any(
                 (user.status or "active") == "active"
@@ -324,7 +433,14 @@ async def update_role(
                 )
         data["pages"] = json.dumps(next_pages)
     if "permissions" in data:
-        data["permissions"] = json.dumps(_validate_app_permissions(data["permissions"]))
+        next_permissions = _validate_app_permissions(data["permissions"])
+        _ensure_unlocked(
+            current_user,
+            "changer {} sur un rôle",
+            permissions=set(next_permissions)
+            ^ set(_parse_app_permissions(role.permissions)),
+        )
+        data["permissions"] = json.dumps(next_permissions)
     for key, value in data.items():
         setattr(role, key, value)
     try:
@@ -336,15 +452,25 @@ async def update_role(
     return _role_out(role, await _role_users_count(db, role_id))
 
 
-async def delete_role(role_id: int, db: AsyncSession) -> MessageResponse:
+async def delete_role(
+    role_id: int, current_user: User, db: AsyncSession
+) -> MessageResponse:
     role = await db.get(Role, role_id)
     if role is None:
         raise HTTPException(status_code=404, detail="Rôle introuvable.")
+    _ensure_unlocked(
+        current_user,
+        "supprimer un rôle qui donne {}",
+        permissions=set(_parse_app_permissions(role.permissions)),
+        pages=set(_parse_pages(role.pages)),
+    )
 
     if "administration" in _parse_pages(role.pages):
         users = (
-            await db.execute(select(User).options(selectinload(User.roles)))
-        ).scalars().all()
+            (await db.execute(select(User).options(selectinload(User.roles))))
+            .scalars()
+            .all()
+        )
         admin_remains = any(
             (user.status or "active") == "active"
             and (
@@ -392,6 +518,34 @@ async def update_application_settings(
     return ApplicationSettingsOut(registration_open=payload.registration_open)
 
 
+def _storm_settings_out(schedule: storm.StormSchedule) -> StormSettingsOut:
+    zone = storm.storm_zone()
+    return StormSettingsOut(
+        enabled=schedule.enabled,
+        time=schedule.at.strftime("%H:%M"),
+        timezone=zone.key,
+        next_storm_at=(
+            storm.next_storm(datetime.now(zone), schedule.at)
+            if schedule.enabled
+            else None
+        ),
+    )
+
+
+async def get_storm_settings(db: AsyncSession) -> StormSettingsOut:
+    return _storm_settings_out(await storm.read_schedule(db))
+
+
+async def update_storm_settings(
+    payload: StormSettingsUpdateRequest, db: AsyncSession
+) -> StormSettingsOut:
+    schedule = storm.StormSchedule(
+        enabled=payload.enabled, at=time.fromisoformat(payload.time)
+    )
+    await storm.write_schedule(db, schedule)
+    return _storm_settings_out(schedule)
+
+
 async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
     """Récupère la configuration Google Sheets (sans données sensibles)."""
     settings = await load_settings_from_db(db)
@@ -411,9 +565,12 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_phone_cell = str(settings["write_phone_cell"])
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
+    write_info_text = str(settings["write_info_text"])
 
     try:
-        service_account_configured = s3_service.object_exists(s3_key, prefix="credentials/")
+        service_account_configured = s3_service.object_exists(
+            s3_key, prefix="credentials/"
+        )
     except S3ServiceError:
         service_account_configured = False
 
@@ -433,7 +590,7 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
             if not test["connected"]:
                 connection_status = "erreur"
                 connection_error = test.get("error") or "Erreur de connexion inconnue."
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("Test de connexion Google Sheets dépassé (timeout 5s).")
             connection_status = "erreur"
             connection_error = "Connexion Google Sheets dépassée (timeout)."
@@ -460,6 +617,7 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_phone_cell=write_phone_cell,
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
+        write_info_text=write_info_text,
     )
 
 
@@ -469,13 +627,25 @@ async def update_google_sheets_config(
     """Met à jour la configuration Google Sheets (Spreadsheet ID, nom d'onglet, activation, délai)."""
 
     logger.info(
-        f"Saving Google Sheets config: spreadsheet_id={payload.spreadsheet_id}, sheet_name={payload.sheet_name}, enabled={payload.enabled}"
+        "Saving Google Sheets config: "
+        f"spreadsheet_id={payload.spreadsheet_id}, "
+        f"sheet_name={payload.sheet_name}, enabled={payload.enabled}"
     )
     logger.info(
-        f"Payload received: read_spreadsheet_id={payload.read_spreadsheet_id}, read_sheet_name={payload.read_sheet_name}, read_lses_cell={payload.read_lses_cell}, read_safd_cell={payload.read_safd_cell}, read_enabled={payload.read_enabled}"
+        "Payload received: "
+        f"read_spreadsheet_id={payload.read_spreadsheet_id}, "
+        f"read_sheet_name={payload.read_sheet_name}, "
+        f"read_lses_cell={payload.read_lses_cell}, "
+        f"read_safd_cell={payload.read_safd_cell}, "
+        f"read_enabled={payload.read_enabled}"
     )
     logger.info(
-        f"Payload write: write_name_cell={payload.write_name_cell}, write_phone_cell={payload.write_phone_cell}, write_hospital_cell={payload.write_hospital_cell}, write_info_cell={payload.write_info_cell}"
+        "Payload write: "
+        f"write_name_cell={payload.write_name_cell}, "
+        f"write_phone_cell={payload.write_phone_cell}, "
+        f"write_hospital_cell={payload.write_hospital_cell}, "
+        f"write_info_cell={payload.write_info_cell}, "
+        f"write_info_text={payload.write_info_text}"
     )
 
     async def _upsert(key: str, value: str) -> None:
@@ -496,11 +666,14 @@ async def update_google_sheets_config(
     await _upsert("google_sheets_read_sheet_name", payload.read_sheet_name)
     await _upsert("google_sheets_read_lses_cell", payload.read_lses_cell)
     await _upsert("google_sheets_read_safd_cell", payload.read_safd_cell)
-    await _upsert("google_sheets_read_enabled", "true" if payload.read_enabled else "false")
+    await _upsert(
+        "google_sheets_read_enabled", "true" if payload.read_enabled else "false"
+    )
     await _upsert("google_sheets_write_name_cell", payload.write_name_cell)
     await _upsert("google_sheets_write_phone_cell", payload.write_phone_cell)
     await _upsert("google_sheets_write_hospital_cell", payload.write_hospital_cell)
     await _upsert("google_sheets_write_info_cell", payload.write_info_cell)
+    await _upsert("google_sheets_write_info_text", payload.write_info_text)
 
     await db.commit()
     logger.info("Google Sheets config saved successfully")
@@ -535,7 +708,9 @@ async def upload_google_service_account(
     logger.info(
         "Compte de service Google uploadé vers S3 (clé=credentials/%s).", s3_key
     )
-    return MessageResponse(message="Compte de service Google uploadé vers S3 avec succès.")
+    return MessageResponse(
+        message="Compte de service Google uploadé vers S3 avec succès."
+    )
 
 
 async def delete_google_service_account(db: AsyncSession) -> MessageResponse:
@@ -552,7 +727,9 @@ async def delete_google_service_account(db: AsyncSession) -> MessageResponse:
         ) from exc
 
     logger.info("Compte de service Google supprimé de S3 (clé=credentials/%s).", s3_key)
-    return MessageResponse(message="Compte de service Google supprimé de S3 avec succès.")
+    return MessageResponse(
+        message="Compte de service Google supprimé de S3 avec succès."
+    )
 
 
 async def test_google_sheets_connection(db: AsyncSession) -> GoogleSheetsTestResponse:
@@ -605,9 +782,12 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_phone_cell = str(settings["write_phone_cell"])
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
+    write_info_text = str(settings["write_info_text"])
 
     try:
-        service_account_configured = s3_service.object_exists(s3_key, prefix="credentials/")
+        service_account_configured = s3_service.object_exists(
+            s3_key, prefix="credentials/"
+        )
     except S3ServiceError:
         service_account_configured = False
 
@@ -641,6 +821,7 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_phone_cell=write_phone_cell,
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
+        write_info_text=write_info_text,
     )
 
 
@@ -653,6 +834,7 @@ async def approve_registration(user_id: int, db: AsyncSession) -> MessageRespons
         await db.execute(select(Employee).where(Employee.account_user_id == target.id))
     ).scalar_one_or_none()
     if employee is not None:
+        await ensure_chief_grade_free(db, employee.grade_id, employee.id)
         employee.is_active = True
     await db.commit()
     if employee is not None:

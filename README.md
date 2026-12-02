@@ -2,471 +2,141 @@
 
 Application de dispatch du BCES : tableau de bord temps réel des agents, des interventions et des radios, avec authentification Discord OAuth2.
 
-- **Frontend** : Nuxt 4 (Vue 3) + Tailwind CSS 4 + `@nuxt/ui` + `@nuxt/icon`
+- **Frontend** : Nuxt 4 (Vue 3) + Tailwind CSS 4 + `@nuxt/ui`
 - **Backend** : FastAPI (Python 3.11+) + SQLAlchemy 2 async + SQLite
-- **Temps réel** : WebSocket (`/ws/dispatch`) avec diffusion d'un snapshot à chaque mutation
+- **Temps réel** : WebSocket (`/ws/dispatch`)
 
 ---
 
-## Sommaire
+## Démarrage rapide
 
-- [Fonctionnalités](#fonctionnalités)
-- [Architecture](#architecture)
-- [Stack technique](#stack-technique)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Authentification Discord](#authentification-discord)
-- [API REST](#api-rest)
-- [WebSocket](#websocket)
-- [Tâches de fond](#tâches-de-fond)
-- [Base de données](#base-de-données)
-- [Frontend](#frontend)
-- [Sécurité](#sécurité)
-- [Licence](#licence)
+Trois méthodes sont disponibles :
 
----
+### 1. Launcher Rust (`bces-dev`) - recommandé
 
-## Fonctionnalités
+Le launcher gère automatiquement le venv Python, les dépendances, le `.env` et lance les deux services dans des consoles séparées (`Windows/Linux/WSL`).
 
-### Dispatch (`/dispatch`)
+Depuis le dossier `launcher/` :
 
-- Plateau de dispatch en grille CSS : **Centrale**, **Hôpital**, **Astreinte**,
-  **Congés**, **IPT**, **Astreinte fin de service**, **Pause**, plus les
-  **interventions / consultations** créées à la volée.
-- Glisser-déposer des agents entre les créneaux et la réserve « hors service ».
-- Statut d'intervention, choisi dans la liste gérée dans Administration, avec
-  emoji, et code postal par carte. La liste a deux parties, toujours dans cet
-  ordre : les statuts (Patrouille, Inter, Renfort, Enterrement…), puis les lieux
-  (BCES, LSES, Zombie, salles de l'hôpital…). Une entrée peut avoir une couleur,
-  qui teinte l'intervention, et être cochée « Primo Inter » pour lier
-  l'intervention à la page Crise. Les 22 statuts et 17 lieux d'origine sont
-  injectés au démarrage quand la liste est vide.
-- Panneau **Radios** : marche/arrêt, numéro de série éditable, agent associé,
-  fréquences 147 / 570 MHz, état « attente » (chargement 2,5 s).
-- Les tuiles d'employés viennent du registre RH et ne nécessitent pas de compte
-  Discord ; les affectations persistent par employé.
-- En-tête d'état : fréquences radio, statut Hôpital (ouvert / fermé / nuit),
-  puces **LSES** et **SAFD** en lecture seule (synchronisées depuis un Google Sheet).
-- Panneau de flotte de véhicules (emplacement préparé) et bloc-notes Dispatch
-  partagé, modifiable au double-clic puis sauvegardé automatiquement à la
-  sortie de l'édition.
-- Événements de l’Agenda du jour visibles sous les radios ; tous les comptes
-  actifs peuvent consulter l’agenda, tandis que sa gestion reste réservée aux
-  grades autorisés.
-- Mises à jour temps réel via WebSocket, sans rafraîchissement de page.
-
-### Crise (`/crise`)
-
-- Page ouverte à tout compte validé, même sans rôle, pour gérer une situation de
-  crise. En pratique, c'est la Centrale du Dispatch qui la pilote.
-- Équipe : un Primo Intervenant et les agents qui l'assistent, choisis parmi les
-  employés actifs. Désigner un Primo l'affecte aussi, sur le Dispatch, à
-  l'intervention « Primo » de la crise, créée au besoin ; un Primo remplacé y
-  reste affecté.
-- Dans l'autre sens, passer une intervention du Dispatch à un statut coché
-  « Primo Inter » dans Administration (« Primo » par défaut) en
-  fait celle de la crise, si la crise n'en a pas encore. L'équipe suit alors les
-  membres de cette intervention : le premier arrivé est Primo, les suivants en
-  assistance ; qui en est retiré ou déplacé quitte l'équipe, et si c'était le
-  Primo, le suivant de l'intervention prend sa place. Supprimer ou vider
-  l'intervention (Tempête du Dispatch) vide l'équipe (`backend/crisis_link.py`).
-- En-tête : code postal (ZIP) de la crise, partagé avec l'intervention « Primo »
-  du Dispatch (modifiable d'un côté ou de l'autre), et heure de saisie de la
-  première ligne.
-- Liste des blessés, sous forme de tableau modifiable sur place : nom et prénom,
-  appartenance (groupe), coma, blessure grave, inconscient, analyse sommaire des
-  blessures, médecin qui rapatrie, médecin soignant, arrivée à l'hôpital (l'heure
-  est prise automatiquement quand on coche) et soins terminés. Côté Centrale :
-  ajout au canal radio et chambre (lit de l'onglet Chambres) où le blessé est
-  installé.
-- Choisir un lit y installe le blessé dans l'onglet Chambres (nom, accident
-  « Crise », date du jour), avec la raison de présence « En attente
-  d'opération », ajoutée à la liste des raisons si besoin. Seuls les lits libres sont
-  proposés. Une fois soigné, ou retiré de la liste, le blessé quitte le lit, qui
-  redevient libre ; libérer le lit depuis l'onglet Chambres le retire aussi de
-  la ligne de crise.
-- L'appartenance se choisit parmi les Groupes gérés dans Administration, et les
-  médecins parmi les employés ; ces listes ne sont pas exhaustives : « Autre… »
-  permet de saisir une autre valeur. Un groupe qui a une couleur teinte la case
-  Appartenance.
-- Celui qui coche « Arrivé » devient le médecin qui rapatrie, et celui qui coche
-  « Soigné » le médecin soignant, si ces cases sont vides (nom de sa tuile
-  employé, sinon son nom RP).
-- « Canal » ne se coche qu'une fois le blessé soigné ; décocher « Soigné »
-  décoche aussi « Canal ». Une ligne soignée mais pas encore au canal est
-  surlignée en vert ; soignée et au canal, elle est grisée.
-- La « Tempête » vide la liste des blessés et l'équipe, et libère les lits
-  occupés par des blessés de la crise.
-- Les blessés sont regroupés par appartenance : les groupes dans l'ordre où ils
-  sont apparus, et dans chaque groupe l'ordre de saisie (le plus récent en bas
-  de son groupe). Le blessé arrivé à l'hôpital depuis le plus longtemps sans
-  médecin soignant est surligné en orange, sans changer de place.
-- La page se rafraîchit toutes les 5 secondes, sauf pendant une saisie dans le
-  tableau.
-
-### Hôpital (`/hopital`)
-
-- Page ouverte à tout compte validé, même sans rôle, avec deux onglets : Chambres et
-  Morgue.
-- **Chambres** : des chambres contenant des lits. Un lit est créé vide ; tout
-  compte connecté y affecte un patient (nom, accident, date d'arrivée, raison de
-  sa présence), indique si les soins sont faits et si les forces de l'ordre sont
-  à prévenir ou déjà prévenues, puis libère le lit. La raison se choisit dans
-  une liste, ou se saisit avec « Autre… ». Seuls la Direction (grade Direction,
-  par défaut) et les rôles ayant la permission applicative « Gérer l'hôpital »
-  ajoutent, renomment et suppriment les chambres et les lits, ainsi que les
-  raisons de la liste. Un lit est créé sous le nom « Lit N » et peut être
-  renommé ensuite ; les lits restent affichés dans leur ordre de création.
-- **Morgue** : défunts pris en charge, avec date du décès, identité, appartenance
-  connue (Groupes d'Administration, ou « Autre… » ; l'étiquette prend la couleur
-  du groupe, ou à défaut une teinte tirée du nom), informations communicables ou non, autopsie, médecin légiste, contacts
-  d'urgence et possibilité de récupération par les proches. Un corps en cellule
-  réfrigérée et une urne s'affichent dans deux formes de case différentes.
-  L'autopsie et la récupération se renseignent après l'ajout, d'un clic sur la
-  case.
-- Tout compte connecté ajoute, modifie et retire un défunt, et indique s’il est
-  récupérable. L’autopsie et le légiste ne se renseignent que par un médecin légiste
-  (permission applicative « Médecin légiste ») ou par la Direction (grade
-  Direction) ; le légiste qui la déclare devient le légiste du défunt. Seuls
-  les légistes procèdent à l’incinération.
-
-### Ressources humaines (`/ressources-humaines`)
-
-- Création et gestion des employés, de leurs compétences et du lien facultatif
-  à un compte utilisateur ; les tuiles sont créées dans RH, puis liées
-  séparément aux comptes avec la permission de rôle applicatif dédiée,
-  configurée dans Administration. Attribution d'un
-  grade centralisé par la Direction.
-
-### Direction (`/direction`)
-
-- Création, modification et suppression des grades et de leur niveau
-  hiérarchique numérique.
-- Configuration des permissions opérationnelles rattachées à chaque grade.
-
-### Administration (`/administration`)
-
-- Gestion des utilisateurs, des demandes d’inscription et de l’activation des
-  comptes.
-- Création des rôles applicatifs, attribution des rôles et configuration de
-  l’accès aux pages et des permissions applicatives, dont la liaison d’un
-  compte à une tuile employé.
-- Paramètres généraux, dont l’ouverture des inscriptions.
-- Le premier compte de l'application est le super-admin initial.
-
-### Comptes
-
-- Connexion Discord OAuth2 (création de compte automatique à la première connexion).
-- Complétion du profil (prénom RP / nom RP / téléphone) obligatoire, avec délai de 24 h.
-- Brouillon de profil sauvegardé en `localStorage` (`bces:profile-draft`).
-- Comptes en attente de validation : traitement par un administrateur. Un
-  compte validé accède au Dispatch, à la Crise, à l'Hôpital, à l'Agenda et au Stock, même
-  sans rôle ; un rôle ajoute les autres pages.
-- Un compte peut avoir plusieurs rôles (par exemple Légiste et Gestion de
-  l'hôpital) : il cumule les pages et les permissions de tous ses rôles.
-- Désactiver un compte le suspend : il ne peut plus se connecter ni appeler
-  l'API. Le réactiver lui rend ses accès sans nouvelle validation.
-
-### Interface
-
-- Thème sombre, palette `--bces-*` (écrans d'auth) et `--dp-*` (dispatch).
-- Notifications (toasts) avec pause au survol, icônes Lucide servies en local.
-- Navigation par rôle ; les API appliquent aussi les permissions côté serveur.
-- Barre latérale à 3 modes d'affichage (réduite / étendue / au survol), mémorisés
-  dans `localStorage` (`bces:sidebar-mode`).
-- Affichage des dates/heures dans le fuseau horaire du navigateur.
-
----
-
-## Architecture
-
-```
-bces21-dispatch/
-├── backend/            # API FastAPI + base SQLite
-│   ├── main.py         # point d'entrée ASGI (main:app), lifespan, CORS
-│   ├── config.py       # Settings pydantic-settings (lecture de .env)
-│   ├── database.py     # moteur async, session, init_db + migrations
-│   ├── models.py       # modèles SQLAlchemy
-│   ├── schemas.py      # schémas Pydantic (entrées / sorties)
-│   ├── deps.py         # dépendances FastAPI (auth)
-│   ├── agents.py       # routes /api/users
-│   ├── administration.py # routes d'administration
-│   ├── agenda.py       # routes de l'agenda
-│   ├── cleanup.py      # purge des comptes incomplets
-│   ├── direction.py    # routes grades et permissions (Direction)
-│   ├── dispatch.py     # routes /api/dispatch/* + WebSocket
-│   ├── fleet.py        # gestion de la flotte de véhicules
-│   ├── frequencies.py  # gestion des fréquences radio
-│   ├── frequency_settings.py # paramètres de fréquences
-│   ├── fix_google_sheets.py
-│   ├── google_sheets_service.py
-│   ├── google_sheets_service_fixed.py
-│   ├── google_sheets_service_v2.py
-│   ├── grade_permissions.py
-│   ├── hospital_access.py
-│   ├── hospital_rooms.py
-│   ├── human_resources.py # employés, rôles, permissions, résumé du dashboard
-│   ├── morgue.py       # routes morgue
-│   ├── requirements.txt
-│   ├── s3_service.py
-│   ├── sheets_sync.py
-│   ├── status_sync.py  # synchronisation Google Sheet (LSES / SAFD)
-│   ├── Dockerfile
-│   ├── auth/
-│   │   ├── __init__.py
-│   │   ├── router.py   # routes /api/auth/*
-│   │   ├── discord.py  # client OAuth2 Discord
-│   │   └── session.py  # émission / vérification du JWT de session
-│   └── migrations/
-├── frontend/           # application Nuxt 4
-│   ├── nuxt.config.ts
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── Dockerfile
-│   ├── app.vue
-│   ├── app/
-│   │   ├── assets/
-│   │   │   └── css/
-│   │   │       ├── dispatch.css
-│   │   │       └── main.css
-│   │   ├── components/
-│   │   │   ├── AgentTile.vue
-│   │   │   ├── AppLogo.vue
-│   │   │   ├── ConfirmDialog.vue
-│   │   │   ├── DiscordButton.vue
-│   │   │   ├── DispatchHeader.vue
-│   │   │   ├── EmptySlotState.vue
-│   │   │   ├── FleetPanel.vue
-│   │   │   ├── FrequencyPicker.vue
-│   │   │   ├── InterventionCard.vue
-│   │   │   ├── MorguePanel.vue
-│   │   │   ├── RadioPanel.vue
-│   │   │   ├── RoomsPanel.vue
-│   │   │   ├── Sidebar.vue
-│   │   │   ├── SlotPanel.vue
-│   │   │   ├── StatusPicker.vue
-│   │   │   ├── ToastStack.vue
-│   │   │   └── ZipPicker.vue
-│   │   ├── composables/
-│   │   │   ├── useAppToast.ts
-│   │   │   ├── useDispatchApi.ts
-│   │   │   ├── useDispatchSocket.ts
-│   │   │   ├── useDispatchStore.ts
-│   │   │   ├── useSyncApi.ts
-│   │   │   ├── useTimezone.ts
-│   │   │   └── useToastStore.ts
-│   │   ├── layouts/
-│   │   │   ├── default.vue
-│   │   │   └── dispatch.vue
-│   │   ├── middleware/
-│   │   │   └── access.global.ts
-│   │   ├── pages/
-│   │   │   ├── acces-refuse.vue
-│   │   │   ├── administration.vue
-│   │   │   ├── agenda.vue
-│   │   │   ├── complete-profile.vue
-│   │   │   ├── direction.vue
-│   │   │   ├── dispatch.vue
-│   │   │   ├── hopital.vue
-│   │   │   ├── index.vue
-│   │   │   ├── ressources-humaines.vue
-│   │   │   ├── stock.vue
-│   │   │   ├── administration/
-│   │   │   ├── direction/
-│   │   │   ├── hopital/
-│   │   │   └── stock/
-│   │   ├── types/
-│   │   │   └── toast.ts
-│   │   └── utils/
-│   │       ├── agent.ts
-│   │       ├── radios.ts
-│   │       ├── statuses.ts
-│   │       └── toast.ts
-│   ├── public/
-│   │   ├── robots.txt
-│   │   └── images/
-│   └── server/
-│       └── routes/
-│           └── favicon.ico.ts
-├── .github/ISSUE_TEMPLATE/
-├── docker-compose.yml
-├── dev.cmd
-├── dev.ps1
-├── LICENCE.md
-└── README.md
+**Compilation puis exécution (mode release, recommandé) :**
+```powershell
+# Windows
+cd .\launcher
+cargo build --release
+.\target\release\bces-dev.exe start
+.\target\release\bces-dev.exe status
+.\target\release\bces-dev.exe stop
 ```
 
-Le front appelle le back via deux chemins :
+```bash
+# Linux / WSL
+cd ./launcher
+cargo build --release
+./target/release/bces-dev start
+./target/release/bces-dev status
+./target/release/bces-dev stop
+```
 
-- **URL relatives** (`/api/...`) → proxy Nitro configuré dans `nuxt.config.ts`
-  (`routeRules['/api/**']`), pratique pour le SSR.
-- **URL absolues** (`runtimeConfig.public.apiBase`) → appelées directement au
-  backend, notamment par `useDispatchApi` et le WebSocket (`/ws/dispatch` n'est
-  pas couvert par le proxy).
+**Ou compilation et exécution en une seule commande (mode debug) :**
+```powershell
+# Windows
+cd .\launcher
+cargo run
+cargo run -- status
+cargo run -- stop
+```
 
----
+```bash
+# Linux / WSL
+cd ./launcher
+cargo run
+cargo run -- status
+cargo run -- stop
+```
 
-## Stack technique
+Détails complets : [launcher/README.md](launcher/README.md)
 
-| Couche | Technologies |
-|---|---|
-| Frontend | Nuxt 4.6, Vue 3.5, Vue Router 5, Tailwind CSS 4 (`@tailwindcss/vite`), `@nuxt/ui` 4, `@nuxt/icon` 2 + `@iconify-json/lucide` |
-| Backend | FastAPI, Uvicorn, Pydantic v2, pydantic-settings, SQLAlchemy 2 (async), aiosqlite, httpx, PyJWT |
-| Auth | Discord OAuth2 + JWT HS256 en cookie `HttpOnly` |
-| Temps réel | WebSocket natif FastAPI (Starlette) |
-| Base | SQLite (fichier `backend/bces21.db`) |
+### 2. Scripts `dev.ps1` / `dev.sh`
 
----
+**Windows** (PowerShell) :
+```powershell
+.\dev.ps1
+```
 
-## Installation
+**Linux / WSL** :
+```bash
+chmod +x dev.sh
+./dev.sh
+```
 
-### Démarrage en un clic (Windows)
+Ces scripts vérifient automatiquement `.env`, le venv Python, les dépendances npm et lancent backend + frontend. `Ctrl+C` arrête les deux services.
 
-Double-cliquez sur `dev.cmd` à la racine du projet. Le script prépare les
-dépendances si nécessaire, puis lance le backend et le frontend dans deux
-fenêtres séparées :
+### 3. Manuel
 
-- Application : <http://localhost:3000>
-- API : <http://localhost:8000/docs>
-
-Vous pouvez aussi le lancer depuis PowerShell avec `.\dev.ps1`.
-
-### Déploiement Docker avec Coolify
-
-Le dépôt inclut un `docker-compose.yml` ainsi qu'un Dockerfile pour chaque
-application. Dans Coolify, créez une ressource **Docker Compose** depuis le
-dépôt et renseignez les paramètres de base de données et les identifiants
-Discord (voir `.env.example`) :
-
-- Les valeurs par défaut du backend (base de données, sessions, tâches de fond,
-  etc.) sont définies directement dans `docker-compose.yml`, à l'exception de
-  `DATABASE_URL`, qui doit être configurée explicitement dans Coolify. Le fichier local
-  `backend/.env` n'est pas copié dans l'image ni chargé automatiquement.
-- Les domaines publics sont configurés dans Coolify pour les services
-  `frontend` et `backend`. Le Compose utilise leurs noms d'hôte
-  (`SERVICE_URL_FRONTEND` et `SERVICE_URL_BACKEND`) sans suffixe de port :
-  `3000` et `8000` restent les ports internes des conteneurs et ne figurent pas
-  dans les URLs du navigateur.
-- Ajoutez `https://<domaine-frontend>/auth/discord/callback` aux Redirect URI
-  de l'application Discord, en remplaçant le domaine par celui généré ou
-  configuré dans Coolify.
-- `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET` : identifiants Discord.
-
-Coolify génère et conserve automatiquement `SESSION_SECRET` via sa variable
-`SERVICE_REALBASE64_64_SESSION`. Les champs à saisir manuellement sont
-`DATABASE_URL`, `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET`. Pour conserver
-SQLite dans le volume `dispatch-data`, utilisez
-`sqlite+aiosqlite:////app/data/BCES.db` ; pour une base externe, utilisez une
-URL SQLAlchemy async correspondante.
-
-Le cookie de session utilise le domaine partagé `.bces.axioneer.com` afin
-qu'il soit transmis entre le frontend et l'API sur leurs sous-domaines.
-
-Associez chaque domaine au service correspondant dans Coolify, sur les ports
-`3000` (frontend) et `8000` (backend). L'API doit être joignable par le
-navigateur depuis son domaine HTTPS ; l'origine CORS est dérivée
-automatiquement du domaine frontend. Le backend et le frontend communiquent
-aussi sur le réseau interne Compose. La base SQLite est conservée dans le
-volume `dispatch-data`.
-Ne définissez pas plusieurs réplicas du backend avec cette base SQLite.
-
-### Backend
-
+**Backend**
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate          # Linux/macOS : source .venv/bin/activate
+.venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env          # Linux/macOS : cp .env.example .env
-# renseigner DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET / SESSION_SECRET
+copy .env.example .env
+# renseigner DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SESSION_SECRET
 uvicorn main:app --reload
 ```
 
-- API : <http://localhost:8000>
-- Documentation interactive : <http://localhost:8000/docs>
-- La base SQLite et les 7 créneaux par défaut sont créés automatiquement au
-  démarrage (voir [Base de données](#base-de-données)).
-
-### Frontend
-
+**Frontend**
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
+Le proxy `/api/**` pointe automatiquement sur `http://localhost:8000`.
+
+---
+
 - Application : <http://localhost:3000>
-- Le proxy `/api/**` pointe automatiquement sur `http://localhost:8000`.
+- API : <http://localhost:8000>
+- Documentation interactive : <http://localhost:8000/docs>
 
-### Scripts frontend
+---
 
-| Script | Commande |
-|---|---|
-| `npm run dev` | serveur de développement (HMR) |
-| `npm run build` | build de production |
-| `npm run generate` | génération statique |
-| `npm run preview` | prévisualisation du build |
-| `npm run postinstall` | `nuxt prepare` (types générés) |
+## Docker (Coolify)
 
-> Il n'existe pas de script `typecheck` : la vérification de types se fait via
-> `npx nuxt typecheck` (nécessite `vue-tsc`).
+Le dépôt inclut un `docker-compose.yml` et un Dockerfile par application. Créez une ressource **Docker Compose** depuis le dépôt dans Coolify et renseignez :
+
+- `DATABASE_URL` (ex. `sqlite+aiosqlite:////app/data/BCES.db`)
+- `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET`
+- Ajoutez `https://<domaine-frontend>/auth/discord/callback` aux Redirect URI de l'application Discord
+
+`SESSION_SECRET` est généré automatiquement par Coolify.
 
 ---
 
 ## Configuration
 
-### Backend - `backend/.env`
-
-Toutes les variables sont lues par `pydantic-settings` (fichier `.env` à la
-racine du dossier `backend/`). Les variables non listées ici sont ignorées.
+### Backend (`backend/.env`)
 
 | Variable | Défaut | Description |
 |---|---|---|
-| `APP_NAME` | `BCES Dispatch API` | Titre de l'API |
-| `APP_VERSION` | `0.1.0` | Version affichée par `/health` |
-| `DEBUG` | `false` | Mode debug (echo SQL, logs verbeux) |
-| `APP_TIMEZONE` | `Europe/Paris` | Fuseau serveur (le front utilise celui du navigateur) |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./BCES.db` | URL SQLAlchemy async |
+| `DISCORD_CLIENT_ID` | - | Identifiant de l'application Discord |
+| `DISCORD_CLIENT_SECRET` | - | Secret de l'application Discord |
+| `SESSION_SECRET` | `change-me-in-production` | Clé de signature des JWT (**à changer en prod**) |
 | `FRONTEND_BASE_URL` | `http://localhost:3000` | Base des redirections OAuth |
-| `CORS_ALLOW_ORIGINS` | `http://localhost:3000` | Origines autorisées, séparées par `,` |
-| `DISCORD_CLIENT_ID` | *(vide)* | Identifiant de l'application Discord |
-| `DISCORD_CLIENT_SECRET` | *(vide)* | Secret de l'application Discord |
-| `DISCORD_REDIRECT_URI` | `http://localhost:3000/auth/discord/callback` | URI de redirection OAuth |
-| `DISCORD_SCOPES` | `identify` | Scopes Discord, séparés par `,` |
-| `SESSION_SECRET` | `change-me-in-production` | Clé de signature des JWT (**à changer**) |
-| `SESSION_COOKIE_NAME` | `bces_session` | Nom du cookie de session |
-| `SESSION_TTL_SECONDS` | `1209600` (14 j) | Durée de vie de la session |
-| `SESSION_COOKIE_DOMAIN` | *(vide)* | Domaine du cookie (ex. `localhost`) |
-| `SESSION_COOKIE_SECURE` | `false` | Passer à `true` derrière HTTPS |
-| `PROFILE_DEADLINE_SECONDS` | `86400` (24 h) | Délai pour compléter le profil RP |
-| `CLEANUP_INTERVAL_SECONDS` | `1800` (30 min) | Intervalle de purge des comptes incomplets |
-| `STATUS_SHEET_CSV_URL` | *(export CSV du Sheet public)* | Source des statuts LSES / SAFD |
-| `STATUS_SYNC_INTERVAL_SECONDS` | `30` | Intervalle de synchronisation du Sheet |
+| `CORS_ALLOW_ORIGINS` | `http://localhost:3000` | Origines autorisées |
+| `APP_TIMEZONE` | `Europe/Paris` | Fuseau serveur |
+| `SESSION_TTL_SECONDS` | `1209600` | Durée de vie de la session (14 j) |
 
-Générer un secret de session :
+Générer un secret de session : `openssl rand -hex 32`
 
-```bash
-openssl rand -hex 32
-```
-
-### Frontend - variables `NUXT_PUBLIC_*`
-
-Le front ne lit pas de fichier `.env` en développement : tout passe par
-`runtimeConfig.public` dans `nuxt.config.ts`, surchargé par des variables
-d'environnement.
+### Frontend (`frontend/.env` ou `runtimeConfig.public`)
 
 | Variable | Défaut | Description |
 |---|---|---|
 | `NUXT_PUBLIC_API_BASE` | `http://localhost:8000` | Base de l'API backend |
 | `NUXT_PUBLIC_DISCORD_AUTH_URL` | `/api/auth/discord/url` | Endpoint d'initiation OAuth |
-| `NUXT_PUBLIC_TIMEZONE` | `Europe/Paris` | Fuseau de repli si le navigateur n'en expose pas |
-
-```bash
-# frontend/.env
-NUXT_PUBLIC_API_BASE=http://localhost:8000
-NUXT_PUBLIC_DISCORD_AUTH_URL=/api/auth/discord/url
-NUXT_PUBLIC_TIMEZONE=Europe/Paris
-```
+| `NUXT_PUBLIC_TIMEZONE` | `Europe/Paris` | Fuseau de repli |
 
 ---
 
@@ -477,335 +147,100 @@ NUXT_PUBLIC_TIMEZONE=Europe/Paris
 3. Copier le **Client ID** et le **Client Secret** dans `backend/.env`
 4. Lancer le backend puis ouvrir <http://localhost:3000>
 
-### Déroulé
+Le premier compte créé est automatiquement validé et reçoit les droits super-admin. Un compte validé accède au Dispatch, à la Crise, à l'Hôpital, à l'Agenda et au Stock, même sans rôle.
 
-1. `GET /api/auth/discord/url` → génération d'un `state` (TTL 10 min, en
-   mémoire) et retour de l'URL d'autorisation Discord ; le frontend redirige
-   ensuite le navigateur vers Discord (il ne transite plus par `localhost:8000`).
-2. `GET /auth/discord/callback` (frontend) → reçoit le code de Discord, appelle
-   `POST /api/auth/discord/exchange` (backend) pour échanger le code contre une
-   session, pose le cookie `bces_session` et redirige vers `/dispatch`.
-3. Redirection selon l'état du compte :
-   - profil incomplet → `/complete-profile?deadline=<iso>`
-   - compte en attente → `/?status=pending`
-   - compte valide → `/dispatch`
-4. La **session** est un JWT HS256 (`sub`, `iat`, `exp`, `type`) stocké dans un
-   cookie `HttpOnly` `bces_session` (`SameSite=Lax`, `Path=/`).
+La session est un jeton JWT signé par `SESSION_SECRET`, gardé dans le cookie `HttpOnly` `bces_session`. Elle dure `SESSION_TTL_SECONDS` (14 jours) à partir de la connexion Discord, sans prolongation à l'usage : passé ce délai, il faut se reconnecter. La déconnexion (menu du compte en haut à droite du Dispatch, ou barre latérale) efface le cookie et révoque le jeton côté serveur : il est refusé jusqu'à son expiration, y compris pour le WebSocket (table `revoked_sessions`, purgée par le nettoyage périodique).
 
-> Le premier compte créé est automatiquement validé et reçoit les droits
-> super-admin. Les bases existantes sans super-admin attribuent ce rôle au
-> compte le plus ancien lors de la migration.
+Le **chef de service** est l'employé du grade le plus élevé (en tête de Direction › Grades, quel que soit son nom, ex. « Directeur »). Ce grade ne se donne qu'à une seule personne active (`409` sinon). Le compte lié à sa tuile a les droits super-admin tant qu'il a ce grade, même sans le statut super-admin du compte : s'il change de grade, il ne les garde que si son compte a ce statut. Le chef de service et les super-admins donnent et retirent ce statut aux autres comptes dans Direction › Super-admins, jamais le leur (`services/service_chief.py`).
 
 ---
 
-## API REST
+## Pages principales
 
-Les routes authentifiées exigent une session valide et un compte validé : un
-compte en attente ou désactivé reçoit un `403`. Les API du Dispatch, de la
-Crise, de l'Hôpital et de l'Agenda sont ouvertes à tout compte validé, même sans rôle ;
-celles des ressources humaines, de la Direction et de l'administration
-vérifient en plus la page cochée dans le rôle.
-
-### Authentification & comptes
-
-| Méthode | Chemin | Description |
-|---|---|---|
-| `GET` | `/` | Nom et version de l'API |
-| `GET` | `/health` | Santé (`status`, `version`, `timezone`) |
-| `GET` | `/api/me` | Utilisateur courant |
-| `GET` | `/api/auth/discord/url` | Initie le flux OAuth Discord (retourne l'URL d'autorisation) |
-| `POST` | `/api/auth/discord/exchange` | Échange le code Discord contre une session (appelé depuis le frontend) |
-| `GET` | `/auth/discord/callback` | Route frontend qui reçoit le callback Discord et pose le cookie de session |
-| `POST` | `/api/auth/profile` | Enregistre prénom RP / nom RP / téléphone |
-| `POST` | `/api/auth/logout` | Détruit la session |
-| `GET` | `/api/auth/pending` | Liste des comptes en attente de validation |
-| `GET` | `/api/users` | Liste des comptes utilisateurs |
-
-### Administration, Direction et RH
-
-| Méthode | Chemin | Description |
-|---|---|---|
-| `GET` | `/api/admin/users` | Liste les utilisateurs et leur état (Administration) |
-| `PUT` | `/api/admin/users/{id}/roles` | Remplace les rôles applicatifs du compte (`role_ids`, liste éventuellement vide) |
-| `PATCH` | `/api/admin/users/{id}/activation` | Active ou désactive un compte |
-| `DELETE` | `/api/admin/users/{id}` | Supprime un compte en conservant sa tuile RH |
-| `POST` | `/api/admin/registrations/{id}/approve` | Valide une inscription |
-| `POST` | `/api/admin/registrations/{id}/reject` | Refuse une inscription |
-| `GET` / `POST` | `/api/admin/roles` | Liste ou crée des rôles applicatifs |
-| `PATCH` / `DELETE` | `/api/admin/roles/{id}` | Modifie ou supprime un rôle applicatif |
-| `GET` / `POST` | `/api/admin/intervention-statuses` | Liste (statuts puis lieux) ou crée une entrée : `kind` (`status` \| `place`), libellé, emoji, couleur facultative, « Primo Inter » |
-| `PATCH` / `DELETE` | `/api/admin/intervention-statuses/{id}` | Modifie ou supprime un statut ; suppression refusée (`409`) si une intervention l'a |
-| `POST` | `/api/admin/intervention-statuses/{id}/move?direction=-1\|1` | Monte ou descend l'entrée dans la liste de son type |
-| `GET` / `POST` | `/api/admin/groups` | Liste ou crée des groupes d'appartenance (Crise, Morgue) |
-| `PATCH` / `DELETE` | `/api/admin/groups/{id}` | Renomme un groupe et change sa couleur, ou le supprime ; les blessés et défunts gardent leur appartenance |
-| `GET` | `/api/admin/permissions` | Liste les permissions applicatives configurables |
-| `GET` / `PUT` | `/api/admin/settings` | Lit ou modifie les paramètres généraux |
-| `GET` | `/api/direction/grades` | Liste les grades et leurs permissions |
-| `GET` | `/api/direction/permissions` | Liste les capacités opérationnelles configurables |
-| `POST` / `PATCH` / `DELETE` | `/api/direction/grades[/{id}]` | Gère les grades (Direction) |
-| `GET` | `/api/employees` | Liste les employés (Dispatch ou RH) |
-| `POST` | `/api/employees` | Crée une tuile sans compte lié (RH + `manage_employees`) |
-| `PATCH` | `/api/employees/{id}` | Modifie la fiche (RH + `manage_employees`) |
-| `PATCH` | `/api/employees/{id}/account` | Lie ou délie un compte (RH + `link_accounts`) |
-| `DELETE` | `/api/employees/{id}` | Supprime un employé (RH + `manage_employees`) |
-| `GET` | `/api/employee-accounts` | Liste les comptes actifs (RH + `link_accounts`) |
-| `GET` | `/api/employee-grades` | Grades disponibles pour l’attribution RH |
-| `GET` | `/api/dashboard/summary` | Indicateurs agrégés du tableau de bord |
-
-### Dispatch
-
-| Méthode | Chemin | Description |
-|---|---|---|
-| `GET` | `/api/dispatch/snapshot` | Slots + radios + état courant |
-| `PUT` | `/api/dispatch/note` | Met à jour le bloc-notes partagé du Dispatch |
-| `POST` | `/api/dispatch/assignments/reset` | Ferme l’hôpital, remet les employés hors service et peut supprimer les interventions |
-| `POST` | `/api/dispatch/slots` | Crée un slot (`kind`: `intervention` \| `consultation`) |
-| `PATCH` | `/api/dispatch/slots/{id}` | Modifie un slot (titre, statut, code postal, lieu, type) |
-| `DELETE` | `/api/dispatch/slots/{id}` | Supprime un slot (et ses affectations) |
-| `POST` | `/api/dispatch/slots/{id}/assign` | Affecte un employé (`employee_id`) |
-| `DELETE` | `/api/dispatch/slots/{id}/assign/{employee_id}` | Désaffecte un employé |
-| `PATCH` | `/api/dispatch/radios/{id}` | Modifie une radio (série, agent, marche, chargement) |
-| `PATCH` | `/api/dispatch/state` | Statut Hôpital (`ouvert` \| `ferme` \| `nuit`) et codes radio |
-
-> `lses_status` et `safd_status` ne sont **pas** modifiables via l'API : ils sont
-> pilotés par la synchronisation Google Sheet.
-
-### Hôpital
-
-> « `hospital.manage` » ci-dessous : permission applicative « Gérer l’hôpital »,
-> ou grade Direction, qui l’a par défaut.
-
-| Méthode | Chemin | Description |
-|---|---|---|
-| `GET` | `/api/hospital/rooms` | Chambres et leurs lits, raisons proposées, et droit de gestion du compte connecté |
-| `POST` | `/api/hospital/rooms` | Ajoute une chambre (`hospital.manage`) |
-| `PATCH` | `/api/hospital/rooms/{id}` | Renomme une chambre (`hospital.manage`) |
-| `DELETE` | `/api/hospital/rooms/{id}` | Supprime une chambre et ses lits, s’ils sont tous libres (`hospital.manage`) |
-| `POST` | `/api/hospital/rooms/{id}/beds` | Ajoute un lit vide à la chambre (`hospital.manage`) |
-| `PATCH` | `/api/hospital/beds/{id}` | Renomme un lit ; nom unique dans sa chambre (`hospital.manage`) |
-| `DELETE` | `/api/hospital/beds/{id}` | Supprime un lit libre (`hospital.manage`) |
-| `PUT` | `/api/hospital/beds/{id}/patient` | Affecte un patient au lit ou met à jour sa fiche (compte connecté) |
-| `PATCH` | `/api/hospital/beds/{id}/flags` | Soins faits, forces de l’ordre à prévenir (compte connecté) |
-| `DELETE` | `/api/hospital/beds/{id}/patient` | Libère le lit (compte connecté) |
-| `POST` | `/api/hospital/bed-reasons` | Ajoute une raison proposée (`hospital.manage`) |
-| `DELETE` | `/api/hospital/bed-reasons/{id}` | Supprime une raison proposée (`hospital.manage`) |
-| `GET` | `/api/hospital/morgue` | Défunts, groupes proposés, et droits du compte connecté sur l’autopsie et l’incinération |
-| `POST` | `/api/hospital/morgue` | Ajoute un défunt (compte connecté) |
-| `PATCH` | `/api/hospital/morgue/{id}` | Modifie la fiche d’un défunt et sa récupération (compte connecté) |
-| `PUT` | `/api/hospital/morgue/{id}/autopsy` | Déclare l’autopsie faite ou non ; le légiste qui la déclare devient le légiste du défunt (`hospital.forensic` ou grade Direction) |
-| `PUT` | `/api/hospital/morgue/{id}/examiner` | Change le légiste du défunt, parmi les employés au rôle de légiste (`hospital.forensic` ou grade Direction) |
-| `POST` | `/api/hospital/morgue/{id}/incinerate` | Incinère le corps, qui devient une urne (`hospital.forensic`) |
-| `DELETE` | `/api/hospital/morgue/{id}` | Retire un corps ou une urne de la morgue (compte connecté) |
-
-### Crise
-
-Toutes les routes sont ouvertes à tout compte validé.
-
-| Méthode | Chemin | Description |
-|---|---|---|
-| `GET` | `/api/crisis` | Équipe (Primo et agents en assistance), blessés, employés actifs, lits et groupes proposés |
-| `PUT` | `/api/crisis/team` | Remplace l'équipe : `primo_id` (ou `null`) et `helper_ids` ; un nouveau Primo est affecté à l'intervention « Primo » du Dispatch |
-| `PUT` | `/api/crisis/zip` | Code postal de la crise, repris sur l'intervention « Primo » |
-| `POST` | `/api/crisis/victims` | Ajoute un blessé |
-| `PATCH` | `/api/crisis/victims/{id}` | Modifie un blessé ; `arrived: true` prend l'heure d'arrivée, `false` l'efface. Cocher l'arrivée ou les soins renseigne le médecin correspondant s'il est vide ; `channel_added` exige `care_done` (`409` sinon) |
-| `DELETE` | `/api/crisis/victims/{id}` | Retire un blessé de la liste |
-| `POST` | `/api/crisis/reset` | Tempête : vide la liste des blessés et l'équipe, libère leurs lits |
-
----
-
-## WebSocket
-
-- **Endpoint** : `ws://<apiBase>/ws/dispatch` (et `wss://` en HTTPS ; chemin
-  hors `/api`, donc **non** proxifié par Nitro - le client cible l'origine du
-  backend directement).
-- En production, `NUXT_PUBLIC_API_BASE` doit être l'URL HTTPS publique du
-  backend (`API_URL` dans la configuration Docker/Coolify), pour les requêtes
-  API directes et le WebSocket.
-- **Authentification** : le cookie et l'accès Dispatch sont vérifiés avant
-  l'`accept()`. En cas d'échec, la connexion est close avec le code `1008` (le client arrête
-  alors de se reconnecter).
-- **Messages serveur** : `{"type": "snapshot", "data": {slots, radios, state}}`
-  envoyé à la connexion puis à chaque mutation REST ou changement de statut.
-- **Keep-alive** : le client envoie `"ping"` toutes les 25 s, le serveur répond
-  `{"type": "pong"}`.
-- **Reconnexion** : back-off exponentiel (1 s → 30 s max).
-
----
-
-## Tâches de fond
-
-Deux tâches `asyncio` sont lancées au démarrage de l'API (lifespan FastAPI) et
-arrêtées proprement à l'extinction.
-
-| Tâche | Fichier | Rôle |
-|---|---|---|
-| Purge des comptes | `cleanup.py` | Supprime les comptes dont `prenom_rp` / `nom_rp` sont restés vides au-delà du délai. Intervalle : `CLEANUP_INTERVAL_SECONDS` (min 30 s). |
-| Sync Google Sheet | `status_sync.py` | Lit l'export CSV du Sheet *Disponibilités LSES/BCES/SAFD* et met à jour `lses_status` / `safd_status`. |
-
-### Mapping des statuts du Sheet
-
-| Sheet (LSES) | Valeur API | Sheet (SAFD) | Valeur API |
-|---|---|---|---|
-| commence par `off` | `ferme` | nombre > 0 | `disponible` |
-| contient 🌙 | `nuit` | nombre ≤ 0 / non numérique | `indisponible` |
-| contient 🎙 | `ouvert` | | |
-| autre | `bug` | | |
-
-La tâche respecte les en-têtes HTTP : `Cache-Control: max-age` et `Retry-After`
-allongent l'attente suivante en cas de `429` / `503`.
-
----
-
-## Base de données
-
-SQLite via SQLAlchemy 2 async. Le schéma est créé automatiquement au démarrage
-(`init_db()`), sans Alembic : les tables manquantes sont créées, puis des
-`ALTER TABLE` idempotents mettent à niveau les colonnes utilisateur et radio.
-Les affectations et radios existantes sont recopiées vers les identifiants
-d'employés.
-
-### Tables
-
-| Table | Contenu |
+| Route | Description |
 |---|---|
-| `users` | Comptes Discord et accès : profil, `is_super_admin`, `status`, `last_login_at` (l'ancienne colonne `role_id` est reprise dans `user_roles` au démarrage, puis vidée) |
-| `roles` | Rôles personnalisés et pages autorisées |
-| `intervention_statuses` | Statuts d'intervention du Dispatch : `key` (valeur stockée dans `dispatch_slots.status`, fixe), `label`, `emoji`, `color` (facultative), `is_primo`, `kind` (`status` \| `place`, les statuts avant les lieux), `order` (dans son type) |
-| `affiliation_groups` | Groupes d'appartenance proposés dans la Crise et la Morgue : `name`, `color` facultative (les fiches gardent leur appartenance en texte) |
-| `user_roles` | Rôles de chaque compte : `user_id` → `users`, `role_id` → `roles` (cascade des deux côtés) |
-| `employees` | Employés indépendants des comptes, compétences, grade et lien facultatif vers un compte |
-| `grades` | Hiérarchie de service et permissions opérationnelles par grade |
-| `application_settings` | Paramètres généraux configurés dans Administration |
-| `dispatch_slots` | Créneaux : `kind`, `title`, `status`, `zip_code`, `location`, `type_label`, `order` |
-| `dispatch_employee_assignments` | Affectations : `slot_id` → `employee_id`, `order` (cascade `DELETE`) |
-| `dispatch_radios` | Radios : `serial`, `employee_id`, `is_on`, `is_loading`, `is_direction` |
-| `hospital_rooms` | Chambres de l’hôpital : `name`, `order` |
-| `hospital_beds` | Lits : `room_id` → `hospital_rooms` (cascade), `label`, puis le patient : `patient_name` (vide si le lit est libre), `accident`, `arrival_date`, `care_done`, `police_status` (`none` \| `to_notify` \| `notified`), `reason` |
-| `hospital_bed_reasons` | Raisons proposées pour la présence d’un patient dans un lit |
-| `morgue_entries` | Défunts de la morgue : `death_date`, `identity`, `affiliation`, `info_shareable`, `autopsy_done`, `examiner_id` → `employees`, `emergency_contacts`, `recoverable`, `incinerated_at` (vide tant que le corps est en cellule) |
-| `crisis_state` | Ligne unique `id = 1` : `zip_code` de la crise et `slot_id` → `dispatch_slots`, l'intervention « Primo » (vidée si elle est supprimée) |
-| `crisis_members` | Équipe de crise : `employee_id` → `employees` (cascade), `is_primo` (un seul Primo) |
-| `crisis_victims` | Blessés de la crise : `full_name`, `affiliation`, `coma`, `severe`, `unconscious`, `injuries`, `repatriating_doctor`, `treating_doctor`, `arrived_at`, `care_done`, `channel_added`, `bed_id` → `hospital_beds` (vidé si le lit est supprimé) |
-| `dispatch_state` | Ligne unique `id = 1` : `hospital_status`, `lses_status`, `safd_status`, `freq_bces`, `freq_shared` (fréquences actuelles, vides tant qu'elles ne sont pas réglées ; bornes dans `application_settings`), `radio_codes` |
+| `/` | Connexion Discord |
+| `/dispatch` | Plateau de dispatch temps réel (agents, interventions, radios) |
+| `/crise` | Gestion de crise : équipe et liste des blessés |
+| `/hopital` | Chambres/lits et morgue |
+| `/agenda` | Agenda partagé |
+| `/stock` | Stock du BCES (à venir) |
+| `/poles-specialites` | Formations générales, équipes et droits associés |
+| `/formation` | Fiches de formation (formateurs uniquement) |
+| `/ressources-humaines` | Employés, compétences et lien aux comptes |
+| `/direction` | Grades et permissions opérationnelles ; onglet Super-admins pour le chef de service et les super-admins |
+| `/administration` | Utilisateurs, rôles, inscriptions, paramètres généraux |
+| `/complete-profile` | Prénom RP / nom RP / téléphone (obligatoire, délai 24 h) |
 
-### Créneaux amorcés
+**Header commun** : comme la barre latérale, le header est dans le layout `dispatch` (`components/AppHeader.vue`), donc sur toute page qui l'utilise, y compris une nouvelle. Il affiche le titre de la page (son libellé dans la barre latérale, ou `definePageMeta({ title })`) et le menu du compte. Chaque page y ajoute ses propres informations dans son gabarit avec `<AppHeaderResources>…</AppHeaderResources>`. Elles s'affichent une fois la page chargée dans le navigateur.
 
-| `kind` | `title` | `order` |
-|---|---|---|
-| `centrale` | Centrale | -100 |
-| `hopital` | Hôpital | -90 |
-| `astreinte` | Astreinte | -80 |
-| `conges` | Congés | -70 |
-| `ipt` | IPT | -60 |
-| `astreinte-fin` | Astreinte fin de service | -50 |
-| `pause` | Pause | -40 |
+**Ma tuile** (menu du compte, si une tuile active est liée au compte) : son titulaire change le nom affiché sur sa tuile (emoji, surnom…) pour tout le monde, sur sa tuile du Dispatch et dans le détail de sa tuile (`GET`/`PATCH /api/me/tile`, champ `employees.display_name`). L'affectation des radios garde le vrai nom : le prénom, plus l'initiale du nom en cas d'homonyme. Un nom remplace le prénom ; des emojis seuls s'ajoutent après lui (« FranFran 🚑 »), et suivent donc un changement de prénom aux RH. 24 caractères au plus. Un nom déjà affiché sur une autre tuile active est refusé (`409`). Vide, la tuile affiche le prénom. Le nom aux Ressources humaines ne change pas. On y choisit aussi son **image de profil**, affichée pour l'instant dans le menu du compte (sinon les initiales) :
+- le navigateur la recadre au centre en carré de 256 px ;
+- elle est stockée sur le S3, dans le dossier `images/profiles/`, en objet privé ; la base n'en garde que la clé, dans la table `user_avatar_objects` (`PUT`/`DELETE /api/me/avatar`) ;
+- la configuration S3 est lue dans `backend/.env` (`S3_*`). Sans elle, la section image reste visible mais l'envoi est refusé (`503`), avec un message d'erreur. En local, un faux S3 suffit, par exemple `moto_server` :
+  - `pip install "moto[server]"`, puis `moto_server -p 5055` ;
+  - créer le bucket ;
+  - pointer `S3_ENDPOINT` sur `http://127.0.0.1:5055`.
 
-Le fichier de base est ignoré par git. Attention : la valeur par défaut de
-`DATABASE_URL` pointe vers `BCES.db` alors que le `.env` local utilise
-`bces21.db` - aligner les deux pour éviter un fichier non suivi.
+  Les images d'un faux S3 en mémoire disparaissent quand il s'arrête ;
+- elle est servie à tout compte connecté par `GET /api/users/{id}/avatar`, avec une adresse versionnée ;
+- le serveur n'accepte que du PNG, du JPEG ou du WebP, reconnus à leurs premiers octets, 512 Ko au plus. Le SVG est refusé.
 
----
+**Détail d'une tuile** : un double-clic sur une tuile ouvre une fenêtre « Détail » qui reprend le style d'une carte de profil Discord (`TileDetailDialog`, une seule dans le layout, ouverte par `useTileDetail`). Elle affiche :
+- l'image de profil du compte lié, sinon les initiales ;
+- le nom affiché, le prénom, le nom, le grade et les emojis de compétences ;
+- le téléphone, la date de naissance et l'âge ;
+- la description du compte lié, s'il en a une : 255 caractères au plus, retours à la ligne permis. Elle est choisie dans Ma tuile, gardée dans `users.profile_message` et modifiée par `PUT /api/me/profile-message` ;
+- les formations de Pôles & Spé avec leur rôle (Responsable, Second, Validé, En cours), y compris celles sans emoji.
 
-## Frontend
+Tout compte validé la voit (`GET /api/employees/{id}/profile`). Une tuile désactivée reste réservée au droit RH.
 
-### Pages
+**Retrait du surnom et de la photo** : dans la page Ressources humaines, la fenêtre de modification d'un employé a un bloc « Personnalisation de la tuile ». La Direction (tuile active d'un grade « Direction ») et les super-admins y retirent le surnom ou la photo de profil de n'importe qui (`DELETE /api/employees/{id}/display-name` et `/avatar`, `services/profile_moderation.py`). Le reste du droit RH ne le permet pas. L'employé peut ensuite en choisir d'autres.
 
-| Route | Fichier | Description |
-|---|---|---|
-| `/` | `app/pages/index.vue` | Connexion Discord, gestion des erreurs `?error=` / `?status=pending` |
-| `/dispatch` | `app/pages/dispatch.vue` | Plateau de dispatch temps réel |
-| `/crise` | `app/pages/crise.vue` | Gestion de crise : équipe et liste des blessés |
-| `/hopital` | `app/pages/hopital.vue` | Hôpital : onglets Chambres et Morgue |
-| `/stock` | `app/pages/stock.vue` | Stock du BCES (à venir) |
-| `/agenda` | `app/pages/agenda.vue` | Agenda partagé |
-| `/ressources-humaines` | `app/pages/ressources-humaines.vue` | Employés, rôles et accès (selon les droits) |
-| `/complete-profile` | `app/pages/complete-profile.vue` | Formulaire prénom RP / nom RP / téléphone avec compte à rebours |
+**Chambres et lits comme lieux** : dans la page Hôpital, la fenêtre « Modifier » d'une chambre ou d'un lit a deux cases (`is_place`, `is_consultation`).
+- **« Lieu d'intervention »** : l'élément est proposé dans les lieux des interventions du Dispatch, après ceux d'Administration. La chambre y figure sous son nom, le lit sous « chambre - lit », précédés de 🛏️. Ils suivent les renommages, en direct (`services/hospital_places.py`, clés `room:<id>` et `bed:<id>`). Comme pour un lieu d'Administration, on ne peut ni décocher ni supprimer une chambre ou un lit qu'une intervention affiche (`409`).
+- **« Lieu de consultation »** : l'élément est proposé comme salle des interventions en consultation (voir ci-dessous), sous le même nom. Une chambre ou un lit qu'une intervention a pour salle ne peut être ni décoché ni supprimé (`409`).
 
-Le middleware global vérifie `/api/me` avant l'accès aux pages privées. Les
-permissions sont aussi contrôlées par les dépendances FastAPI.
+Modifier ou supprimer une chambre ou un lit demande « Gérer l'hôpital », comme les créer.
 
-Dispatch, Crise, Hôpital, Agenda et Stock n'ont pas de case dans les « Pages
-accessibles » des rôles : ils sont ouverts à tout compte validé, même sans rôle
-(`OPEN_PAGES` dans `backend/deps.py`). Un compte en attente ou désactivé reçoit
-un `403` sur `/api/me` et repart vers la connexion. Les rôles ne cochent que
-Ressources humaines, Direction et Administration ; au démarrage, les pages qui
-ne sont plus à cocher sont retirées des rôles existants. Un compte à plusieurs
-rôles cumule leurs pages et leurs permissions. Les super-admins ont accès à
-tout.
+**Ce qu'un compte « Gérer l'hôpital » ne peut pas faire dans Administration** : un compte qui tient cette permission d'un de ses rôles, hors super-admin, a des verrous (`services/role_locks.py`, refus en `403`) :
+- dans Rôles, il ne peut ni ajouter ni retirer « Gérer l'hôpital » ou la page Direction à un rôle, y compris au sien, ni à la création d'un rôle. Il ne peut pas non plus supprimer un rôle qui les donne. Le reste du rôle (nom, autres pages) se modifie ;
+- dans Utilisateurs, il ne peut ni donner ni retirer à un compte un rôle qui donne la page Direction ;
+- il ne peut pas changer ses propres rôles.
 
-### Composables
+Dans la page, les cases verrouillées sont masquées : ce que le rôle ou le compte a déjà s'affiche sans case, et le bouton « Supprimer le rôle » est masqué sur un rôle verrouillé. Sur sa propre ligne, il voit ses rôles sans menu. `GET /api/admin/role-locks` renvoie les verrous du compte. Les super-admins n'en ont aucun. La Direction n'a « Gérer l'hôpital » que par son grade, pas par un rôle : elle n'est pas concernée.
 
-| Fichier | Rôle |
-|---|---|
-| `useDispatchApi.ts` | Couche API : `fetchSnapshot`, `createSlot`, `updateSlot`, `deleteSlot`, `assignUser`, `unassignUser`, `updateRadio`, `updateState` |
-| `useDispatchStore.ts` | État global via `useState` : snapshot, slots, radios, état, connexion |
-| `useDispatchSocket.ts` | Client WebSocket : connexion, ping, back-off de reconnexion |
-| `useToastStore.ts` | File de notifications (pause/reprise des minuteries, max 6) |
-| `useAppToast.ts` | Facade `info` / `success` / `error` / `warning` |
-| `useTimezone.ts` | Formatage des dates dans le fuseau du navigateur |
-| `useSyncApi.ts` | Synchronisation des données avec le backend |
+**Tempête de la Crise** : le bouton « Tempête » de la page Crise vide la liste des blessés, l'équipe et le code postal de la crise, et libère les lits occupés par ses blessés. Il supprime aussi du Dispatch l'intervention « Primo » de la crise si elle existe encore ; ses agents repartent dans la liste des disponibles. Si c'est une case fixe, comme la Centrale, elle n'est pas supprimée : elle perd son statut, son lieu, son code postal et sa salle, et garde ses agents (`controllers/crisis.py`, `reset_crisis`). Les autres interventions au statut « Primo Inter » restent.
 
-### Composants
+**Consultations** : Administration › Statuts d'intervention a un troisième type, « Consultation », à côté de « Statut » et « Lieu ». Le Dispatch les liste entre les statuts et les lieux. Sur une intervention dont le statut est une consultation, le champ « ZIP » devient « Salle » : on y choisit une chambre ou un lit coché « Lieu de consultation » (`snapshot.consultation_rooms`, gardé dans `dispatch_slots.consultation_room`, toute autre valeur refusée en `422`). La salle est retirée dès que l'intervention passe à un statut qui n'est pas une consultation, ou que le statut change de type dans Administration ; le ZIP, lui, est gardé.
 
-| Composant | Description |
-|---|---|
-| `Sidebar.vue` | Navigation latérale selon les permissions, sélecteur de mode, déconnexion |
-| `DispatchHeader.vue` | Fréquences, statut Hôpital, puces LSES / SAFD |
-| `SlotPanel.vue` | Zone de dépôt d'agents pour un créneau de service |
-| `InterventionCard.vue` | Carte d'intervention (statut, code postal, agents) |
-| `AgentTile.vue` | Tuile agent compacte (nom, compétences, indicatif radio) |
-| `RadioPanel.vue` | Colonne radios (marche/arrêt, série, agent, fréquences) |
-| `RoomsPanel.vue` | Onglet Chambres de la page Hôpital : chambres, lits, affectation des patients, raisons proposées |
-| `MorguePanel.vue` | Onglet Morgue de la page Hôpital : cases des corps et des urnes, ajout, modification, incinération, retrait |
-| `ChoiceField.vue` | Liste de choix non exhaustive, avec « Autre… » pour une saisie libre |
-| `StatusPicker.vue` | Liste déroulante des statuts d'intervention gérés dans Administration (statuts et lieux), teintée par la couleur du statut |
-| `ZipPicker.vue` | Saisie du code postal (validation différée 400 ms) |
-| `ToastStack.vue` | Pile de notifications (bas droite) |
-| `EmptySlotState.vue` | Message d'état vide |
-| `DiscordButton.vue` | Bouton OAuth Discord |
-| `AppLogo.vue`, `RadioCard.vue` | Composants non utilisés (code mort) |
-
-### Styles
-
-- `app/assets/css/main.css` : thème global `--bces-*`, resets, classes utilitaires
-  (`.bces-card`, `.bces-btn`, `.bces-field`, `.bces-toast*`…).
-- `app/assets/css/dispatch.css` : palette `--dp-*` du dispatch, activée par
-  `body[data-layout='dispatch']` (posé par le layout `dispatch`).
-- Les composants utilisent du CSS scoped avec un préfixe BEM par bloc
-  (`.iv`, `.at`, `.sp`, `.zp`, `.lp`, `.rp`, `.rc`, `.dh`, `.dp`…).
-- Tailwind 4 est chargé (`@import "tailwindcss"`) mais le code s'appuie
-  principalement sur ces CSS maison ; aucun composant `U*` de Nuxt UI n'est
-  utilisé.
-
-### Icônes
-
-Les icônes utilisent `@nuxt/icon` avec le jeu `lucide:` servi localement
-(`@iconify-json/lucide` + `icon.localApiEndpoint: '/_nuxt_icon'`) : aucune
-requête CDN.
+**Apparence** (menu du compte, en haut à droite) : chacun active ou crée des presets de couleurs pour lui seul. Ils sont gardés dans le navigateur, rangés par compte, et ne changent rien pour les autres utilisateurs. Un preset fixe l'accent, le fond, les panneaux, le texte et les bordures ; les nuances en sont calculées (`utils/appearance.ts`). Les presets fournis : « BCES » (l'apparence d'origine), « Clair » (panneaux bleu glacier sur fond bleu-vert pétrole : froid et contrasté, sans blanc éclatant), « Rouge-vert » et « Bleu-jaune » pour les daltoniens, qui changent aussi les couleurs d'état, et « Contraste élevé ». Toute couleur d'interface doit passer par les variables `--dp-*` de `assets/css/dispatch.css` (ou un `color-mix()` / `oklch(from …)` de ces variables) pour suivre les presets. Un preset est clair quand son texte est plus foncé que ses panneaux (`presetColorScheme`). Pour qu'une couleur marche aussi sur un preset clair :
+- un survol, un reflet ou un texte éclairci se mélange à `--dp-lift` (blanc sur fond sombre, encre foncée sur fond clair), jamais à `white` ;
+- un champ ou une zone creusée prend `--dp-sink` (noir sur fond sombre, blanc sur fond clair) ;
+- un texte sur l'accent prend `--dp-on-accent` (noir ou blanc, le plus contrasté) ;
+- une teinte à luminosité fixe (`oklch(from … 0.84 …)`, `hsl(… 72%)`) a sa variante foncée dans un bloc `<style>` non scoped, sous `:root[data-scheme="light"]`. Pas de `light-dark()` : Lightning CSS la réécrit au build d'après le `color-scheme` du CSS, et ignore celui que pose le preset.
 
 ---
 
-## Sécurité
+## Stack technique
 
-Points à vérifier avant une mise en production :
+| Couche | Technologies |
+|---|---|
+| Frontend | Nuxt 4, Vue 3, Tailwind CSS 4, `@nuxt/ui`, `@nuxt/icon` (Lucide, local) |
+| Backend | FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2 (async), aiosqlite, PyJWT |
+| Auth | Discord OAuth2 + JWT HS256 en cookie `HttpOnly` |
+| Temps réel | WebSocket natif FastAPI |
+| Base | SQLite (fichier `backend/BCES.db`) |
 
-- **`SESSION_SECRET`** doit être remplacé par une valeur aléatoire
-  (`openssl rand -hex 32`). La valeur par défaut rend les sessions falsifiables.
-- **`SESSION_COOKIE_SECURE=true`** obligatoire derrière HTTPS.
-- **Discord Client ID / Secret** : ne jamais versionner le `.env` (il est ignoré
-  par git) ; les faire tourner en cas de fuite.
-- **CORS** : `allow_credentials=True` avec une liste d'origines explicite
-  (jamais `*`).
-- **OAuth `state`** stocké en mémoire : l'API doit tourner avec **un seul
-  worker** (`uvicorn main:app` sans `--workers > 1`), sinon le `state` peut
-  résider sur un autre processus.
-- **Permissions par page** : les rôles applicatifs sont configurés dans
-  Administration ; les permissions opérationnelles dépendent du grade et sont
-  vérifiées par l’API. Le premier compte est le super-admin initial.
-- **Cookie** : `SESSION_COOKIE_NAME` n'est honoré qu'à l'écriture ; la
-  dépendance REST lit en dur le nom `bces_session`.
-- **Dépendances** : `backend/requirements.txt` n'épingle pas les versions
-  (bornes `>=` uniquement).
+---
+
+## Sécurité (avant production)
+
+- Remplacer `SESSION_SECRET` par une valeur aléatoire (`openssl rand -hex 32`)
+- Passer `SESSION_COOKIE_SECURE=true` derrière HTTPS
+- Ne jamais versionner le `.env` (ignoré par git) ; tourner les identifiants Discord en cas de fuite
+- CORS avec une liste d'origines explicite (jamais `*`)
+- L'API doit tourner avec un seul worker (l'état OAuth `state` est stocké en mémoire)
 
 ---
 

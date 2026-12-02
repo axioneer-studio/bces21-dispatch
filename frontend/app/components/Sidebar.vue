@@ -1,126 +1,183 @@
 <script setup lang="ts">
-type SidebarMode = 'collapsed' | 'expanded' | 'hover'
+import { NAV_ITEMS, type NavItem } from "~/utils/navigation";
 
-const STORAGE_KEY = 'bces:sidebar-mode'
-const mode = ref<SidebarMode>('hover')
-const hovering = ref(false)
-const settingsOpen = ref(false)
-const modeWrap = ref<HTMLElement | null>(null)
-let hoverTimer: ReturnType<typeof setTimeout> | null = null
-const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
-const { data: currentUser } = await useAsyncData('sidebar-current-user', async () => {
+type SidebarMode = "collapsed" | "expanded" | "hover";
+
+const STORAGE_KEY = "bces:sidebar-mode";
+const mode = ref<SidebarMode>("hover");
+const hovering = ref(false);
+const settingsOpen = ref(false);
+const modeWrap = ref<HTMLElement | null>(null);
+let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+const requestHeaders = import.meta.server
+  ? useRequestHeaders(["cookie"])
+  : undefined;
+const { data: currentUser } = await useAsyncData(
+  "sidebar-current-user",
+  async () => {
+    try {
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
+      return await requestFetch<{
+        is_super_admin: boolean;
+        super_admin_available: boolean;
+        super_admin_enabled: boolean;
+        page_access: string[];
+        training_permissions: string[];
+      }>("/api/me", { credentials: "include", headers: requestHeaders });
+    } catch {
+      return null;
+    }
+  },
+);
+const canViewRegistrations = computed(() =>
+  Boolean(
+    currentUser.value?.is_super_admin ||
+    currentUser.value?.page_access.includes("administration"),
+  ),
+);
+const {
+  data: pendingRegistrationCount,
+  refresh: refreshPendingRegistrationCount,
+} = await useAsyncData("sidebar-pending-registrations", async () => {
+  if (!canViewRegistrations.value) return 0;
   try {
-    return await $fetch<{
-      is_super_admin: boolean
-      super_admin_available: boolean
-      super_admin_enabled: boolean
-      page_access: string[]
-    }>('/api/me', { credentials: 'include', headers: requestHeaders })
+    const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
+    const result = await requestFetch<{ count: number }>("/api/auth/pending", {
+      credentials: "include",
+      headers: requestHeaders,
+    });
+    return result.count;
   } catch {
-    return null
+    return 0;
   }
-})
+});
+const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 
-const modeOptions: ReadonlyArray<{ value: SidebarMode; label: string; icon: string }> = [
-  { value: 'collapsed', label: 'Réduite', icon: 'lucide:panel-left-close' },
-  { value: 'expanded', label: 'Étendue', icon: 'lucide:panel-left-open' },
-  { value: 'hover', label: 'Au survol', icon: 'lucide:mouse-pointer-2' }
-]
+const modeOptions: ReadonlyArray<{
+  value: SidebarMode;
+  label: string;
+  icon: string;
+}> = [
+  { value: "collapsed", label: "Réduite", icon: "lucide:panel-left-close" },
+  { value: "expanded", label: "Étendue", icon: "lucide:panel-left-open" },
+  { value: "hover", label: "Au survol", icon: "lucide:mouse-pointer-2" },
+];
 const fallbackMode: { value: SidebarMode; label: string; icon: string } = {
-  value: 'hover',
-  label: 'Au survol',
-  icon: 'lucide:mouse-pointer-2'
-}
+  value: "hover",
+  label: "Au survol",
+  icon: "lucide:mouse-pointer-2",
+};
 
-const expanded = computed(() => mode.value === 'expanded' || (mode.value === 'hover' && hovering.value))
-
-interface NavItem {
-  to: string
-  label: string
-  icon: string
-  page: string
-}
-
-const items: NavItem[] = [
-  { to: '/dispatch', label: 'Dispatch', icon: 'lucide:radio-tower', page: 'dispatch' },
-  { to: '/hopital', label: 'Hôpital', icon: 'lucide:hospital', page: 'hospital' },
-  { to: '/crise', label: 'Crise', icon: 'lucide:siren', page: 'crisis' },
-  { to: '/agenda', label: 'Agenda', icon: 'lucide:calendar-days', page: 'agenda' },
-  { to: '/stock', label: 'Stock', icon: 'lucide:boxes', page: 'stock' },
-  { to: '/ressources-humaines', label: 'Ressources humaines', icon: 'lucide:users-round', page: 'human-resources' },
-  { to: '/direction', label: 'Direction', icon: 'lucide:landmark', page: 'direction' },
-  { to: '/administration', label: 'Administration', icon: 'lucide:settings', page: 'administration' }
-]
+const expanded = computed(
+  () => mode.value === "expanded" || (mode.value === "hover" && hovering.value),
+);
 
 /** Pages ouvertes à tout compte validé, même sans rôle : elles n'ont pas de case à cocher dans les rôles. */
-const PUBLIC_PAGES = new Set(['dispatch', 'crisis', 'hospital', 'agenda', 'stock'])
+const PUBLIC_PAGES = new Set([
+  "dispatch",
+  "crisis",
+  "hospital",
+  "agenda",
+  "stock",
+  "training",
+]);
 
-const visibleItems = computed(() => items.filter((item) =>
-  PUBLIC_PAGES.has(item.page)
-    ? Boolean(currentUser.value)
-    : currentUser.value?.is_super_admin || currentUser.value?.page_access.includes(item.page)
-))
+/** Formation : réservée aux formateurs (droit donné par une formation de Pôles & Spé). */
+const TRAINER_PERMISSION = "training.validate";
+
+const visibleItems = computed<NavItem[]>(() =>
+  NAV_ITEMS.filter((item) => {
+    if (PUBLIC_PAGES.has(item.page)) return Boolean(currentUser.value);
+    if (item.page === "trainer") {
+      return (
+        currentUser.value?.is_super_admin ||
+        currentUser.value?.training_permissions.includes(TRAINER_PERMISSION)
+      );
+    }
+    return (
+      currentUser.value?.is_super_admin ||
+      currentUser.value?.page_access.includes(item.page)
+    );
+  }),
+);
 
 function setMode(next: SidebarMode) {
-  mode.value = next
-  hovering.value = false
-  settingsOpen.value = false
-  if (import.meta.client) localStorage.setItem(STORAGE_KEY, next)
+  mode.value = next;
+  hovering.value = false;
+  settingsOpen.value = false;
+  if (import.meta.client) localStorage.setItem(STORAGE_KEY, next);
 }
 
 function onMouseEnter() {
-  if (mode.value !== 'hover') return
+  if (mode.value !== "hover") return;
   hoverTimer = setTimeout(() => {
-    hovering.value = true
-  }, 250)
+    hovering.value = true;
+  }, 250);
 }
 
 function onMouseLeave() {
-  if (hoverTimer) clearTimeout(hoverTimer)
-  hoverTimer = null
-  hovering.value = false
-  settingsOpen.value = false
+  if (hoverTimer) clearTimeout(hoverTimer);
+  hoverTimer = null;
+  hovering.value = false;
+  settingsOpen.value = false;
 }
 
 onMounted(() => {
-  const stored = localStorage.getItem(STORAGE_KEY)
-  if (stored === 'collapsed' || stored === 'expanded' || stored === 'hover') mode.value = stored
-})
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored === "collapsed" || stored === "expanded" || stored === "hover")
+    mode.value = stored;
+});
 
 onBeforeUnmount(() => {
-  if (hoverTimer) clearTimeout(hoverTimer)
-  if (import.meta.client) document.removeEventListener('pointerdown', onDocumentPointerDown)
-})
+  if (hoverTimer) clearTimeout(hoverTimer);
+  if (import.meta.client)
+    document.removeEventListener("pointerdown", onDocumentPointerDown);
+});
 
-const currentMode = computed(() => modeOptions.find((option) => option.value === mode.value) ?? fallbackMode)
+const currentMode = computed(
+  () =>
+    modeOptions.find((option) => option.value === mode.value) ?? fallbackMode,
+);
 
 function toggleSettings() {
-  settingsOpen.value = !settingsOpen.value
+  settingsOpen.value = !settingsOpen.value;
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
-  if (!settingsOpen.value) return
-  if (modeWrap.value && !modeWrap.value.contains(event.target as Node)) settingsOpen.value = false
+  if (!settingsOpen.value) return;
+  if (modeWrap.value && !modeWrap.value.contains(event.target as Node))
+    settingsOpen.value = false;
 }
 
 watch(settingsOpen, (open) => {
   if (import.meta.client) {
-    if (open) document.addEventListener('pointerdown', onDocumentPointerDown)
-    else document.removeEventListener('pointerdown', onDocumentPointerDown)
+    if (open) document.addEventListener("pointerdown", onDocumentPointerDown);
+    else document.removeEventListener("pointerdown", onDocumentPointerDown);
   }
-})
+});
 
 // --- Bouton « Superadmin » : le super-admin coupe ou rétablit ses propres droits ---
 
-const toast = useAppToast()
-const route = useRoute()
-const togglingSuperAdmin = ref(false)
-const superAdminEnabled = computed(() => Boolean(currentUser.value?.super_admin_enabled))
+const toast = useAppToast();
+const route = useRoute();
+watch(
+  () => route.fullPath,
+  () => {
+    if (canViewRegistrations.value) void refreshPendingRegistrationCount();
+  },
+);
+watch(realtimeRevision, () => {
+  if (canViewRegistrations.value) void refreshPendingRegistrationCount();
+});
+const togglingSuperAdmin = ref(false);
+const superAdminEnabled = computed(() =>
+  Boolean(currentUser.value?.super_admin_enabled),
+);
 const superAdminLabel = computed(() =>
   superAdminEnabled.value
-    ? 'Superadmin activé : cliquer pour n’avoir que les accès de votre rôle'
-    : 'Superadmin désactivé : cliquer pour récupérer tous les accès'
-)
+    ? "Superadmin activé : cliquer pour n’avoir que les accès de votre rôle"
+    : "Superadmin désactivé : cliquer pour récupérer tous les accès",
+);
 
 /**
  * Un seul changement à la fois : le bouton reste grisé, avec un indicateur de
@@ -128,29 +185,30 @@ const superAdminLabel = computed(() =>
  * cliquable qu'en cas d'erreur.
  */
 async function toggleSuperAdmin() {
-  if (togglingSuperAdmin.value) return
-  togglingSuperAdmin.value = true
+  if (togglingSuperAdmin.value) return;
+  togglingSuperAdmin.value = true;
   try {
-    currentUser.value = await $fetch<NonNullable<typeof currentUser.value>>('/api/me/super-admin', {
-      method: 'PATCH',
-      body: { enabled: !superAdminEnabled.value },
-      credentials: 'include'
-    })
+    currentUser.value = await $fetch<NonNullable<typeof currentUser.value>>(
+      "/api/me/super-admin",
+      {
+        method: "PATCH",
+        body: { enabled: !superAdminEnabled.value },
+        credentials: "include",
+      },
+    );
   } catch {
-    toast.error('Changement du mode superadmin impossible.')
-    togglingSuperAdmin.value = false
-    return
+    toast.error("Changement du mode superadmin impossible.");
+    togglingSuperAdmin.value = false;
+    return;
   }
   // Rechargement complet : menus, pages et accès sont tous recalculés, et
   // la page actuelle redirige si le rôle seul n'y donne pas accès.
   // `force` : sans lui, un second clic dans les 10 s est ignoré (anti-boucle).
-  reloadNuxtApp({ path: route.fullPath, force: true })
+  await refreshNuxtData(["sidebar-current-user", "me-dispatch"]);
+  togglingSuperAdmin.value = false;
 }
 
-async function logout() {
-  await $fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
-  await navigateTo('/')
-}
+const { logout, loggingOut } = useLogout();
 </script>
 
 <template>
@@ -161,7 +219,13 @@ async function logout() {
     @mouseleave="onMouseLeave"
   >
     <div class="sidebar__brand">
-      <img src="https://s3.axioneer.com/bces21-dispatch/images/logo.webp" alt="BCES" class="sidebar__logo" width="28" height="28" />
+      <img
+        src="https://s3.axioneer.com/bces21-dispatch/images/logo.webp"
+        alt="BCES"
+        class="sidebar__logo"
+        width="28"
+        height="28"
+      />
       <span v-if="expanded" class="sidebar__brand-name">BCES</span>
     </div>
 
@@ -177,12 +241,30 @@ async function logout() {
       >
         <Icon :name="item.icon" size="20" />
         <span v-if="expanded" class="sidebar__label">{{ item.label }}</span>
-        <span v-if="expanded" class="sidebar__link-indicator" aria-hidden="true" />
+        <span
+          v-if="
+            item.page === 'administration' &&
+            (pendingRegistrationCount ?? 0) > 0
+          "
+          class="sidebar__badge"
+          :class="{ 'sidebar__badge--expanded': expanded }"
+          :aria-label="`${pendingRegistrationCount ?? 0} inscription${(pendingRegistrationCount ?? 0) > 1 ? 's' : ''} à valider`"
+          >{{ pendingRegistrationCount ?? 0 }}</span
+        >
+        <span
+          v-if="expanded"
+          class="sidebar__link-indicator"
+          aria-hidden="true"
+        />
       </NuxtLink>
     </nav>
 
     <div class="sidebar__bottom">
-      <div ref="modeWrap" class="sidebar__mode-wrap" @keydown.esc="settingsOpen = false">
+      <div
+        ref="modeWrap"
+        class="sidebar__mode-wrap"
+        @keydown.esc="settingsOpen = false"
+      >
         <button
           type="button"
           class="sidebar__mode"
@@ -194,7 +276,9 @@ async function logout() {
           @click="toggleSettings"
         >
           <Icon :name="currentMode.icon" size="15" />
-          <span v-if="expanded" class="sidebar__mode-label">{{ currentMode.label }}</span>
+          <span v-if="expanded" class="sidebar__mode-label">{{
+            currentMode.label
+          }}</span>
           <Icon
             v-if="expanded"
             name="lucide:chevron-up"
@@ -203,7 +287,12 @@ async function logout() {
             :class="{ 'sidebar__mode-chevron--open': settingsOpen }"
           />
         </button>
-        <ul v-if="settingsOpen" class="sidebar__mode-menu" role="listbox" aria-label="Affichage de la navigation">
+        <ul
+          v-if="settingsOpen"
+          class="sidebar__mode-menu"
+          role="listbox"
+          aria-label="Affichage de la navigation"
+        >
           <li
             v-for="option in modeOptions"
             :key="option.value"
@@ -218,7 +307,12 @@ async function logout() {
           >
             <Icon :name="option.icon" size="14" />
             <span>{{ option.label }}</span>
-            <Icon v-if="mode === option.value" name="lucide:check" size="13" class="sidebar__mode-check" />
+            <Icon
+              v-if="mode === option.value"
+              name="lucide:check"
+              size="13"
+              class="sidebar__mode-check"
+            />
           </li>
         </ul>
       </div>
@@ -229,23 +323,45 @@ async function logout() {
         :class="{ 'sidebar__superadmin--off': !superAdminEnabled }"
         role="switch"
         :aria-checked="superAdminEnabled"
-        :aria-label="togglingSuperAdmin ? 'Changement du mode superadmin en cours' : superAdminLabel"
+        :aria-label="
+          togglingSuperAdmin
+            ? 'Changement du mode superadmin en cours'
+            : superAdminLabel
+        "
         :aria-busy="togglingSuperAdmin"
         :title="togglingSuperAdmin ? 'Changement en cours…' : superAdminLabel"
         :disabled="togglingSuperAdmin"
         @click="toggleSuperAdmin"
       >
-        <Icon v-if="togglingSuperAdmin" name="lucide:loader-circle" size="20" class="sidebar__spin" />
-        <Icon v-else :name="superAdminEnabled ? 'lucide:shield-check' : 'lucide:shield-off'" size="20" />
+        <Icon
+          v-if="togglingSuperAdmin"
+          name="lucide:loader-circle"
+          size="20"
+          class="sidebar__spin"
+        />
+        <Icon
+          v-else
+          :name="
+            superAdminEnabled ? 'lucide:shield-check' : 'lucide:shield-off'
+          "
+          size="20"
+        />
         <template v-if="expanded">
-          <span class="sidebar__label">{{ togglingSuperAdmin ? 'Changement…' : 'Superadmin' }}</span>
-          <span v-if="!togglingSuperAdmin" class="sidebar__switch" aria-hidden="true" />
+          <span class="sidebar__label">{{
+            togglingSuperAdmin ? "Changement…" : "Superadmin"
+          }}</span>
+          <span
+            v-if="!togglingSuperAdmin"
+            class="sidebar__switch"
+            aria-hidden="true"
+          />
         </template>
       </button>
       <button
         type="button"
         class="sidebar__link sidebar__link--button"
         aria-label="Déconnexion"
+        :disabled="loggingOut"
         @click="logout"
       >
         <Icon name="lucide:log-out" size="20" />
@@ -282,13 +398,17 @@ async function logout() {
   border-bottom: 1px solid var(--dp-line);
   height: 52px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, var(--dp-panel-2), rgba(255, 255, 255, 0.02));
+  background: linear-gradient(
+    180deg,
+    var(--dp-panel-2),
+    color-mix(in srgb, var(--dp-lift) 2%, transparent)
+  );
 }
 
 .sidebar__logo {
   width: 30px;
   height: auto;
-  filter: drop-shadow(0 2px 6px rgba(70, 153, 109, 0.45));
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--dp-accent) 45%, transparent));
   flex-shrink: 0;
   transition: transform 0.2s ease;
 }
@@ -351,7 +471,11 @@ async function logout() {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .sidebar__mode:hover {
@@ -364,7 +488,7 @@ async function logout() {
   color: var(--dp-accent);
   border-color: var(--dp-accent-line);
   background: var(--dp-accent-soft);
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
 }
 
 .sidebar:not(.sidebar--expanded) .sidebar__mode {
@@ -425,7 +549,9 @@ async function logout() {
   white-space: nowrap;
   cursor: pointer;
   border-radius: 7px;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .sidebar__mode-option span {
@@ -464,26 +590,29 @@ async function logout() {
   width: 100%;
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
   white-space: nowrap;
   position: relative;
   overflow: hidden;
 }
 
 .sidebar__link:hover {
-  background: rgba(70, 153, 109, 0.08);
+  background: color-mix(in srgb, var(--dp-accent) 8%, transparent);
   color: var(--dp-text);
 }
 
 .sidebar__link:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 15%, transparent);
 }
 
 .sidebar__link--active {
   background: var(--dp-accent-soft);
   color: var(--dp-accent);
-  box-shadow: inset 0 0 0 1px rgba(70, 153, 109, 0.35);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dp-accent) 35%, transparent);
 }
 
 .sidebar__link--active .sidebar__link-indicator {
@@ -504,18 +633,46 @@ async function logout() {
   transition: background 0.15s ease;
 }
 
+.sidebar__badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 4px;
+  border: 1px solid var(--dp-panel-2);
+  border-radius: 999px;
+  color: #fff;
+  background: var(--dp-danger);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar__badge--expanded {
+  position: static;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  font-size: 10px;
+}
+
 .sidebar__link--button {
   color: var(--dp-text-2);
 }
 
 .sidebar__link--button:hover {
-  color: #ec8a86;
-  background: rgba(210, 85, 79, 0.10);
+  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-danger) 10%, transparent);
 }
 
 .sidebar__link--button:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(217, 83, 79, 0.15);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-danger) 15%, transparent);
 }
 
 /* Bouton Superadmin : toggle affirmé, états on/off et chargement soignés. */
@@ -527,24 +684,28 @@ async function logout() {
   border-radius: 8px;
   color: var(--dp-accent);
   background: var(--dp-accent-soft);
-  border: 1px solid rgba(70, 153, 109, 0.35);
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 35%, transparent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
   width: 100%;
   text-align: left;
 }
 
 .sidebar__superadmin:hover:not(:disabled) {
-  background: rgba(70, 153, 109, 0.22);
+  background: color-mix(in srgb, var(--dp-accent) 22%, transparent);
   border-color: var(--dp-accent-line);
   color: var(--dp-text);
 }
 
 .sidebar__superadmin:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(70, 153, 109, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 18%, transparent);
 }
 
 .sidebar__superadmin--off {
@@ -554,7 +715,7 @@ async function logout() {
 }
 
 .sidebar__superadmin--off:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--dp-lift) 3%, transparent);
   border-color: var(--dp-line);
   color: var(--dp-text-2);
 }
@@ -575,42 +736,78 @@ async function logout() {
 }
 
 @keyframes sidebar-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-/* Interrupteur visuel à droite du libellé (uniquement étendu). */
+/* Interrupteur visuel à droite du libellé (uniquement étendu).
+   Même rendu que le switch hr-switch de la page ressources-humaines. */
 .sidebar__switch {
   position: relative;
+  display: block;
+  width: 38px;
+  height: 22px;
+  flex: 0 0 38px;
   flex-shrink: 0;
-  width: 34px;
-  height: 18px;
-  border: 1px solid var(--dp-accent-line);
-  border-radius: 999px;
-  background: var(--dp-accent-soft);
-  transition: background 0.2s ease, border-color 0.2s ease;
+  cursor: pointer;
   margin-left: auto;
 }
 
 .sidebar__switch::after {
-  content: '';
   position: absolute;
   top: 2px;
-  left: 22px;
-  width: 12px;
-  height: 12px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--dp-accent);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: left 0.2s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s ease;
+  background: var(--dp-text-dim);
+  content: "";
+  transition:
+    transform 0.16s ease,
+    background 0.16s ease;
 }
 
+/* État ON (superadmin activé) : même rendu que hr-switch input:checked */
+.sidebar__superadmin:not(.sidebar__superadmin--off) .sidebar__switch {
+  border: 1px solid var(--dp-accent);
+  background: var(--dp-accent-soft);
+  border-radius: 999px;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.sidebar__superadmin:not(.sidebar__superadmin--off) .sidebar__switch::after {
+  transform: translateX(16px);
+  background: var(--dp-accent);
+}
+
+/* État OFF : même rendu que hr-switch non coché */
 .sidebar__superadmin--off .sidebar__switch {
-  border-color: var(--dp-line-strong);
-  background: transparent;
+  border: 1px solid var(--dp-line-strong);
+  background: var(--dp-panel-3);
+  border-radius: 999px;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .sidebar__superadmin--off .sidebar__switch::after {
-  left: 3px;
+  transform: translateX(0);
   background: var(--dp-text-dim);
+}
+
+/* Focus visible : même rendu que hr-switch focus-visible */
+.sidebar__superadmin:focus-visible .sidebar__switch {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Chargement / désactivé : tout passe en veille. */
+.sidebar__superadmin:disabled .sidebar__switch,
+.sidebar__superadmin:disabled .sidebar__switch::after {
+  opacity: 0.55;
 }
 </style>
