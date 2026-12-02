@@ -396,7 +396,7 @@ async function addVictim() {
   await nextTick();
   table.value
     ?.querySelector<HTMLInputElement>(`#crisis-name-${created.id}`)
-    ?.focus();
+    ?.focus({ preventScroll: true });
 }
 
 async function deleteVictim() {
@@ -523,6 +523,14 @@ async function resetCrisis() {
         </div>
       </div>
 
+      <button
+        type="button"
+        class="crisis-add"
+        :disabled="pending > 0"
+        @click="addVictim"
+      >
+        <Icon name="lucide:user-plus" size="14" /> Ajouter un blessé
+      </button>
       <button
         type="button"
         class="crisis-reset"
@@ -735,14 +743,6 @@ async function resetCrisis() {
             </tbody>
           </table>
         </div>
-        <button
-          type="button"
-          class="crisis-add"
-          :disabled="pending > 0"
-          @click="addVictim"
-        >
-          <Icon name="lucide:user-plus" size="14" /> Ajouter un blessé
-        </button>
       </template>
     </section>
 
@@ -886,7 +886,10 @@ async function resetCrisis() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  max-height: 74px;
   gap: 6px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 .crisis-chip {
   display: inline-flex;
