@@ -10,6 +10,7 @@ from app.schemas import (
     HospitalBedFlagsRequest,
     HospitalBedOut,
     HospitalBedReasonOut,
+    HospitalBedReasonColorRequest,
     HospitalBedReasonRequest,
     HospitalBedRenameRequest,
     HospitalPatientRequest,
@@ -167,3 +168,17 @@ async def delete_reason(
     _: User = Depends(require_page_access("hospital")),
 ) -> MessageResponse:
     return await chr.delete_reason(reason_id, db)
+
+
+@router.patch(
+    "/bed-reasons/{reason_id}",
+    response_model=HospitalBedReasonOut,
+    dependencies=[Depends(require_hospital_manage)],
+)
+async def update_reason_color(
+    reason_id: int,
+    payload: HospitalBedReasonColorRequest,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_page_access("hospital")),
+) -> HospitalBedReasonOut:
+    return await chr.update_reason_color(reason_id, payload, db)

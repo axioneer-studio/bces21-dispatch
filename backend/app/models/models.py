@@ -431,6 +431,8 @@ class HospitalRoom(Base):
     is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Lieu de consultation (fonctionnalité de consultation à venir).
     is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Couleur affichée pour ce lieu d'intervention, comme pour un statut d'intervention.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -457,6 +459,8 @@ class HospitalBed(Base):
     is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Lieu de consultation (fonctionnalité de consultation à venir).
     is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Couleur affichée pour ce lieu d'intervention, comme pour un statut d'intervention.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     patient_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     assigned_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     accident: Mapped[str] = mapped_column(String(200), default="", nullable=False)
@@ -482,6 +486,7 @@ class HospitalBedReason(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

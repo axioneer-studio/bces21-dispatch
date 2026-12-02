@@ -104,9 +104,12 @@ _VEHICLE_ALTER_STATEMENTS = [
 _HOSPITAL_ALTER_STATEMENTS = [
     "ALTER TABLE hospital_rooms ADD COLUMN is_place BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE hospital_rooms ADD COLUMN is_consultation BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE hospital_rooms ADD COLUMN color VARCHAR(7)",
     "ALTER TABLE hospital_beds ADD COLUMN is_place BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE hospital_beds ADD COLUMN is_consultation BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE hospital_beds ADD COLUMN assigned_by VARCHAR(120)",
+    "ALTER TABLE hospital_beds ADD COLUMN color VARCHAR(7)",
+    "ALTER TABLE hospital_bed_reasons ADD COLUMN color VARCHAR(7)",
 ]
 
 _MORGUE_ALTER_STATEMENTS = [

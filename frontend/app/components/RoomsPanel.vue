@@ -9,6 +9,8 @@ interface HospitalBed {
   is_place: boolean;
   /** Lieu de consultation (fonctionnalité de consultation à venir). */
   is_consultation: boolean;
+  /** Couleur du lieu d'intervention, comme pour un statut d'intervention. */
+  color: string | null;
   patient_name: string | null;
   assigned_by: string | null;
   accident: string;
@@ -59,12 +61,15 @@ interface HospitalRoom {
   is_place: boolean;
   /** Lieu de consultation (fonctionnalité de consultation à venir). */
   is_consultation: boolean;
+  /** Couleur du lieu d'intervention, comme pour un statut d'intervention. */
+  color: string | null;
   beds: HospitalBed[];
 }
 
 interface BedReason {
   id: number;
   name: string;
+  color: string | null;
 }
 
 interface HospitalEmployee {
@@ -103,6 +108,7 @@ const editingRoom = ref<HospitalRoom | null>(null);
 const roomName = ref("");
 const roomIsPlace = ref(false);
 const roomIsConsultation = ref(false);
+const roomColor = ref<string | null>(null);
 const roomError = ref("");
 
 const bedDialogVisible = ref(false);
@@ -110,6 +116,7 @@ const renamedBed = ref<HospitalBed | null>(null);
 const bedLabel = ref("");
 const bedIsPlace = ref(false);
 const bedIsConsultation = ref(false);
+const bedColor = ref<string | null>(null);
 const bedError = ref("");
 /** Nom de la chambre du lit modifié : son lieu s'appelle « chambre - lit ». */
 const renamedBedRoomName = computed(
@@ -260,15 +267,27 @@ const sortedEmployees = computed(() =>
 );
 
 function reasonColor(name: string) {
+  const reason = reasons.value.find((candidate) => candidate.name === name);
   return (
+    reason?.color ??
     reasonColors.value[name] ??
     `hsl(${reasonHue(name)} 70% 58%)`
   );
 }
 
-function setReasonColor(reason: BedReason, color: string) {
-  reasonColors.value = { ...reasonColors.value, [reason.name]: color };
-  localStorage.setItem("hospital-reason-colors", JSON.stringify(reasonColors.value));
+async function setReasonColor(reason: BedReason, color: string) {
+  const previous = reason.color;
+  reason.color = color;
+  try {
+    await $fetch(`/api/hospital/bed-reasons/${reason.id}`, {
+      method: "PATCH",
+      credentials: "include",
+      body: { color },
+    });
+  } catch (cause) {
+    reason.color = previous;
+    toast.error(messageFromError(cause, "Impossible d’enregistrer la couleur."));
+  }
 }
 
 function occupied(room: HospitalRoom) {
@@ -312,12 +331,6 @@ function refresh() {
 const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 watch(realtimeRevision, refresh);
 onMounted(() => {
-  try {
-    const stored = localStorage.getItem("hospital-reason-colors");
-    if (stored) reasonColors.value = JSON.parse(stored);
-  } catch {
-    reasonColors.value = {};
-  }
   window.addEventListener("focus", refresh);
   refresh();
 });
@@ -359,8 +372,15 @@ function openRoomDialog(room?: HospitalRoom) {
   roomName.value = room?.name ?? "";
   roomIsPlace.value = room?.is_place ?? false;
   roomIsConsultation.value = room?.is_consultation ?? false;
+  roomColor.value = room?.is_place ? room.color : null;
   roomError.value = "";
   roomDialogVisible.value = true;
+}
+
+function toggleRoomColor(event: Event) {
+  roomColor.value = (event.target as HTMLInputElement).checked
+    ? roomColor.value ?? "#46996d"
+    : null;
 }
 
 async function saveRoom() {
@@ -374,7 +394,8 @@ async function saveRoom() {
     room &&
     name === room.name &&
     roomIsPlace.value === room.is_place &&
-    roomIsConsultation.value === room.is_consultation
+    roomIsConsultation.value === room.is_consultation &&
+    (roomIsPlace.value ? roomColor.value : null) === room.color
   ) {
     roomDialogVisible.value = false;
     return;
@@ -392,6 +413,7 @@ async function saveRoom() {
           name,
           is_place: roomIsPlace.value,
           is_consultation: roomIsConsultation.value,
+          color: roomIsPlace.value ? roomColor.value : null,
         },
       },
     );
@@ -445,8 +467,15 @@ function openBedDialog(bed: HospitalBed) {
   bedLabel.value = bed.label;
   bedIsPlace.value = bed.is_place;
   bedIsConsultation.value = bed.is_consultation;
+  bedColor.value = bed.is_place ? bed.color : null;
   bedError.value = "";
   bedDialogVisible.value = true;
+}
+
+function toggleBedColor(event: Event) {
+  bedColor.value = (event.target as HTMLInputElement).checked
+    ? bedColor.value ?? "#46996d"
+    : null;
 }
 
 async function saveBedLabel() {
@@ -460,7 +489,8 @@ async function saveBedLabel() {
   if (
     label === bed.label &&
     bedIsPlace.value === bed.is_place &&
-    bedIsConsultation.value === bed.is_consultation
+    bedIsConsultation.value === bed.is_consultation &&
+    (bedIsPlace.value ? bedColor.value : null) === bed.color
   ) {
     bedDialogVisible.value = false;
     return;
@@ -476,6 +506,7 @@ async function saveBedLabel() {
         label,
         is_place: bedIsPlace.value,
         is_consultation: bedIsConsultation.value,
+        color: bedIsPlace.value ? bedColor.value : null,
       },
     });
     bedDialogVisible.value = false;
@@ -1049,6 +1080,22 @@ function deleteReason(reason: BedReason) {
             <input v-model="bedIsConsultation" type="checkbox" />
             <span>Lieu de consultation</span>
           </label>
+          <div v-if="bedIsPlace" class="rooms-color-field rooms-form__wide">
+            <label class="rooms-color-field__check">
+              <input
+                type="checkbox"
+                :checked="Boolean(bedColor)"
+                @change="toggleBedColor"
+              />
+              Couleur
+            </label>
+            <input
+              v-if="bedColor"
+              v-model="bedColor"
+              type="color"
+              aria-label="Couleur du lieu d'intervention"
+            />
+          </div>
         </div>
         <p v-if="bedError" class="rooms__error" role="alert">
           <Icon name="lucide:circle-alert" size="16" />
@@ -1101,6 +1148,22 @@ function deleteReason(reason: BedReason) {
             <input v-model="roomIsConsultation" type="checkbox" />
             <span>Lieu de consultation</span>
           </label>
+          <div v-if="roomIsPlace" class="rooms-color-field rooms-form__wide">
+            <label class="rooms-color-field__check">
+              <input
+                type="checkbox"
+                :checked="Boolean(roomColor)"
+                @change="toggleRoomColor"
+              />
+              Couleur
+            </label>
+            <input
+              v-if="roomColor"
+              v-model="roomColor"
+              type="color"
+              aria-label="Couleur du lieu d'intervention"
+            />
+          </div>
         </div>
         <p v-if="roomError" class="rooms__error" role="alert">
           {{ roomError }}
@@ -1153,7 +1216,11 @@ function deleteReason(reason: BedReason) {
           }}</span>
         </p>
         <ul v-if="reasons.length" class="rooms__reasons">
-          <li v-for="reason in reasons" :key="reason.id">
+          <li
+            v-for="reason in reasons"
+            :key="reason.id"
+            :style="{ '--reason-color': reasonColor(reason.name) }"
+          >
             <span
               class="bed__reason"
               :style="{ '--reason-color': reasonColor(reason.name) }"
@@ -1168,7 +1235,7 @@ function deleteReason(reason: BedReason) {
               <input
                 type="color"
                 :value="reasonColor(reason.name)"
-                @input="
+                @change="
                   setReasonColor(
                     reason,
                     ($event.target as HTMLInputElement).value,
@@ -1247,15 +1314,17 @@ function deleteReason(reason: BedReason) {
 }
 .reasons-content {
   display: grid;
-  gap: 14px;
-  padding: 20px 24px 24px;
-  background: var(--dp-panel);
+  gap: 18px;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 100% 0, color-mix(in srgb, var(--dp-accent) 9%, transparent), transparent 38%),
+    var(--dp-panel);
 }
 .reasons-content__intro {
   display: grid;
   gap: 4px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--dp-line);
+  padding: 4px 0 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--dp-accent) 22%, var(--dp-line));
 }
 .reasons-content .rooms-dialog__hint {
   display: none;
@@ -1265,7 +1334,8 @@ function deleteReason(reason: BedReason) {
   min-width: 0;
   min-height: 40px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
   padding: 0 11px;
   color: var(--dp-text);
   background: var(--dp-bg);
@@ -1744,7 +1814,7 @@ function deleteReason(reason: BedReason) {
 }
 .rooms__reasons {
   display: grid;
-  gap: 6px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1753,11 +1823,19 @@ function deleteReason(reason: BedReason) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 10px 8px 12px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 14px;
   background: var(--dp-panel-2);
+  box-shadow: 0 8px 18px color-mix(in srgb, black 10%, transparent);
+  transition: border-color .16s ease, transform .16s ease, background .16s ease;
+}
+.rooms__reasons li:hover {
+  border-color: var(--dp-line-strong);
+  background: var(--dp-panel-2);
+  transform: translateY(-1px);
 }
 .reason-actions {
   display: inline-flex;
@@ -1772,23 +1850,42 @@ function deleteReason(reason: BedReason) {
 }
 .reason-color {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  flex: 0 0 28px;
+  min-width: 34px;
+  max-width: 34px;
+  flex: 0 0 34px;
   border: 1px solid var(--dp-line);
-  border-radius: 8px;
+  border: 2px solid color-mix(in srgb, var(--reason-color) 55%, var(--dp-line));
+  border-radius: 11px;
   cursor: pointer;
   overflow: hidden;
   background: var(--dp-bg);
 }
 .reason-color input {
-  width: 32px;
-  height: 32px;
-  padding: 0;
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  min-height: 38px !important;
+  max-height: 38px !important;
+  inline-size: 38px !important;
+  block-size: 38px !important;
+  aspect-ratio: 1 / 1;
+  padding: 0 !important;
   border: 0;
+  box-sizing: border-box;
+  appearance: none;
   cursor: pointer;
   background: transparent;
+}
+.reason-color input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.reason-color input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 8px;
 }
 
 .rooms-form {
@@ -1958,6 +2055,60 @@ function deleteReason(reason: BedReason) {
 .rooms-check:has(input:focus-visible) {
   outline: 2px solid var(--dp-accent);
   outline-offset: 2px;
+}
+.rooms-color-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 13px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font-size: 12px;
+}
+.rooms-color-field__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.rooms-color-field__check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--dp-accent);
+  cursor: pointer;
+}
+.rooms-color-field > input[type="color"] {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  max-width: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  inline-size: 34px !important;
+  block-size: 34px !important;
+  aspect-ratio: 1 / 1;
+  margin-left: auto;
+  padding: 0 !important;
+  border: 2px solid color-mix(in srgb, var(--dp-accent) 35%, var(--dp-line));
+  border-radius: 11px;
+  background: transparent;
+  box-sizing: border-box;
+  appearance: none;
+  cursor: pointer;
+}
+.rooms-color-field > input[type="color"]::-webkit-color-swatch-wrapper,
+.admin-status-row__color input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.rooms-color-field > input[type="color"]::-webkit-color-swatch,
+.admin-status-row__color input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 8px;
 }
 .rooms-form__choices {
   display: flex;

@@ -4480,17 +4480,42 @@ function statusLabel(status: string) {
 .admin-status-row__color {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--row-color, var(--dp-accent)) 28%, var(--dp-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--row-color, var(--dp-accent)) 7%, transparent);
   min-height: 36px;
 }
 .admin-status-row__color input[type="color"] {
-  width: 36px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--dp-line);
-  border-radius: 7px;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  inline-size: 32px !important;
+  block-size: 32px !important;
+  aspect-ratio: 1 / 1;
+  padding: 0 !important;
+  border: 2px solid color-mix(in srgb, var(--row-color, var(--dp-accent)) 55%, var(--dp-line));
+  border-radius: 10px;
   background: transparent;
+  box-sizing: border-box;
+  appearance: none;
   cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.admin-status-row__color input[type="color"]:hover {
+  transform: scale(1.08);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--row-color, var(--dp-accent)) 16%, transparent);
+}
+.admin-status-row__color input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.admin-status-row__color input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 8px;
 }
 .admin-status-row__check {
   display: inline-flex;
@@ -4503,7 +4528,8 @@ function statusLabel(status: string) {
   cursor: pointer;
 }
 .admin-row--colored {
-  border-left: 3px solid var(--row-color);
+  border-left: 4px solid var(--row-color);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--row-color) 8%, transparent), transparent 32%), var(--dp-panel-2);
 }
 @media (max-width: 900px) {
   .admin-status-row {

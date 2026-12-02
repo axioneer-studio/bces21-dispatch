@@ -69,7 +69,7 @@ async def hospital_places(db: AsyncSession) -> list[InterventionStatusOut]:
                 key=key,
                 label=label,
                 emoji=PLACE_EMOJI,
-                color=None,
+                color=(bed.color if bed is not None else room.color),
                 is_primo=False,
                 kind="place",
             )
@@ -85,7 +85,12 @@ async def consultation_rooms(db: AsyncSession) -> list[ConsultationRoomOut]:
             # Dans le sélecteur de consultation, le nom du lit suffit
             # (« Consultation 1 »), sans répéter le nom de la chambre.
             label = bed.label if bed is not None else room.name
-            rooms.append(ConsultationRoomOut(key=key, label=label))
+            rooms.append(
+                ConsultationRoomOut(
+                    key=key,
+                    label=label,
+                )
+            )
     return rooms
 
 

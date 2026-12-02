@@ -11,6 +11,7 @@ from app.schemas import (
     HospitalBedFlagsRequest,
     HospitalBedOut,
     HospitalBedReasonOut,
+    HospitalBedReasonColorRequest,
     HospitalBedReasonRequest,
     HospitalBedRenameRequest,
     HospitalPatientRequest,
@@ -110,6 +111,7 @@ async def create_room(
         order=(last_order or 0) + 1,
         is_place=bool(payload.is_place),
         is_consultation=bool(payload.is_consultation),
+        color=payload.color if payload.is_place else None,
     )
     db.add(room)
     await db.commit()
@@ -146,6 +148,8 @@ async def rename_room(
     if payload.is_consultation is not None:
         places_changed = places_changed or payload.is_consultation
         room.is_consultation = payload.is_consultation
+    if "color" in payload.model_fields_set or not room.is_place:
+        room.color = payload.color if room.is_place else None
     await db.commit()
     await db.refresh(room, ["beds"])
     if places_changed:
@@ -213,6 +217,8 @@ async def rename_bed(
     if payload.is_consultation is not None:
         places_changed = places_changed or payload.is_consultation
         bed.is_consultation = payload.is_consultation
+    if "color" in payload.model_fields_set or not bed.is_place:
+        bed.color = payload.color if bed.is_place else None
     await db.commit()
     await db.refresh(bed)
     if places_changed:
@@ -291,6 +297,18 @@ async def create_reason(
         raise HTTPException(status_code=409, detail="Cette raison existe déjà.")
     reason = HospitalBedReason(name=payload.name)
     db.add(reason)
+    await db.commit()
+    await db.refresh(reason)
+    return HospitalBedReasonOut.model_validate(reason)
+
+
+async def update_reason_color(
+    reason_id: int, payload: HospitalBedReasonColorRequest, db: AsyncSession
+) -> HospitalBedReasonOut:
+    reason = await db.get(HospitalBedReason, reason_id)
+    if not reason:
+        raise HTTPException(status_code=404, detail="Raison introuvable.")
+    reason.color = payload.color
     await db.commit()
     await db.refresh(reason)
     return HospitalBedReasonOut.model_validate(reason)

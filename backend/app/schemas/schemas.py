@@ -1199,11 +1199,17 @@ class HospitalRoomRequest(BaseModel):
     # Absents : inchangés (et faux pour une nouvelle chambre).
     is_place: bool | None = None
     is_consultation: bool | None = None
+    color: str | None = None
 
     @field_validator("name")
     @classmethod
     def _room_name(cls, value: str) -> str:
         return _clean_required(value, "Le nom de la chambre")
+
+    @field_validator("color")
+    @classmethod
+    def _room_color(cls, value: str | None) -> str | None:
+        return _optional_color(value)
 
 
 class HospitalBedRenameRequest(BaseModel):
@@ -1213,11 +1219,17 @@ class HospitalBedRenameRequest(BaseModel):
     # Absents : inchangés.
     is_place: bool | None = None
     is_consultation: bool | None = None
+    color: str | None = None
 
     @field_validator("label")
     @classmethod
     def _bed_label(cls, value: str) -> str:
         return _clean_required(value, "Le nom du lit")
+
+    @field_validator("color")
+    @classmethod
+    def _bed_color(cls, value: str | None) -> str | None:
+        return _optional_color(value)
 
 
 class HospitalBedReasonRequest(BaseModel):
@@ -1229,6 +1241,17 @@ class HospitalBedReasonRequest(BaseModel):
     @classmethod
     def _reason_name(cls, value: str) -> str:
         return _clean_required(value, "La raison")
+
+
+class HospitalBedReasonColorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    color: str | None = None
+
+    @field_validator("color")
+    @classmethod
+    def _reason_color(cls, value: str | None) -> str | None:
+        return _optional_color(value)
 
 
 PoliceStatus = Literal["none", "to_notify", "notified"]
@@ -1281,6 +1304,7 @@ class HospitalBedOut(BaseModel):
     label: str
     is_place: bool = False
     is_consultation: bool = False
+    color: str | None = None
     patient_name: str | None
     assigned_by: str | None
     accident: str
@@ -1297,6 +1321,7 @@ class HospitalRoomOut(BaseModel):
     name: str
     is_place: bool = False
     is_consultation: bool = False
+    color: str | None = None
     beds: list[HospitalBedOut]
 
 
@@ -1305,6 +1330,7 @@ class HospitalBedReasonOut(BaseModel):
 
     id: int
     name: str
+    color: str | None = None
 
 
 class HospitalRoomsOut(BaseModel):
