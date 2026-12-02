@@ -13,7 +13,11 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.controllers.avatars import delete_stored_object
-from app.controllers.dispatch import manager as ws_manager, push_employees_changed
+from app.controllers.dispatch import (
+    manager as ws_manager,
+    push_employees_changed,
+    push_snapshot,
+)
 from app.deps import PAGE_KEYS, user_has_page_access
 from app.models import ApplicationSetting, Employee, Role, User, UserAvatar, user_roles
 from app.schemas import (
@@ -34,6 +38,10 @@ from app.schemas import (
     SuperAdminUpdateRequest,
 )
 from app.services import storm
+from app.services.astreinte_alert_settings import (
+    read_astreinte_alert_delays,
+    write_astreinte_alert_delays,
+)
 from app.services.app_permissions import APP_PERMISSION_CATALOG
 from app.services.service_chief import chief_employees, chief_grade
 from app.services.google_sheets_service import (
@@ -497,8 +505,11 @@ async def delete_role(
 
 async def get_application_settings(db: AsyncSession) -> ApplicationSettingsOut:
     setting = await db.get(ApplicationSetting, "registration_open")
+    astreinte_delay, astreinte_fin_delay = await read_astreinte_alert_delays(db)
     return ApplicationSettingsOut(
-        registration_open=setting is None or setting.value == "true"
+        registration_open=setting is None or setting.value == "true",
+        astreinte_alert_delay_minutes=astreinte_delay,
+        astreinte_fin_alert_delay_minutes=astreinte_fin_delay,
     )
 
 
@@ -514,8 +525,18 @@ async def update_application_settings(
         db.add(setting)
     else:
         setting.value = "true" if payload.registration_open else "false"
+    await write_astreinte_alert_delays(
+        db,
+        payload.astreinte_alert_delay_minutes,
+        payload.astreinte_fin_alert_delay_minutes,
+    )
     await db.commit()
-    return ApplicationSettingsOut(registration_open=payload.registration_open)
+    await push_snapshot(db)
+    return ApplicationSettingsOut(
+        registration_open=payload.registration_open,
+        astreinte_alert_delay_minutes=payload.astreinte_alert_delay_minutes,
+        astreinte_fin_alert_delay_minutes=payload.astreinte_fin_alert_delay_minutes,
+    )
 
 
 def _storm_settings_out(schedule: storm.StormSchedule) -> StormSettingsOut:
