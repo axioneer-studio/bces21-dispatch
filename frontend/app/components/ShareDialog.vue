@@ -6,6 +6,7 @@ interface ShareDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  busy?: boolean;
 }
 
 const props = withDefaults(defineProps<ShareDialogProps>(), {
@@ -15,6 +16,7 @@ const props = withDefaults(defineProps<ShareDialogProps>(), {
   confirmLabel: "Enregistrer",
   cancelLabel: "Annuler",
   danger: false,
+  busy: false,
 });
 
 const emit = defineEmits<{
@@ -28,6 +30,7 @@ function onConfirm() {
 }
 
 function onCancel() {
+  if (props.busy) return;
   emit("update:visible", false);
   emit("cancel");
 }
@@ -80,6 +83,7 @@ function onCancel() {
               <button
                 type="button"
                 class="share-button share-button--cancel"
+                :disabled="props.busy"
                 @click="onCancel"
               >
                 {{ props.cancelLabel }}
@@ -88,8 +92,10 @@ function onCancel() {
                 type="button"
                 class="share-button share-button--confirm"
                 :class="{ 'share-button--danger': props.danger }"
+                :disabled="props.busy"
                 @click="onConfirm"
               >
+                <Icon v-if="props.busy" name="lucide:loader-circle" size="14" class="share-spin" />
                 {{ props.confirmLabel }}
               </button>
             </div>
@@ -262,6 +268,15 @@ function onCancel() {
   background: var(--dp-panel-3);
 }
 
+.share-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.share-spin {
+  animation: share-spin 0.9s linear infinite;
+}
+
 .share-button--cancel {
   color: var(--dp-text-2);
   background: transparent;
@@ -308,6 +323,12 @@ function onCancel() {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes share-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 

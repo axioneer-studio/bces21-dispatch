@@ -121,10 +121,10 @@ async def delete_bed(
 async def set_patient(
     bed_id: int,
     payload: HospitalPatientRequest,
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> HospitalBedOut:
-    return await chr.set_patient(bed_id, payload, db)
+    return await chr.set_patient(bed_id, payload, db, user)
 
 
 @router.patch("/beds/{bed_id}/flags", response_model=HospitalBedOut)

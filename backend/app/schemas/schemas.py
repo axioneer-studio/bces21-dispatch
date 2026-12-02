@@ -1240,6 +1240,7 @@ class HospitalPatientRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     patient_name: str = Field(min_length=1, max_length=120)
+    assigned_by: str | None = Field(default=None, max_length=120)
     accident: str = Field(default="", max_length=200)
     arrival_date: date
     police_status: PoliceStatus = "none"
@@ -1281,6 +1282,7 @@ class HospitalBedOut(BaseModel):
     is_place: bool = False
     is_consultation: bool = False
     patient_name: str | None
+    assigned_by: str | None
     accident: str
     arrival_date: date | None
     care_done: bool

@@ -81,7 +81,10 @@ async def consultation_rooms(db: AsyncSession) -> list[ConsultationRoomOut]:
     rooms: list[ConsultationRoomOut] = []
     for room, bed in _walk(await _rooms(db)):
         if (bed or room).is_consultation:
-            key, label = _key_and_label(room, bed)
+            key, _ = _key_and_label(room, bed)
+            # Dans le sélecteur de consultation, le nom du lit suffit
+            # (« Consultation 1 »), sans répéter le nom de la chambre.
+            label = bed.label if bed is not None else room.name
             rooms.append(ConsultationRoomOut(key=key, label=label))
     return rooms
 

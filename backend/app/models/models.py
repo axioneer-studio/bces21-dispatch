@@ -458,6 +458,7 @@ class HospitalBed(Base):
     # Lieu de consultation (fonctionnalité de consultation à venir).
     is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     patient_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     accident: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     care_done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

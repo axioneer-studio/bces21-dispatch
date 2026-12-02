@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import CrisisVictim, HospitalBed, HospitalBedReason, HospitalRoom
+from app.models import CrisisVictim, HospitalBed, HospitalBedReason, HospitalRoom, User
 from app.schemas import (
     HospitalBedFlagsRequest,
     HospitalBedOut,
@@ -70,6 +70,7 @@ def _next_bed_label(room: HospitalRoom) -> str:
 
 def clear_patient(bed: HospitalBed) -> None:
     bed.patient_name = None
+    bed.assigned_by = None
     bed.accident = ""
     bed.arrival_date = None
     bed.care_done = False
@@ -235,11 +236,19 @@ async def delete_bed(bed_id: int, db: AsyncSession) -> MessageResponse:
 
 
 async def set_patient(
-    bed_id: int, payload: HospitalPatientRequest, db: AsyncSession
+    bed_id: int, payload: HospitalPatientRequest, db: AsyncSession, user: User
 ) -> HospitalBedOut:
     """Affecte un patient au lit, ou met à jour sa fiche s'il y est déjà."""
     bed = await _get_bed(db, bed_id)
-    for key, value in payload.model_dump().items():
+    if not bed.patient_name:
+        bed.assigned_by = (
+            f"{user.prenom_rp or ''} {user.nom_rp or ''}".strip()
+            or user.discord_username
+        )[:120]
+    values = payload.model_dump()
+    if not values.get("assigned_by"):
+        values.pop("assigned_by", None)
+    for key, value in values.items():
         setattr(bed, key, value)
     await db.commit()
     await db.refresh(bed)
