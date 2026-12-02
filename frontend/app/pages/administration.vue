@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
 import { STATUS_KINDS } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
@@ -93,6 +93,7 @@ interface GoogleSheetsConfig {
   write_phone_cell: string;
   write_hospital_cell: string;
   write_info_cell: string;
+  write_info_text: string;
 }
 
 interface GoogleSheetsTestResponse {
@@ -359,6 +360,7 @@ const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   write_phone_cell: "B1",
   write_hospital_cell: "C1",
   write_info_cell: "D1",
+  write_info_text: "",
 });
 const googleSheetsLoading = ref(false);
 const googleSheetsError = ref("");
@@ -375,6 +377,10 @@ const googleSheetsTesting = ref(false);
 const googleSheetsUploading = ref(false);
 const serviceAccountFile = ref<File | null>(null);
 const serviceAccountInput = ref<HTMLInputElement | null>(null);
+const savedGoogleSheetsConfig = ref("");
+const googleSheetsDirty = computed(
+  () => savedGoogleSheetsConfig.value !== JSON.stringify(googleSheetsConfig),
+);
 const roleForm = reactive({
   name: "",
   pages: [] as string[],
@@ -1266,7 +1272,9 @@ async function loadGoogleSheetsConfig() {
       write_phone_cell: config.write_phone_cell ?? "B1",
       write_hospital_cell: config.write_hospital_cell ?? "C1",
       write_info_cell: config.write_info_cell ?? "D1",
+      write_info_text: config.write_info_text ?? "",
     });
+    savedGoogleSheetsConfig.value = JSON.stringify(googleSheetsConfig);
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -1325,6 +1333,7 @@ async function testGoogleSheetsConnection() {
         write_phone_cell: googleSheetsConfig.write_phone_cell,
         write_hospital_cell: googleSheetsConfig.write_hospital_cell,
         write_info_cell: googleSheetsConfig.write_info_cell,
+        write_info_text: googleSheetsConfig.write_info_text,
       });
     }
   } catch (cause) {
@@ -1338,12 +1347,11 @@ async function testGoogleSheetsConnection() {
 }
 
 async function saveGoogleSheetsConfig() {
-  if (googleSheetsSaving.value) return;
+  if (googleSheetsSaving.value || !googleSheetsDirty.value) return;
   googleSheetsSaving.value = true;
   googleSheetsError.value = "";
-  console.log("Saving Google Sheets config...", googleSheetsConfig);
   try {
-    const response = await $fetch("/api/admin/settings/google-sheets", {
+    await $fetch("/api/admin/settings/google-sheets", {
       method: "PUT",
       body: {
         spreadsheet_id: googleSheetsConfig.spreadsheet_id,
@@ -1359,16 +1367,15 @@ async function saveGoogleSheetsConfig() {
         write_phone_cell: googleSheetsConfig.write_phone_cell,
         write_hospital_cell: googleSheetsConfig.write_hospital_cell,
         write_info_cell: googleSheetsConfig.write_info_cell,
+        write_info_text: googleSheetsConfig.write_info_text,
       },
       credentials: "include",
     });
-    console.log("Save response:", response);
     // Recharger la config
     await loadGoogleSheetsConfig();
     // Afficher un message de succès discret
     googleSheetsSaving.value = false;
   } catch (cause) {
-    console.error("Save error:", cause);
     googleSheetsError.value = messageFromError(
       cause,
       "Impossible de sauvegarder la configuration Google Sheets.",
@@ -3325,6 +3332,35 @@ function statusLabel(status: string) {
                   border: 1px solid var(--dp-line);
                   border-radius: 9px;
                   padding: 0 10px;
+                  color: var(--dp-text);
+                  background: var(--dp-bg);
+                  font: inherit;
+                  font-size: 11px;
+                "
+              />
+            </div>
+            <div style="margin-bottom: 16px">
+              <label
+                style="
+                  display: block;
+                  font-size: 12px;
+                  color: var(--dp-text-2);
+                  margin-bottom: 4px;
+                "
+                >Texte temporaire - Information supplémentaire</label
+              >
+              <textarea
+                v-model="googleSheetsConfig.write_info_text"
+                rows="3"
+                maxlength="500"
+                placeholder="Texte à afficher temporairement dans la cellule configurée"
+                style="
+                  width: 100%;
+                  min-height: 72px;
+                  resize: vertical;
+                  border: 1px solid var(--dp-line);
+                  border-radius: 9px;
+                  padding: 10px;
                   color: var(--dp-text);
                   background: var(--dp-bg);
                   font: inherit;

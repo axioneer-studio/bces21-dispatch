@@ -193,12 +193,13 @@ async def _sync_all_to_google_sheets(state: DispatchState) -> None:
             phone_cell = str(settings.get("write_phone_cell") or "B1")
             hospital_cell = str(settings.get("write_hospital_cell") or "C1")
             info_cell = str(settings.get("write_info_cell") or "D1")
+            info_text = str(settings.get("write_info_text") or "")
             await service.write_values_batch(
                 ranges=[
                     (name_cell, [[first_employee_name]]),
                     (phone_cell, [[first_employee_phone]]),
                     (hospital_cell, [[_hospital_status_label(state.hospital_status)]]),
-                    (info_cell, [[""]]),
+                    (info_cell, [[info_text]]),
                 ],
                 value_input_option="USER_ENTERED",
             )
@@ -247,10 +248,11 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
         try:
             hospital_cell = str(settings.get("write_hospital_cell") or "C1")
             info_cell = str(settings.get("write_info_cell") or "D1")
+            info_text = str(settings.get("write_info_text") or "")
             await service.write_values_batch(
                 ranges=[
                     (hospital_cell, [[_hospital_status_label(state.hospital_status)]]),
-                    (info_cell, [[""]]),
+                    (info_cell, [[info_text]]),
                 ],
                 value_input_option="USER_ENTERED",
             )

@@ -461,6 +461,7 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
     write_phone_cell = await _get("google_sheets_write_phone_cell", "B1")
     write_hospital_cell = await _get("google_sheets_write_hospital_cell", "C1")
     write_info_cell = await _get("google_sheets_write_info_cell", "D1")
+    write_info_text = await _get("google_sheets_write_info_text", "")
 
     try:
         timeout_seconds = int(timeout_raw)
@@ -481,6 +482,7 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
         "write_phone_cell": write_phone_cell or "B1",
         "write_hospital_cell": write_hospital_cell or "C1",
         "write_info_cell": write_info_cell or "D1",
+        "write_info_text": write_info_text,
     }
 
 

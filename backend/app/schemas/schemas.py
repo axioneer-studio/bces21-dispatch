@@ -635,6 +635,7 @@ class GoogleSheetsConfigOut(BaseModel):
     write_phone_cell: str = "B1"
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
+    write_info_text: str = ""
 
 
 class GoogleSheetsConfigUpdateRequest(BaseModel):
@@ -655,6 +656,7 @@ class GoogleSheetsConfigUpdateRequest(BaseModel):
     write_phone_cell: str = "B1"
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
+    write_info_text: str = ""
 
 
 class GoogleSheetsServiceAccountUploadRequest(BaseModel):
