@@ -98,6 +98,8 @@ export interface DispatchSnapshot {
   /** Salles des consultations : chambres et lits cochés « Lieu de consultation ». */
   consultation_rooms?: ConsultationRoom[];
   frequency_bounds: Partial<Record<FrequencyKind, FrequencyBounds>>;
+  astreinte_alert_delay_minutes: number;
+  astreinte_fin_alert_delay_minutes: number;
 }
 
 interface PendingEmployeeMove {
@@ -129,6 +131,8 @@ export const useDispatchStore = () => {
     statuses: [],
     consultation_rooms: [],
     frequency_bounds: {},
+    astreinte_alert_delay_minutes: 15,
+    astreinte_fin_alert_delay_minutes: 45,
   }));
   const pendingMoves = useState<Record<string, PendingEmployeeMove>>(
     "dispatch-pending-moves",

@@ -46,6 +46,7 @@ from app.schemas import (
     mask_serial,
 )
 from app.services import crisis_link as cl
+from app.services.astreinte_alert_settings import read_astreinte_alert_delays
 from app.services.frequency_settings import read_all_bounds
 from app.services.hospital_places import consultation_rooms, hospital_places
 from app.services.google_sheets_service import (
@@ -386,6 +387,9 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
     # Chambres et lits cochés « Lieu d'intervention » : après les lieux
     # d'Administration, qui ferment la liste.
     statuses += [place.model_dump(mode="json") for place in await hospital_places(db)]
+    astreinte_alert_delay, astreinte_fin_alert_delay = (
+        await read_astreinte_alert_delays(db)
+    )
 
     return {
         "slots": [SlotOut.model_validate(s).model_dump(mode="json") for s in slots],
@@ -400,6 +404,8 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         "frequency_bounds": {
             kind: bounds.model_dump(mode="json") for kind, bounds in (await read_all_bounds(db)).items()
         },
+        "astreinte_alert_delay_minutes": astreinte_alert_delay,
+        "astreinte_fin_alert_delay_minutes": astreinte_fin_alert_delay,
     }
 
 

@@ -4,8 +4,6 @@ import { agentDisplayName } from "~/utils/agent";
 import { computed } from "vue";
 import { useTileDetail } from "~/composables/useTileDetail";
 
-const ASTREINTE_ALERT_DELAY_MS = 15 * 60_000;
-
 const props = withDefaults(
   defineProps<{
     agent: Agent;
@@ -18,6 +16,7 @@ const props = withDefaults(
     /** Kind du slot où se trouve l'agent (ex: "astreinte") pour afficher une icône d'état. */
     slotKind?: string;
     assignmentCreatedAt?: string;
+    alertDelayMinutes?: number;
   }>(),
   {
     agents: () => [],
@@ -27,6 +26,7 @@ const props = withDefaults(
     detail: true,
     slotKind: undefined,
     assignmentCreatedAt: undefined,
+    alertDelayMinutes: 15,
   },
 );
 
@@ -36,7 +36,7 @@ const now = ref(Date.now());
 let astreinteTimer: ReturnType<typeof setInterval> | undefined;
 
 onMounted(() => {
-  if (props.slotKind === "astreinte") {
+  if (props.slotKind === "astreinte" || props.slotKind === "astreinte-fin") {
     astreinteTimer = setInterval(() => (now.value = Date.now()), 1000);
   }
 });
@@ -45,14 +45,30 @@ onBeforeUnmount(() => {
   if (astreinteTimer !== undefined) clearInterval(astreinteTimer);
 });
 
-const astreinteExpired = computed(() => {
-  if (props.slotKind !== "astreinte" || props.agent.astreinte_validated)
+const alertPending = computed(
+  () =>
+    props.slotKind === "astreinte-fin" ||
+    (props.slotKind === "astreinte" && !props.agent.astreinte_validated),
+);
+
+const alertExpired = computed(() => {
+  if (!alertPending.value)
     return false;
   const startedAt = Date.parse(props.assignmentCreatedAt ?? "");
   return (
     Number.isFinite(startedAt) &&
-    now.value - startedAt >= ASTREINTE_ALERT_DELAY_MS
+    now.value - startedAt >= props.alertDelayMinutes * 60_000
   );
+});
+
+const alertAriaLabel = computed(() => {
+  const service =
+    props.slotKind === "astreinte-fin"
+      ? "Astreinte fin de service"
+      : "Astreinte";
+  return alertExpired.value
+    ? `${service} : délai d’alerte dépassé`
+    : `${service} en attente`;
 });
 
 function onDoubleClick() {
@@ -144,17 +160,21 @@ function onDragStart(e: DragEvent) {
   >
     <span class="at__name">{{ agentDisplayName(agent, agents) }}</span>
     <span
-      v-if="slotKind === 'astreinte' && !agent.astreinte_validated"
+      v-if="alertPending"
       class="at__badge"
       :class="{
-        'at__badge--astreinte': !astreinteExpired,
-        'at__badge--astreinte-expired': astreinteExpired,
+        'at__badge--astreinte': !alertExpired,
+        'at__badge--astreinte-expired': alertExpired,
       }"
-      :aria-label="astreinteExpired ? 'Astreinte non validée depuis plus d’une minute' : 'Astreinte en attente'"
+      :aria-label="alertAriaLabel"
     >
       <Icon
         :name="
-          astreinteExpired ? 'lucide:triangle-alert' : 'lucide:shield-alert'
+          slotKind === 'astreinte-fin'
+            ? 'lucide:moon-star'
+            : alertExpired
+              ? 'lucide:triangle-alert'
+              : 'lucide:shield-alert'
         "
         size="10"
       />

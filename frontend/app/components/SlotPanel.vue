@@ -11,6 +11,13 @@ const props = defineProps<{
   loading?: boolean;
 }>();
 
+const dispatchStore = useDispatchStore();
+const alertDelayMinutes = computed(() =>
+  props.slot?.kind === "astreinte-fin"
+    ? dispatchStore.snapshot.value.astreinte_fin_alert_delay_minutes
+    : dispatchStore.snapshot.value.astreinte_alert_delay_minutes,
+);
+
 const emit = defineEmits<{
   "employee-drop": [employeeId: number, slotId: number | null];
   "employee-remove": [employeeId: number, slotId: number];
@@ -135,6 +142,7 @@ function unassign(agentId: number) {
       draggable
       :slot-kind="props.slot?.kind"
       :assignment-created-at="assignmentByEmployee.get(a.id)?.created_at"
+      :alert-delay-minutes="alertDelayMinutes"
     />
     <EmptySlotState
       v-if="!displayedAgents.length"
