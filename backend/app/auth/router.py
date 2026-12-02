@@ -514,8 +514,15 @@ async def complete_profile(
     user.nom_rp = payload.nomRP
     user.rp_name_deadline = None
     # Une fois le profil complet (nom + prénom), le compte part en attente
-    # de validation — sauf le compte fondateur (le tout premier).
-    if not await _is_bootstrap_user(user, db):
+    # de validation — sauf le compte fondateur (le tout premier) et les
+    # comptes Dev / Staff 21 qui sont validés automatiquement.
+    settings = get_settings()
+    discord_dev_ids = settings.discord_dev_user_id_list
+    discord_staff_21_ids = settings.discord_staff_21_user_id_list
+    is_dev_or_staff_21 = (
+        user.discord_id in discord_dev_ids or user.discord_id in discord_staff_21_ids
+    )
+    if not await _is_bootstrap_user(user, db) and not is_dev_or_staff_21:
         user.status = "pending"
     await db.commit()
     await db.refresh(user)
