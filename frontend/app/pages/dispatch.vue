@@ -141,6 +141,9 @@ const astreinteFin = computed(() => byKind("astreinte-fin"));
 const pause = computed(() => byKind("pause"));
 const clearCentraleVisible = ref(false);
 const clearingCentrale = ref(false);
+const activeAgents = computed(() =>
+  agents.value.filter((agent) => agent.is_active),
+);
 const hasCentraleInfo = computed(() =>
   Boolean(
     centrale.value?.status ||
@@ -156,9 +159,15 @@ const pool = computed(() => {
   for (const s of slots.value)
     for (const a of s.assignments) taken.add(a.employee_id);
   return sortAgentsByGradeAndArrival(
-    agents.value.filter((agent) => agent.is_active && !taken.has(agent.id)),
+    activeAgents.value.filter((agent) => !taken.has(agent.id)),
   );
 });
+const allEmployeesOffDuty = computed(
+  () =>
+    !agentsPending.value &&
+    activeAgents.value.length > 0 &&
+    pool.value.length === activeAgents.value.length,
+);
 
 async function onEmployeeDrop(employeeId: number, targetSlotId: number | null) {
   if (movingEmployees.has(employeeId)) return;
@@ -272,6 +281,7 @@ async function finishNoteEdit() {
 
 <template>
   <DispatchHeader
+    :all-employees-off-duty="allEmployeesOffDuty"
     :can-reset-assignments="
       Boolean(
         meData?.is_super_admin ||
