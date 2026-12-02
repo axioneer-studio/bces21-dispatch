@@ -138,6 +138,13 @@ export const useDispatchStore = () => {
   const connected = useState<boolean>("dispatch-connected", () => false);
   const snapshotRef: Ref<DispatchSnapshot | null> = snapshot;
 
+  async function validateAstretien(employeeId: number) {
+    return await $fetch(`/api/employees/${employeeId}/astreinte-validate`, {
+      method: "PATCH",
+      credentials: "include",
+    });
+  }
+
   function applyPendingMoves(
     data: DispatchSnapshot,
     acknowledge = true,
@@ -325,5 +332,6 @@ export const useDispatchStore = () => {
     completeEmployeeMove,
     cancelEmployeeMove,
     setConnected,
+    validateAstretien,
   };
 };

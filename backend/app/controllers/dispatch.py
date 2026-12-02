@@ -608,9 +608,15 @@ async def assign_user(
         select(DispatchAssignment).where(DispatchAssignment.employee_id == employee.id)
     )
     assignment = result.scalar_one_or_none()
+    from_pool = assignment is None
     joined = assignment is None or assignment.slot_id != slot.id
     if assignment is not None and joined:
         await cl.employee_left_slot(db, assignment.slot_id, employee.id)
+    if joined and slot.kind == "astreinte":
+        # La validation ne s'applique qu'à l'entrée en astreinte depuis le
+        # pool « Hors service BCES ». Une personne déplacée depuis une autre
+        # case est déjà en service et ne doit pas déclencher cette alerte.
+        employee.astreinte_validated = not from_pool
     if assignment is None:
         assignment = DispatchAssignment(employee_id=employee.id, order=0)
         assignment.slot_id = slot.id
@@ -624,6 +630,8 @@ async def assign_user(
     if joined:
         await cl.sync_crisis_from_slot(db, slot, joined_id=employee.id)
     await db.commit()
+    if joined and slot.kind == "astreinte":
+        await push_employees_changed()
     await _renumber_slot_orders(db, slot_id)
     await db.commit()
     await db.refresh(slot)

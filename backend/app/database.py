@@ -87,6 +87,7 @@ _EMPLOYEE_ALTER_STATEMENTS = [
     "ALTER TABLE employees ADD COLUMN helicopter_license BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE employees ADD COLUMN helicopter_license_date DATE",
     "ALTER TABLE employees ADD COLUMN display_name VARCHAR(32)",
+    "ALTER TABLE employees ADD COLUMN astreinte_validated BOOLEAN DEFAULT FALSE NOT NULL",
 ]
 
 _GRADE_ALTER_STATEMENTS = [

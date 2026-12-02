@@ -145,6 +145,7 @@ class EmployeeOut(BaseModel):
     last_name: str
     # Nom choisi par le titulaire pour sa tuile ; vide : le prénom.
     display_name: str | None = None
+    astreinte_validated: bool = False
     phone: str | None
     email: str | None = None
     arrival_date: date | None = None
@@ -255,6 +256,7 @@ class EmployeeUpdateRequest(BaseModel):
     is_active: bool | None = None
     grade_id: int | None = None
     account_user_id: int | None = None
+    display_name: str | None = Field(default=None, max_length=64)
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -267,6 +269,14 @@ class EmployeeUpdateRequest(BaseModel):
         if not trimmed and info.field_name == "first_name":
             raise ValueError("Le prénom ne peut pas être vide.")
         return trimmed
+
+    @field_validator("display_name")
+    @classmethod
+    def _trim_updated_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        return trimmed or None
 
     @field_validator("competencies")
     @classmethod
@@ -471,6 +481,8 @@ class EmployeeProfileOut(BaseModel):
     # Description du compte lié à la tuile.
     profile_message: str | None
     trainings: list[ProfileTrainingOut]
+    astreinte_validated: bool = False
+    can_validate_astreinte: bool = False
 
 
 PROFILE_MESSAGE_MAX_LENGTH = 255

@@ -4,14 +4,17 @@
  */
 export function useTileDetail() {
   const employeeId = useState<number | null>("tile-detail-employee", () => null);
+  const slotKind = useState<string | null>("tile-detail-slot-kind", () => null);
 
-  function open(id: number) {
+  function open(id: number, kind: string | null = null) {
     employeeId.value = id;
+    slotKind.value = kind;
   }
 
   function close() {
     employeeId.value = null;
+    slotKind.value = null;
   }
 
-  return { employeeId, open, close };
+  return { employeeId, slotKind, open, close };
 }

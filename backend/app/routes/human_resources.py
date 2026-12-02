@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers import human_resources as chr_
-from app.deps import get_db, require_page_access
+from app.deps import get_current_user, get_db, require_page_access
 from app.models import User
 from app.schemas import (
     EmployeeAccountLinkRequest,
@@ -58,6 +58,18 @@ async def revoke_display_name(
     employee_id: int, db: AsyncSession = Depends(get_db)
 ) -> EmployeeOut:
     return await chr_.revoke_display_name(employee_id, db)
+
+
+@router.patch(
+    "/employees/{employee_id}/astreinte-validate",
+    response_model=EmployeeOut,
+)
+async def validate_astreinte(
+    employee_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmployeeOut:
+    return await chr_.validate_astreinte(employee_id, current_user, db)
 
 
 @router.delete(

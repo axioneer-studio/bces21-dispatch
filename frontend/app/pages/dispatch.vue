@@ -15,6 +15,7 @@ definePageMeta({ layout: "dispatch" });
 useHead({ title: "Dispatch • BCES" });
 
 interface DispatchUser {
+  id: number;
   is_super_admin: boolean;
   grade_permissions: string[];
 }
@@ -72,6 +73,7 @@ async function refreshAgents() {
   }
 }
 
+const dispatchStore = useDispatchStore();
 const {
   slots,
   interventions,
@@ -83,7 +85,7 @@ const {
   beginEmployeeMove,
   completeEmployeeMove,
   cancelEmployeeMove,
-} = useDispatchStore();
+} = dispatchStore;
 const { connect, disconnect } = useDispatchSocket(refreshAgents, wsToken);
 const movingEmployees = new Set<number>();
 const noteDraft = ref("");
@@ -493,7 +495,7 @@ async function finishNoteEdit() {
     minmax(220px, 260px);
   grid-template-rows:
     minmax(160px, max-content) minmax(170px, 1fr)
-    112px 112px 150px;
+    auto auto 200px;
   grid-template-areas:
     "centrale hopital hors radio"
     "inter hopital hors radio"
@@ -507,9 +509,10 @@ async function finishNoteEdit() {
 
 .dp__lower {
   grid-area: lower;
+  align-self: start;
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto;
   grid-template-areas:
     "astreinte conges"
     "bottom bottom";
@@ -645,6 +648,23 @@ async function finishNoteEdit() {
 .z--fleet,
 .z--notes {
   min-height: 0;
+}
+
+/* Les 5 sections du bas : hauteur min = une AgentTile quand vide */
+.z--astreinte {
+  grid-area: astreinte;
+}
+.z--conges {
+  grid-area: conges;
+}
+.z--ipt {
+  grid-area: ipt;
+}
+.z--fin {
+  grid-area: fin;
+}
+.z--pause {
+  grid-area: pause;
 }
 
 .z--centrale .z__rail :deep(.iv) {
@@ -829,6 +849,15 @@ async function finishNoteEdit() {
 
 .z--hors > :deep(.sp) {
   overflow-y: auto;
+}
+
+/* Les 5 sections du bas : zone Drag & Drop min = une AgentTile (58px) */
+.z--astreinte > :deep(.sp),
+.z--conges > :deep(.sp),
+.z--ipt > :deep(.sp),
+.z--fin > :deep(.sp),
+.z--pause > :deep(.sp) {
+  min-height: 70px;
 }
 
 .z__addline {

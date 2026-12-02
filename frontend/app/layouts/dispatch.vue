@@ -6,7 +6,6 @@ let previousBodyOverflow: string | null = null;
 
 onMounted(() => {
   document.body.dataset.layout = "dispatch";
-  // Empêche le double scroll : seul le conteneur de page (.admin-page) doit défiler.
   previousHtmlOverflow = document.documentElement.style.overflow || null;
   previousBodyOverflow = document.body.style.overflow || null;
   document.documentElement.style.overflow = "hidden";
