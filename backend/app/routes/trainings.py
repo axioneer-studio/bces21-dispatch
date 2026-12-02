@@ -2,8 +2,8 @@
 
 La page est ouverte à tout compte validé. Créer, modifier et supprimer une
 formation demandent « Gérer l'hôpital » (rôle) ou un grade de la Direction ;
-l'équipe d'une formation se vérifie dans le contrôleur (Direction, Responsable,
-Second).
+l'équipe d'une formation se vérifie dans le contrôleur (Gérer l'hôpital,
+Direction, Responsable, Second).
 """
 
 from fastapi import APIRouter, Depends, status

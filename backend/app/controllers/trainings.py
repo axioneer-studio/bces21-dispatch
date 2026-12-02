@@ -21,8 +21,8 @@ Droits (vérifiés par les routes, routes/trainings.py) : la page est ouverte à
 tout compte validé ; créer, modifier et supprimer une formation est réservé à
 ceux qui gèrent l'hôpital (rôle « Gérer l'hôpital » ou grade de la Direction).
 L'équipe d'une formation se gère par la Direction, son Responsable et ses
-Seconds (vérifié ici) ; seule la Direction nomme ou retire un Responsable. Les
-super-admins ont tous les droits.
+Seconds (vérifié ici) ; seule la Direction ou un rôle « Gérer l'hôpital »
+nomme ou retire un Responsable. Les super-admins ont tous les droits.
 """
 
 import json
@@ -296,7 +296,10 @@ async def _ensure_can_edit_roster(
     `new_status` est le rôle donné, `None` pour un retrait.
 
     Les super-admins ont tous les droits."""
-    if await _is_direction_user(db, user):
+    # « Gérer l'hôpital » donne la gestion complète de l'équipe, y compris les
+    # membres Responsable et Second. La même règle est exposée à l'interface
+    # par `can_assign_lead` dans `training_page`.
+    if await user_can_manage_hospital(db, user):
         return
     own = await _own_status(db, user, training)
     if own == "lead":
@@ -361,7 +364,7 @@ async def training_page(user: User, db: AsyncSession) -> TrainingPageOut:
             for key, label in TRAINING_PERMISSION_CATALOG.items()
         ],
         can_manage=await user_can_manage_hospital(db, user),
-        can_assign_lead=await _is_direction_user(db, user),
+        can_assign_lead=await user_can_manage_hospital(db, user),
         employee_id=own_employee.id if own_employee else None,
     )
 

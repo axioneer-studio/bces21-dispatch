@@ -57,7 +57,7 @@ interface TrainingPage {
   permission_options: PermissionOption[];
   /** Ajouter, modifier et supprimer les formations : ceux qui gèrent l'hôpital. */
   can_manage: boolean;
-  /** Direction : gère l'équipe de toute formation et nomme son Responsable. */
+  /** Direction et « Gérer l'hôpital » : gèrent toute l'équipe et le Responsable. */
   can_assign_lead: boolean;
   /** Tuile liée au compte connecté. */
   employee_id: number | null;
@@ -155,8 +155,9 @@ function ownStatus(training: Training): MemberStatus | null {
 }
 
 /**
- * Rôles que le compte peut donner, changer ou retirer : la Direction tous, le
- * Responsable Second, Validé et En cours, le Second Validé et En cours.
+ * Rôles que le compte peut donner, changer ou retirer : la Direction et
+ * « Gérer l'hôpital » tous, le Responsable Second, Validé et En cours, le
+ * Second Validé et En cours.
  */
 function assignableStatuses(training: Training) {
   if (canAssignLead.value) return STATUSES;
