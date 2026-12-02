@@ -586,10 +586,16 @@ class AdminUserStatusUpdateRequest(BaseModel):
 
 class ApplicationSettingsOut(BaseModel):
     registration_open: bool
+    astreinte_alert_delay_minutes: int
+    astreinte_fin_alert_delay_minutes: int
 
 
 class ApplicationSettingsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     registration_open: bool
+    astreinte_alert_delay_minutes: int = Field(ge=0)
+    astreinte_fin_alert_delay_minutes: int = Field(ge=0)
 
 
 class StormSettingsOut(BaseModel):
@@ -1067,6 +1073,8 @@ class DispatchSnapshot(BaseModel):
     consultation_rooms: list["ConsultationRoomOut"] = Field(default_factory=list)
     # Bornes des fréquences, pour le message de confirmation du tirage aléatoire.
     frequency_bounds: dict[FrequencyKind, FrequencyBounds] = Field(default_factory=dict)
+    astreinte_alert_delay_minutes: int = 15
+    astreinte_fin_alert_delay_minutes: int = 45
 
 
 class DispatchResetRequest(BaseModel):

@@ -61,6 +61,8 @@ interface Registration {
 
 interface AppSettings {
   registration_open: boolean;
+  astreinte_alert_delay_minutes: number;
+  astreinte_fin_alert_delay_minutes: number;
 }
 
 /** Tempête automatique du Dispatch : `time` (HH:MM) dans le fuseau `timezone`. */
@@ -278,9 +280,21 @@ async function refreshRegistrations() {
 }
 watch(realtimeRevision, () => void refreshRegistrations());
 const settings = reactive<AppSettings>(
-  initialSettings.value ?? { registration_open: true },
+  initialSettings.value ?? {
+    registration_open: true,
+    astreinte_alert_delay_minutes: 15,
+    astreinte_fin_alert_delay_minutes: 45,
+  },
 );
-const persistedRegistrationOpen = ref(settings.registration_open);
+const persistedSettings = ref({ ...settings });
+const settingsDirty = computed(
+  () =>
+    settings.registration_open !== persistedSettings.value.registration_open ||
+    settings.astreinte_alert_delay_minutes !==
+      persistedSettings.value.astreinte_alert_delay_minutes ||
+    settings.astreinte_fin_alert_delay_minutes !==
+      persistedSettings.value.astreinte_fin_alert_delay_minutes,
+);
 
 // --- Tempête automatique ---
 const storm = reactive<StormSettings>(
@@ -727,18 +741,24 @@ async function resolveRegistration(
 }
 
 async function saveSettings() {
+  if (savingSettings.value || !settingsDirty.value) return;
   savingSettings.value = true;
   adminError.value = "";
   try {
     const saved = await $fetch<AppSettings>("/api/admin/settings", {
       method: "PUT",
-      body: { registration_open: settings.registration_open },
+      body: {
+        registration_open: settings.registration_open,
+        astreinte_alert_delay_minutes: settings.astreinte_alert_delay_minutes,
+        astreinte_fin_alert_delay_minutes:
+          settings.astreinte_fin_alert_delay_minutes,
+      },
       credentials: "include",
     });
-    settings.registration_open = saved.registration_open;
-    persistedRegistrationOpen.value = saved.registration_open;
+    Object.assign(settings, saved);
+    persistedSettings.value = { ...saved };
   } catch (cause) {
-    settings.registration_open = persistedRegistrationOpen.value;
+    Object.assign(settings, persistedSettings.value);
     adminError.value = messageFromError(
       cause,
       "Enregistrement des paramètres impossible.",
@@ -2635,6 +2655,65 @@ function statusLabel(status: string) {
           </div>
         </div>
       </div>
+
+      <form class="admin-storm" @submit.prevent="saveSettings">
+        <div class="admin-storm__head">
+          <Icon name="lucide:shield-alert" size="16" />
+          <h3>Délais d’alerte des astreintes</h3>
+        </div>
+        <div class="admin-storm__body">
+          <p class="admin-storm__hint">
+            Le badge devient rouge après le délai choisi. Le premier délai
+            concerne l’entrée en Astreinte depuis « Hors service BCES » ; le
+            second concerne toute affectation en Astreinte fin de service.
+          </p>
+          <div class="admin-storm__fields">
+            <label class="admin-storm__time">
+              Hors service BCES → Astreinte
+              <input
+                v-model.number="settings.astreinte_alert_delay_minutes"
+                type="number"
+                min="0"
+                step="1"
+                required
+              />
+              <span>minutes</span>
+            </label>
+            <label class="admin-storm__time">
+              Astreinte fin de service
+              <input
+                v-model.number="settings.astreinte_fin_alert_delay_minutes"
+                type="number"
+                min="0"
+                step="1"
+                required
+              />
+              <span>minutes</span>
+            </label>
+          </div>
+          <div class="admin-storm__footer">
+            <p class="admin-storm__next">
+              {{
+                settingsDirty
+                  ? "Modifications non enregistrées."
+                  : "Paramètres enregistrés."
+              }}
+            </p>
+            <button
+              type="submit"
+              class="admin-button admin-button--primary"
+              :disabled="savingSettings || !settingsDirty"
+            >
+              <Icon
+                :name="savingSettings ? 'lucide:loader-circle' : 'lucide:save'"
+                size="14"
+                :class="{ 'admin-spin': savingSettings }"
+              />
+              {{ savingSettings ? "Enregistrement…" : "Enregistrer" }}
+            </button>
+          </div>
+        </div>
+      </form>
 
       <form class="admin-storm" @submit.prevent="saveStorm">
         <div class="admin-storm__head">
