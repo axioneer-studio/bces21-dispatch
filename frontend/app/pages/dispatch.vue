@@ -483,7 +483,7 @@ async function finishNoteEdit() {
 
       <div class="dp__tools">
         <section class="z z--fleet">
-          <header class="z__head">
+          <header class="z__head z__head--fleet">
             <Icon name="lucide:ambulance" size="12" />
             <span>Flotte de véhicules</span>
             <button
@@ -494,7 +494,7 @@ async function finishNoteEdit() {
               aria-label="Ajouter une ligne à la flotte"
               @click="addFleetEntry"
             >
-              <Icon name="lucide:plus" size="13" />
+              <Icon name="lucide:plus" size="11" />
             </button>
           </header>
           <FleetPanel
@@ -824,6 +824,32 @@ async function finishNoteEdit() {
 
 .z__plus:hover {
   background: color-mix(in srgb, var(--dp-accent) 90%, white);
+}
+.z__head--fleet {
+  position: relative;
+  padding-right: 36px;
+}
+
+.z__head--fleet .z__plus {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  margin-left: 0;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  align-items: center;
+  justify-content: center;
+  place-items: center;
+  transform: translateY(-50%);
+}
+
+.z__head--fleet .z__plus :deep(svg) {
+  display: block;
+  margin: 0;
 }
 .z__plus:disabled {
   opacity: 0.45;
