@@ -1775,6 +1775,21 @@ function statusLabel(status: string) {
             />
             Super-admin</span
           >
+          <span
+            class="admin-status"
+            :class="`admin-status--${user.status}`"
+            :title="`Statut du compte : ${statusLabel(user.status)}`"
+          >
+            <Icon
+              :name="
+                user.status === 'active'
+                  ? 'lucide:circle-check'
+                  : 'lucide:circle-x'
+              "
+              size="10"
+            />
+            {{ statusLabel(user.status) }}
+          </span>
         </div>
         <div
           v-if="ownRolesLocked(user)"
