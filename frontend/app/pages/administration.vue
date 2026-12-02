@@ -366,20 +366,31 @@ const googleSheetsLoading = ref(false);
 const googleSheetsError = ref("");
 const adminError = ref("");
 
-// Ensure googleSheetsLoading is properly initialized before use
-watch(googleSheetsLoading, (val) => {
-  // This watch ensures the reactive property is properly tracked
-  // eslint-disable-next-line no-console
-  console.log("googleSheetsLoading changed to:", val);
-});
 const googleSheetsSaving = ref(false);
 const googleSheetsTesting = ref(false);
 const googleSheetsUploading = ref(false);
 const serviceAccountFile = ref<File | null>(null);
 const serviceAccountInput = ref<HTMLInputElement | null>(null);
+const googleSheetsConfigSnapshot = () =>
+  JSON.stringify({
+    enabled: googleSheetsConfig.enabled,
+    spreadsheet_id: googleSheetsConfig.spreadsheet_id,
+    sheet_name: googleSheetsConfig.sheet_name,
+    timeout_seconds: googleSheetsConfig.timeout_seconds,
+    read_enabled: googleSheetsConfig.read_enabled,
+    read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
+    read_sheet_name: googleSheetsConfig.read_sheet_name,
+    read_lses_cell: googleSheetsConfig.read_lses_cell,
+    read_safd_cell: googleSheetsConfig.read_safd_cell,
+    write_name_cell: googleSheetsConfig.write_name_cell,
+    write_phone_cell: googleSheetsConfig.write_phone_cell,
+    write_hospital_cell: googleSheetsConfig.write_hospital_cell,
+    write_info_cell: googleSheetsConfig.write_info_cell,
+    write_info_text: googleSheetsConfig.write_info_text,
+  });
 const savedGoogleSheetsConfig = ref("");
 const googleSheetsDirty = computed(
-  () => savedGoogleSheetsConfig.value !== JSON.stringify(googleSheetsConfig),
+  () => savedGoogleSheetsConfig.value !== googleSheetsConfigSnapshot(),
 );
 const roleForm = reactive({
   name: "",
@@ -1274,7 +1285,7 @@ async function loadGoogleSheetsConfig() {
       write_info_cell: config.write_info_cell ?? "D1",
       write_info_text: config.write_info_text ?? "",
     });
-    savedGoogleSheetsConfig.value = JSON.stringify(googleSheetsConfig);
+    savedGoogleSheetsConfig.value = googleSheetsConfigSnapshot();
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -2601,7 +2612,12 @@ function statusLabel(status: string) {
           <span class="admin-section__icon"
             ><Icon name="lucide:settings-2" size="18"
           /></span>
-          <div><h2>Paramètres généraux</h2></div>
+          <div>
+            <h2>Paramètres généraux</h2>
+            <p class="admin-setting__lead">
+              Centralisez l'automatisation de la Tempête et les flux Google Sheets.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -2672,6 +2688,20 @@ function statusLabel(status: string) {
 
       <!-- Formulaire de configuration Google Sheets (toujours affiché) -->
       <div class="admin-settings-google-sheets">
+        <!-- Champ partagé par l'import initial et le remplacement du JSON -->
+        <input
+          ref="serviceAccountInput"
+          type="file"
+          accept="application/json,.json"
+          style="display: none"
+          @change="
+            serviceAccountFile =
+              ($event.target as HTMLInputElement).files?.[0] ?? null
+          "
+          aria-hidden="true"
+          tabindex="-1"
+        />
+
         <!-- État de connexion global -->
         <div
           v-if="googleSheetsConfig.connection_status !== 'connecté'"
@@ -2870,18 +2900,6 @@ function statusLabel(status: string) {
                 transition: all 0.2s;
               "
             >
-              <input
-                ref="serviceAccountInput"
-                type="file"
-                accept="application/json,.json"
-                style="display: none"
-                @change="
-                  serviceAccountFile =
-                    ($event.target as HTMLInputElement).files?.[0] ?? null
-                "
-                aria-hidden="true"
-                tabindex="-1"
-              />
               <div
                 v-if="!serviceAccountFile"
                 style="cursor: pointer"
@@ -3126,11 +3144,20 @@ function statusLabel(status: string) {
               style="margin-top: 20px; display: flex; gap: 8px; flex-wrap: wrap"
             >
               <button
-                @click="uploadGoogleServiceAccount()"
+                @click="
+                  serviceAccountFile
+                    ? uploadGoogleServiceAccount()
+                    : serviceAccountInput?.click()
+                "
                 class="admin-button"
                 :disabled="googleSheetsUploading"
               >
-                <Icon name="lucide:upload" size="14" /> Remplacer le JSON
+                <Icon name="lucide:upload" size="14" />
+                {{
+                  serviceAccountFile
+                    ? "Uploader le nouveau JSON"
+                    : "Remplacer le JSON"
+                }}
               </button>
               <button
                 @click="deleteGoogleServiceAccount()"
@@ -3638,13 +3665,21 @@ function statusLabel(status: string) {
           "
         >
           <button
+            type="button"
             @click="saveGoogleSheetsConfig"
             class="admin-button admin-button--primary"
             style="min-width: 140px"
+            :disabled="googleSheetsSaving || !googleSheetsDirty"
           >
-            <Icon name="lucide:save" size="14" /> Enregistrer la configuration
+            <Icon
+              :name="googleSheetsSaving ? 'lucide:loader-circle' : 'lucide:save'"
+              size="14"
+              :class="{ 'admin-spin': googleSheetsSaving }"
+            />
+            {{ googleSheetsSaving ? "Enregistrement…" : googleSheetsDirty ? "Enregistrer les modifications" : "Configuration enregistrée" }}
           </button>
           <button
+            type="button"
             @click="deleteGoogleServiceAccount"
             class="admin-button admin-button--danger"
             style="min-width: 140px"
