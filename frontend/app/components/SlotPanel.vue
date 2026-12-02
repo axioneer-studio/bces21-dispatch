@@ -40,6 +40,16 @@ const assigned = computed(() => {
   });
 });
 
+const assignmentByEmployee = computed(
+  () =>
+    new Map(
+      (props.slot?.assignments ?? []).map((assignment) => [
+        assignment.employee_id,
+        assignment,
+      ]),
+    ),
+);
+
 const isPool = computed(() => props.pool !== undefined);
 const displayedAgents = computed(() =>
   // La case centrale respecte l'ordre d'affectation (order) tel quel.
@@ -123,6 +133,8 @@ function unassign(agentId: number) {
       :agents="agents"
       tone="assigned"
       draggable
+      :slot-kind="props.slot?.kind"
+      :assignment-created-at="assignmentByEmployee.get(a.id)?.created_at"
     />
     <EmptySlotState
       v-if="!displayedAgents.length"

@@ -204,7 +204,8 @@ async function toggleSuperAdmin() {
   // Rechargement complet : menus, pages et accès sont tous recalculés, et
   // la page actuelle redirige si le rôle seul n'y donne pas accès.
   // `force` : sans lui, un second clic dans les 10 s est ignoré (anti-boucle).
-  reloadNuxtApp({ path: route.fullPath, force: true });
+  await refreshNuxtData(["sidebar-current-user", "me-dispatch"]);
+  togglingSuperAdmin.value = false;
 }
 
 const { logout, loggingOut } = useLogout();

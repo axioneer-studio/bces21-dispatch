@@ -5,16 +5,19 @@ import {
   createSlot,
   fetchSnapshot,
   saveDispatchNote,
+  updateSlot,
   unassignUser,
 } from "~/composables/useDispatchApi";
 import { useDispatchSocket } from "~/composables/useDispatchSocket";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
+import ConfirmDialog from "~/components/ConfirmDialog.vue";
 
 definePageMeta({ layout: "dispatch" });
 useHead({ title: "Dispatch • BCES" });
 
 interface DispatchUser {
+  id: number;
   is_super_admin: boolean;
   grade_permissions: string[];
 }
@@ -61,6 +64,12 @@ const { data: agentsData, pending: agentsPending } = await useAsyncData<
 
 const agents = computed<Agent[]>(() => agentsData.value ?? []);
 const toast = useAppToast();
+const canManageSlots = computed(() =>
+  Boolean(
+    meData.value?.is_super_admin ||
+      meData.value?.grade_permissions.includes("dispatch.manage_slots"),
+  ),
+);
 
 async function refreshAgents() {
   try {
@@ -72,6 +81,7 @@ async function refreshAgents() {
   }
 }
 
+const dispatchStore = useDispatchStore();
 const {
   slots,
   interventions,
@@ -83,7 +93,7 @@ const {
   beginEmployeeMove,
   completeEmployeeMove,
   cancelEmployeeMove,
-} = useDispatchStore();
+} = dispatchStore;
 const { connect, disconnect } = useDispatchSocket(refreshAgents, wsToken);
 const movingEmployees = new Set<number>();
 const noteDraft = ref("");
@@ -129,6 +139,19 @@ const conges = computed(() => byKind("conges"));
 const ipt = computed(() => byKind("ipt"));
 const astreinteFin = computed(() => byKind("astreinte-fin"));
 const pause = computed(() => byKind("pause"));
+const clearCentraleVisible = ref(false);
+const clearingCentrale = ref(false);
+const activeAgents = computed(() =>
+  agents.value.filter((agent) => agent.is_active),
+);
+const hasCentraleInfo = computed(() =>
+  Boolean(
+    centrale.value?.status ||
+      centrale.value?.location ||
+      centrale.value?.zip_code ||
+      centrale.value?.consultation_room,
+  ),
+);
 
 // Agents pas encore assignés → pool "Hors service BCES"
 const pool = computed(() => {
@@ -136,9 +159,15 @@ const pool = computed(() => {
   for (const s of slots.value)
     for (const a of s.assignments) taken.add(a.employee_id);
   return sortAgentsByGradeAndArrival(
-    agents.value.filter((agent) => agent.is_active && !taken.has(agent.id)),
+    activeAgents.value.filter((agent) => !taken.has(agent.id)),
   );
 });
+const allEmployeesOffDuty = computed(
+  () =>
+    !agentsPending.value &&
+    activeAgents.value.length > 0 &&
+    pool.value.length === activeAgents.value.length,
+);
 
 async function onEmployeeDrop(employeeId: number, targetSlotId: number | null) {
   if (movingEmployees.has(employeeId)) return;
@@ -188,6 +217,25 @@ async function addIntervention() {
   }
 }
 
+async function clearCentraleInfo() {
+  if (!centrale.value || clearingCentrale.value || !hasCentraleInfo.value) return;
+  clearingCentrale.value = true;
+  try {
+    await updateSlot(centrale.value.id, {
+      status: null,
+      location: null,
+      zip_code: null,
+      consultation_room: null,
+    });
+    clearCentraleVisible.value = false;
+    toast.success("Les informations de Centrale ont été vidées.");
+  } catch {
+    toast.error("Impossible de vider les informations de Centrale.");
+  } finally {
+    clearingCentrale.value = false;
+  }
+}
+
 const addingFleetEntry = ref(false);
 async function addFleetEntry() {
   if (addingFleetEntry.value) return;
@@ -233,6 +281,7 @@ async function finishNoteEdit() {
 
 <template>
   <DispatchHeader
+    :all-employees-off-duty="allEmployeesOffDuty"
     :can-reset-assignments="
       Boolean(
         meData?.is_super_admin ||
@@ -252,6 +301,18 @@ async function finishNoteEdit() {
       )
     "
   />
+  <ConfirmDialog
+    v-model:visible="clearCentraleVisible"
+    title="Vider l'intervention de Centrale"
+    message="Le statut, le lieu et le code postal seront effacés."
+    icon="lucide:eraser"
+    confirm-label="Vider"
+    cancel-label="Annuler"
+    :busy="clearingCentrale"
+    :close-on-confirm="false"
+    @confirm="clearCentraleInfo"
+    @cancel="clearCentraleVisible = false"
+  />
 
   <main class="dp">
     <div class="dp__board">
@@ -259,6 +320,17 @@ async function finishNoteEdit() {
         <header class="z__head">
           <Icon name="lucide:phone" size="12" />
           <span>Centrale</span>
+          <button
+            v-if="canManageSlots"
+            type="button"
+            class="z__plus z__clear"
+            :disabled="!hasCentraleInfo || clearingCentrale"
+            title="Vider les informations de Centrale"
+            aria-label="Vider les informations de Centrale"
+            @click="clearCentraleVisible = true"
+          >
+            <Icon name="lucide:eraser" size="13" />
+          </button>
         </header>
         <div class="z__rail z__rail--one">
           <InterventionCard
@@ -421,7 +493,7 @@ async function finishNoteEdit() {
 
       <div class="dp__tools">
         <section class="z z--fleet">
-          <header class="z__head">
+          <header class="z__head z__head--fleet">
             <Icon name="lucide:ambulance" size="12" />
             <span>Flotte de véhicules</span>
             <button
@@ -432,7 +504,7 @@ async function finishNoteEdit() {
               aria-label="Ajouter une ligne à la flotte"
               @click="addFleetEntry"
             >
-              <Icon name="lucide:plus" size="13" />
+              <Icon name="lucide:plus" size="11" />
             </button>
           </header>
           <FleetPanel
@@ -493,7 +565,7 @@ async function finishNoteEdit() {
     minmax(220px, 260px);
   grid-template-rows:
     minmax(160px, max-content) minmax(170px, 1fr)
-    112px 112px 150px;
+    auto auto 200px;
   grid-template-areas:
     "centrale hopital hors radio"
     "inter hopital hors radio"
@@ -507,9 +579,10 @@ async function finishNoteEdit() {
 
 .dp__lower {
   grid-area: lower;
+  align-self: start;
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto;
   grid-template-areas:
     "astreinte conges"
     "bottom bottom";
@@ -647,6 +720,23 @@ async function finishNoteEdit() {
   min-height: 0;
 }
 
+/* Les 5 sections du bas : hauteur min = une AgentTile quand vide */
+.z--astreinte {
+  grid-area: astreinte;
+}
+.z--conges {
+  grid-area: conges;
+}
+.z--ipt {
+  grid-area: ipt;
+}
+.z--fin {
+  grid-area: fin;
+}
+.z--pause {
+  grid-area: pause;
+}
+
 .z--centrale .z__rail :deep(.iv) {
   width: 100%;
   min-width: 0;
@@ -745,6 +835,32 @@ async function finishNoteEdit() {
 .z__plus:hover {
   background: color-mix(in srgb, var(--dp-accent) 90%, white);
 }
+.z__head--fleet {
+  position: relative;
+  padding-right: 36px;
+}
+
+.z__head--fleet .z__plus {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  margin-left: 0;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  align-items: center;
+  justify-content: center;
+  place-items: center;
+  transform: translateY(-50%);
+}
+
+.z__head--fleet .z__plus :deep(svg) {
+  display: block;
+  margin: 0;
+}
 .z__plus:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -829,6 +945,15 @@ async function finishNoteEdit() {
 
 .z--hors > :deep(.sp) {
   overflow-y: auto;
+}
+
+/* Les 5 sections du bas : zone Drag & Drop min = une AgentTile (58px) */
+.z--astreinte > :deep(.sp),
+.z--conges > :deep(.sp),
+.z--ipt > :deep(.sp),
+.z--fin > :deep(.sp),
+.z--pause > :deep(.sp) {
+  min-height: 70px;
 }
 
 .z__addline {

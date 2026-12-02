@@ -332,11 +332,41 @@ async def delete_victim(victim_id: int, db: AsyncSession) -> MessageResponse:
 async def reset_crisis(db: AsyncSession) -> MessageResponse:
     """Tempête : vide la liste des blessés, l'équipe et le code postal de la crise,
     libère les lits où des blessés de la crise étaient installés et supprime
-    l'intervention « Primo » du Dispatch si elle existe encore (ses agents
-    repartent dans la liste des disponibles). Une case fixe, comme la Centrale,
+    l'intervention « Primo » du Dispatch si elle existe encore (ses assistants
+    repartent dans la liste des disponibles et le Primo rejoint l'Hôpital). Une case fixe, comme la Centrale,
     ne se supprime pas : elle perd son statut, son lieu, son code postal et sa
     salle, et garde ses agents."""
     slot = await primo_slot(db, await db.get(CrisisState, 1))
+    # Le Primo de la crise reprend son service à l'Hôpital après la Tempête.
+    # Les assistants, eux, redeviennent disponibles dans « Hors service BCES ».
+    primo_employee_id = await db.scalar(
+        select(CrisisMember.employee_id).where(CrisisMember.is_primo.is_(True))
+    )
+    hospital_slot = await db.scalar(
+        select(DispatchSlot)
+        .where(DispatchSlot.kind == "hopital")
+        .order_by(DispatchSlot.id)
+        .limit(1)
+    )
+    if primo_employee_id is not None:
+        await db.execute(
+            delete(DispatchAssignment).where(
+                DispatchAssignment.employee_id == primo_employee_id
+            )
+        )
+        if hospital_slot is not None:
+            hospital_order = await db.scalar(
+                select(func.max(DispatchAssignment.order)).where(
+                    DispatchAssignment.slot_id == hospital_slot.id
+                )
+            )
+            db.add(
+                DispatchAssignment(
+                    employee_id=primo_employee_id,
+                    slot_id=hospital_slot.id,
+                    order=(hospital_order or -1) + 1,
+                )
+            )
     if slot is not None:
         if slot.kind in FIXED_SLOT_KINDS:
             slot.status = None
@@ -353,7 +383,7 @@ async def reset_crisis(db: AsyncSession) -> MessageResponse:
     await db.execute(delete(CrisisMember))
     await db.execute(delete(CrisisState))
     await db.commit()
-    if slot is not None:
+    if slot is not None or (primo_employee_id is not None and hospital_slot is not None):
         await push_snapshot(db)
         asyncio.create_task(_sync_employee_to_google_sheets())
     return MessageResponse(message="Crise réinitialisée.")

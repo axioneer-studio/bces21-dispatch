@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
 import { STATUS_KINDS } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
@@ -93,6 +93,7 @@ interface GoogleSheetsConfig {
   write_phone_cell: string;
   write_hospital_cell: string;
   write_info_cell: string;
+  write_info_text: string;
 }
 
 interface GoogleSheetsTestResponse {
@@ -359,22 +360,38 @@ const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   write_phone_cell: "B1",
   write_hospital_cell: "C1",
   write_info_cell: "D1",
+  write_info_text: "",
 });
 const googleSheetsLoading = ref(false);
 const googleSheetsError = ref("");
 const adminError = ref("");
 
-// Ensure googleSheetsLoading is properly initialized before use
-watch(googleSheetsLoading, (val) => {
-  // This watch ensures the reactive property is properly tracked
-  // eslint-disable-next-line no-console
-  console.log("googleSheetsLoading changed to:", val);
-});
 const googleSheetsSaving = ref(false);
 const googleSheetsTesting = ref(false);
 const googleSheetsUploading = ref(false);
 const serviceAccountFile = ref<File | null>(null);
 const serviceAccountInput = ref<HTMLInputElement | null>(null);
+const googleSheetsConfigSnapshot = () =>
+  JSON.stringify({
+    enabled: googleSheetsConfig.enabled,
+    spreadsheet_id: googleSheetsConfig.spreadsheet_id,
+    sheet_name: googleSheetsConfig.sheet_name,
+    timeout_seconds: googleSheetsConfig.timeout_seconds,
+    read_enabled: googleSheetsConfig.read_enabled,
+    read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
+    read_sheet_name: googleSheetsConfig.read_sheet_name,
+    read_lses_cell: googleSheetsConfig.read_lses_cell,
+    read_safd_cell: googleSheetsConfig.read_safd_cell,
+    write_name_cell: googleSheetsConfig.write_name_cell,
+    write_phone_cell: googleSheetsConfig.write_phone_cell,
+    write_hospital_cell: googleSheetsConfig.write_hospital_cell,
+    write_info_cell: googleSheetsConfig.write_info_cell,
+    write_info_text: googleSheetsConfig.write_info_text,
+  });
+const savedGoogleSheetsConfig = ref("");
+const googleSheetsDirty = computed(
+  () => savedGoogleSheetsConfig.value !== googleSheetsConfigSnapshot(),
+);
 const roleForm = reactive({
   name: "",
   pages: [] as string[],
@@ -1266,7 +1283,9 @@ async function loadGoogleSheetsConfig() {
       write_phone_cell: config.write_phone_cell ?? "B1",
       write_hospital_cell: config.write_hospital_cell ?? "C1",
       write_info_cell: config.write_info_cell ?? "D1",
+      write_info_text: config.write_info_text ?? "",
     });
+    savedGoogleSheetsConfig.value = googleSheetsConfigSnapshot();
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -1325,6 +1344,7 @@ async function testGoogleSheetsConnection() {
         write_phone_cell: googleSheetsConfig.write_phone_cell,
         write_hospital_cell: googleSheetsConfig.write_hospital_cell,
         write_info_cell: googleSheetsConfig.write_info_cell,
+        write_info_text: googleSheetsConfig.write_info_text,
       });
     }
   } catch (cause) {
@@ -1338,12 +1358,11 @@ async function testGoogleSheetsConnection() {
 }
 
 async function saveGoogleSheetsConfig() {
-  if (googleSheetsSaving.value) return;
+  if (googleSheetsSaving.value || !googleSheetsDirty.value) return;
   googleSheetsSaving.value = true;
   googleSheetsError.value = "";
-  console.log("Saving Google Sheets config...", googleSheetsConfig);
   try {
-    const response = await $fetch("/api/admin/settings/google-sheets", {
+    await $fetch("/api/admin/settings/google-sheets", {
       method: "PUT",
       body: {
         spreadsheet_id: googleSheetsConfig.spreadsheet_id,
@@ -1359,16 +1378,15 @@ async function saveGoogleSheetsConfig() {
         write_phone_cell: googleSheetsConfig.write_phone_cell,
         write_hospital_cell: googleSheetsConfig.write_hospital_cell,
         write_info_cell: googleSheetsConfig.write_info_cell,
+        write_info_text: googleSheetsConfig.write_info_text,
       },
       credentials: "include",
     });
-    console.log("Save response:", response);
     // Recharger la config
     await loadGoogleSheetsConfig();
     // Afficher un message de succès discret
     googleSheetsSaving.value = false;
   } catch (cause) {
-    console.error("Save error:", cause);
     googleSheetsError.value = messageFromError(
       cause,
       "Impossible de sauvegarder la configuration Google Sheets.",
@@ -1757,6 +1775,21 @@ function statusLabel(status: string) {
             />
             Super-admin</span
           >
+          <span
+            class="admin-status"
+            :class="`admin-status--${user.status}`"
+            :title="`Statut du compte : ${statusLabel(user.status)}`"
+          >
+            <Icon
+              :name="
+                user.status === 'active'
+                  ? 'lucide:circle-check'
+                  : 'lucide:circle-x'
+              "
+              size="10"
+            />
+            {{ statusLabel(user.status) }}
+          </span>
         </div>
         <div
           v-if="ownRolesLocked(user)"
@@ -2594,7 +2627,12 @@ function statusLabel(status: string) {
           <span class="admin-section__icon"
             ><Icon name="lucide:settings-2" size="18"
           /></span>
-          <div><h2>Paramètres généraux</h2></div>
+          <div>
+            <h2>Paramètres généraux</h2>
+            <p class="admin-setting__lead">
+              Centralisez l'automatisation de la Tempête et les flux Google Sheets.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -2665,6 +2703,20 @@ function statusLabel(status: string) {
 
       <!-- Formulaire de configuration Google Sheets (toujours affiché) -->
       <div class="admin-settings-google-sheets">
+        <!-- Champ partagé par l'import initial et le remplacement du JSON -->
+        <input
+          ref="serviceAccountInput"
+          type="file"
+          accept="application/json,.json"
+          style="display: none"
+          @change="
+            serviceAccountFile =
+              ($event.target as HTMLInputElement).files?.[0] ?? null
+          "
+          aria-hidden="true"
+          tabindex="-1"
+        />
+
         <!-- État de connexion global -->
         <div
           v-if="googleSheetsConfig.connection_status !== 'connecté'"
@@ -2863,18 +2915,6 @@ function statusLabel(status: string) {
                 transition: all 0.2s;
               "
             >
-              <input
-                ref="serviceAccountInput"
-                type="file"
-                accept="application/json,.json"
-                style="display: none"
-                @change="
-                  serviceAccountFile =
-                    ($event.target as HTMLInputElement).files?.[0] ?? null
-                "
-                aria-hidden="true"
-                tabindex="-1"
-              />
               <div
                 v-if="!serviceAccountFile"
                 style="cursor: pointer"
@@ -3119,11 +3159,20 @@ function statusLabel(status: string) {
               style="margin-top: 20px; display: flex; gap: 8px; flex-wrap: wrap"
             >
               <button
-                @click="uploadGoogleServiceAccount()"
+                @click="
+                  serviceAccountFile
+                    ? uploadGoogleServiceAccount()
+                    : serviceAccountInput?.click()
+                "
                 class="admin-button"
                 :disabled="googleSheetsUploading"
               >
-                <Icon name="lucide:upload" size="14" /> Remplacer le JSON
+                <Icon name="lucide:upload" size="14" />
+                {{
+                  serviceAccountFile
+                    ? "Uploader le nouveau JSON"
+                    : "Remplacer le JSON"
+                }}
               </button>
               <button
                 @click="deleteGoogleServiceAccount()"
@@ -3325,6 +3374,35 @@ function statusLabel(status: string) {
                   border: 1px solid var(--dp-line);
                   border-radius: 9px;
                   padding: 0 10px;
+                  color: var(--dp-text);
+                  background: var(--dp-bg);
+                  font: inherit;
+                  font-size: 11px;
+                "
+              />
+            </div>
+            <div style="margin-bottom: 16px">
+              <label
+                style="
+                  display: block;
+                  font-size: 12px;
+                  color: var(--dp-text-2);
+                  margin-bottom: 4px;
+                "
+                >Texte temporaire - Information supplémentaire</label
+              >
+              <textarea
+                v-model="googleSheetsConfig.write_info_text"
+                rows="3"
+                maxlength="500"
+                placeholder="Texte à afficher temporairement dans la cellule configurée"
+                style="
+                  width: 100%;
+                  min-height: 72px;
+                  resize: vertical;
+                  border: 1px solid var(--dp-line);
+                  border-radius: 9px;
+                  padding: 10px;
                   color: var(--dp-text);
                   background: var(--dp-bg);
                   font: inherit;
@@ -3602,13 +3680,21 @@ function statusLabel(status: string) {
           "
         >
           <button
+            type="button"
             @click="saveGoogleSheetsConfig"
             class="admin-button admin-button--primary"
             style="min-width: 140px"
+            :disabled="googleSheetsSaving || !googleSheetsDirty"
           >
-            <Icon name="lucide:save" size="14" /> Enregistrer la configuration
+            <Icon
+              :name="googleSheetsSaving ? 'lucide:loader-circle' : 'lucide:save'"
+              size="14"
+              :class="{ 'admin-spin': googleSheetsSaving }"
+            />
+            {{ googleSheetsSaving ? "Enregistrement…" : googleSheetsDirty ? "Enregistrer les modifications" : "Configuration enregistrée" }}
           </button>
           <button
+            type="button"
             @click="deleteGoogleServiceAccount"
             class="admin-button admin-button--danger"
             style="min-width: 140px"
@@ -4480,17 +4566,42 @@ function statusLabel(status: string) {
 .admin-status-row__color {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--row-color, var(--dp-accent)) 28%, var(--dp-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--row-color, var(--dp-accent)) 7%, transparent);
   min-height: 36px;
 }
 .admin-status-row__color input[type="color"] {
-  width: 36px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--dp-line);
-  border-radius: 7px;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  inline-size: 32px !important;
+  block-size: 32px !important;
+  aspect-ratio: 1 / 1;
+  padding: 0 !important;
+  border: 2px solid color-mix(in srgb, var(--row-color, var(--dp-accent)) 55%, var(--dp-line));
+  border-radius: 10px;
   background: transparent;
+  box-sizing: border-box;
+  appearance: none;
   cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.admin-status-row__color input[type="color"]:hover {
+  transform: scale(1.08);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--row-color, var(--dp-accent)) 16%, transparent);
+}
+.admin-status-row__color input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.admin-status-row__color input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 8px;
 }
 .admin-status-row__check {
   display: inline-flex;
@@ -4503,7 +4614,8 @@ function statusLabel(status: string) {
   cursor: pointer;
 }
 .admin-row--colored {
-  border-left: 3px solid var(--row-color);
+  border-left: 4px solid var(--row-color);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--row-color) 8%, transparent), transparent 32%), var(--dp-panel-2);
 }
 @media (max-width: 900px) {
   .admin-status-row {

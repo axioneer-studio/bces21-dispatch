@@ -8,6 +8,7 @@ const props = defineProps<{
   canResetAssignments: boolean;
   canDeleteInterventions: boolean;
   canManageFrequencies?: boolean;
+  allEmployeesOffDuty?: boolean;
 }>();
 
 const { state, snapshot, applyResetSnapshot } = useDispatchStore();
@@ -27,11 +28,34 @@ const dynamicInterventions = computed(() =>
 const hasAssignments = computed(() =>
   snapshot.value.slots.some((slot) => slot.assignments.length > 0),
 );
+const hasCentraleData = computed(() => {
+  const centrale = snapshot.value.slots.find((slot) => slot.kind === "centrale");
+  return Boolean(
+    centrale?.status ||
+      centrale?.location ||
+      centrale?.zip_code ||
+      centrale?.consultation_room,
+  );
+});
+const resetExtraLabel = computed(() => {
+  if (dynamicInterventions.value.length > 0 && hasCentraleData.value) {
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`} et vider la Centrale`;
+  }
+  if (dynamicInterventions.value.length > 0) {
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`}`;
+  }
+  return hasCentraleData.value ? "Vider aussi la Centrale" : undefined;
+});
 const canResetDispatch = computed(
   () =>
     hasAssignments.value ||
+    hasCentraleData.value ||
     state.value.hospital_status !== "ferme" ||
     (props.canDeleteInterventions && dynamicInterventions.value.length > 0),
+);
+
+const effectiveHospitalStatus = computed<"ouvert" | "ferme" | "nuit">(() =>
+  props.allEmployeesOffDuty ? "ferme" : state.value.hospital_status,
 );
 
 // --- Fréquences : double-clic pour ouvrir le popup de saisie / tirage aléatoire ---
@@ -92,7 +116,7 @@ async function onFrequencyUpdated() {
 }
 
 watch(
-  () => state.value.hospital_status,
+  () => effectiveHospitalStatus.value,
   (v) => {
     hospitalOpen.value = v !== "ferme";
   },
@@ -100,6 +124,7 @@ watch(
 );
 
 async function setHospital(s: "ouvert" | "ferme" | "nuit") {
+  if (props.allEmployeesOffDuty && s !== "ferme") return;
   try {
     await updateState({ hospital_status: s });
     hospitalMenu.value = false;
@@ -107,6 +132,17 @@ async function setHospital(s: "ouvert" | "ferme" | "nuit") {
     toast.error("Mise à jour impossible.");
   }
 }
+
+watch(
+  () => props.allEmployeesOffDuty,
+  (allEmployeesOffDuty) => {
+    if (allEmployeesOffDuty) {
+      hospitalMenu.value = false;
+      if (state.value.hospital_status !== "ferme") void setHospital("ferme");
+    }
+  },
+  { immediate: true },
+);
 
 async function resetDispatchAssignments() {
   if (resettingAssignments.value || !canResetDispatch.value) return;
@@ -210,21 +246,31 @@ const safdClass = computed(() => {
         <button
           type="button"
           class="dh__chip"
-          :class="`dh__chip--${state.hospital_status}`"
+          :class="`dh__chip--${effectiveHospitalStatus}`"
+          :disabled="allEmployeesOffDuty"
+          :title="
+            allEmployeesOffDuty
+              ? 'Fermé automatiquement : tous les employés sont hors service BCES.'
+              : undefined
+          "
           @click="hospitalMenu = !hospitalMenu"
         >
           <Icon name="lucide:heart-pulse" size="14" />
           Hôpital :
           <strong>{{
-            state.hospital_status === "ouvert"
+            effectiveHospitalStatus === "ouvert"
               ? "Ouvert"
-              : state.hospital_status === "ferme"
+              : effectiveHospitalStatus === "ferme"
                 ? "Fermé"
                 : "Nuit"
           }}</strong>
-          <Icon name="lucide:chevron-down" size="12" />
+          <Icon
+            v-if="!allEmployeesOffDuty"
+            name="lucide:chevron-down"
+            size="12"
+          />
         </button>
-        <div v-if="hospitalMenu" class="dh__menu">
+        <div v-if="hospitalMenu && !allEmployeesOffDuty" class="dh__menu">
           <button
             type="button"
             class="dh__menu-item"
@@ -271,11 +317,7 @@ const safdClass = computed(() => {
         :disabled="resettingAssignments || !canResetDispatch"
         @click="confirmVisible = true"
       >
-        <Icon
-          :name="resettingAssignments ? 'lucide:tornado' : 'lucide:tornado'"
-          size="14"
-          :class="{ dh__spin: resettingAssignments }"
-        />
+        <Icon name="lucide:tornado" size="14" />
         {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
       </button>
     </div>
@@ -288,11 +330,7 @@ const safdClass = computed(() => {
       confirm-label="Confirmer"
       cancel-label="Annuler"
       danger
-      :checkbox-label="
-        dynamicInterventions.length > 0
-          ? `Supprimer aussi ${dynamicInterventions.length === 1 ? 'l\'intervention' : `les ${dynamicInterventions.length} interventions`}`
-          : undefined
-      "
+      :checkbox-label="resetExtraLabel"
       :checkbox-checked="deleteInterventions"
       @confirm="resetDispatchAssignments"
       @cancel="confirmVisible = false"

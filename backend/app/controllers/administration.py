@@ -565,6 +565,7 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_phone_cell = str(settings["write_phone_cell"])
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
+    write_info_text = str(settings["write_info_text"])
 
     try:
         service_account_configured = s3_service.object_exists(
@@ -616,6 +617,7 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_phone_cell=write_phone_cell,
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
+        write_info_text=write_info_text,
     )
 
 
@@ -642,7 +644,8 @@ async def update_google_sheets_config(
         f"write_name_cell={payload.write_name_cell}, "
         f"write_phone_cell={payload.write_phone_cell}, "
         f"write_hospital_cell={payload.write_hospital_cell}, "
-        f"write_info_cell={payload.write_info_cell}"
+        f"write_info_cell={payload.write_info_cell}, "
+        f"write_info_text={payload.write_info_text}"
     )
 
     async def _upsert(key: str, value: str) -> None:
@@ -670,6 +673,7 @@ async def update_google_sheets_config(
     await _upsert("google_sheets_write_phone_cell", payload.write_phone_cell)
     await _upsert("google_sheets_write_hospital_cell", payload.write_hospital_cell)
     await _upsert("google_sheets_write_info_cell", payload.write_info_cell)
+    await _upsert("google_sheets_write_info_text", payload.write_info_text)
 
     await db.commit()
     logger.info("Google Sheets config saved successfully")
@@ -778,6 +782,7 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_phone_cell = str(settings["write_phone_cell"])
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
+    write_info_text = str(settings["write_info_text"])
 
     try:
         service_account_configured = s3_service.object_exists(
@@ -816,6 +821,7 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_phone_cell=write_phone_cell,
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
+        write_info_text=write_info_text,
     )
 
 

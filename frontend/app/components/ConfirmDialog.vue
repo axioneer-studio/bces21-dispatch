@@ -10,6 +10,9 @@ interface ConfirmDialogProps {
   danger?: boolean;
   checkboxLabel?: string;
   checkboxChecked?: boolean;
+  icon?: string;
+  busy?: boolean;
+  closeOnConfirm?: boolean;
 }
 
 const props = withDefaults(defineProps<ConfirmDialogProps>(), {
@@ -21,6 +24,9 @@ const props = withDefaults(defineProps<ConfirmDialogProps>(), {
   danger: false,
   checkboxLabel: "",
   checkboxChecked: false,
+  icon: "lucide:alert-triangle",
+  busy: false,
+  closeOnConfirm: true,
 });
 
 const emit = defineEmits<{
@@ -31,11 +37,13 @@ const emit = defineEmits<{
 }>();
 
 function onConfirm() {
-  emit("update:visible", false);
+  if (props.busy) return;
+  if (props.closeOnConfirm) emit("update:visible", false);
   emit("confirm");
 }
 
 function onCancel() {
+  if (props.busy) return;
   emit("update:visible", false);
   emit("cancel");
 }
@@ -58,7 +66,7 @@ function onCancel() {
         <header class="confirm-header">
           <div class="confirm-header__start">
             <div class="confirm-header__icon">
-              <Icon name="lucide:alert-triangle" size="18" />
+              <Icon :name="props.icon" size="18" />
             </div>
             <div class="confirm-header__info">
               <h2 id="confirm-title">{{ props.title }}</h2>
@@ -69,6 +77,7 @@ function onCancel() {
             type="button"
             class="confirm-close"
             aria-label="Fermer"
+            :disabled="props.busy"
             @click="onCancel"
           >
             <Icon name="lucide:x" size="16" />
@@ -106,6 +115,7 @@ function onCancel() {
           <button
             type="button"
             class="confirm-button confirm-button--cancel"
+            :disabled="props.busy"
             @click="onCancel"
           >
             {{ props.cancelLabel }}
@@ -114,8 +124,10 @@ function onCancel() {
             type="button"
             class="confirm-button confirm-button--confirm"
             :class="{ 'confirm-button--danger': props.danger }"
+            :disabled="props.busy"
             @click="onConfirm"
           >
+            <Icon v-if="props.busy" name="lucide:loader-circle" size="14" class="confirm-spin" />
             {{ props.confirmLabel }}
           </button>
         </footer>
@@ -251,6 +263,16 @@ function onCancel() {
   border-color: var(--dp-line-strong);
   color: var(--dp-text);
   background: var(--dp-panel-3);
+}
+
+.confirm-button:disabled,
+.confirm-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.confirm-spin {
+  animation: confirm-spin 0.8s linear infinite;
 }
 
 .confirm-button--cancel {
@@ -400,6 +422,12 @@ function onCancel() {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes confirm-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 

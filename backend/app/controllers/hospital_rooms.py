@@ -6,11 +6,12 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import CrisisVictim, HospitalBed, HospitalBedReason, HospitalRoom
+from app.models import CrisisVictim, HospitalBed, HospitalBedReason, HospitalRoom, User
 from app.schemas import (
     HospitalBedFlagsRequest,
     HospitalBedOut,
     HospitalBedReasonOut,
+    HospitalBedReasonColorRequest,
     HospitalBedReasonRequest,
     HospitalBedRenameRequest,
     HospitalPatientRequest,
@@ -70,6 +71,7 @@ def _next_bed_label(room: HospitalRoom) -> str:
 
 def clear_patient(bed: HospitalBed) -> None:
     bed.patient_name = None
+    bed.assigned_by = None
     bed.accident = ""
     bed.arrival_date = None
     bed.care_done = False
@@ -109,6 +111,7 @@ async def create_room(
         order=(last_order or 0) + 1,
         is_place=bool(payload.is_place),
         is_consultation=bool(payload.is_consultation),
+        color=payload.color if payload.is_place else None,
     )
     db.add(room)
     await db.commit()
@@ -145,6 +148,8 @@ async def rename_room(
     if payload.is_consultation is not None:
         places_changed = places_changed or payload.is_consultation
         room.is_consultation = payload.is_consultation
+    if "color" in payload.model_fields_set or not room.is_place:
+        room.color = payload.color if room.is_place else None
     await db.commit()
     await db.refresh(room, ["beds"])
     if places_changed:
@@ -212,6 +217,8 @@ async def rename_bed(
     if payload.is_consultation is not None:
         places_changed = places_changed or payload.is_consultation
         bed.is_consultation = payload.is_consultation
+    if "color" in payload.model_fields_set or not bed.is_place:
+        bed.color = payload.color if bed.is_place else None
     await db.commit()
     await db.refresh(bed)
     if places_changed:
@@ -235,11 +242,19 @@ async def delete_bed(bed_id: int, db: AsyncSession) -> MessageResponse:
 
 
 async def set_patient(
-    bed_id: int, payload: HospitalPatientRequest, db: AsyncSession
+    bed_id: int, payload: HospitalPatientRequest, db: AsyncSession, user: User
 ) -> HospitalBedOut:
     """Affecte un patient au lit, ou met à jour sa fiche s'il y est déjà."""
     bed = await _get_bed(db, bed_id)
-    for key, value in payload.model_dump().items():
+    if not bed.patient_name:
+        bed.assigned_by = (
+            f"{user.prenom_rp or ''} {user.nom_rp or ''}".strip()
+            or user.discord_username
+        )[:120]
+    values = payload.model_dump()
+    if not values.get("assigned_by"):
+        values.pop("assigned_by", None)
+    for key, value in values.items():
         setattr(bed, key, value)
     await db.commit()
     await db.refresh(bed)
@@ -282,6 +297,18 @@ async def create_reason(
         raise HTTPException(status_code=409, detail="Cette raison existe déjà.")
     reason = HospitalBedReason(name=payload.name)
     db.add(reason)
+    await db.commit()
+    await db.refresh(reason)
+    return HospitalBedReasonOut.model_validate(reason)
+
+
+async def update_reason_color(
+    reason_id: int, payload: HospitalBedReasonColorRequest, db: AsyncSession
+) -> HospitalBedReasonOut:
+    reason = await db.get(HospitalBedReason, reason_id)
+    if not reason:
+        raise HTTPException(status_code=404, detail="Raison introuvable.")
+    reason.color = payload.color
     await db.commit()
     await db.refresh(reason)
     return HospitalBedReasonOut.model_validate(reason)

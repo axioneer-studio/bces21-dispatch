@@ -8,13 +8,16 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.controllers.avatars import delete_user_avatar, user_avatar_url
 from app.controllers.dispatch import push_employees_changed
+from app.deps import get_current_user
 from app.models import (
     DispatchAssignment,
     DispatchRadio,
+    DispatchSlot,
     Employee,
     Grade,
     Training,
@@ -55,6 +58,7 @@ def _employee_out(
         first_name=employee.first_name,
         last_name=employee.last_name,
         display_name=employee.display_name,
+        astreinte_validated=employee.astreinte_validated,
         phone=employee.phone,
         email=employee.email if include_hr_details else None,
         arrival_date=employee.arrival_date,
@@ -229,6 +233,22 @@ async def get_employee_profile(
         not employee.is_active and not await user_has_hr_access(db, current_user)
     ):
         raise HTTPException(status_code=404, detail="Employé introuvable.")
+    current_employee_id = await db.scalar(
+        select(Employee.id).where(Employee.account_user_id == current_user.id)
+    )
+    centrale_slot_id = await db.scalar(
+        select(DispatchSlot.id).where(DispatchSlot.kind == "centrale")
+    )
+    can_validate_astreinte = bool(
+        current_employee_id is not None
+        and centrale_slot_id is not None
+        and await db.scalar(
+            select(DispatchAssignment.id).where(
+                DispatchAssignment.slot_id == centrale_slot_id,
+                DispatchAssignment.employee_id == current_employee_id,
+            )
+        )
+    )
     return EmployeeProfileOut(
         id=employee.id,
         first_name=employee.first_name,
@@ -249,6 +269,8 @@ async def get_employee_profile(
             employee.account_user.profile_message if employee.account_user else None
         ),
         trainings=await _profile_trainings(db, employee),
+        astreinte_validated=employee.astreinte_validated,
+        can_validate_astreinte=can_validate_astreinte,
     )
 
 
@@ -264,6 +286,68 @@ async def revoke_display_name(employee_id: int, db: AsyncSession) -> EmployeeOut
         await db.refresh(employee)
         await push_employees_changed()
     return _employee_out(employee, include_hr_details=True)
+
+
+async def validate_astreinte(
+    employee_id: int,
+    current_user: User,
+    db: AsyncSession,
+) -> EmployeeOut:
+    """Seule la Centrale valide l'astreinte d'un employé venant du pool."""
+    # Lier le compte utilisateur à l'employé via account_user_id
+    db_employee = (
+        await db.execute(
+            select(Employee).where(Employee.account_user_id == current_user.id)
+        )
+    ).scalar_one_or_none()
+    if not db_employee:
+        raise HTTPException(
+            status_code=403,
+            detail="Votre compte n'est lié à aucun employé.",
+        )
+    # Vérifier que l'employé est affecté au slot Centrale
+    centrale_slot = (
+        await db.execute(select(DispatchSlot).where(DispatchSlot.kind == "centrale"))
+    ).scalar_one_or_none()
+    if not centrale_slot:
+        raise HTTPException(
+            status_code=403,
+            detail="Aucun slot Centrale trouvé.",
+        )
+    is_in_centrale = (
+        await db.execute(
+            select(DispatchAssignment).where(
+                DispatchAssignment.slot_id == centrale_slot.id,
+                DispatchAssignment.employee_id == db_employee.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not is_in_centrale:
+        raise HTTPException(
+            status_code=403,
+            detail="Seul Centrale peut valider une astreinte.",
+        )
+    target = await db.get(Employee, employee_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    target_assignment = await db.scalar(
+        select(DispatchAssignment).where(DispatchAssignment.employee_id == target.id)
+    )
+    target_slot = (
+        await db.get(DispatchSlot, target_assignment.slot_id)
+        if target_assignment is not None
+        else None
+    )
+    if target_slot is None or target_slot.kind != "astreinte":
+        raise HTTPException(
+            status_code=409,
+            detail="Cet employé n'est pas actuellement d'astreinte.",
+        )
+    target.astreinte_validated = True
+    await db.commit()
+    await db.refresh(target)
+    await push_employees_changed()
+    return _employee_out(target, include_hr_details=True)
 
 
 async def revoke_avatar(employee_id: int, db: AsyncSession) -> MessageResponse:
@@ -455,6 +539,30 @@ async def update_employee(
                 status_code=409,
                 detail="Retirez cet employé des postes et des radios avant de le désactiver.",
             )
+    if "display_name" in data:
+        name = data["display_name"]
+        if name and name.casefold() != employee.first_name.strip().casefold():
+            others = (
+                await db.execute(
+                    select(Employee).where(
+                        Employee.is_active.is_(True), Employee.id != employee.id
+                    )
+                )
+            ).scalars()
+            taken = next(
+                (
+                    other
+                    for other in others
+                    if (other.display_name or other.first_name).casefold()
+                    == name.casefold()
+                ),
+                None,
+            )
+            if taken is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"« {name} » est déjà affiché sur une autre tuile. Choisissez un autre nom.",
+                )
     for key, value in data.items():
         if key == "competencies":
             value = json.dumps(value, ensure_ascii=False)

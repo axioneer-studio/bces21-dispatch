@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { agentDisplayName, type Agent } from "~/utils/agent";
+import { useDispatchStore } from "~/composables/useDispatchStore";
+import { fetchSnapshot } from "~/composables/useDispatchApi";
+import { useTileDetail } from "~/composables/useTileDetail";
 
 interface ProfileTraining {
   id: number;
@@ -24,6 +27,8 @@ interface EmployeeProfile {
   /** Description du compte lié, choisie dans Ma tuile. */
   profile_message: string | null;
   trainings: ProfileTraining[];
+  astreinte_validated: boolean;
+  can_validate_astreinte: boolean;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -33,12 +38,46 @@ const STATUS_LABELS: Record<string, string> = {
   in_progress: "En cours",
 };
 
+/** Ordre d'affichage des statuts de formation. */
+const STATUS_ORDER: Record<string, number> = {
+  lead: 0,
+  second: 1,
+  validated: 2,
+  in_progress: 3,
+};
+
 const CATEGORY_LABELS: Record<string, string> = {
   pole: "Pôles",
   specialty: "Spécialités",
 };
 
-const { employeeId, close } = useTileDetail();
+const { employeeId, close, slotKind } = useTileDetail();
+const dispatchStore = useDispatchStore();
+
+const astreintePending = computed(() =>
+  employeeId.value !== null &&
+  slotKind.value === "astreinte" &&
+  profile.value?.can_validate_astreinte === true,
+);
+
+const astreinteError = ref("");
+
+async function validateAstretien() {
+  if (employeeId.value === null) return;
+  astreinteError.value = "";
+  try {
+    const result = await dispatchStore.validateAstretien(employeeId.value);
+    if (profile.value) profile.value.astreinte_validated = result.astreinte_validated;
+    // Rafraîchir le snapshot pour que l'icône disparaisse immédiatement des tuiles.
+    const snap = await fetchSnapshot();
+    dispatchStore.applySnapshot(snap);
+    // Le snapshot ne contient pas les employés : actualiser aussi leur état
+    // pour retirer l’icône de la tuile après chaque validation.
+    await refreshNuxtData("dispatch-employees");
+  } catch (cause: any) {
+    astreinteError.value = cause?.data?.detail || "Validation impossible.";
+  }
+}
 
 const profile = ref<EmployeeProfile | null>(null);
 const loading = ref(false);
@@ -92,7 +131,9 @@ const trainingGroups = computed(() => {
   return [...groups.entries()].map(([category, trainings]) => ({
     category,
     label: CATEGORY_LABELS[category] ?? category,
-    trainings,
+    trainings: [...trainings].sort(
+      (a, b) => (STATUS_ORDER[a.status] ?? 99) - (STATUS_ORDER[b.status] ?? 99),
+    ),
   }));
 });
 
@@ -153,7 +194,17 @@ watch(employeeId, async (id) => {
         >
           <Icon name="lucide:x" size="16" />
         </button>
-
+        <button
+          v-if="astreintePending && profile?.astreinte_validated !== true"
+          type="button"
+          class="td-close td-close--astreinte"
+          aria-label="Valider l’astreinte"
+          title="Valider l’astreinte"
+          @click="validateAstretien"
+        >
+          <Icon name="lucide:shield-check" size="16" />
+        </button>
+        <span v-if="astreinteError" class="td-state td-state--error">{{ astreinteError }}</span>
         <span class="td-avatar" aria-hidden="true">
           <img
             v-if="avatar"
@@ -324,6 +375,15 @@ watch(employeeId, async (id) => {
 
 .td-close:hover {
   background: rgba(0, 0, 0, 0.65);
+}
+
+.td-close--astreinte {
+  right: 52px;
+  background: var(--dp-warn);
+}
+
+.td-close--astreinte:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dp-warn) 80%, white);
 }
 
 .td-close:focus-visible {
@@ -611,6 +671,53 @@ watch(employeeId, async (id) => {
   border-color: var(--dp-warn-line);
   color: oklch(from var(--dp-warn) 0.843 0.106 h);
   background: var(--dp-warn-soft);
+}
+
+.td-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 8px;
+  background: var(--dp-bg);
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 34px;
+}
+
+.td-btn:hover:not(:disabled) {
+  background: var(--dp-bg-hover);
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+}
+
+.td-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.td-btn--validate {
+  border-color: var(--dp-success-line);
+  color: var(--dp-success);
+  background: var(--dp-success-soft);
+}
+
+.td-btn--validate:hover:not(:disabled) {
+  background: var(--dp-success);
+  color: #ffffff;
+  border-color: var(--dp-success-line);
+}
+
+.td-btn--inline {
+  padding: 2px 8px;
+  font-size: 11px;
+  min-height: auto;
+  margin-left: 8px;
+  vertical-align: middle;
 }
 
 @media (max-width: 480px) {

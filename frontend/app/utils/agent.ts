@@ -25,6 +25,8 @@ export interface Agent {
   /** Grade coché « Fait partie de la Direction ». */
   grade_is_direction?: boolean;
   grade_permissions: string[];
+  /** L’astreinte a été validée par la Centrale. */
+  astreinte_validated: boolean;
   discord_id?: string | null;
   discord_avatar?: string | null;
 }

@@ -145,6 +145,7 @@ class EmployeeOut(BaseModel):
     last_name: str
     # Nom choisi par le titulaire pour sa tuile ; vide : le prénom.
     display_name: str | None = None
+    astreinte_validated: bool = False
     phone: str | None
     email: str | None = None
     arrival_date: date | None = None
@@ -255,6 +256,7 @@ class EmployeeUpdateRequest(BaseModel):
     is_active: bool | None = None
     grade_id: int | None = None
     account_user_id: int | None = None
+    display_name: str | None = Field(default=None, max_length=64)
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -267,6 +269,14 @@ class EmployeeUpdateRequest(BaseModel):
         if not trimmed and info.field_name == "first_name":
             raise ValueError("Le prénom ne peut pas être vide.")
         return trimmed
+
+    @field_validator("display_name")
+    @classmethod
+    def _trim_updated_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        return trimmed or None
 
     @field_validator("competencies")
     @classmethod
@@ -471,6 +481,8 @@ class EmployeeProfileOut(BaseModel):
     # Description du compte lié à la tuile.
     profile_message: str | None
     trainings: list[ProfileTrainingOut]
+    astreinte_validated: bool = False
+    can_validate_astreinte: bool = False
 
 
 PROFILE_MESSAGE_MAX_LENGTH = 255
@@ -623,6 +635,7 @@ class GoogleSheetsConfigOut(BaseModel):
     write_phone_cell: str = "B1"
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
+    write_info_text: str = ""
 
 
 class GoogleSheetsConfigUpdateRequest(BaseModel):
@@ -643,6 +656,7 @@ class GoogleSheetsConfigUpdateRequest(BaseModel):
     write_phone_cell: str = "B1"
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
+    write_info_text: str = ""
 
 
 class GoogleSheetsServiceAccountUploadRequest(BaseModel):
@@ -1187,11 +1201,17 @@ class HospitalRoomRequest(BaseModel):
     # Absents : inchangés (et faux pour une nouvelle chambre).
     is_place: bool | None = None
     is_consultation: bool | None = None
+    color: str | None = None
 
     @field_validator("name")
     @classmethod
     def _room_name(cls, value: str) -> str:
         return _clean_required(value, "Le nom de la chambre")
+
+    @field_validator("color")
+    @classmethod
+    def _room_color(cls, value: str | None) -> str | None:
+        return _optional_color(value)
 
 
 class HospitalBedRenameRequest(BaseModel):
@@ -1201,11 +1221,17 @@ class HospitalBedRenameRequest(BaseModel):
     # Absents : inchangés.
     is_place: bool | None = None
     is_consultation: bool | None = None
+    color: str | None = None
 
     @field_validator("label")
     @classmethod
     def _bed_label(cls, value: str) -> str:
         return _clean_required(value, "Le nom du lit")
+
+    @field_validator("color")
+    @classmethod
+    def _bed_color(cls, value: str | None) -> str | None:
+        return _optional_color(value)
 
 
 class HospitalBedReasonRequest(BaseModel):
@@ -1219,6 +1245,17 @@ class HospitalBedReasonRequest(BaseModel):
         return _clean_required(value, "La raison")
 
 
+class HospitalBedReasonColorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    color: str | None = None
+
+    @field_validator("color")
+    @classmethod
+    def _reason_color(cls, value: str | None) -> str | None:
+        return _optional_color(value)
+
+
 PoliceStatus = Literal["none", "to_notify", "notified"]
 
 
@@ -1228,6 +1265,7 @@ class HospitalPatientRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     patient_name: str = Field(min_length=1, max_length=120)
+    assigned_by: str | None = Field(default=None, max_length=120)
     accident: str = Field(default="", max_length=200)
     arrival_date: date
     police_status: PoliceStatus = "none"
@@ -1268,7 +1306,9 @@ class HospitalBedOut(BaseModel):
     label: str
     is_place: bool = False
     is_consultation: bool = False
+    color: str | None = None
     patient_name: str | None
+    assigned_by: str | None
     accident: str
     arrival_date: date | None
     care_done: bool
@@ -1283,6 +1323,7 @@ class HospitalRoomOut(BaseModel):
     name: str
     is_place: bool = False
     is_consultation: bool = False
+    color: str | None = None
     beds: list[HospitalBedOut]
 
 
@@ -1291,6 +1332,7 @@ class HospitalBedReasonOut(BaseModel):
 
     id: int
     name: str
+    color: str | None = None
 
 
 class HospitalRoomsOut(BaseModel):

@@ -124,6 +124,9 @@ class Employee(Base):
     # Nom choisi par le titulaire pour sa tuile (emoji, surnom…), depuis le menu
     # de son compte. Vide : la tuile affiche le prénom.
     display_name: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    astreinte_validated: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -428,6 +431,8 @@ class HospitalRoom(Base):
     is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Lieu de consultation (fonctionnalité de consultation à venir).
     is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Couleur affichée pour ce lieu d'intervention, comme pour un statut d'intervention.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -454,7 +459,10 @@ class HospitalBed(Base):
     is_place: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Lieu de consultation (fonctionnalité de consultation à venir).
     is_consultation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Couleur affichée pour ce lieu d'intervention, comme pour un statut d'intervention.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     patient_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    assigned_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     accident: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     care_done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -478,6 +486,7 @@ class HospitalBedReason(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

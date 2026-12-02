@@ -111,6 +111,7 @@ const employeeForm = reactive({
   helicopter_license_date: "",
   grade_id: "",
   account_id: "",
+  display_name: "",
 });
 
 const visibleEmployees = computed(() => {
@@ -246,6 +247,7 @@ function resetEmployeeForm() {
   employeeForm.helicopter_license_date = "";
   employeeForm.grade_id = "";
   employeeForm.account_id = "";
+  employeeForm.display_name = "";
 }
 
 // --- Surnom et photo de la tuile : la Direction et les super-admins peuvent les retirer ---
@@ -264,11 +266,13 @@ async function loadTileCustomization(employeeId: number) {
       `/api/employees/${employeeId}/profile`,
       { credentials: "include" },
     );
-    if (editingEmployeeId.value === employeeId)
+    if (editingEmployeeId.value === employeeId) {
       tileCustomization.value = {
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
       };
+      employeeForm.display_name = profile.display_name ?? "";
+    }
   } catch {
     // Profil indisponible : le bloc reste masqué.
   }
@@ -297,6 +301,7 @@ async function confirmRevoke() {
         item.id === employeeId ? { ...item, ...saved } : item,
       );
       if (tileCustomization.value) tileCustomization.value.display_name = null;
+      employeeForm.display_name = "";
       toast.success("Surnom retiré : la tuile affiche de nouveau le prénom.");
     } else {
       await $fetch(`/api/employees/${employeeId}/avatar`, {
@@ -387,6 +392,7 @@ async function saveEmployee() {
     account_user_id: employeeForm.account_id
       ? Number(employeeForm.account_id)
       : null,
+    display_name: employeeForm.display_name.trim() || null,
   };
   try {
     const saved = editingEmployeeId.value
@@ -976,16 +982,14 @@ async function confirmDeleteEmployee() {
               <div class="hr-customization">
                 <div class="hr-customization__row">
                   <span class="hr-customization__label">Surnom</span>
-                  <strong
-                    v-if="tileCustomization.display_name"
+                  <input
+                    v-model="employeeForm.display_name"
                     class="hr-customization__value"
-                    >{{ tileCustomization.display_name }}</strong
-                  >
-                  <span v-else class="hr-customization__empty"
-                    >Aucun, la tuile affiche le prénom</span
-                  >
+                    maxlength="64"
+                    placeholder="Surnom…"
+                  />
                   <button
-                    v-if="tileCustomization.display_name"
+                    v-if="employeeForm.display_name"
                     type="button"
                     class="hr-customization__revoke"
                     :disabled="revokingCustomization"
