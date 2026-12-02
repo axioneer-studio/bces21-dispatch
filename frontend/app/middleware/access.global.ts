@@ -36,7 +36,12 @@ interface AccessUser {
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const page = protectedPages[to.path];
-  if (!page) return;
+  if (!page && to.path !== "/") return;
+  if (
+    !page &&
+    (to.query.error !== undefined || to.query.status === "pending")
+  )
+    return;
 
   const headers = import.meta.server
     ? useRequestHeaders(["cookie"])
@@ -48,9 +53,15 @@ export default defineNuxtRouteMiddleware(async (to) => {
       headers,
     });
   } catch {
-    return navigateTo("/");
+    if (page) return navigateTo("/");
+    return;
   }
-  if (!user) return navigateTo("/");
+  if (!user) {
+    if (page) return navigateTo("/");
+    return;
+  }
+
+  if (!page) return navigateTo("/dispatch", { replace: true });
 
   if (publicPages.has(page)) return;
   if (page === "trainer") {
