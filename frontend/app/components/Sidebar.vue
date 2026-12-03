@@ -418,7 +418,6 @@ const appVersion = config.public.appVersion;
 .sidebar__logo {
   width: 30px;
   height: auto;
-  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--dp-accent) 45%, transparent));
   flex-shrink: 0;
   transition: transform 0.2s ease;
 }
