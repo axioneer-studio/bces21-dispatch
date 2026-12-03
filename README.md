@@ -7,26 +7,34 @@
 
 Plateforme web de dispatch opérationnel du BCES : interventions, équipes, ressources et suivi en temps réel. Connexion via Discord OAuth2.
 
-## Démarrage rapide
+## Démarrer en local
 
-Prérequis : Rust stable, Python 3.11+, Node.js et npm. Lancez le launcher depuis son dossier :
+Prérequis : Rust stable, Python 3.11+, Node.js et npm. Depuis la racine du dépôt, lancez :
 
 ```sh
 cd launcher
 cargo run -- start
 ```
 
-Le launcher prépare les dépendances et démarre les deux services. Configurez d’abord `backend/.env` à partir de [`backend/.env.example`](backend/.env.example), notamment les identifiants Discord. 
+Au premier lancement, le launcher prépare les dépendances et crée `backend/.env` depuis [le fichier d’exemple](backend/.env.example), s’il n’existe pas. Ajoutez vos identifiants Discord dans `backend/.env`, puis relancez le launcher.
 
-* En local, l’application est disponible sur <http://localhost:3000> et l’API sur <http://localhost:8000/docs>.
-* En ligne : [application BCES Dispatch](https://bces.axioneer.com/) · [documentation interactive de l’API](https://api.bces.axioneer.com/docs).
+Une fois les services démarrés, ouvrez :
 
-Pour arrêter ou consulter les services :
+- **Interface BCES Dispatch** : [http://localhost:3000](http://localhost:3000)
+- **Documentation interactive FastAPI** : [http://localhost:8000/docs](http://localhost:8000/docs)
+- **État de santé de l’API** : [http://localhost:8000/health](http://localhost:8000/health)
+
+Gardez le terminal du launcher ouvert pendant l’utilisation. Dans un second terminal, depuis `launcher/`, vous pouvez consulter l’état ou arrêter les services :
 
 ```sh
 cargo run -- status
 cargo run -- stop
 ```
+
+## Accès en production
+
+- [Application BCES Dispatch](https://bces.axioneer.com/)
+- [Documentation interactive FastAPI](https://api.bces.axioneer.com/docs)
 
 ## Composants
 
