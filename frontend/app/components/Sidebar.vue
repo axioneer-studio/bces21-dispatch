@@ -209,6 +209,9 @@ async function toggleSuperAdmin() {
 }
 
 const { logout, loggingOut } = useLogout();
+
+const config = useRuntimeConfig();
+const appVersion = config.public.appVersion;
 </script>
 
 <template>
@@ -227,6 +230,13 @@ const { logout, loggingOut } = useLogout();
         height="28"
       />
       <span v-if="expanded" class="sidebar__brand-name">BCES</span>
+      <span
+        v-if="expanded"
+        class="sidebar__version"
+        aria-label="Version de l’application"
+      >
+        v{{ appVersion }}
+      </span>
     </div>
 
     <nav class="sidebar__nav">
@@ -427,6 +437,12 @@ const { logout, loggingOut } = useLogout();
   white-space: nowrap;
   opacity: 0;
   transition: opacity 0.15s ease;
+}
+
+.sidebar__version {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .sidebar--expanded .sidebar__brand-name {

@@ -1,5 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import tailwindcss from "@tailwindcss/vite";
+import { readFileSync } from "node:fs";
 
 declare const process: any;
 
@@ -10,6 +11,9 @@ const apiProxyBase = (
   process.env.NUXT_PUBLIC_API_BASE ||
   "http://localhost:8000"
 ).replace(/\/$/, "");
+const frontendPackage = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
@@ -103,6 +107,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
+      appVersion: frontendPackage.version,
       apiBase: publicApiBase,
       discordAuthUrl:
         process.env.NUXT_PUBLIC_DISCORD_AUTH_URL || "/api/auth/discord/url",
