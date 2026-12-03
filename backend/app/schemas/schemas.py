@@ -358,6 +358,7 @@ class GradeOut(BaseModel):
     color: str
     permissions: list[str]
     is_direction: bool
+    google_sheets_info_enabled: bool = False
     is_trial: bool
     is_training: bool
     employees_count: int
@@ -378,6 +379,7 @@ class GradeCreateRequest(BaseModel):
     color: str = Field(default="#46996d", pattern=r"^#[0-9A-Fa-f]{6}$")
     permissions: list[str] = Field(default_factory=list, max_length=32)
     is_direction: bool = False
+    google_sheets_info_enabled: bool = False
     is_trial: bool = False
     is_training: bool = False
 
@@ -396,6 +398,7 @@ class GradeUpdateRequest(BaseModel):
     color: str = Field(default="#46996d", pattern=r"^#[0-9A-Fa-f]{6}$")
     permissions: list[str] | None = Field(default=None, max_length=32)
     is_direction: bool | None = None
+    google_sheets_info_enabled: bool | None = None
     is_trial: bool | None = None
     is_training: bool | None = None
 
@@ -588,6 +591,10 @@ class ApplicationSettingsOut(BaseModel):
     registration_open: bool
     astreinte_alert_delay_minutes: int
     astreinte_fin_alert_delay_minutes: int
+    astreinte_to_fin_alert_delay_minutes: int
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class ApplicationSettingsUpdateRequest(BaseModel):
@@ -596,6 +603,10 @@ class ApplicationSettingsUpdateRequest(BaseModel):
     registration_open: bool
     astreinte_alert_delay_minutes: int = Field(ge=0)
     astreinte_fin_alert_delay_minutes: int = Field(ge=0)
+    astreinte_to_fin_alert_delay_minutes: int = Field(default=15, ge=0)
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class StormSettingsOut(BaseModel):
@@ -642,6 +653,7 @@ class GoogleSheetsConfigOut(BaseModel):
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
     write_info_text: str = ""
+    write_info_auto_text: str = "En service : {grade}."
 
 
 class GoogleSheetsConfigUpdateRequest(BaseModel):
@@ -663,6 +675,9 @@ class GoogleSheetsConfigUpdateRequest(BaseModel):
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
     write_info_text: str = ""
+    write_info_auto_text: str = Field(
+        default="En service : {grade}.", max_length=500
+    )
 
 
 class GoogleSheetsServiceAccountUploadRequest(BaseModel):
@@ -753,6 +768,7 @@ class AssignmentOut(BaseModel):
     employee_id: int
     order: int
     created_at: datetime
+    astreinte_fin_from_astreinte: bool = False
 
     @field_validator("created_at", mode="before")
     @classmethod
@@ -1075,6 +1091,10 @@ class DispatchSnapshot(BaseModel):
     frequency_bounds: dict[FrequencyKind, FrequencyBounds] = Field(default_factory=dict)
     astreinte_alert_delay_minutes: int = 15
     astreinte_fin_alert_delay_minutes: int = 45
+    astreinte_to_fin_alert_delay_minutes: int = 15
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class DispatchResetRequest(BaseModel):

@@ -170,6 +170,11 @@ class Grade(Base):
     permissions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     # Les employés de ce grade peuvent recevoir une radio Direction.
     is_direction: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Ce grade active le modèle de message Google Sheets quand un de ses
+    # employés est affecté à la Centrale.
+    google_sheets_info_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
     # Grades en formation initiale (période d'essai : CDD, Interne) ou en formation
     # complémentaire (CDI, Résident) : leurs employés sont suivis dans les tableaux
     # de la page Formation.
@@ -270,6 +275,9 @@ class DispatchAssignment(Base):
         index=True,
     )
     order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    astreinte_fin_from_astreinte: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

@@ -17,6 +17,7 @@ from app.controllers.dispatch import (
     manager as ws_manager,
     push_employees_changed,
     push_snapshot,
+    sync_google_sheets_now,
 )
 from app.deps import PAGE_KEYS, user_has_page_access
 from app.models import ApplicationSetting, Employee, Role, User, UserAvatar, user_roles
@@ -47,6 +48,7 @@ from app.services.service_chief import chief_employees, chief_grade
 from app.services.google_sheets_service import (
     GoogleSheetsError,
     build_from_db,
+    invalidate_service_account_cache,
     load_settings_from_db,
 )
 from app.services.role_locks import (
@@ -505,11 +507,22 @@ async def delete_role(
 
 async def get_application_settings(db: AsyncSession) -> ApplicationSettingsOut:
     setting = await db.get(ApplicationSetting, "registration_open")
-    astreinte_delay, astreinte_fin_delay = await read_astreinte_alert_delays(db)
+    (
+        astreinte_delay,
+        astreinte_fin_delay,
+        astreinte_to_fin_delay,
+        astreinte_fin_enabled,
+        astreinte_to_fin_enabled,
+        astreinte_enabled,
+    ) = await read_astreinte_alert_delays(db)
     return ApplicationSettingsOut(
         registration_open=setting is None or setting.value == "true",
         astreinte_alert_delay_minutes=astreinte_delay,
         astreinte_fin_alert_delay_minutes=astreinte_fin_delay,
+        astreinte_to_fin_alert_delay_minutes=astreinte_to_fin_delay,
+        astreinte_fin_alert_enabled=astreinte_fin_enabled,
+        astreinte_to_fin_alert_enabled=astreinte_to_fin_enabled,
+        astreinte_alert_enabled=astreinte_enabled,
     )
 
 
@@ -529,6 +542,10 @@ async def update_application_settings(
         db,
         payload.astreinte_alert_delay_minutes,
         payload.astreinte_fin_alert_delay_minutes,
+        payload.astreinte_to_fin_alert_delay_minutes,
+        payload.astreinte_fin_alert_enabled,
+        payload.astreinte_to_fin_alert_enabled,
+        payload.astreinte_alert_enabled,
     )
     await db.commit()
     await push_snapshot(db)
@@ -536,6 +553,10 @@ async def update_application_settings(
         registration_open=payload.registration_open,
         astreinte_alert_delay_minutes=payload.astreinte_alert_delay_minutes,
         astreinte_fin_alert_delay_minutes=payload.astreinte_fin_alert_delay_minutes,
+        astreinte_to_fin_alert_delay_minutes=payload.astreinte_to_fin_alert_delay_minutes,
+        astreinte_fin_alert_enabled=payload.astreinte_fin_alert_enabled,
+        astreinte_to_fin_alert_enabled=payload.astreinte_to_fin_alert_enabled,
+        astreinte_alert_enabled=payload.astreinte_alert_enabled,
     )
 
 
@@ -587,6 +608,7 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
     write_info_text = str(settings["write_info_text"])
+    write_info_auto_text = str(settings["write_info_auto_text"])
 
     try:
         service_account_configured = s3_service.object_exists(
@@ -639,6 +661,7 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
         write_info_text=write_info_text,
+        write_info_auto_text=write_info_auto_text,
     )
 
 
@@ -669,6 +692,21 @@ async def update_google_sheets_config(
         f"write_info_text={payload.write_info_text}"
     )
 
+    current_settings = await load_settings_from_db(db)
+    write_settings_changed = (
+        current_settings["enabled"] != payload.enabled
+        or current_settings["spreadsheet_id"] != payload.spreadsheet_id
+        or current_settings["sheet_name"] != payload.sheet_name
+        or current_settings["timeout_seconds"]
+        != max(1, int(payload.timeout_seconds or 15))
+        or current_settings["write_name_cell"] != payload.write_name_cell
+        or current_settings["write_phone_cell"] != payload.write_phone_cell
+        or current_settings["write_hospital_cell"] != payload.write_hospital_cell
+        or current_settings["write_info_cell"] != payload.write_info_cell
+        or current_settings["write_info_text"] != payload.write_info_text
+        or current_settings["write_info_auto_text"] != payload.write_info_auto_text
+    )
+
     async def _upsert(key: str, value: str) -> None:
         setting = await db.get(ApplicationSetting, key)
         if setting is None:
@@ -695,9 +733,12 @@ async def update_google_sheets_config(
     await _upsert("google_sheets_write_hospital_cell", payload.write_hospital_cell)
     await _upsert("google_sheets_write_info_cell", payload.write_info_cell)
     await _upsert("google_sheets_write_info_text", payload.write_info_text)
+    await _upsert("google_sheets_write_info_auto_text", payload.write_info_auto_text)
 
     await db.commit()
     logger.info("Google Sheets config saved successfully")
+    if write_settings_changed:
+        asyncio.create_task(sync_google_sheets_now())
 
     return await get_google_sheets_config(db)
 
@@ -726,9 +767,12 @@ async def upload_google_service_account(
             detail=f"Échec de l'upload vers S3 : {exc}",
         ) from exc
 
+    invalidate_service_account_cache(s3_key)
+
     logger.info(
         "Compte de service Google uploadé vers S3 (clé=credentials/%s).", s3_key
     )
+    asyncio.create_task(sync_google_sheets_now())
     return MessageResponse(
         message="Compte de service Google uploadé vers S3 avec succès."
     )
@@ -746,6 +790,8 @@ async def delete_google_service_account(db: AsyncSession) -> MessageResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Échec de la suppression depuis S3 : {exc}",
         ) from exc
+
+    invalidate_service_account_cache(s3_key)
 
     logger.info("Compte de service Google supprimé de S3 (clé=credentials/%s).", s3_key)
     return MessageResponse(
@@ -804,6 +850,7 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
     write_info_text = str(settings["write_info_text"])
+    write_info_auto_text = str(settings["write_info_auto_text"])
 
     try:
         service_account_configured = s3_service.object_exists(
@@ -843,6 +890,7 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
         write_info_text=write_info_text,
+        write_info_auto_text=write_info_auto_text,
     )
 
 

@@ -93,6 +93,7 @@ _EMPLOYEE_ALTER_STATEMENTS = [
 _GRADE_ALTER_STATEMENTS = [
     "ALTER TABLE grades ADD COLUMN color VARCHAR(7) DEFAULT '#46996d' NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_direction BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE grades ADD COLUMN google_sheets_info_enabled BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_trial BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_training BOOLEAN DEFAULT FALSE NOT NULL",
 ]
@@ -335,8 +336,19 @@ _DISPATCH_SLOT_ALTER_STATEMENTS = [
     "ALTER TABLE dispatch_slots ADD COLUMN consultation_room VARCHAR(32)",
 ]
 
+_DISPATCH_ASSIGNMENT_ALTER_STATEMENTS = [
+    "ALTER TABLE dispatch_employee_assignments ADD COLUMN astreinte_fin_from_astreinte BOOLEAN DEFAULT FALSE NOT NULL",
+]
+
 
 async def _run_dispatch_migrations(conn) -> None:
+    for stmt in _DISPATCH_ASSIGNMENT_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
     for stmt in _DISPATCH_SLOT_ALTER_STATEMENTS:
         try:
             async with conn.begin_nested():

@@ -35,6 +35,11 @@ _service_account_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _original_getaddrinfo = socket.getaddrinfo
 
 
+def invalidate_service_account_cache(s3_key: str) -> None:
+    """Force le rechargement du JSON après remplacement ou suppression sur S3."""
+    _service_account_cache.pop(s3_key or DEFAULT_S3_KEY, None)
+
+
 @contextmanager
 def _force_ipv4():
     """Force la résolution DNS en IPv4 uniquement.
@@ -462,6 +467,9 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
     write_hospital_cell = await _get("google_sheets_write_hospital_cell", "C1")
     write_info_cell = await _get("google_sheets_write_info_cell", "D1")
     write_info_text = await _get("google_sheets_write_info_text", "")
+    write_info_auto_text = await _get(
+        "google_sheets_write_info_auto_text", "En service : {grade}."
+    )
 
     try:
         timeout_seconds = int(timeout_raw)
@@ -483,6 +491,7 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
         "write_hospital_cell": write_hospital_cell or "C1",
         "write_info_cell": write_info_cell or "D1",
         "write_info_text": write_info_text,
+        "write_info_auto_text": write_info_auto_text,
     }
 
 

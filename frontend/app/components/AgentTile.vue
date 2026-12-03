@@ -17,6 +17,7 @@ const props = withDefaults(
     slotKind?: string;
     assignmentCreatedAt?: string;
     alertDelayMinutes?: number;
+    alertEnabled?: boolean;
   }>(),
   {
     agents: () => [],
@@ -27,6 +28,7 @@ const props = withDefaults(
     slotKind: undefined,
     assignmentCreatedAt: undefined,
     alertDelayMinutes: 15,
+    alertEnabled: true,
   },
 );
 
@@ -47,8 +49,9 @@ onBeforeUnmount(() => {
 
 const alertPending = computed(
   () =>
-    props.slotKind === "astreinte-fin" ||
-    (props.slotKind === "astreinte" && !props.agent.astreinte_validated),
+    props.alertEnabled &&
+    (props.slotKind === "astreinte-fin" ||
+      (props.slotKind === "astreinte" && !props.agent.astreinte_validated)),
 );
 
 const alertExpired = computed(() => {

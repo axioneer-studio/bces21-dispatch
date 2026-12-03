@@ -12,12 +12,14 @@ from sqlalchemy.orm import selectinload
 
 from app.database import SessionLocal
 from app.models import (
+    ApplicationSetting,
     DispatchAssignment,
     DispatchNote,
     DispatchRadio,
     DispatchSlot,
     DispatchState,
     Employee,
+    Grade,
     FleetEntry,
     InterventionStatus,
     ParkingSpot,
@@ -77,6 +79,57 @@ def _hospital_status_label(value: str | None) -> str:
     return _HOSPITAL_STATUS_LABELS.get(value.strip().lower(), value)
 
 
+async def _resolve_google_sheets_info_text(
+    db: AsyncSession, settings: dict[str, Any]
+) -> str:
+    """Message manuel prioritaire, sinon le modèle si tous les grades sont activés."""
+    manual_text = str(settings.get("write_info_text") or "")
+    if manual_text.strip():
+        return manual_text
+
+    automatic_template = str(settings.get("write_info_auto_text") or "").strip()
+    if not automatic_template:
+        return ""
+
+    assigned_grades = (
+        await db.execute(
+            select(
+                Employee.grade_id,
+                Grade.name,
+                Grade.level,
+                Grade.google_sheets_info_enabled,
+            )
+            .join(DispatchAssignment, DispatchAssignment.employee_id == Employee.id)
+            .outerjoin(Grade, Grade.id == Employee.grade_id)
+            .where(Employee.is_active.is_(True))
+        )
+    ).all()
+    if not assigned_grades:
+        return ""
+
+    if any(
+        row.grade_id is None
+        or not row.name
+        or not row.google_sheets_info_enabled
+        for row in assigned_grades
+    ):
+        return ""
+
+    grade_names = sorted(
+        {row.name for row in assigned_grades},
+        key=lambda name: next(
+            row.level for row in assigned_grades if row.name == name
+        ),
+    )
+    if len(grade_names) == 1:
+        grade_label = grade_names[0]
+    elif len(grade_names) == 2:
+        grade_label = f"{grade_names[0]} et {grade_names[1]}"
+    else:
+        grade_label = f"{', '.join(grade_names[:-1])} et {grade_names[-1]}"
+    return automatic_template.replace("{grade}", grade_label)
+
+
 # --- Verrou pour éviter les synchronisations simultanées ---
 
 _sheets_sync_lock = asyncio.Lock()
@@ -102,6 +155,7 @@ async def _sync_employee_to_google_sheets() -> None:
             if row:
                 first_employee_name = f"{row.first_name} {row.last_name}".strip()
                 first_employee_phone = row.phone or ""
+            info_text = await _resolve_google_sheets_info_text(db, settings)
 
         if not bool(settings["enabled"]):
             logger.debug("Synchronisation Google Sheets désactivée.")
@@ -126,10 +180,12 @@ async def _sync_employee_to_google_sheets() -> None:
         try:
             name_cell = str(settings.get("write_name_cell") or "A1")
             phone_cell = str(settings.get("write_phone_cell") or "B1")
+            info_cell = str(settings.get("write_info_cell") or "D1")
             await service.write_values_batch(
                 ranges=[
                     (name_cell, [[first_employee_name]]),
                     (phone_cell, [[first_employee_phone]]),
+                    (info_cell, [[info_text]]),
                 ],
                 value_input_option="USER_ENTERED",
             )
@@ -168,6 +224,7 @@ async def _sync_all_to_google_sheets(state: DispatchState) -> None:
             if row:
                 first_employee_name = f"{row.first_name} {row.last_name}".strip()
                 first_employee_phone = row.phone or ""
+            info_text = await _resolve_google_sheets_info_text(db, settings)
 
         if not bool(settings["enabled"]):
             logger.debug("Synchronisation Google Sheets désactivée.")
@@ -194,7 +251,6 @@ async def _sync_all_to_google_sheets(state: DispatchState) -> None:
             phone_cell = str(settings.get("write_phone_cell") or "B1")
             hospital_cell = str(settings.get("write_hospital_cell") or "C1")
             info_cell = str(settings.get("write_info_cell") or "D1")
-            info_text = str(settings.get("write_info_text") or "")
             await service.write_values_batch(
                 ranges=[
                     (name_cell, [[first_employee_name]]),
@@ -225,6 +281,7 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
     async with _sheets_sync_lock:
         async with SessionLocal() as db:
             settings = await load_settings_from_db(db)
+            info_text = await _resolve_google_sheets_info_text(db, settings)
 
         if not bool(settings["enabled"]):
             logger.debug("Synchronisation Google Sheets désactivée.")
@@ -249,7 +306,6 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
         try:
             hospital_cell = str(settings.get("write_hospital_cell") or "C1")
             info_cell = str(settings.get("write_info_cell") or "D1")
-            info_text = str(settings.get("write_info_text") or "")
             await service.write_values_batch(
                 ranges=[
                     (hospital_cell, [[_hospital_status_label(state.hospital_status)]]),
@@ -269,6 +325,14 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
             logger.warning(
                 "Erreur inattendue lors de la synchronisation Google Sheets : %s", exc
             )
+
+
+async def sync_google_sheets_now() -> None:
+    """Synchronise l'état courant après une modification d'un modèle de grade."""
+    async with SessionLocal() as db:
+        state = await db.get(DispatchState, 1)
+    if state is not None:
+        await _sync_all_to_google_sheets(state)
 
 
 # --- WebSocket connection manager ---
@@ -387,7 +451,14 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
     # Chambres et lits cochés « Lieu d'intervention » : après les lieux
     # d'Administration, qui ferment la liste.
     statuses += [place.model_dump(mode="json") for place in await hospital_places(db)]
-    astreinte_alert_delay, astreinte_fin_alert_delay = (
+    (
+        astreinte_alert_delay,
+        astreinte_fin_alert_delay,
+        astreinte_to_fin_alert_delay,
+        astreinte_fin_alert_enabled,
+        astreinte_to_fin_alert_enabled,
+        astreinte_alert_enabled,
+    ) = (
         await read_astreinte_alert_delays(db)
     )
 
@@ -406,6 +477,10 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         },
         "astreinte_alert_delay_minutes": astreinte_alert_delay,
         "astreinte_fin_alert_delay_minutes": astreinte_fin_alert_delay,
+        "astreinte_to_fin_alert_delay_minutes": astreinte_to_fin_alert_delay,
+        "astreinte_fin_alert_enabled": astreinte_fin_alert_enabled,
+        "astreinte_to_fin_alert_enabled": astreinte_to_fin_alert_enabled,
+        "astreinte_alert_enabled": astreinte_alert_enabled,
     }
 
 
@@ -619,6 +694,12 @@ async def assign_user(
     from_pool = assignment is None
     joined = assignment is None or assignment.slot_id != slot.id
     if assignment is not None and joined:
+        previous_slot = await db.get(DispatchSlot, assignment.slot_id)
+        assignment.astreinte_fin_from_astreinte = bool(
+            previous_slot is not None
+            and previous_slot.kind == "astreinte"
+            and slot.kind == "astreinte-fin"
+        )
         await cl.employee_left_slot(db, assignment.slot_id, employee.id)
     if joined and slot.kind == "astreinte":
         # La validation ne s'applique qu'à l'entrée en astreinte depuis le
