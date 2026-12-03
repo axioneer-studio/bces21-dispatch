@@ -35,6 +35,11 @@ _service_account_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _original_getaddrinfo = socket.getaddrinfo
 
 
+def invalidate_service_account_cache(s3_key: str) -> None:
+    """Force le rechargement du JSON après remplacement ou suppression sur S3."""
+    _service_account_cache.pop(s3_key or DEFAULT_S3_KEY, None)
+
+
 @contextmanager
 def _force_ipv4():
     """Force la résolution DNS en IPv4 uniquement.
@@ -462,11 +467,29 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
     write_hospital_cell = await _get("google_sheets_write_hospital_cell", "C1")
     write_info_cell = await _get("google_sheets_write_info_cell", "D1")
     write_info_text = await _get("google_sheets_write_info_text", "")
+    write_info_repeat_raw = await _get("google_sheets_write_info_repeat_count", "50")
+    write_info_remaining_raw = await _get(
+        "google_sheets_write_info_remaining_count",
+        "50" if write_info_text.strip() else "0",
+    )
+    write_info_auto_text = await _get(
+        "google_sheets_write_info_auto_text", "Le grade {grade} est en service."
+    )
 
     try:
         timeout_seconds = int(timeout_raw)
     except (TypeError, ValueError):
         timeout_seconds = 15
+    try:
+        write_info_repeat_count = min(10000, max(1, int(write_info_repeat_raw)))
+    except (TypeError, ValueError):
+        write_info_repeat_count = 50
+    try:
+        write_info_remaining_count = min(
+            write_info_repeat_count, max(0, int(write_info_remaining_raw))
+        )
+    except (TypeError, ValueError):
+        write_info_remaining_count = write_info_repeat_count if write_info_text else 0
     return {
         "enabled": enabled_raw.strip().lower() in ("1", "true", "yes", "on"),
         "spreadsheet_id": spreadsheet_id,
@@ -483,6 +506,9 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
         "write_hospital_cell": write_hospital_cell or "C1",
         "write_info_cell": write_info_cell or "D1",
         "write_info_text": write_info_text,
+        "write_info_repeat_count": write_info_repeat_count,
+        "write_info_remaining_count": write_info_remaining_count,
+        "write_info_auto_text": write_info_auto_text,
     }
 
 

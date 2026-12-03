@@ -1,5 +1,6 @@
 """Contrôleur des ressources humaines : employés, grades, comptes."""
 
+import asyncio
 import json
 import unicodedata
 from datetime import date, datetime
@@ -12,7 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.controllers.avatars import delete_user_avatar, user_avatar_url
-from app.controllers.dispatch import push_employees_changed
+from app.controllers.dispatch import push_employees_changed, sync_google_sheets_now
 from app.deps import get_current_user
 from app.models import (
     DispatchAssignment,
@@ -495,6 +496,7 @@ async def update_employee(
         raise HTTPException(status_code=404, detail="Employé introuvable.")
 
     data = payload.model_dump(exclude_unset=True)
+    grade_changed = "grade_id" in data and data["grade_id"] != employee.grade_id
     if data.get("boat_license") is False:
         data["boat_license_date"] = None
     if data.get("helicopter_license") is False:
@@ -574,6 +576,8 @@ async def update_employee(
     await db.commit()
     await db.refresh(employee)
     await push_employees_changed()
+    if grade_changed:
+        asyncio.create_task(sync_google_sheets_now())
     return _employee_out(employee, include_hr_details=True)
 
 

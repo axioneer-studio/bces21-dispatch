@@ -29,6 +29,7 @@ export interface DispatchAssignment {
   employee_id: number;
   order: number;
   created_at: string;
+  astreinte_fin_from_astreinte: boolean;
 }
 
 export interface DispatchRadio {
@@ -100,6 +101,7 @@ export interface DispatchSnapshot {
   frequency_bounds: Partial<Record<FrequencyKind, FrequencyBounds>>;
   astreinte_alert_delay_minutes: number;
   astreinte_fin_alert_delay_minutes: number;
+  astreinte_to_fin_alert_delay_minutes: number;
 }
 
 interface PendingEmployeeMove {
@@ -133,6 +135,7 @@ export const useDispatchStore = () => {
     frequency_bounds: {},
     astreinte_alert_delay_minutes: 15,
     astreinte_fin_alert_delay_minutes: 45,
+    astreinte_to_fin_alert_delay_minutes: 15,
   }));
   const pendingMoves = useState<Record<string, PendingEmployeeMove>>(
     "dispatch-pending-moves",

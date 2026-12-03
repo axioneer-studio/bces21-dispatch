@@ -1,6 +1,7 @@
 """Contrôleur Direction : grades, radios, fréquences et statut super-admin des
 comptes (onglet du chef de service, voir services/service_chief)."""
 
+import asyncio
 import json
 
 from fastapi import HTTPException, status
@@ -13,6 +14,7 @@ from app.controllers.dispatch import (
     push_employees_changed,
     push_snapshot,
     sorted_radios,
+    sync_google_sheets_now,
 )
 from app.models import DispatchRadio, DispatchState, Employee, Grade, User
 from app.schemas import (
@@ -69,6 +71,7 @@ async def _grade_out(db: AsyncSession, grade: Grade) -> GradeOut:
         color=grade.color,
         permissions=parse_grade_permissions(grade.permissions),
         is_direction=grade.is_direction,
+        google_sheets_info_enabled=grade.google_sheets_info_enabled,
         is_trial=grade.is_trial,
         is_training=grade.is_training,
         employees_count=count or 0,
@@ -113,6 +116,7 @@ async def create_grade(payload: GradeCreateRequest, db: AsyncSession) -> GradeOu
         color=payload.color,
         permissions=json.dumps(_validated_permissions(payload.permissions)),
         is_direction=payload.is_direction,
+        google_sheets_info_enabled=payload.google_sheets_info_enabled,
         is_trial=payload.is_trial,
         is_training=payload.is_training,
     )
@@ -146,6 +150,15 @@ async def update_grade(
             raise HTTPException(status_code=409, detail="Ce grade existe déjà.")
     if "permissions" in data:
         data["permissions"] = json.dumps(_validated_permissions(data["permissions"]))
+    google_sheets_info_changed = (
+        data.get("google_sheets_info_enabled") is not None
+        and data["google_sheets_info_enabled"] != grade.google_sheets_info_enabled
+    ) or (
+        "name" in data
+        and data["name"] is not None
+        and data["name"] != grade.name
+        and grade.google_sheets_info_enabled
+    )
     previous_chief = await chief_grade(db)
     for key, value in data.items():
         setattr(grade, key, value)
@@ -158,6 +171,8 @@ async def update_grade(
         raise HTTPException(status_code=409, detail="Ce grade existe déjà.") from exc
     await db.refresh(grade)
     await push_employees_changed()
+    if google_sheets_info_changed:
+        asyncio.create_task(sync_google_sheets_now())
     return await _grade_out(db, grade)
 
 

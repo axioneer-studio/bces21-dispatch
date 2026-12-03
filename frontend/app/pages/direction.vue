@@ -14,6 +14,7 @@ interface Grade {
   color: string;
   permissions: string[];
   is_direction: boolean;
+  google_sheets_info_enabled: boolean;
   /** Période d'essai : en formation initiale (CDD, Interne). */
   is_trial: boolean;
   /** En formation : en formation complémentaire (CDI, Résident). */
@@ -179,6 +180,7 @@ const form = reactive({
   color: "#46996d",
   permissions: [] as string[],
   is_direction: false,
+  google_sheets_info_enabled: false,
   is_trial: false,
   is_training: false,
 });
@@ -279,6 +281,7 @@ function resetForm() {
   form.color = "#46996d";
   form.permissions = [];
   form.is_direction = false;
+  form.google_sheets_info_enabled = false;
   form.is_trial = false;
   form.is_training = false;
 }
@@ -293,6 +296,7 @@ async function openGradeDialog(grade?: Grade) {
     form.color = grade.color;
     form.permissions = [...grade.permissions];
     form.is_direction = grade.is_direction;
+    form.google_sheets_info_enabled = grade.google_sheets_info_enabled;
     form.is_trial = grade.is_trial;
     form.is_training = grade.is_training;
   }
@@ -323,6 +327,7 @@ async function saveGrade() {
       color: form.color,
       permissions: [...new Set(form.permissions)],
       is_direction: form.is_direction,
+      google_sheets_info_enabled: form.google_sheets_info_enabled,
       is_trial: form.is_trial,
       is_training: form.is_training,
     };
@@ -826,6 +831,16 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
               >Fait partie de la Direction
               <small>(peut recevoir une radio Direction)</small></span
             >
+          </label>
+          <label class="direction-check direction-grade-direction">
+            <input v-model="form.google_sheets_info_enabled" type="checkbox" />
+            <span>
+              Déclencher le texte Google Sheets
+              <small>
+                Quand tous les employés affectés au Dispatch sont de ce grade,
+                quel que soit leur poste.
+              </small>
+            </span>
           </label>
           <label class="direction-check direction-grade-direction">
             <input
