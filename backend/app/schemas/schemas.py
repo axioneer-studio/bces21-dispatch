@@ -653,8 +653,6 @@ class GoogleSheetsConfigOut(BaseModel):
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
     write_info_text: str = ""
-    write_info_repeat_count: int = 50
-    write_info_remaining_count: int = 0
     write_info_auto_text: str = "En service : {grade}."
 
 
@@ -677,7 +675,6 @@ class GoogleSheetsConfigUpdateRequest(BaseModel):
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
     write_info_text: str = ""
-    write_info_repeat_count: int = Field(default=50, ge=1, le=10000)
     write_info_auto_text: str = Field(
         default="En service : {grade}.", max_length=500
     )

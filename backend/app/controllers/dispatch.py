@@ -81,16 +81,15 @@ def _hospital_status_label(value: str | None) -> str:
 
 async def _resolve_google_sheets_info_text(
     db: AsyncSession, settings: dict[str, Any]
-) -> tuple[str, bool]:
-    """Texte temporaire, puis le modèle si tous les grades présents sont activés."""
+) -> str:
+    """Message manuel prioritaire, sinon le modèle si tous les grades sont activés."""
     manual_text = str(settings.get("write_info_text") or "")
-    remaining = int(settings.get("write_info_remaining_count") or 0)
-    if manual_text.strip() and remaining > 0:
-        return manual_text, True
+    if manual_text.strip():
+        return manual_text
 
     automatic_template = str(settings.get("write_info_auto_text") or "").strip()
     if not automatic_template:
-        return "", False
+        return ""
 
     assigned_grades = (
         await db.execute(
@@ -106,7 +105,7 @@ async def _resolve_google_sheets_info_text(
         )
     ).all()
     if not assigned_grades:
-        return "", False
+        return ""
 
     if any(
         row.grade_id is None
@@ -114,7 +113,7 @@ async def _resolve_google_sheets_info_text(
         or not row.google_sheets_info_enabled
         for row in assigned_grades
     ):
-        return "", False
+        return ""
 
     grade_names = sorted(
         {row.name for row in assigned_grades},
@@ -128,29 +127,7 @@ async def _resolve_google_sheets_info_text(
         grade_label = f"{grade_names[0]} et {grade_names[1]}"
     else:
         grade_label = f"{', '.join(grade_names[:-1])} et {grade_names[-1]}"
-    return automatic_template.replace("{grade}", grade_label), False
-
-
-async def _consume_google_sheets_info_write(current_remaining: int) -> None:
-    """Décompte une écriture du message temporaire après succès de l'API."""
-    async with SessionLocal() as db:
-        setting = await db.get(
-            ApplicationSetting, "google_sheets_write_info_remaining_count"
-        )
-        if setting is None:
-            setting = ApplicationSetting(
-                key="google_sheets_write_info_remaining_count",
-                value=str(max(0, current_remaining - 1)),
-            )
-            db.add(setting)
-            await db.commit()
-            return
-        try:
-            remaining = int(setting.value)
-        except (TypeError, ValueError):
-            remaining = 0
-        setting.value = str(max(0, remaining - 1))
-        await db.commit()
+    return automatic_template.replace("{grade}", grade_label)
 
 
 # --- Verrou pour éviter les synchronisations simultanées ---
@@ -178,9 +155,7 @@ async def _sync_employee_to_google_sheets() -> None:
             if row:
                 first_employee_name = f"{row.first_name} {row.last_name}".strip()
                 first_employee_phone = row.phone or ""
-            info_text, manual_info_active = await _resolve_google_sheets_info_text(
-                db, settings
-            )
+            info_text = await _resolve_google_sheets_info_text(db, settings)
 
         if not bool(settings["enabled"]):
             logger.debug("Synchronisation Google Sheets désactivée.")
@@ -214,10 +189,6 @@ async def _sync_employee_to_google_sheets() -> None:
                 ],
                 value_input_option="USER_ENTERED",
             )
-            if manual_info_active:
-                await _consume_google_sheets_info_write(
-                    int(settings["write_info_remaining_count"])
-                )
             logger.debug(
                 "Employé synchronisé vers Google Sheets : name=%s, phone=%s",
                 first_employee_name,
@@ -253,9 +224,7 @@ async def _sync_all_to_google_sheets(state: DispatchState) -> None:
             if row:
                 first_employee_name = f"{row.first_name} {row.last_name}".strip()
                 first_employee_phone = row.phone or ""
-            info_text, manual_info_active = await _resolve_google_sheets_info_text(
-                db, settings
-            )
+            info_text = await _resolve_google_sheets_info_text(db, settings)
 
         if not bool(settings["enabled"]):
             logger.debug("Synchronisation Google Sheets désactivée.")
@@ -291,10 +260,6 @@ async def _sync_all_to_google_sheets(state: DispatchState) -> None:
                 ],
                 value_input_option="USER_ENTERED",
             )
-            if manual_info_active:
-                await _consume_google_sheets_info_write(
-                    int(settings["write_info_remaining_count"])
-                )
             logger.debug(
                 "Dispatch synchronisé vers Google Sheets (batch) : hospital=%s, name=%s, phone=%s",
                 state.hospital_status,
@@ -316,9 +281,7 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
     async with _sheets_sync_lock:
         async with SessionLocal() as db:
             settings = await load_settings_from_db(db)
-            info_text, manual_info_active = await _resolve_google_sheets_info_text(
-                db, settings
-            )
+            info_text = await _resolve_google_sheets_info_text(db, settings)
 
         if not bool(settings["enabled"]):
             logger.debug("Synchronisation Google Sheets désactivée.")
@@ -350,10 +313,6 @@ async def _sync_state_to_google_sheets(state: DispatchState) -> None:
                 ],
                 value_input_option="USER_ENTERED",
             )
-            if manual_info_active:
-                await _consume_google_sheets_info_write(
-                    int(settings["write_info_remaining_count"])
-                )
             logger.debug(
                 "État Dispatch synchronisé vers Google Sheets : hospital=%s",
                 state.hospital_status,

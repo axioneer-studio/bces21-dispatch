@@ -100,8 +100,6 @@ interface GoogleSheetsConfig {
   write_hospital_cell: string;
   write_info_cell: string;
   write_info_text: string;
-  write_info_repeat_count: number;
-  write_info_remaining_count: number;
   write_info_auto_text: string;
 }
 
@@ -386,8 +384,6 @@ const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   write_hospital_cell: "C1",
   write_info_cell: "D1",
   write_info_text: "",
-  write_info_repeat_count: 50,
-  write_info_remaining_count: 0,
   write_info_auto_text: "En service : {grade}.",
 });
 const googleSheetsLoading = ref(false);
@@ -420,7 +416,6 @@ type GoogleSheetsConfigValues = Pick<
   | "write_hospital_cell"
   | "write_info_cell"
   | "write_info_text"
-  | "write_info_repeat_count"
   | "write_info_auto_text"
 >;
 
@@ -432,7 +427,6 @@ const writeConfigKeys = [
   "write_hospital_cell",
   "write_info_cell",
   "write_info_text",
-  "write_info_repeat_count",
   "write_info_auto_text",
   "enabled",
   "timeout_seconds",
@@ -460,7 +454,6 @@ const googleSheetsConfigSnapshot = (): GoogleSheetsConfigValues => ({
     write_hospital_cell: googleSheetsConfig.write_hospital_cell,
     write_info_cell: googleSheetsConfig.write_info_cell,
     write_info_text: googleSheetsConfig.write_info_text,
-    write_info_repeat_count: googleSheetsConfig.write_info_repeat_count,
     write_info_auto_text: googleSheetsConfig.write_info_auto_text,
   });
 function googleSheetsConfigValuesFrom(
@@ -481,7 +474,6 @@ function googleSheetsConfigValuesFrom(
     write_hospital_cell: config.write_hospital_cell,
     write_info_cell: config.write_info_cell,
     write_info_text: config.write_info_text,
-    write_info_repeat_count: config.write_info_repeat_count,
     write_info_auto_text: config.write_info_auto_text,
   };
 }
@@ -1407,8 +1399,6 @@ async function loadGoogleSheetsConfig(preserveUnsaved = false) {
       write_hospital_cell: config.write_hospital_cell ?? "C1",
       write_info_cell: config.write_info_cell ?? "D1",
       write_info_text: config.write_info_text ?? "",
-      write_info_repeat_count: config.write_info_repeat_count ?? 50,
-      write_info_remaining_count: config.write_info_remaining_count ?? 0,
       write_info_auto_text:
         config.write_info_auto_text ?? "En service : {grade}.",
     });
@@ -1470,8 +1460,6 @@ async function saveGoogleSheetsSection(section: "write" | "read") {
     );
     savedGoogleSheetsConfig.value =
       googleSheetsConfigValuesFrom(response);
-    googleSheetsConfig.write_info_remaining_count =
-      response.write_info_remaining_count;
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -3437,44 +3425,25 @@ function statusLabel(status: string) {
             </div>
             <div class="google-sheets-info-panel">
               <div class="google-sheets-info-panel__heading">
-                <h4>Message temporaire et message automatique</h4>
+                <h4>Message personnalisé et message automatique</h4>
                 <p>
-                  Le message temporaire est écrit dans la cellule
-                  {{ googleSheetsConfig.write_info_cell }} pendant le nombre
-                  d’écritures réussies défini. Ensuite, le modèle automatique
-                  s’affiche si tous les grades des employés affectés au Dispatch
-                  sont activés, quel que soit leur poste.
+                  Le message personnalisé reste écrit dans la cellule
+                  {{ googleSheetsConfig.write_info_cell }} tant qu’il n’est pas
+                  effacé. Il est prioritaire sur le modèle automatique. Si le
+                  champ est vide, le modèle s’affiche quand tous les grades des
+                  employés affectés au Dispatch sont activés.
                 </p>
               </div>
               <div class="google-sheets-info-grid">
                 <label class="google-sheets-field">
-                  <span>Message temporaire (cellule {{ googleSheetsConfig.write_info_cell }})</span>
+                  <span>Message personnalisé (cellule {{ googleSheetsConfig.write_info_cell }})</span>
                   <textarea
                     v-model="googleSheetsConfig.write_info_text"
                     rows="3"
                     maxlength="500"
-                    placeholder="Message à afficher temporairement"
-                  />
-                  <small>Ce message est affiché avant le modèle automatique ci-dessous.</small>
-                </label>
-              </div>
-              <div class="google-sheets-info-duration">
-                <label class="google-sheets-field">
-                  <span>Afficher pendant (écritures réussies)</span>
-                  <input
-                    v-model.number="googleSheetsConfig.write_info_repeat_count"
-                    type="number"
-                    min="1"
-                    max="10000"
-                    step="1"
-                    required
+                    placeholder="Laisser vide pour utiliser le modèle automatique"
                   />
                 </label>
-                <p>
-                  Chaque synchronisation réussie qui écrit dans la cellule
-                  compte une fois. Après ce nombre, le modèle automatique prend
-                  le relais. Valeur par défaut : 50.
-                </p>
               </div>
               <label class="google-sheets-field google-sheets-field--wide">
                 <span>Modèle automatique par grade</span>
@@ -5109,22 +5078,6 @@ function statusLabel(status: string) {
   align-items: start;
   gap: 12px;
 }
-.google-sheets-info-duration {
-  display: grid;
-  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
-  align-items: end;
-  gap: 14px;
-  padding: 13px 14px;
-  border: 1px solid var(--dp-line);
-  border-radius: 11px;
-  background: var(--dp-panel-2);
-}
-.google-sheets-info-duration p {
-  margin: 0 0 2px;
-  color: var(--dp-text-dim);
-  font-size: 11px;
-  line-height: 1.45;
-}
 .google-sheets-field > span {
   color: var(--dp-text-2);
   font-size: 11px;
@@ -5223,10 +5176,6 @@ function statusLabel(status: string) {
   .google-sheets-cell-grid,
   .google-sheets-cell-grid--read {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .google-sheets-info-duration {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
   }
   .google-sheets-section__footer {
     align-items: flex-start;

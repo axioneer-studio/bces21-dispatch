@@ -608,8 +608,6 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
     write_info_text = str(settings["write_info_text"])
-    write_info_repeat_count = int(settings["write_info_repeat_count"])
-    write_info_remaining_count = int(settings["write_info_remaining_count"])
     write_info_auto_text = str(settings["write_info_auto_text"])
 
     try:
@@ -663,8 +661,6 @@ async def get_google_sheets_config(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
         write_info_text=write_info_text,
-        write_info_repeat_count=write_info_repeat_count,
-        write_info_remaining_count=write_info_remaining_count,
         write_info_auto_text=write_info_auto_text,
     )
 
@@ -696,23 +692,7 @@ async def update_google_sheets_config(
         f"write_info_text={payload.write_info_text}"
     )
 
-    previous_info_text = await db.get(
-        ApplicationSetting, "google_sheets_write_info_text"
-    )
-    previous_repeat_count = await db.get(
-        ApplicationSetting, "google_sheets_write_info_repeat_count"
-    )
-    previous_remaining_count = await db.get(
-        ApplicationSetting, "google_sheets_write_info_remaining_count"
-    )
     current_settings = await load_settings_from_db(db)
-    reset_temporary_info = (
-        (previous_info_text.value if previous_info_text else "")
-        != payload.write_info_text
-        or (previous_repeat_count.value if previous_repeat_count else "50")
-        != str(payload.write_info_repeat_count)
-        or previous_remaining_count is None
-    )
     write_settings_changed = (
         current_settings["enabled"] != payload.enabled
         or current_settings["spreadsheet_id"] != payload.spreadsheet_id
@@ -724,8 +704,6 @@ async def update_google_sheets_config(
         or current_settings["write_hospital_cell"] != payload.write_hospital_cell
         or current_settings["write_info_cell"] != payload.write_info_cell
         or current_settings["write_info_text"] != payload.write_info_text
-        or current_settings["write_info_repeat_count"]
-        != payload.write_info_repeat_count
         or current_settings["write_info_auto_text"] != payload.write_info_auto_text
     )
 
@@ -755,16 +733,7 @@ async def update_google_sheets_config(
     await _upsert("google_sheets_write_hospital_cell", payload.write_hospital_cell)
     await _upsert("google_sheets_write_info_cell", payload.write_info_cell)
     await _upsert("google_sheets_write_info_text", payload.write_info_text)
-    await _upsert(
-        "google_sheets_write_info_repeat_count",
-        str(payload.write_info_repeat_count),
-    )
     await _upsert("google_sheets_write_info_auto_text", payload.write_info_auto_text)
-    if reset_temporary_info:
-        await _upsert(
-            "google_sheets_write_info_remaining_count",
-            str(payload.write_info_repeat_count if payload.write_info_text.strip() else 0),
-        )
 
     await db.commit()
     logger.info("Google Sheets config saved successfully")
@@ -881,8 +850,6 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
     write_hospital_cell = str(settings["write_hospital_cell"])
     write_info_cell = str(settings["write_info_cell"])
     write_info_text = str(settings["write_info_text"])
-    write_info_repeat_count = int(settings["write_info_repeat_count"])
-    write_info_remaining_count = int(settings["write_info_remaining_count"])
     write_info_auto_text = str(settings["write_info_auto_text"])
 
     try:
@@ -923,8 +890,6 @@ async def get_google_sheets_status(db: AsyncSession) -> GoogleSheetsConfigOut:
         write_hospital_cell=write_hospital_cell,
         write_info_cell=write_info_cell,
         write_info_text=write_info_text,
-        write_info_repeat_count=write_info_repeat_count,
-        write_info_remaining_count=write_info_remaining_count,
         write_info_auto_text=write_info_auto_text,
     )
 
