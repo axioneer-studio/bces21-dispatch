@@ -463,11 +463,13 @@ async def _seed_once(
 
 
 async def _seed_intern_defaults(conn) -> None:
-    """Modules et questionnaire de la page Formation (feuille de suivi du BCES)."""
+    """Modules, questionnaire et lignes des simulations de la page Formation
+    (feuille de suivi du BCES)."""
     from app.services.intern_defaults import (
         DEFAULT_INTERN_MODULES,
         DEFAULT_INTERN_QUESTIONS,
         DEFAULT_RESIDENT_MODULES,
+        DEFAULT_SIMULATION_CRITERIA,
         REQUIRED_CATEGORIES,
     )
 
@@ -516,6 +518,17 @@ async def _seed_intern_defaults(conn) -> None:
         conn,
         "intern_required_seeded",
         f"UPDATE intern_modules SET is_required = TRUE WHERE category IN ({categories})",
+    )
+    await _seed_once(
+        conn,
+        "intern_criteria_seeded",
+        "INSERT INTO intern_simulation_criteria (stage, key, label, created_at) "
+        "VALUES (:stage, :key, :label, :now)",
+        [
+            {"stage": stage, "key": key, "label": label, "now": now}
+            for stage, criteria in DEFAULT_SIMULATION_CRITERIA.items()
+            for key, label in criteria
+        ],
     )
 
 

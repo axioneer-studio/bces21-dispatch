@@ -1,10 +1,10 @@
 """Routes de la page Formation (couche transport mince).
 
 Toutes les routes demandent le droit « Formateur » (formation de Pôles & Spé qui
-le donne ; les super-admins l'ont). Les modules, le questionnaire et les seuils
-de passage se gèrent par la Direction, « Gérer l'hôpital » et le Responsable du
-pôle qui donne le droit Formateur. Le forçage d'un passage se vérifie dans le
-contrôleur.
+le donne ; les super-admins l'ont). Les modules, le questionnaire, les lignes
+des simulations et les seuils se gèrent par la Direction, « Gérer l'hôpital »
+et le Responsable du pôle qui donne le droit Formateur. Le forçage d'un passage
+se vérifie dans le contrôleur.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -27,6 +27,9 @@ from app.schemas import (
     InternThresholdsOut,
     InternThresholdsUpdate,
     MessageResponse,
+    SimulationCriterionCreate,
+    SimulationCriterionOut,
+    SimulationCriterionUpdate,
 )
 from app.services.training_rights import TRAINER_PERMISSION, require_training_permission
 
@@ -41,7 +44,8 @@ async def require_formation_manager(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=(
             "Seuls la Direction, « Gérer l’hôpital » et le Responsable du pôle "
-            "Formation modifient les modules, le questionnaire et les seuils."
+            "Formation modifient les modules, le questionnaire, les simulations "
+            "et les seuils."
         ),
     )
 
@@ -129,6 +133,42 @@ async def delete_question(
     question_id: int, db: AsyncSession = Depends(get_db)
 ) -> MessageResponse:
     return await cf.delete_question(question_id, db)
+
+
+@router.post(
+    "/criteria",
+    response_model=SimulationCriterionOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_formation_manager)],
+)
+async def create_criterion(
+    payload: SimulationCriterionCreate, db: AsyncSession = Depends(get_db)
+) -> SimulationCriterionOut:
+    return await cf.create_criterion(payload, db)
+
+
+@router.patch(
+    "/criteria/{criterion_id}",
+    response_model=SimulationCriterionOut,
+    dependencies=[Depends(require_formation_manager)],
+)
+async def update_criterion(
+    criterion_id: int,
+    payload: SimulationCriterionUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> SimulationCriterionOut:
+    return await cf.update_criterion(criterion_id, payload, db)
+
+
+@router.delete(
+    "/criteria/{criterion_id}",
+    response_model=MessageResponse,
+    dependencies=[Depends(require_formation_manager)],
+)
+async def delete_criterion(
+    criterion_id: int, db: AsyncSession = Depends(get_db)
+) -> MessageResponse:
+    return await cf.delete_criterion(criterion_id, db)
 
 
 @router.put(

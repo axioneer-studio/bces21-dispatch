@@ -734,6 +734,23 @@ class InternQuestion(Base):
     )
 
 
+class InternCriterion(Base):
+    """Ligne de la simulation validante d'une étape (« trial » : période
+    d'essai, « training » : période de formation), notée de 1 à 5 sur la fiche.
+    Les notes des fiches sont rangées sous sa clé (`key`, propre à l'étape)."""
+
+    __tablename__ = "intern_simulation_criteria"
+    __table_args__ = (UniqueConstraint("stage", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    stage: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    key: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class InternRecord(Base):
     """Fiche de formation d'un employé, de la période d'essai à la période de
     formation : notes, simulations validantes et passage de grade.
