@@ -2,13 +2,22 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import Cookie, Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Security, status
+from fastapi.security import APIKeyCookie
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
 from app.models import RevokedSession
+
+
+session_cookie_scheme = APIKeyCookie(
+    name=get_settings().session_cookie_name,
+    scheme_name="BCESSessionCookie",
+    description="Cookie de session HttpOnly obtenu après connexion à BCES Dispatch.",
+    auto_error=False,
+)
 
 
 def issue_token(user_id: int) -> tuple[str, datetime]:
@@ -92,7 +101,7 @@ def get_session_cookie_name() -> str:
 
 
 async def current_user_id(
-    bces_session: str | None = Cookie(default=None),
+    bces_session: str | None = Security(session_cookie_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> int:
     if not bces_session:
