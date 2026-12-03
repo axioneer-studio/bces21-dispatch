@@ -64,6 +64,9 @@ interface AppSettings {
   astreinte_alert_delay_minutes: number;
   astreinte_fin_alert_delay_minutes: number;
   astreinte_to_fin_alert_delay_minutes: number;
+  astreinte_fin_alert_enabled: boolean;
+  astreinte_to_fin_alert_enabled: boolean;
+  astreinte_alert_enabled: boolean;
 }
 
 /** Tempête automatique du Dispatch : `time` (HH:MM) dans le fuseau `timezone`. */
@@ -281,6 +284,9 @@ const settings = reactive<AppSettings>(
     astreinte_alert_delay_minutes: 15,
     astreinte_fin_alert_delay_minutes: 45,
     astreinte_to_fin_alert_delay_minutes: 15,
+    astreinte_fin_alert_enabled: true,
+    astreinte_to_fin_alert_enabled: true,
+    astreinte_alert_enabled: true,
   },
 );
 const persistedSettings = ref({ ...settings });
@@ -292,7 +298,13 @@ const settingsDirty = computed(
     settings.astreinte_fin_alert_delay_minutes !==
       persistedSettings.value.astreinte_fin_alert_delay_minutes ||
     settings.astreinte_to_fin_alert_delay_minutes !==
-      persistedSettings.value.astreinte_to_fin_alert_delay_minutes,
+      persistedSettings.value.astreinte_to_fin_alert_delay_minutes ||
+    settings.astreinte_fin_alert_enabled !==
+      persistedSettings.value.astreinte_fin_alert_enabled ||
+    settings.astreinte_to_fin_alert_enabled !==
+      persistedSettings.value.astreinte_to_fin_alert_enabled ||
+    settings.astreinte_alert_enabled !==
+      persistedSettings.value.astreinte_alert_enabled,
 );
 
 // --- Tempête automatique ---
@@ -837,6 +849,9 @@ async function saveSettings() {
           settings.astreinte_fin_alert_delay_minutes,
         astreinte_to_fin_alert_delay_minutes:
           settings.astreinte_to_fin_alert_delay_minutes,
+        astreinte_fin_alert_enabled: settings.astreinte_fin_alert_enabled,
+        astreinte_to_fin_alert_enabled: settings.astreinte_to_fin_alert_enabled,
+        astreinte_alert_enabled: settings.astreinte_alert_enabled,
       },
       credentials: "include",
     });
@@ -2746,14 +2761,24 @@ function statusLabel(status: string) {
             troisième le passage d’Astreinte à Astreinte fin de service.
           </p>
           <div class="admin-storm__fields">
-            <label class="admin-storm__time-card">
-              <span class="admin-storm__time-label">
-                Hors service BCES <span aria-hidden="true">→</span> Astreinte
-              </span>
+            <div class="admin-storm__time-card">
+              <div class="admin-storm__time-card-head">
+                <span class="admin-storm__time-label">
+                  Hors service BCES <span aria-hidden="true">→</span> Astreinte
+                </span>
+                <label class="admin-storm__feature-toggle">
+                  <input
+                    v-model="settings.astreinte_alert_enabled"
+                    type="checkbox"
+                    class="admin-checkbox"
+                  />
+                  <span>Activer</span>
+                </label>
+              </div>
               <span class="admin-storm__time-help">
                 Depuis le pool « Hors service BCES ».
               </span>
-              <span class="admin-storm__time-control">
+              <label class="admin-storm__time-control">
                 <input
                   v-model.number="settings.astreinte_alert_delay_minutes"
                   type="number"
@@ -2762,16 +2787,26 @@ function statusLabel(status: string) {
                   required
                 />
                 <span>minutes</span>
-              </span>
-            </label>
-            <label class="admin-storm__time-card">
-              <span class="admin-storm__time-label">
-                Astreinte fin de service
-              </span>
+              </label>
+            </div>
+            <div class="admin-storm__time-card">
+              <div class="admin-storm__time-card-head">
+                <span class="admin-storm__time-label">
+                  Astreinte fin de service
+                </span>
+                <label class="admin-storm__feature-toggle">
+                  <input
+                    v-model="settings.astreinte_fin_alert_enabled"
+                    type="checkbox"
+                    class="admin-checkbox"
+                  />
+                  <span>Activer</span>
+                </label>
+              </div>
               <span class="admin-storm__time-help">
                 Pour les autres arrivées dans cette case.
               </span>
-              <span class="admin-storm__time-control">
+              <label class="admin-storm__time-control">
                 <input
                   v-model.number="settings.astreinte_fin_alert_delay_minutes"
                   type="number"
@@ -2780,18 +2815,26 @@ function statusLabel(status: string) {
                   required
                 />
                 <span>minutes</span>
-              </span>
-            </label>
-            <label
-              class="admin-storm__time-card"
-            >
-              <span class="admin-storm__time-label">
-                Astreinte <span aria-hidden="true">→</span> Fin de service
-              </span>
+              </label>
+            </div>
+            <div class="admin-storm__time-card">
+              <div class="admin-storm__time-card-head">
+                <span class="admin-storm__time-label">
+                  Astreinte <span aria-hidden="true">→</span> Fin de service
+                </span>
+                <label class="admin-storm__feature-toggle">
+                  <input
+                    v-model="settings.astreinte_to_fin_alert_enabled"
+                    type="checkbox"
+                    class="admin-checkbox"
+                  />
+                  <span>Activer</span>
+                </label>
+              </div>
               <span class="admin-storm__time-help">
                 Délai appliqué uniquement lors de ce déplacement.
               </span>
-              <span class="admin-storm__time-control">
+              <label class="admin-storm__time-control">
                 <input
                   v-model.number="settings.astreinte_to_fin_alert_delay_minutes"
                   type="number"
@@ -2800,8 +2843,8 @@ function statusLabel(status: string) {
                   required
                 />
                 <span>minutes</span>
-              </span>
-            </label>
+              </label>
+            </div>
           </div>
           <div class="admin-storm__footer">
             <p class="admin-storm__next">
@@ -5317,6 +5360,27 @@ function statusLabel(status: string) {
   border-radius: 12px;
   color: var(--dp-text-2);
   background: var(--dp-panel);
+}
+.admin-storm__time-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.admin-storm__feature-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: var(--dp-text-dim);
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 1;
+}
+.admin-storm__feature-toggle .admin-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
 }
 .admin-storm__time-label {
   color: var(--dp-text);

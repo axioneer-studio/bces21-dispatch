@@ -102,6 +102,9 @@ export interface DispatchSnapshot {
   astreinte_alert_delay_minutes: number;
   astreinte_fin_alert_delay_minutes: number;
   astreinte_to_fin_alert_delay_minutes: number;
+  astreinte_fin_alert_enabled: boolean;
+  astreinte_to_fin_alert_enabled: boolean;
+  astreinte_alert_enabled: boolean;
 }
 
 interface PendingEmployeeMove {
@@ -136,6 +139,9 @@ export const useDispatchStore = () => {
     astreinte_alert_delay_minutes: 15,
     astreinte_fin_alert_delay_minutes: 45,
     astreinte_to_fin_alert_delay_minutes: 15,
+    astreinte_fin_alert_enabled: true,
+    astreinte_to_fin_alert_enabled: true,
+    astreinte_alert_enabled: true,
   }));
   const pendingMoves = useState<Record<string, PendingEmployeeMove>>(
     "dispatch-pending-moves",

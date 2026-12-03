@@ -482,6 +482,9 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         astreinte_alert_delay,
         astreinte_fin_alert_delay,
         astreinte_to_fin_alert_delay,
+        astreinte_fin_alert_enabled,
+        astreinte_to_fin_alert_enabled,
+        astreinte_alert_enabled,
     ) = (
         await read_astreinte_alert_delays(db)
     )
@@ -502,6 +505,9 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         "astreinte_alert_delay_minutes": astreinte_alert_delay,
         "astreinte_fin_alert_delay_minutes": astreinte_fin_alert_delay,
         "astreinte_to_fin_alert_delay_minutes": astreinte_to_fin_alert_delay,
+        "astreinte_fin_alert_enabled": astreinte_fin_alert_enabled,
+        "astreinte_to_fin_alert_enabled": astreinte_to_fin_alert_enabled,
+        "astreinte_alert_enabled": astreinte_alert_enabled,
     }
 
 

@@ -22,6 +22,17 @@ function alertDelayMinutes(employeeId: number) {
   return dispatchStore.snapshot.value.astreinte_alert_delay_minutes;
 }
 
+function alertEnabled(employeeId: number) {
+  if (props.slot?.kind === "astreinte") {
+    return dispatchStore.snapshot.value.astreinte_alert_enabled;
+  }
+  if (props.slot?.kind !== "astreinte-fin") return true;
+  const assignment = assignmentByEmployee.value.get(employeeId);
+  return assignment?.astreinte_fin_from_astreinte
+    ? dispatchStore.snapshot.value.astreinte_to_fin_alert_enabled
+    : dispatchStore.snapshot.value.astreinte_fin_alert_enabled;
+}
+
 const emit = defineEmits<{
   "employee-drop": [employeeId: number, slotId: number | null];
   "employee-remove": [employeeId: number, slotId: number];
@@ -147,6 +158,7 @@ function unassign(agentId: number) {
       :slot-kind="props.slot?.kind"
       :assignment-created-at="assignmentByEmployee.get(a.id)?.created_at"
       :alert-delay-minutes="alertDelayMinutes(a.id)"
+      :alert-enabled="alertEnabled(a.id)"
     />
     <EmptySlotState
       v-if="!displayedAgents.length"

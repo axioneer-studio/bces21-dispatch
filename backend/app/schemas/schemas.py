@@ -592,6 +592,9 @@ class ApplicationSettingsOut(BaseModel):
     astreinte_alert_delay_minutes: int
     astreinte_fin_alert_delay_minutes: int
     astreinte_to_fin_alert_delay_minutes: int
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class ApplicationSettingsUpdateRequest(BaseModel):
@@ -601,6 +604,9 @@ class ApplicationSettingsUpdateRequest(BaseModel):
     astreinte_alert_delay_minutes: int = Field(ge=0)
     astreinte_fin_alert_delay_minutes: int = Field(ge=0)
     astreinte_to_fin_alert_delay_minutes: int = Field(default=15, ge=0)
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class StormSettingsOut(BaseModel):
@@ -1089,6 +1095,9 @@ class DispatchSnapshot(BaseModel):
     astreinte_alert_delay_minutes: int = 15
     astreinte_fin_alert_delay_minutes: int = 45
     astreinte_to_fin_alert_delay_minutes: int = 15
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class DispatchResetRequest(BaseModel):

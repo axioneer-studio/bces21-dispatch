@@ -507,14 +507,22 @@ async def delete_role(
 
 async def get_application_settings(db: AsyncSession) -> ApplicationSettingsOut:
     setting = await db.get(ApplicationSetting, "registration_open")
-    astreinte_delay, astreinte_fin_delay, astreinte_to_fin_delay = (
-        await read_astreinte_alert_delays(db)
-    )
+    (
+        astreinte_delay,
+        astreinte_fin_delay,
+        astreinte_to_fin_delay,
+        astreinte_fin_enabled,
+        astreinte_to_fin_enabled,
+        astreinte_enabled,
+    ) = await read_astreinte_alert_delays(db)
     return ApplicationSettingsOut(
         registration_open=setting is None or setting.value == "true",
         astreinte_alert_delay_minutes=astreinte_delay,
         astreinte_fin_alert_delay_minutes=astreinte_fin_delay,
         astreinte_to_fin_alert_delay_minutes=astreinte_to_fin_delay,
+        astreinte_fin_alert_enabled=astreinte_fin_enabled,
+        astreinte_to_fin_alert_enabled=astreinte_to_fin_enabled,
+        astreinte_alert_enabled=astreinte_enabled,
     )
 
 
@@ -535,6 +543,9 @@ async def update_application_settings(
         payload.astreinte_alert_delay_minutes,
         payload.astreinte_fin_alert_delay_minutes,
         payload.astreinte_to_fin_alert_delay_minutes,
+        payload.astreinte_fin_alert_enabled,
+        payload.astreinte_to_fin_alert_enabled,
+        payload.astreinte_alert_enabled,
     )
     await db.commit()
     await push_snapshot(db)
@@ -543,6 +554,9 @@ async def update_application_settings(
         astreinte_alert_delay_minutes=payload.astreinte_alert_delay_minutes,
         astreinte_fin_alert_delay_minutes=payload.astreinte_fin_alert_delay_minutes,
         astreinte_to_fin_alert_delay_minutes=payload.astreinte_to_fin_alert_delay_minutes,
+        astreinte_fin_alert_enabled=payload.astreinte_fin_alert_enabled,
+        astreinte_to_fin_alert_enabled=payload.astreinte_to_fin_alert_enabled,
+        astreinte_alert_enabled=payload.astreinte_alert_enabled,
     )
 
 
