@@ -82,7 +82,7 @@ def _hospital_status_label(value: str | None) -> str:
 async def _resolve_google_sheets_info_text(
     db: AsyncSession, settings: dict[str, Any]
 ) -> tuple[str, bool]:
-    """Texte manuel temporaire, puis le modèle du grade unique présent au Dispatch."""
+    """Texte temporaire, puis le modèle si tous les grades présents sont activés."""
     manual_text = str(settings.get("write_info_text") or "")
     remaining = int(settings.get("write_info_remaining_count") or 0)
     if manual_text.strip() and remaining > 0:
@@ -97,6 +97,7 @@ async def _resolve_google_sheets_info_text(
             select(
                 Employee.grade_id,
                 Grade.name,
+                Grade.level,
                 Grade.google_sheets_info_enabled,
             )
             .join(DispatchAssignment, DispatchAssignment.employee_id == Employee.id)
@@ -107,14 +108,27 @@ async def _resolve_google_sheets_info_text(
     if not assigned_grades:
         return "", False
 
-    grade_ids = {row.grade_id for row in assigned_grades}
-    if len(grade_ids) != 1 or None in grade_ids:
+    if any(
+        row.grade_id is None
+        or not row.name
+        or not row.google_sheets_info_enabled
+        for row in assigned_grades
+    ):
         return "", False
 
-    active_grade = assigned_grades[0]
-    if not active_grade.google_sheets_info_enabled or not active_grade.name:
-        return "", False
-    return automatic_template.replace("{grade}", active_grade.name), False
+    grade_names = sorted(
+        {row.name for row in assigned_grades},
+        key=lambda name: next(
+            row.level for row in assigned_grades if row.name == name
+        ),
+    )
+    if len(grade_names) == 1:
+        grade_label = grade_names[0]
+    elif len(grade_names) == 2:
+        grade_label = f"{grade_names[0]} et {grade_names[1]}"
+    else:
+        grade_label = f"{', '.join(grade_names[:-1])} et {grade_names[-1]}"
+    return automatic_template.replace("{grade}", grade_label), False
 
 
 async def _consume_google_sheets_info_write(current_remaining: int) -> None:

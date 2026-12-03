@@ -388,7 +388,7 @@ const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   write_info_text: "",
   write_info_repeat_count: 50,
   write_info_remaining_count: 0,
-  write_info_auto_text: "Le grade {grade} est en service.",
+  write_info_auto_text: "En service : {grade}.",
 });
 const googleSheetsLoading = ref(false);
 const googleSheetsError = ref("");
@@ -1410,7 +1410,7 @@ async function loadGoogleSheetsConfig(preserveUnsaved = false) {
       write_info_repeat_count: config.write_info_repeat_count ?? 50,
       write_info_remaining_count: config.write_info_remaining_count ?? 0,
       write_info_auto_text:
-        config.write_info_auto_text ?? "Le grade {grade} est en service.",
+        config.write_info_auto_text ?? "En service : {grade}.",
     });
     if (preserveWrite) {
       Object.assign(
@@ -3442,8 +3442,8 @@ function statusLabel(status: string) {
                   Le message temporaire est écrit dans la cellule
                   {{ googleSheetsConfig.write_info_cell }} pendant le nombre
                   d’écritures réussies défini. Ensuite, le modèle automatique
-                  s’affiche si tous les employés affectés au Dispatch sont du
-                  même grade activé, quel que soit leur poste.
+                  s’affiche si tous les grades des employés affectés au Dispatch
+                  sont activés, quel que soit leur poste.
                 </p>
               </div>
               <div class="google-sheets-info-grid">
@@ -3482,11 +3482,13 @@ function statusLabel(status: string) {
                   v-model="googleSheetsConfig.write_info_auto_text"
                   rows="2"
                   maxlength="500"
-                  placeholder="Ex. Le grade {grade} est en service."
+                  placeholder="Ex. En service : {grade}."
                 />
                 <small>
-                  Utilisez <code>{grade}</code> pour insérer le nom du grade.
-                  Activez le déclenchement dans Direction → Grades.
+                  <code>{grade}</code> est remplacé par la liste des grades
+                  présents et activés (ex. Grade 1, Grade 2 et Grade 3). Si un grade
+                  présent n’est pas activé dans Direction → Grades, le texte
+                  automatique ne s’affiche pas.
                 </small>
               </label>
             </div>

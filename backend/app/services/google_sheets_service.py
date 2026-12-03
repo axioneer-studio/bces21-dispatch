@@ -473,7 +473,7 @@ async def load_settings_from_db(db: AsyncSession) -> dict[str, str | int | bool]
         "50" if write_info_text.strip() else "0",
     )
     write_info_auto_text = await _get(
-        "google_sheets_write_info_auto_text", "Le grade {grade} est en service."
+        "google_sheets_write_info_auto_text", "En service : {grade}."
     )
 
     try:

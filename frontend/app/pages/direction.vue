@@ -837,8 +837,8 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
             <span>
               Déclencher le texte Google Sheets
               <small>
-                Quand tous les employés affectés au Dispatch sont de ce grade,
-                quel que soit leur poste.
+                Le texte automatique s’affiche seulement si tous les grades
+                représentés dans le Dispatch sont activés.
               </small>
             </span>
           </label>
