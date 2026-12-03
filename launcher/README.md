@@ -1,79 +1,52 @@
 # BCES Dev Launcher
 
-Petit gestionnaire Rust pour démarrer et arrêter le backend FastAPI et le frontend Nuxt de BCES Dispatch.
+[![Rust](https://img.shields.io/badge/Rust-2024_edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)](Cargo.toml)
+
+`bces-dev` est un utilitaire Rust qui prépare l’environnement local et lance ou arrête le backend FastAPI et le frontend Nuxt.
 
 ## Prérequis
 
-- Rust stable (pour compiler le launcher)
-- Python 3.11+
-- Node.js et npm
-- `backend/requirements.txt`
-- `frontend/package.json`
+- Rust stable (édition 2024) pour compiler le launcher
+- Python 3.11+ et Node.js avec npm pour exécuter les applications
+- Identifiants Discord configurés dans `backend/.env`
 
-Le launcher doit être compilé et exécuté dans le même environnement que les runtimes :
-- PowerShell / Windows : Python Windows + Node.js Windows.
-- WSL / Linux : Python Linux + Node.js Linux.
-
-Ne réutilisez jamais un virtualenv Windows dans WSL, ni l'inverse.
+Utilisez les runtimes du même environnement que le launcher : Python et Node sous Windows avec PowerShell, ou tous deux sous Linux/WSL. Ne partagez pas un virtualenv Windows avec WSL.
 
 ## Compilation
 
-Depuis le dossier `launcher/` :
-
-```powershell
-cargo build --release
-```
-
-Sous Linux / WSL :
-
-```bash
-cargo build --release
-```
-
-L'exécutable est créé dans `target/release/` (`bces-dev.exe` sous Windows, `bces-dev` sous Linux).
-
-## Utilisation
-
 Depuis la racine du dépôt :
 
-```powershell
-.\launcher\target\release\bces-dev.exe start
-.\launcher\target\release\bces-dev.exe status
-.\launcher\target\release\bces-dev.exe stop
+```bash
+cargo build --release --manifest-path launcher/Cargo.toml
 ```
 
-Sous Linux / WSL :
+L’exécutable se trouve dans `launcher/target/release/` (`bces-dev.exe` sous Windows).
+
+## Commandes
+
+Le launcher cherche le dépôt depuis le répertoire courant et fonctionne depuis la racine ou `launcher/` :
 
 ```bash
-./launcher/target/release/bces-dev start
-./launcher/target/release/bces-dev status
-./launcher/target/release/bces-dev stop
+cargo run --manifest-path launcher/Cargo.toml start
+cargo run --manifest-path launcher/Cargo.toml status
+cargo run --manifest-path launcher/Cargo.toml stop
 ```
 
-Le launcher affiche les logs des deux services dans le même terminal, avec les préfixes `[BACKEND]` et `[FRONTEND]`. `Ctrl+C` arrête les deux arbres de processus. `stop` permet également de les arrêter depuis un autre terminal.
+`start` est aussi la commande par défaut. Les services utilisent les ports 8000 (API) et 3000 (interface). `Ctrl+C` arrête les processus lancés.
 
-## Virtualenv Python
-
-- Windows : `backend/.venv/Scripts/python.exe`
-- Linux / WSL : `~/.cache/bces-dev/<project-id>/venv/bin/python`
-
-Les dépendances Python sont réinstallées seulement lorsque le contenu de `requirements.txt` change.
-
-Le launcher crée `backend/.env` depuis `backend/.env.example` si nécessaire. Vérifiez ensuite les variables d'environnement.
-
-## Notes
-
-- Le port 8000 et le port 3000 doivent être libres.
-- Le launcher n'installe pas Python, Node.js, Rust ou des paquets système.
-- Les dépendances npm sont installées avec `npm ci` lorsqu'un `package-lock.json` est présent, sinon `npm install`.
-
-
-## Running from the launcher directory
-
-The launcher automatically searches the current directory and its parent directories for `backend/requirements.txt` and `frontend/package.json`. You can therefore run it from either the repository root or `launcher/`.
-
-You can also specify the project root explicitly:
+Pour sélectionner explicitement le dépôt :
 
 ```powershell
-cargo run -- --root "A:\kDrive\Développement\axioneer-studio\bces21-dispatch" start
+cargo run --manifest-path launcher/Cargo.toml -- --root "A:\chemin\vers\bces21-dispatch" start
+```
+
+Le launcher crée `backend/.env` depuis `backend/.env.example` si besoin, prépare le virtualenv et synchronise les dépendances Python et npm lorsque nécessaire. Il ne télécharge pas Python, Node.js, Rust ni les paquets système.
+
+## Développement
+
+```bash
+cd launcher
+cargo test
+cargo fmt --check
 ```
