@@ -1,75 +1,41 @@
-# Nuxt Minimal Starter
+# BCES Dispatch - Frontend
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+[![Nuxt](https://img.shields.io/badge/Nuxt-4-00DC82?logo=nuxt.js&logoColor=white)](https://nuxt.com/)
+[![Vue](https://img.shields.io/badge/Vue-3-4FC08D?logo=vue.js&logoColor=white)](https://vuejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
-## Setup
+Interface web BCES Dispatch construite avec Nuxt 4, Vue 3, Tailwind CSS 4 et Nuxt UI.
 
-Make sure to install dependencies:
+## Prérequis
 
-```bash
-# npm
-npm install
+- Node.js 22 ou supérieur et npm
+- API backend disponible sur `http://localhost:8000` (valeur par défaut)
 
-# pnpm
-pnpm install
+## Installation et développement
 
-# yarn
-yarn install
-
-# bun
-bun install
-```
-
-## Development Server
-
-Start the development server on `http://localhost:3000`:
+Depuis `frontend/` :
 
 ```bash
-# npm
+npm ci
 npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
 ```
+
+L’application démarre sur <http://localhost:3000>. Le proxy Nuxt transmet `/api/**` et `/ws/**` au backend. Pour changer la cible en développement, définissez `API_INTERNAL_BASE`.
+
+## Configuration
+
+| Variable | Défaut | Usage |
+| --- | --- | --- |
+| `NUXT_PUBLIC_API_BASE` | `http://localhost:8000` | URL publique de l’API |
+| `NUXT_PUBLIC_DISCORD_AUTH_URL` | `/api/auth/discord/url` | Démarrage de la connexion Discord |
+| `NUXT_PUBLIC_TIMEZONE` | Fuseau du navigateur | Fuseau de repli pour l’affichage |
+| `API_INTERNAL_BASE` | `http://localhost:8000` | Cible serveur du proxy Nuxt |
 
 ## Production
 
-Build the application for production:
-
 ```bash
-# npm
 npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
-
-```bash
-# npm
 npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
 ```
 
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+Le conteneur de production est défini dans [`Dockerfile`](Dockerfile). Consultez la [documentation Nuxt](https://nuxt.com/docs/getting-started/deployment) pour les autres modes de déploiement.
