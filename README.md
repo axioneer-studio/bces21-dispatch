@@ -18,8 +18,8 @@ cargo run -- start
 
 Le launcher prépare les dépendances et démarre les deux services. Configurez d’abord `backend/.env` à partir de [`backend/.env.example`](backend/.env.example), notamment les identifiants Discord. 
 
-En local, l’application est disponible sur <http://localhost:3000> et l’API sur <http://localhost:8000/docs>.
-En ligne : [application BCES Dispatch](https://bces.axioneer.com/) · [documentation interactive de l’API](https://api.bces.axioneer.com/docs).
+* En local, l’application est disponible sur <http://localhost:3000> et l’API sur <http://localhost:8000/docs>.
+* En ligne : [application BCES Dispatch](https://bces.axioneer.com/) · [documentation interactive de l’API](https://api.bces.axioneer.com/docs).
 
 Pour arrêter ou consulter les services :
 
