@@ -7,9 +7,15 @@ formation »), comme la feuille de suivi du BCES.
 - Période d'essai : modules par type (basiques, outils, interventions,
   blessures) notés de 0 à 3 (Non observé, Observé, Pratiqué avec aide,
   Pratiqué en autonomie), questionnaire (bonnes réponses ramenées sur 20) et
-  simulation validante (cinq critères de 1 à 5), statut de progression.
+  simulation validante, statut de progression (alerte à partir d'un nombre de
+  jours depuis l'arrivée réglable, services/formation_thresholds.py).
 - Période de formation : formations obligatoires et facultatives notées de 0 à
-  2 (Non observé, Pratiqué, Validé) et simulation validante (six critères).
+  2 (Non observé, Pratiqué, Validé) et simulation validante.
+
+Chaque simulation validante a ses lignes, qui se créent, se renomment et se
+suppriment dans la page Formation. Chaque ligne se note de 1 (pas réalisée) à 5
+(très bien), soit de 0 à 4 points, et le total est ramené sur 20 quel que soit
+le nombre de lignes.
 
 La progression d'un type est la somme des niveaux sur les points possibles. Un
 module peut avoir un emoji : il rejoint les compétences de l'employé au niveau
@@ -30,14 +36,15 @@ Responsable du pôle qui donne le droit Formateur) : seuls les modules
 obligatoires restent alors exigés.
 
 Droits (vérifiés par les routes, routes/formation.py) : toutes les routes
-demandent le droit « Formateur ». Les modules, le questionnaire et les seuils
-se gèrent par la Direction, « Gérer l'hôpital » et le Responsable du pôle qui
-donne le droit Formateur (`user_manages_formation`). Le forçage d'un passage se
-vérifie ici (`user_can_force_passage`).
+demandent le droit « Formateur ». Les modules, le questionnaire, les lignes des
+simulations et les seuils se gèrent par la Direction, « Gérer l'hôpital » et le
+Responsable du pôle qui donne le droit Formateur (`user_manages_formation`). Le
+forçage d'un passage se vérifie ici (`user_can_force_passage`).
 """
 
 import json
 import math
+import uuid
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException, status
@@ -57,6 +64,7 @@ from app.models import (
     Employee,
     Grade,
     InternAnswer,
+    InternCriterion,
     InternMentor,
     InternModule,
     InternModuleLevel,
@@ -84,7 +92,9 @@ from app.schemas import (
     InternThresholdsOut,
     InternThresholdsUpdate,
     MessageResponse,
+    SimulationCriterionCreate,
     SimulationCriterionOut,
+    SimulationCriterionUpdate,
     TrainingGradeOut,
 )
 from app.services.formation_stages import (
@@ -125,23 +135,8 @@ PROGRESS_BARS = {
         ("optional", "Formations facultatives"),
     ),
 }
-CRITERIA = {
-    TRIAL: [
-        ("on_site", "Prise en charge sur place"),
-        ("diagnosis", "Diagnostic"),
-        ("operation", "Opération"),
-        ("record", "Dossier"),
-        ("confidence", "Niveau de confiance"),
-    ],
-    TRAINING: [
-        ("on_site", "Prise en charge sur place"),
-        ("diagnosis", "Diagnostic"),
-        ("operation", "Opération"),
-        ("malus", "Gestion Malus"),
-        ("record", "Dossier"),
-        ("confidence", "Niveau de confiance"),
-    ],
-}
+# Champ de la fiche (InternRecord) qui garde les notes de la simulation de l'étape.
+SIMULATION_FIELDS = {TRIAL: "simulation", TRAINING: "resident_simulation"}
 
 
 def max_level(module: InternModule) -> int:
@@ -244,36 +239,44 @@ def _progress(levels: dict[int, int], modules: list[InternModule]) -> InternProg
     )
 
 
-def _simulation(value: str | None, stage: str) -> dict[str, int]:
+def _read_scores(value: str | None) -> dict:
     try:
         scores = json.loads(value or "{}")
     except (TypeError, ValueError):
         return {}
-    if not isinstance(scores, dict):
-        return {}
-    keys = {key for key, _label in CRITERIA[stage]}
+    return scores if isinstance(scores, dict) else {}
+
+
+def _simulation(value: str | None, keys: set[str]) -> dict[str, int]:
+    """Notes de 1 à 5 des lignes qui existent encore."""
     return {
         key: score
-        for key, score in scores.items()
+        for key, score in _read_scores(value).items()
         if key in keys and isinstance(score, int) and 1 <= score <= 5
     }
 
 
-def _simulation_score(scores: dict[str, int], stage: str) -> float | None:
-    """Chaque critère vaut de 0 (1, pas réalisé) à 4 points (5, très bien), le
-    total est ramené sur 20 ; il faut tous les critères notés."""
-    criteria = CRITERIA[stage]
-    if len(scores) != len(criteria):
+def _simulation_score(
+    scores: dict[str, int], line_count: int, *, archived: bool = False
+) -> float | None:
+    """Chaque ligne vaut de 0 (1, pas réalisée) à 4 points (5, très bien), le
+    total est ramené sur 20. Il faut toutes les lignes notées ; une étape passée
+    (`archived`) ne se note plus : sa note porte sur ses lignes notées."""
+    count = len(scores) if archived else line_count
+    if not count or len(scores) != count:
         return None
-    return round(
-        sum(score - 1 for score in scores.values()) / (4 * len(criteria)) * 20, 1
-    )
+    return round(sum(score - 1 for score in scores.values()) / (4 * count) * 20, 1)
 
 
 def _status(
-    days: int | None, progress: InternProgressOut, grade_name: str | None
+    days: int | None,
+    progress: InternProgressOut,
+    grade_name: str | None,
+    warning_days: int,
 ) -> InternStatusOut:
-    """Statut de la feuille de suivi, règle par règle, la première qui s'applique."""
+    """Statut de la feuille de suivi, règle par règle, la première qui
+    s'applique. Avant `warning_days` jours depuis l'arrivée, la progression
+    reste normale ; à partir de lui, des basiques pas validés passent en alerte."""
     days = days or 0
     basics_done = progress.basics >= 1
     overall = progress.overall
@@ -286,9 +289,9 @@ def _status(
         return InternStatusOut(
             label="✅ À valider : questionnaire et simulation", tone="ready"
         )
-    if days < 15:
+    if days < warning_days:
         return InternStatusOut(label="👍 Progression normale", tone="normal")
-    if days > 15 and not basics_done:
+    if not basics_done:
         return InternStatusOut(
             label="⚠️ Il faut valider les basiques rapidement", tone="warning"
         )
@@ -381,14 +384,37 @@ def _person(employee: Employee) -> InternPersonOut:
     )
 
 
+async def _criteria(db: AsyncSession) -> dict[InternStage, list[InternCriterion]]:
+    """Lignes des simulations par étape, dans l'ordre de leur création."""
+    criteria: dict[InternStage, list[InternCriterion]] = {TRIAL: [], TRAINING: []}
+    for criterion in (
+        (await db.execute(select(InternCriterion).order_by(InternCriterion.id)))
+        .scalars()
+        .all()
+    ):
+        if criterion.stage in criteria:
+            criteria[criterion.stage].append(criterion)
+    return criteria
+
+
 class _PageData:
     """Tout ce qu'il faut pour calculer les fiches, chargé en une fois."""
 
     def __init__(
-        self, modules, questions, records, mentors, levels, answers, people, thresholds
+        self,
+        modules,
+        questions,
+        criteria,
+        records,
+        mentors,
+        levels,
+        answers,
+        people,
+        thresholds,
     ):
         self.modules: list[InternModule] = modules
         self.questions: list[InternQuestion] = questions
+        self.criteria: dict[InternStage, list[InternCriterion]] = criteria
         self.records: dict[int, InternRecord] = records
         self.mentors: dict[int, list[int]] = mentors
         self.levels: dict[int, dict[int, int]] = levels
@@ -408,6 +434,7 @@ async def _load(db: AsyncSession, employee_ids: list[int]) -> _PageData:
         .scalars()
         .all()
     )
+    criteria = await _criteria(db)
     records = {
         record.employee_id: record
         for record in (
@@ -460,6 +487,7 @@ async def _load(db: AsyncSession, employee_ids: list[int]) -> _PageData:
     return _PageData(
         modules,
         questions,
+        criteria,
         records,
         mentors,
         levels,
@@ -486,10 +514,13 @@ def _record_out(
     }
     question_ids = {question.id for question in data.questions}
     answers = sorted(data.answers.get(employee.id, set()) & question_ids)
-    simulation = _simulation(record.simulation if record else None, TRIAL)
+    trial_keys = {criterion.key for criterion in data.criteria[TRIAL]}
+    training_keys = {criterion.key for criterion in data.criteria[TRAINING]}
+    simulation = _simulation(record.simulation if record else None, trial_keys)
     resident_simulation = _simulation(
-        record.resident_simulation if record else None, TRAINING
+        record.resident_simulation if record else None, training_keys
     )
+    grade_stage = employee_stage(employee)
     progress = _progress(levels, data.modules)
     days = (
         (date.today() - employee.arrival_date).days if employee.arrival_date else None
@@ -498,14 +529,18 @@ def _record_out(
     questionnaire = (
         round(len(answers) / len(question_ids) * 20, 1) if question_ids else None
     )
-    simulation_score = _simulation_score(simulation, TRIAL)
-    resident_simulation_score = _simulation_score(resident_simulation, TRAINING)
+    simulation_score = _simulation_score(
+        simulation, len(trial_keys), archived=grade_stage != TRIAL
+    )
+    resident_simulation_score = _simulation_score(
+        resident_simulation, len(training_keys), archived=grade_stage != TRAINING
+    )
     average = (
         round((questionnaire + simulation_score) / 2, 1)
         if questionnaire is not None and simulation_score is not None
         else None
     )
-    in_grade_stage = employee_stage(employee) == stage
+    in_grade_stage = grade_stage == stage
     missing_required = (
         _missing_required(levels, data.modules, stage) if in_grade_stage else []
     )
@@ -545,7 +580,12 @@ def _record_out(
         average=average,
         resident_simulation_score=resident_simulation_score,
         status=(
-            _status(days, progress, employee.grade.name if employee.grade else None)
+            _status(
+                days,
+                progress,
+                employee.grade.name if employee.grade else None,
+                data.thresholds.warning_days,
+            )
             if stage == TRIAL
             else None
         ),
@@ -694,12 +734,12 @@ async def formation_page(user: User, db: AsyncSession) -> InternsPageOut:
             InternQuestionOut.model_validate(question) for question in data.questions
         ],
         criteria=[
-            SimulationCriterionOut(key=key, label=label)
-            for key, label in CRITERIA[TRIAL]
+            SimulationCriterionOut.model_validate(criterion)
+            for criterion in data.criteria[TRIAL]
         ],
         resident_criteria=[
-            SimulationCriterionOut(key=key, label=label)
-            for key, label in CRITERIA[TRAINING]
+            SimulationCriterionOut.model_validate(criterion)
+            for criterion in data.criteria[TRAINING]
         ],
         interns=[
             _record_out(employee, data, TRIAL, await _next_grade(db, employee))
@@ -870,6 +910,64 @@ async def delete_question(question_id: int, db: AsyncSession) -> MessageResponse
     return MessageResponse(message="Question supprimée.")
 
 
+# --- Lignes des simulations ---
+
+
+async def _get_criterion(db: AsyncSession, criterion_id: int) -> InternCriterion:
+    criterion = await db.get(InternCriterion, criterion_id)
+    if criterion is None:
+        raise HTTPException(status_code=404, detail="Ligne de simulation introuvable.")
+    return criterion
+
+
+async def create_criterion(
+    payload: SimulationCriterionCreate, db: AsyncSession
+) -> SimulationCriterionOut:
+    """Nouvelle ligne, à la fin de la simulation de l'étape. Une fiche de l'étape
+    n'a plus de note de simulation tant que cette ligne n'est pas notée."""
+    criterion = InternCriterion(
+        stage=payload.stage, key=f"line-{uuid.uuid4().hex[:12]}", label=payload.label
+    )
+    db.add(criterion)
+    await db.commit()
+    await db.refresh(criterion)
+    return SimulationCriterionOut.model_validate(criterion)
+
+
+async def update_criterion(
+    criterion_id: int, payload: SimulationCriterionUpdate, db: AsyncSession
+) -> SimulationCriterionOut:
+    """Renomme la ligne ; ses notes restent."""
+    criterion = await _get_criterion(db, criterion_id)
+    criterion.label = payload.label
+    await db.commit()
+    await db.refresh(criterion)
+    return SimulationCriterionOut.model_validate(criterion)
+
+
+async def delete_criterion(criterion_id: int, db: AsyncSession) -> MessageResponse:
+    """Retire la ligne et ses notes des fiches ; les notes de la simulation sont
+    recalculées sur les lignes restantes. La simulation garde au moins une ligne."""
+    criterion = await _get_criterion(db, criterion_id)
+    stage = criterion.stage
+    if len((await _criteria(db)).get(stage, [])) <= 1:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "La simulation garde au moins une ligne : ajoutez-en une autre avant."
+            ),
+        )
+    field = SIMULATION_FIELDS[stage]
+    for record in (await db.execute(select(InternRecord))).scalars().all():
+        scores = _read_scores(getattr(record, field))
+        if criterion.key in scores:
+            del scores[criterion.key]
+            setattr(record, field, json.dumps(scores))
+    await db.delete(criterion)
+    await db.commit()
+    return MessageResponse(message="Ligne supprimée.")
+
+
 async def update_thresholds(
     payload: InternThresholdsUpdate, db: AsyncSession
 ) -> InternThresholdsOut:
@@ -882,22 +980,26 @@ async def update_thresholds(
 # --- Fiche ---
 
 
-def _checked_scores(scores: dict[str, int], stage: str) -> str:
-    keys = {key for key, _label in CRITERIA[stage]}
-    if set(scores) - keys or any(not 1 <= score <= 5 for score in scores.values()):
+async def _checked_scores(
+    db: AsyncSession, scores: dict[str, int], stage: InternStage
+) -> str:
+    """Notes de 1 à 5 ; celles d'une ligne supprimée entre-temps (page restée
+    ouverte) sont ignorées."""
+    if any(not 1 <= score <= 5 for score in scores.values()):
         raise HTTPException(
             status_code=422,
-            detail="La simulation se note de 1 à 5 sur chacun de ses critères.",
+            detail="Chaque ligne de la simulation se note de 1 à 5.",
         )
-    return json.dumps(scores)
+    keys = {criterion.key for criterion in (await _criteria(db))[stage]}
+    return json.dumps({key: score for key, score in scores.items() if key in keys})
 
 
 async def update_record(
     employee_id: int, payload: InternRecordUpdate, db: AsyncSession
 ) -> InternRecordOut:
     """Arrivée (celle de la fiche RH), notes, mentors (des formateurs) et
-    simulation validante de l'étape de l'employé (de 1 à 5 par critère ; un
-    critère absent n'est pas encore noté)."""
+    simulation validante de l'étape de l'employé (de 1 à 5 par ligne ; une
+    ligne absente n'est pas encore notée)."""
     employee, stage = await _in_formation(db, employee_id)
     data = payload.model_dump(exclude_unset=True)
     record = await _record(db, employee.id)
@@ -938,7 +1040,7 @@ async def update_record(
                 status_code=409,
                 detail="Cette simulation n’est pas celle de l’étape de l’employé.",
             )
-        setattr(record, key, _checked_scores(data[key], key_stage))
+        setattr(record, key, await _checked_scores(db, data[key], key_stage))
     await db.commit()
     if employees_changed:
         await push_employees_changed()
