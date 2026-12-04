@@ -12,11 +12,26 @@ const props = defineProps<{
 }>();
 
 const dispatchStore = useDispatchStore();
-const alertDelayMinutes = computed(() =>
-  props.slot?.kind === "astreinte-fin"
-    ? dispatchStore.snapshot.value.astreinte_fin_alert_delay_minutes
-    : dispatchStore.snapshot.value.astreinte_alert_delay_minutes,
-);
+function alertDelayMinutes(employeeId: number) {
+  if (props.slot?.kind === "astreinte-fin") {
+    const assignment = assignmentByEmployee.value.get(employeeId);
+    return assignment?.astreinte_fin_from_astreinte
+      ? dispatchStore.snapshot.value.astreinte_to_fin_alert_delay_minutes
+      : dispatchStore.snapshot.value.astreinte_fin_alert_delay_minutes;
+  }
+  return dispatchStore.snapshot.value.astreinte_alert_delay_minutes;
+}
+
+function alertEnabled(employeeId: number) {
+  if (props.slot?.kind === "astreinte") {
+    return dispatchStore.snapshot.value.astreinte_alert_enabled;
+  }
+  if (props.slot?.kind !== "astreinte-fin") return true;
+  const assignment = assignmentByEmployee.value.get(employeeId);
+  return assignment?.astreinte_fin_from_astreinte
+    ? dispatchStore.snapshot.value.astreinte_to_fin_alert_enabled
+    : dispatchStore.snapshot.value.astreinte_fin_alert_enabled;
+}
 
 const emit = defineEmits<{
   "employee-drop": [employeeId: number, slotId: number | null];
@@ -142,7 +157,8 @@ function unassign(agentId: number) {
       draggable
       :slot-kind="props.slot?.kind"
       :assignment-created-at="assignmentByEmployee.get(a.id)?.created_at"
-      :alert-delay-minutes="alertDelayMinutes"
+      :alert-delay-minutes="alertDelayMinutes(a.id)"
+      :alert-enabled="alertEnabled(a.id)"
     />
     <EmptySlotState
       v-if="!displayedAgents.length"

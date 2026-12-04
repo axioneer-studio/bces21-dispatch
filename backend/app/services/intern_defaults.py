@@ -1,6 +1,6 @@
-"""Modules et questionnaire de la page Formation injectés une seule fois, au
-premier démarrage : ce sont ceux de la feuille de suivi que le BCES utilisait.
-Ils se modifient ensuite dans la page Formation."""
+"""Modules, questionnaire et lignes des simulations de la page Formation
+injectés une seule fois, au premier démarrage : ce sont ceux de la feuille de
+suivi que le BCES utilisait. Ils se modifient ensuite dans la page Formation."""
 
 # Types dont les modules sont obligatoires par défaut (case cochée à la
 # création) : les validations basiques et les formations obligatoires.
@@ -151,3 +151,23 @@ DEFAULT_INTERN_QUESTIONS: list[tuple[str, str]] = [
         "Sans coma : entre 1 h et 4 h. Avec coma : 6 h.",
     ),
 ]
+
+# Lignes des simulations validantes par étape : (clé, libellé). Les clés sont
+# celles sous lesquelles les fiches gardaient déjà leurs notes.
+DEFAULT_SIMULATION_CRITERIA: dict[str, list[tuple[str, str]]] = {
+    "trial": [
+        ("on_site", "Prise en charge sur place"),
+        ("diagnosis", "Diagnostic"),
+        ("operation", "Opération"),
+        ("record", "Dossier"),
+        ("confidence", "Niveau de confiance"),
+    ],
+    "training": [
+        ("on_site", "Prise en charge sur place"),
+        ("diagnosis", "Diagnostic"),
+        ("operation", "Opération"),
+        ("malus", "Gestion Malus"),
+        ("record", "Dossier"),
+        ("confidence", "Niveau de confiance"),
+    ],
+}

@@ -63,6 +63,10 @@ interface AppSettings {
   registration_open: boolean;
   astreinte_alert_delay_minutes: number;
   astreinte_fin_alert_delay_minutes: number;
+  astreinte_to_fin_alert_delay_minutes: number;
+  astreinte_fin_alert_enabled: boolean;
+  astreinte_to_fin_alert_enabled: boolean;
+  astreinte_alert_enabled: boolean;
 }
 
 /** Tempête automatique du Dispatch : `time` (HH:MM) dans le fuseau `timezone`. */
@@ -96,14 +100,7 @@ interface GoogleSheetsConfig {
   write_hospital_cell: string;
   write_info_cell: string;
   write_info_text: string;
-}
-
-interface GoogleSheetsTestResponse {
-  connected: boolean;
-  error: string | null;
-  spreadsheet_title: string | null;
-  sheet_names: string[];
-  target_sheet_found: boolean;
+  write_info_auto_text: string;
 }
 
 interface FleetVehicle {
@@ -284,6 +281,10 @@ const settings = reactive<AppSettings>(
     registration_open: true,
     astreinte_alert_delay_minutes: 15,
     astreinte_fin_alert_delay_minutes: 45,
+    astreinte_to_fin_alert_delay_minutes: 15,
+    astreinte_fin_alert_enabled: true,
+    astreinte_to_fin_alert_enabled: true,
+    astreinte_alert_enabled: true,
   },
 );
 const persistedSettings = ref({ ...settings });
@@ -293,7 +294,15 @@ const settingsDirty = computed(
     settings.astreinte_alert_delay_minutes !==
       persistedSettings.value.astreinte_alert_delay_minutes ||
     settings.astreinte_fin_alert_delay_minutes !==
-      persistedSettings.value.astreinte_fin_alert_delay_minutes,
+      persistedSettings.value.astreinte_fin_alert_delay_minutes ||
+    settings.astreinte_to_fin_alert_delay_minutes !==
+      persistedSettings.value.astreinte_to_fin_alert_delay_minutes ||
+    settings.astreinte_fin_alert_enabled !==
+      persistedSettings.value.astreinte_fin_alert_enabled ||
+    settings.astreinte_to_fin_alert_enabled !==
+      persistedSettings.value.astreinte_to_fin_alert_enabled ||
+    settings.astreinte_alert_enabled !==
+      persistedSettings.value.astreinte_alert_enabled,
 );
 
 // --- Tempête automatique ---
@@ -375,18 +384,62 @@ const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   write_hospital_cell: "C1",
   write_info_cell: "D1",
   write_info_text: "",
+  write_info_auto_text: "En service : {grade}.",
 });
 const googleSheetsLoading = ref(false);
 const googleSheetsError = ref("");
 const adminError = ref("");
 
 const googleSheetsSaving = ref(false);
-const googleSheetsTesting = ref(false);
 const googleSheetsUploading = ref(false);
+const serviceAccountDragging = ref(false);
 const serviceAccountFile = ref<File | null>(null);
 const serviceAccountInput = ref<HTMLInputElement | null>(null);
-const googleSheetsConfigSnapshot = () =>
-  JSON.stringify({
+function chooseServiceAccountFile() {
+  if (!serviceAccountInput.value) return;
+  serviceAccountInput.value.value = "";
+  serviceAccountInput.value.click();
+}
+type GoogleSheetsConfigValues = Pick<
+  GoogleSheetsConfig,
+  | "enabled"
+  | "spreadsheet_id"
+  | "sheet_name"
+  | "timeout_seconds"
+  | "read_enabled"
+  | "read_spreadsheet_id"
+  | "read_sheet_name"
+  | "read_lses_cell"
+  | "read_safd_cell"
+  | "write_name_cell"
+  | "write_phone_cell"
+  | "write_hospital_cell"
+  | "write_info_cell"
+  | "write_info_text"
+  | "write_info_auto_text"
+>;
+
+const writeConfigKeys = [
+  "spreadsheet_id",
+  "sheet_name",
+  "write_name_cell",
+  "write_phone_cell",
+  "write_hospital_cell",
+  "write_info_cell",
+  "write_info_text",
+  "write_info_auto_text",
+  "enabled",
+  "timeout_seconds",
+] as const satisfies readonly (keyof GoogleSheetsConfigValues)[];
+const readConfigKeys = [
+  "read_spreadsheet_id",
+  "read_sheet_name",
+  "read_lses_cell",
+  "read_safd_cell",
+  "read_enabled",
+] as const satisfies readonly (keyof GoogleSheetsConfigValues)[];
+
+const googleSheetsConfigSnapshot = (): GoogleSheetsConfigValues => ({
     enabled: googleSheetsConfig.enabled,
     spreadsheet_id: googleSheetsConfig.spreadsheet_id,
     sheet_name: googleSheetsConfig.sheet_name,
@@ -401,11 +454,45 @@ const googleSheetsConfigSnapshot = () =>
     write_hospital_cell: googleSheetsConfig.write_hospital_cell,
     write_info_cell: googleSheetsConfig.write_info_cell,
     write_info_text: googleSheetsConfig.write_info_text,
+    write_info_auto_text: googleSheetsConfig.write_info_auto_text,
   });
-const savedGoogleSheetsConfig = ref("");
-const googleSheetsDirty = computed(
-  () => savedGoogleSheetsConfig.value !== googleSheetsConfigSnapshot(),
-);
+function googleSheetsConfigValuesFrom(
+  config: GoogleSheetsConfig,
+): GoogleSheetsConfigValues {
+  return {
+    enabled: config.enabled,
+    spreadsheet_id: config.spreadsheet_id,
+    sheet_name: config.sheet_name,
+    timeout_seconds: config.timeout_seconds,
+    read_enabled: config.read_enabled,
+    read_spreadsheet_id: config.read_spreadsheet_id,
+    read_sheet_name: config.read_sheet_name,
+    read_lses_cell: config.read_lses_cell,
+    read_safd_cell: config.read_safd_cell,
+    write_name_cell: config.write_name_cell,
+    write_phone_cell: config.write_phone_cell,
+    write_hospital_cell: config.write_hospital_cell,
+    write_info_cell: config.write_info_cell,
+    write_info_text: config.write_info_text,
+    write_info_auto_text: config.write_info_auto_text,
+  };
+}
+const savedGoogleSheetsConfig = ref<GoogleSheetsConfigValues | null>(null);
+const googleSheetsWriteDirty = computed(() => {
+  const saved = savedGoogleSheetsConfig.value;
+  return Boolean(
+    saved &&
+      writeConfigKeys.some(
+        (key) => googleSheetsConfig[key] !== saved[key],
+      ),
+  );
+});
+const googleSheetsReadDirty = computed(() => {
+  const saved = savedGoogleSheetsConfig.value;
+  return Boolean(
+    saved && readConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
+  );
+});
 const roleForm = reactive({
   name: "",
   pages: [] as string[],
@@ -752,6 +839,11 @@ async function saveSettings() {
         astreinte_alert_delay_minutes: settings.astreinte_alert_delay_minutes,
         astreinte_fin_alert_delay_minutes:
           settings.astreinte_fin_alert_delay_minutes,
+        astreinte_to_fin_alert_delay_minutes:
+          settings.astreinte_to_fin_alert_delay_minutes,
+        astreinte_fin_alert_enabled: settings.astreinte_fin_alert_enabled,
+        astreinte_to_fin_alert_enabled: settings.astreinte_to_fin_alert_enabled,
+        astreinte_alert_enabled: settings.astreinte_alert_enabled,
       },
       credentials: "include",
     });
@@ -1275,7 +1367,10 @@ async function deleteGroup(group: AffiliationGroup) {
   });
 }
 
-async function loadGoogleSheetsConfig() {
+async function loadGoogleSheetsConfig(preserveUnsaved = false) {
+  const valuesBeforeLoad = googleSheetsConfigSnapshot();
+  const preserveWrite = preserveUnsaved && googleSheetsWriteDirty.value;
+  const preserveRead = preserveUnsaved && googleSheetsReadDirty.value;
   googleSheetsLoading.value = true;
   googleSheetsError.value = "";
   try {
@@ -1304,8 +1399,26 @@ async function loadGoogleSheetsConfig() {
       write_hospital_cell: config.write_hospital_cell ?? "C1",
       write_info_cell: config.write_info_cell ?? "D1",
       write_info_text: config.write_info_text ?? "",
+      write_info_auto_text:
+        config.write_info_auto_text ?? "En service : {grade}.",
     });
-    savedGoogleSheetsConfig.value = googleSheetsConfigSnapshot();
+    if (preserveWrite) {
+      Object.assign(
+        googleSheetsConfig,
+        Object.fromEntries(
+          writeConfigKeys.map((key) => [key, valuesBeforeLoad[key]]),
+        ),
+      );
+    }
+    if (preserveRead) {
+      Object.assign(
+        googleSheetsConfig,
+        Object.fromEntries(
+          readConfigKeys.map((key) => [key, valuesBeforeLoad[key]]),
+        ),
+      );
+    }
+    savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(config);
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -1316,131 +1429,95 @@ async function loadGoogleSheetsConfig() {
   }
 }
 
-async function testGoogleSheetsConnection() {
-  googleSheetsTesting.value = true;
-  googleSheetsError.value = "";
-  try {
-    const result = await $fetch<GoogleSheetsTestResponse>(
-      "/api/admin/settings/google-sheets/test",
-      {
-        credentials: "include",
-      },
-    );
-    if (result.connected) {
-      Object.assign(googleSheetsConfig, {
-        configured: true,
-        enabled: googleSheetsConfig.enabled,
-        spreadsheet_id:
-          result.spreadsheet_title || googleSheetsConfig.spreadsheet_id,
-        sheet_name: googleSheetsConfig.sheet_name,
-        timeout_seconds: googleSheetsConfig.timeout_seconds,
-        service_account_configured:
-          googleSheetsConfig.service_account_configured,
-        connection_status: "connecté",
-        connection_error: null,
-        read_enabled: googleSheetsConfig.read_enabled,
-        read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
-        read_sheet_name: googleSheetsConfig.read_sheet_name,
-        read_lses_cell: googleSheetsConfig.read_lses_cell,
-        read_safd_cell: googleSheetsConfig.read_safd_cell,
-      });
-    } else {
-      Object.assign(googleSheetsConfig, {
-        configured: googleSheetsConfig.configured,
-        enabled: googleSheetsConfig.enabled,
-        spreadsheet_id: googleSheetsConfig.spreadsheet_id,
-        sheet_name: googleSheetsConfig.sheet_name,
-        timeout_seconds: googleSheetsConfig.timeout_seconds,
-        service_account_configured:
-          googleSheetsConfig.service_account_configured,
-        connection_status: "erreur",
-        connection_error: result.error || "Erreur de connexion inconnue.",
-        read_enabled: googleSheetsConfig.read_enabled,
-        read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
-        read_sheet_name: googleSheetsConfig.read_sheet_name,
-        read_lses_cell: googleSheetsConfig.read_lses_cell,
-        read_safd_cell: googleSheetsConfig.read_safd_cell,
-        write_name_cell: googleSheetsConfig.write_name_cell,
-        write_phone_cell: googleSheetsConfig.write_phone_cell,
-        write_hospital_cell: googleSheetsConfig.write_hospital_cell,
-        write_info_cell: googleSheetsConfig.write_info_cell,
-        write_info_text: googleSheetsConfig.write_info_text,
-      });
-    }
-  } catch (cause) {
-    googleSheetsError.value = messageFromError(
-      cause,
-      "Erreur lors du test de connexion.",
-    );
-  } finally {
-    googleSheetsTesting.value = false;
-  }
-}
+async function saveGoogleSheetsSection(section: "write" | "read") {
+  if (
+    googleSheetsSaving.value ||
+    (section === "write" ? !googleSheetsWriteDirty.value : !googleSheetsReadDirty.value)
+  )
+    return;
 
-async function saveGoogleSheetsConfig() {
-  if (googleSheetsSaving.value || !googleSheetsDirty.value) return;
+  const saved = savedGoogleSheetsConfig.value;
+  if (!saved) return;
+
   googleSheetsSaving.value = true;
   googleSheetsError.value = "";
   try {
-    await $fetch("/api/admin/settings/google-sheets", {
+    const current = googleSheetsConfigSnapshot();
+    const keys = section === "write" ? writeConfigKeys : readConfigKeys;
+    const sectionValues = Object.fromEntries(
+      keys.map((key) => [key, current[key]]),
+    ) as Partial<GoogleSheetsConfigValues>;
+    const response = await $fetch<GoogleSheetsConfig>(
+      "/api/admin/settings/google-sheets",
+      {
       method: "PUT",
-      body: {
-        spreadsheet_id: googleSheetsConfig.spreadsheet_id,
-        sheet_name: googleSheetsConfig.sheet_name,
-        enabled: googleSheetsConfig.enabled,
-        timeout_seconds: googleSheetsConfig.timeout_seconds,
-        read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
-        read_sheet_name: googleSheetsConfig.read_sheet_name,
-        read_lses_cell: googleSheetsConfig.read_lses_cell,
-        read_safd_cell: googleSheetsConfig.read_safd_cell,
-        read_enabled: googleSheetsConfig.read_enabled,
-        write_name_cell: googleSheetsConfig.write_name_cell,
-        write_phone_cell: googleSheetsConfig.write_phone_cell,
-        write_hospital_cell: googleSheetsConfig.write_hospital_cell,
-        write_info_cell: googleSheetsConfig.write_info_cell,
-        write_info_text: googleSheetsConfig.write_info_text,
+        body: {
+          ...saved,
+          ...sectionValues,
+        },
+        credentials: "include",
       },
-      credentials: "include",
-    });
-    // Recharger la config
-    await loadGoogleSheetsConfig();
-    // Afficher un message de succès discret
-    googleSheetsSaving.value = false;
+    );
+    savedGoogleSheetsConfig.value =
+      googleSheetsConfigValuesFrom(response);
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
       "Impossible de sauvegarder la configuration Google Sheets.",
     );
+  } finally {
     googleSheetsSaving.value = false;
   }
 }
 
-async function uploadGoogleServiceAccount() {
+async function handleServiceAccountInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0] ?? null;
+  input.value = "";
+  if (file) await uploadGoogleServiceAccount(file);
+}
+
+async function handleServiceAccountDrop(event: DragEvent) {
+  serviceAccountDragging.value = false;
+  const file = event.dataTransfer?.files[0];
+  if (file) await uploadGoogleServiceAccount(file);
+}
+
+async function uploadGoogleServiceAccount(file = serviceAccountFile.value) {
   if (googleSheetsUploading.value) return;
-  if (!serviceAccountFile.value) {
-    googleSheetsError.value = "Veuillez sélectionner un fichier JSON.";
+  if (!file) {
+    googleSheetsError.value = "Sélectionnez ou déposez un fichier JSON.";
     return;
   }
+  if (!file.name.toLowerCase().endsWith(".json")) {
+    googleSheetsError.value = "Le fichier doit être au format JSON (.json).";
+    return;
+  }
+  serviceAccountFile.value = file;
   googleSheetsUploading.value = true;
   googleSheetsError.value = "";
   try {
     const formData = new FormData();
-    formData.append("file", serviceAccountFile.value);
+    formData.append("file", file);
     await $fetch("/api/admin/settings/google-sheets/service-account", {
       method: "POST",
       body: formData,
       credentials: "include",
     });
-    await loadGoogleSheetsConfig();
+    await loadGoogleSheetsConfig(true);
     serviceAccountFile.value = null;
-    googleSheetsUploading.value = false;
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
       "Échec du upload du compte de service.",
     );
+  } finally {
     googleSheetsUploading.value = false;
   }
+}
+
+function cancelServiceAccountUpload() {
+  if (!googleSheetsUploading.value) serviceAccountFile.value = null;
 }
 
 async function deleteGoogleServiceAccount() {
@@ -1456,7 +1533,7 @@ async function deleteGoogleServiceAccount() {
       method: "DELETE",
       credentials: "include",
     });
-    await loadGoogleSheetsConfig();
+    await loadGoogleSheetsConfig(true);
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -2656,7 +2733,10 @@ function statusLabel(status: string) {
         </div>
       </div>
 
-      <form class="admin-storm" @submit.prevent="saveSettings">
+      <form
+        class="admin-storm admin-storm--astreinte"
+        @submit.prevent="saveSettings"
+      >
         <div class="admin-storm__head">
           <Icon name="lucide:shield-alert" size="16" />
           <h3>Délais d’alerte des astreintes</h3>
@@ -2664,32 +2744,95 @@ function statusLabel(status: string) {
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
             Le badge devient rouge après le délai choisi. Le premier délai
-            concerne l’entrée en Astreinte depuis « Hors service BCES » ; le
-            second concerne toute affectation en Astreinte fin de service.
+            concerne l’entrée en Astreinte depuis « Hors service BCES », le
+            second toute affectation en Astreinte fin de service, et le
+            troisième le passage d’Astreinte à Astreinte fin de service.
           </p>
           <div class="admin-storm__fields">
-            <label class="admin-storm__time">
-              Hors service BCES → Astreinte
-              <input
-                v-model.number="settings.astreinte_alert_delay_minutes"
-                type="number"
-                min="0"
-                step="1"
-                required
-              />
-              <span>minutes</span>
-            </label>
-            <label class="admin-storm__time">
-              Astreinte fin de service
-              <input
-                v-model.number="settings.astreinte_fin_alert_delay_minutes"
-                type="number"
-                min="0"
-                step="1"
-                required
-              />
-              <span>minutes</span>
-            </label>
+            <div class="admin-storm__time-card">
+              <div class="admin-storm__time-card-head">
+                <span class="admin-storm__time-label">
+                  Hors service BCES <span aria-hidden="true">→</span> Astreinte
+                </span>
+                <label class="admin-storm__feature-toggle">
+                  <input
+                    v-model="settings.astreinte_alert_enabled"
+                    type="checkbox"
+                    class="admin-checkbox"
+                  />
+                  <span>Activer</span>
+                </label>
+              </div>
+              <span class="admin-storm__time-help">
+                Depuis le pool « Hors service BCES ».
+              </span>
+              <label class="admin-storm__time-control">
+                <input
+                  v-model.number="settings.astreinte_alert_delay_minutes"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <span>minutes</span>
+              </label>
+            </div>
+            <div class="admin-storm__time-card">
+              <div class="admin-storm__time-card-head">
+                <span class="admin-storm__time-label">
+                  Astreinte fin de service
+                </span>
+                <label class="admin-storm__feature-toggle">
+                  <input
+                    v-model="settings.astreinte_fin_alert_enabled"
+                    type="checkbox"
+                    class="admin-checkbox"
+                  />
+                  <span>Activer</span>
+                </label>
+              </div>
+              <span class="admin-storm__time-help">
+                Pour les autres arrivées dans cette case.
+              </span>
+              <label class="admin-storm__time-control">
+                <input
+                  v-model.number="settings.astreinte_fin_alert_delay_minutes"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <span>minutes</span>
+              </label>
+            </div>
+            <div class="admin-storm__time-card">
+              <div class="admin-storm__time-card-head">
+                <span class="admin-storm__time-label">
+                  Astreinte <span aria-hidden="true">→</span> Fin de service
+                </span>
+                <label class="admin-storm__feature-toggle">
+                  <input
+                    v-model="settings.astreinte_to_fin_alert_enabled"
+                    type="checkbox"
+                    class="admin-checkbox"
+                  />
+                  <span>Activer</span>
+                </label>
+              </div>
+              <span class="admin-storm__time-help">
+                Délai appliqué uniquement lors de ce déplacement.
+              </span>
+              <label class="admin-storm__time-control">
+                <input
+                  v-model.number="settings.astreinte_to_fin_alert_delay_minutes"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                />
+                <span>minutes</span>
+              </label>
+            </div>
           </div>
           <div class="admin-storm__footer">
             <p class="admin-storm__next">
@@ -2715,30 +2858,56 @@ function statusLabel(status: string) {
         </div>
       </form>
 
-      <form class="admin-storm" @submit.prevent="saveStorm">
+      <form
+        class="admin-storm admin-storm--auto"
+        @submit.prevent="saveStorm"
+      >
         <div class="admin-storm__head">
           <Icon name="lucide:tornado" size="16" />
           <h3>Tempête automatique</h3>
+          <span
+            class="admin-storm__state"
+            :class="
+              storm.enabled
+                ? 'admin-storm__state--on'
+                : 'admin-storm__state--off'
+            "
+          >
+            {{ storm.enabled ? "Activée" : "Désactivée" }}
+          </span>
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            Chaque jour à l’heure choisie ({{ storm.timezone }}, heure d’été
-            comprise), le Dispatch est réinitialisé comme avec le bouton «
-            Tempête » : affectations retirées, radios éteintes et hôpital fermé.
-            Les interventions sont gardées.
+            Chaque jour à l’heure définie, le Dispatch est réinitialisé : les
+            affectations sont retirées, les radios éteintes et l’hôpital fermé.
+            Les interventions restent en place.
           </p>
-          <div class="admin-storm__fields">
-            <label class="admin-storm__toggle">
+          <div class="admin-storm__schedule-card">
+            <label class="admin-storm__toggle-card">
               <input
                 v-model="storm.enabled"
                 type="checkbox"
                 class="admin-checkbox"
               />
-              Activer la Tempête automatique
+              <span class="admin-storm__toggle-copy">
+                <span class="admin-storm__time-label">
+                  Activer la Tempête automatique
+                </span>
+                <span class="admin-storm__time-help">
+                  Répéter cette réinitialisation chaque jour.
+                </span>
+              </span>
             </label>
-            <label class="admin-storm__time">
-              Heure
-              <input v-model="storm.time" type="time" required />
+            <span
+              class="admin-storm__schedule-divider"
+              aria-hidden="true"
+            ></span>
+            <label class="admin-storm__schedule-time">
+              <span class="admin-storm__time-label">Heure d’exécution</span>
+              <span class="admin-storm__time-control">
+                <input v-model="storm.time" type="time" required />
+                <span>{{ storm.timezone }}</span>
+              </span>
             </label>
           </div>
           <div class="admin-storm__footer">
@@ -2788,10 +2957,7 @@ function statusLabel(status: string) {
           type="file"
           accept="application/json,.json"
           style="display: none"
-          @change="
-            serviceAccountFile =
-              ($event.target as HTMLInputElement).files?.[0] ?? null
-          "
+          @change="handleServiceAccountInput"
           aria-hidden="true"
           tabindex="-1"
         />
@@ -2852,34 +3018,21 @@ function statusLabel(status: string) {
 
         <!-- === SECTION 1 : COMPTE DE SERVICE === -->
         <div
-          class="admin-settings-section"
-          style="
-            margin-bottom: 24px;
-            border: 1px solid var(--dp-line);
-            border-radius: 12px;
-            background: var(--dp-panel-2);
-            overflow: hidden;
-          "
+          class="admin-settings-section admin-settings-section--service"
         >
-          <div
-            style="
-              padding: 16px 20px;
-              border-bottom: 1px solid var(--dp-line);
-              background: var(--dp-panel-3);
-            "
-          >
+          <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
                 name="lucide:key"
                 size="16"
                 style="color: var(--dp-accent)"
               />
-              <h3 style="margin: 0; font-size: 15px; color: var(--dp-text)">
+              <h3>
                 Compte de service Google
               </h3>
             </div>
           </div>
-          <div style="padding: 20px">
+          <div class="admin-settings-section__body">
             <p
               style="
                 margin: 0 0 20px 0;
@@ -2893,275 +3046,117 @@ function statusLabel(status: string) {
             </p>
 
             <!-- État du compte de service -->
-            <div
-              class="service-account-status"
-              style="
-                margin-bottom: 20px;
-                padding: 16px;
-                border-radius: 8px;
-                background: var(--dp-bg);
-                border: 1px solid var(--dp-line);
-              "
-            >
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: space-between;
-                  flex-wrap: wrap;
-                  gap: 12px;
-                "
-              >
-                <div style="display: flex; align-items: center; gap: 10px">
-                  <div
-                    :class="[
-                      'status-indicator',
-                      googleSheetsConfig.service_account_configured
-                        ? 'status-ok'
-                        : 'status-warning',
-                    ]"
-                    style="width: 10px; height: 10px; border-radius: 50%"
-                  ></div>
-                  <div>
-                    <div
-                      style="
-                        font-weight: 600;
-                        font-size: 13px;
-                        color: var(--dp-text);
-                      "
-                    >
-                      {{
-                        googleSheetsConfig.service_account_configured
-                          ? "Compte de service configuré"
-                          : "Aucun compte de service"
-                      }}
-                    </div>
-                    <div style="font-size: 11px; color: var(--dp-text-dim)">
-                      {{
-                        googleSheetsConfig.service_account_configured
-                          ? "Fichier JSON stocké sur S3 (chiffré)"
-                          : "Importez un fichier JSON pour commencer"
-                      }}
-                    </div>
-                  </div>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px">
-                  <button
-                    v-if="!googleSheetsConfig.service_account_configured"
-                    @click="serviceAccountInput?.click()"
-                    class="admin-button admin-button--primary"
-                    style="min-width: 140px"
-                  >
-                    <Icon name="lucide:upload" size="14" /> Importer le JSON
-                  </button>
-                  <button
-                    v-if="googleSheetsConfig.service_account_configured"
-                    @click="testGoogleSheetsConnection"
-                    class="admin-button admin-button--primary"
-                    :disabled="googleSheetsTesting"
-                    style="min-width: 160px"
-                  >
-                    <Icon
-                      :name="
-                        googleSheetsTesting
-                          ? 'lucide:loader-circle'
-                          : 'lucide:play'
-                      "
-                      size="14"
-                      :class="{ 'admin-spin': googleSheetsTesting }"
-                    />
+            <div class="service-account-status">
+              <div class="service-account-status__main">
+                <span
+                  :class="[
+                    'status-indicator',
+                    googleSheetsConfig.service_account_configured
+                      ? 'status-ok'
+                      : 'status-warning',
+                  ]"
+                ></span>
+                <span class="service-account-status__copy">
+                  <strong>
                     {{
-                      googleSheetsTesting
-                        ? "Test en cours…"
-                        : "Tester la connexion"
+                      googleSheetsConfig.service_account_configured
+                        ? "Compte de service configuré"
+                        : "Aucun compte de service"
                     }}
-                  </button>
+                  </strong>
+                  <span>
+                    {{
+                      googleSheetsConfig.service_account_configured
+                        ? "Fichier JSON chiffré et stocké sur S3"
+                        : "Ajoutez le fichier JSON pour activer la connexion"
+                    }}
+                  </span>
+                </span>
                 </div>
-              </div>
+              <button
+                v-if="googleSheetsConfig.service_account_configured"
+                type="button"
+                class="admin-button admin-button--danger"
+                :disabled="googleSheetsUploading"
+                @click="deleteGoogleServiceAccount"
+              >
+                <Icon name="lucide:trash-2" size="14" /> Retirer le JSON
+              </button>
             </div>
 
-            <!-- Zone d'import -->
+            <!-- Dépôt ou remplacement du JSON -->
             <div
-              v-if="!googleSheetsConfig.service_account_configured"
               class="import-zone"
-              style="
-                margin-bottom: 20px;
-                padding: 24px;
-                border: 2px dashed var(--dp-line);
-                border-radius: 10px;
-                background: var(--dp-bg);
-                text-align: center;
-                transition: all 0.2s;
-              "
+              :class="{
+                'import-zone--dragging': serviceAccountDragging,
+                'import-zone--uploading': googleSheetsUploading,
+              }"
+              @dragenter.prevent="serviceAccountDragging = true"
+              @dragover.prevent="serviceAccountDragging = true"
+              @dragleave.prevent="serviceAccountDragging = false"
+              @drop.prevent="handleServiceAccountDrop"
             >
               <div
                 v-if="!serviceAccountFile"
-                style="cursor: pointer"
-                @click="serviceAccountInput?.click()"
+                class="import-zone__empty"
               >
-                <Icon
-                  name="lucide:file-json"
-                  size="32"
-                  style="color: var(--dp-accent); margin-bottom: 12px"
-                />
-                <div
-                  style="
-                    font-weight: 600;
-                    font-size: 14px;
-                    color: var(--dp-text);
-                    margin-bottom: 4px;
-                  "
-                >
-                  Déposez votre fichier JSON ici
-                </div>
-                <div style="font-size: 12px; color: var(--dp-text-dim)">
-                  ou cliquez pour parcourir
-                </div>
-                <div
-                  style="
-                    font-size: 11px;
-                    color: var(--dp-text-dim);
-                    margin-top: 8px;
-                  "
-                >
-                  Fichier .json du compte de service Google
-                </div>
-              </div>
-              <div
-                v-else
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  gap: 12px;
-                  flex-wrap: wrap;
-                "
-              >
-                <div
-                  style="
-                    display: flex;
-                    align-items: center;
-                    gap: 8px;
-                    padding: 8px 16px;
-                    background: var(--dp-panel-2);
-                    border-radius: 8px;
-                    border: 1px solid var(--dp-line);
-                  "
-                >
-                  <Icon
-                    name="lucide:file-json"
-                    size="16"
-                    style="color: var(--dp-accent)"
-                  />
-                  <span style="font-size: 12px; color: var(--dp-text)">{{
-                    serviceAccountFile.name
-                  }}</span>
-                </div>
-                <button
-                  @click="uploadGoogleServiceAccount()"
-                  class="admin-button admin-button--primary"
-                  :disabled="googleSheetsUploading"
-                >
-                  <Icon
-                    :name="
-                      googleSheetsUploading
-                        ? 'lucide:loader-circle'
-                        : 'lucide:upload'
-                    "
-                    size="14"
-                    :class="{ 'admin-spin': googleSheetsUploading }"
-                  />
+                <span class="import-zone__icon">
+                  <Icon name="lucide:file-json-2" size="24" />
+                </span>
+                <div class="import-zone__title">
                   {{
-                    googleSheetsUploading
-                      ? "Upload en cours…"
-                      : "Uploader sur S3"
+                    googleSheetsConfig.service_account_configured
+                      ? "Déposez un nouveau JSON pour remplacer le fichier actuel"
+                      : "Déposez le JSON du compte de service ici"
                   }}
-                </button>
+                </div>
+                <p class="import-zone__description">
+                  L’import commence dès que vous déposez un fichier .json.
+                  Le contenu est chiffré avant son stockage sur S3.
+                </p>
+                <span class="import-zone__or">ou</span>
                 <button
-                  @click="serviceAccountFile = null"
+                  type="button"
                   class="admin-button"
-                  style="margin-left: 8px"
+                  :disabled="googleSheetsUploading"
+                  @click="chooseServiceAccountFile"
                 >
-                  <Icon name="lucide:x" size="14" /> Annuler
+                  <Icon name="lucide:folder-open" size="14" />
+                  Parcourir les fichiers
                 </button>
               </div>
-            </div>
-
-            <!-- Test de connexion (toujours visible si configuré) -->
-            <div
-              v-if="googleSheetsConfig.service_account_configured"
-              style="
-                margin-top: 20px;
-                padding: 16px;
-                border-radius: 8px;
-                background: var(--dp-bg);
-                border: 1px solid var(--dp-line);
-              "
-            >
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: space-between;
-                  flex-wrap: wrap;
-                  gap: 12px;
-                "
-              >
-                <div>
-                  <div
-                    style="
-                      font-weight: 600;
-                      font-size: 13px;
-                      color: var(--dp-text);
-                    "
-                  >
-                    Test de connexion Google Sheets
-                  </div>
-                  <div style="font-size: 11px; color: var(--dp-text-dim)">
-                    Vérifie que le compte de service peut accéder à l'API Google
-                    Sheets
-                  </div>
+              <div v-else class="import-zone__selected">
+                <div class="import-zone__file">
+                  <Icon name="lucide:file-json-2" size="18" />
+                  <span class="service-account-file-name">{{ serviceAccountFile.name }}</span>
                 </div>
-                <button
-                  @click="testGoogleSheetsConnection"
-                  class="admin-button admin-button--primary"
-                  :disabled="googleSheetsTesting"
-                >
-                  <Icon
-                    :name="
-                      googleSheetsTesting
-                        ? 'lucide:loader-circle'
-                        : 'lucide:play'
-                    "
-                    size="14"
-                    :class="{ 'admin-spin': googleSheetsTesting }"
-                  />
-                  {{
-                    googleSheetsTesting
-                      ? "Test en cours…"
-                      : "Tester la connexion"
-                  }}
-                </button>
-                <span
-                  v-if="googleSheetsTesting"
-                  style="font-size: 11px; color: var(--dp-text-dim)"
-                  >Test en cours...</span
-                >
+                <span v-if="googleSheetsUploading" class="import-zone__progress">
+                  <Icon name="lucide:loader-circle" size="14" class="admin-spin" />
+                  Configuration du compte de service…
+                </span>
+                <div v-else class="import-zone__retry-actions">
+                  <button
+                    type="button"
+                    class="admin-button admin-button--primary"
+                    @click="uploadGoogleServiceAccount()"
+                  >
+                    Réessayer l’import
+                  </button>
+                  <button
+                    type="button"
+                    class="admin-button"
+                    @click="cancelServiceAccountUpload"
+                  >
+                    Annuler
+                  </button>
+                </div>
               </div>
             </div>
 
             <!-- Statut de connexion -->
             <div
               v-if="googleSheetsConfig.connection_status"
-              style="
-                margin-top: 16px;
-                padding: 12px 16px;
-                border-radius: 8px;
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                flex-wrap: wrap;
-              "
+              class="service-account-connection"
               :class="
                 googleSheetsConfig.connection_status === 'connecté'
                   ? 'status-ok-bg'
@@ -3232,71 +3227,31 @@ function statusLabel(status: string) {
               </div>
             </div>
 
-            <!-- Actions rapides -->
-            <div
-              v-if="googleSheetsConfig.service_account_configured"
-              style="margin-top: 20px; display: flex; gap: 8px; flex-wrap: wrap"
-            >
-              <button
-                @click="
-                  serviceAccountFile
-                    ? uploadGoogleServiceAccount()
-                    : serviceAccountInput?.click()
-                "
-                class="admin-button"
-                :disabled="googleSheetsUploading"
-              >
-                <Icon name="lucide:upload" size="14" />
-                {{
-                  serviceAccountFile
-                    ? "Uploader le nouveau JSON"
-                    : "Remplacer le JSON"
-                }}
-              </button>
-              <button
-                @click="deleteGoogleServiceAccount()"
-                class="admin-button admin-button--danger"
-              >
-                <Icon name="lucide:trash-2" size="14" /> Supprimer le compte de
-                service
-              </button>
-            </div>
           </div>
         </div>
 
         <!-- === SECTION 2 : CONFIGURATION DISPATCH (ÉCRITURE) === -->
         <div
-          class="admin-settings-section"
-          style="
-            margin-bottom: 24px;
-            border: 1px solid var(--dp-line);
-            border-radius: 12px;
-            background: var(--dp-panel-2);
-            overflow: hidden;
-          "
+          class="admin-settings-section admin-settings-section--write"
         >
-          <div
-            style="
-              padding: 16px 20px;
-              border-bottom: 1px solid var(--dp-line);
-              background: var(--dp-panel-3);
-            "
-          >
+          <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
                 name="lucide:edit-3"
                 size="16"
                 style="color: var(--dp-accent)"
               />
-              <h3 style="margin: 0; font-size: 15px; color: var(--dp-text)">
+              <h3>
                 Configuration Dispatch (écriture)
               </h3>
             </div>
           </div>
-          <div style="padding: 20px">
-            <div
-              style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px"
-            >
+          <div class="admin-settings-section__body">
+            <p class="google-sheets-section-intro">
+              Indiquez la feuille et les cellules où le Dispatch écrit les
+              informations du service.
+            </p>
+            <div class="admin-settings-grid">
               <div>
                 <label
                   style="
@@ -3352,7 +3307,13 @@ function statusLabel(status: string) {
                 />
               </div>
             </div>
-            <div style="margin-top: 16px">
+            <div class="google-sheets-cell-group">
+              <div class="google-sheets-cell-group__heading">
+                <h4>Correspondance des cellules</h4>
+                <p>Choisissez la cellule de destination de chaque donnée.</p>
+              </div>
+              <div class="google-sheets-cell-grid">
+            <div class="google-sheets-field">
               <label
                 style="
                   display: block;
@@ -3379,7 +3340,7 @@ function statusLabel(status: string) {
                 "
               />
             </div>
-            <div style="margin-bottom: 16px">
+            <div class="google-sheets-field">
               <label
                 style="
                   display: block;
@@ -3406,7 +3367,7 @@ function statusLabel(status: string) {
                 "
               />
             </div>
-            <div style="margin-bottom: 16px">
+            <div class="google-sheets-field">
               <label
                 style="
                   display: block;
@@ -3433,7 +3394,7 @@ function statusLabel(status: string) {
                 "
               />
             </div>
-            <div style="margin-bottom: 16px">
+            <div class="google-sheets-field">
               <label
                 style="
                   display: block;
@@ -3460,72 +3421,63 @@ function statusLabel(status: string) {
                 "
               />
             </div>
-            <div style="margin-bottom: 16px">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Texte temporaire - Information supplémentaire</label
-              >
-              <textarea
-                v-model="googleSheetsConfig.write_info_text"
-                rows="3"
-                maxlength="500"
-                placeholder="Texte à afficher temporairement dans la cellule configurée"
-                style="
-                  width: 100%;
-                  min-height: 72px;
-                  resize: vertical;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
+              </div>
             </div>
-            <div
-              style="
-                margin-bottom: 16px;
-                display: flex;
-                align-items: center;
-                gap: 10px;
-              "
-            >
+            <div class="google-sheets-info-panel">
+              <div class="google-sheets-info-panel__heading">
+                <h4>Message personnalisé et message automatique</h4>
+                <p>
+                  Le message personnalisé reste écrit dans la cellule
+                  {{ googleSheetsConfig.write_info_cell }} tant qu’il n’est pas
+                  effacé. Il est prioritaire sur le modèle automatique. Si le
+                  champ est vide, le modèle s’affiche quand tous les grades des
+                  employés affectés au Dispatch sont activés.
+                </p>
+              </div>
+              <div class="google-sheets-info-grid">
+                <label class="google-sheets-field">
+                  <span>Message personnalisé (cellule {{ googleSheetsConfig.write_info_cell }})</span>
+                  <textarea
+                    v-model="googleSheetsConfig.write_info_text"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="Laisser vide pour utiliser le modèle automatique"
+                  />
+                </label>
+              </div>
+              <label class="google-sheets-field google-sheets-field--wide">
+                <span>Modèle automatique par grade</span>
+                <textarea
+                  v-model="googleSheetsConfig.write_info_auto_text"
+                  rows="2"
+                  maxlength="500"
+                  placeholder="Ex. En service : {grade}."
+                />
+                <small>
+                  <code>{grade}</code> est remplacé par la liste des grades
+                  présents et activés (ex. Grade 1, Grade 2 et Grade 3). Si un grade
+                  présent n’est pas activé dans Direction → Grades, le texte
+                  automatique ne s’affiche pas.
+                </small>
+              </label>
+            </div>
+            <div class="google-sheets-switch">
               <input
                 id="google-sheets-enabled"
                 type="checkbox"
                 v-model="googleSheetsConfig.enabled"
                 class="admin-checkbox"
               />
-              <label
-                for="google-sheets-enabled"
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin: 0;
-                  cursor: pointer;
-                "
-              >
-                Activer la synchronisation Dispatch vers Google Sheets
-              </label>
-              <span
-                style="
-                  font-size: 11px;
-                  color: var(--dp-text-dim);
-                  margin-left: 8px;
-                "
-              >
-                Désactiver pour suspendre sans supprimer la configuration.
+              <span class="google-sheets-switch__copy">
+                <label for="google-sheets-enabled">
+                  Activer la synchronisation Dispatch vers Google Sheets
+                </label>
+                <span>
+                  Désactiver pour suspendre sans supprimer la configuration.
+                </span>
               </span>
             </div>
-            <div style="margin-bottom: 16px">
+            <div class="google-sheets-field google-sheets-field--compact">
               <label
                 style="
                   display: block;
@@ -3555,52 +3507,71 @@ function statusLabel(status: string) {
               />
             </div>
           </div>
+          <div class="google-sheets-section__footer">
+            <span
+              :class="
+                googleSheetsWriteDirty
+                  ? 'google-sheets-section__pending'
+                  : 'google-sheets-section__saved'
+              "
+            >
+              {{
+                googleSheetsWriteDirty
+                  ? "Modifications d’écriture non enregistrées"
+                  : "Configuration d’écriture enregistrée"
+              }}
+            </span>
+            <button
+              type="button"
+              class="admin-button admin-button--primary"
+              :disabled="googleSheetsSaving || !googleSheetsWriteDirty"
+              @click="saveGoogleSheetsSection('write')"
+            >
+              <Icon
+                :name="
+                  googleSheetsSaving
+                    ? 'lucide:loader-circle'
+                    : googleSheetsWriteDirty
+                      ? 'lucide:save'
+                      : 'lucide:check'
+                "
+                size="14"
+                :class="{ 'admin-spin': googleSheetsSaving }"
+              />
+              {{
+                googleSheetsSaving
+                  ? "Enregistrement…"
+                  : googleSheetsWriteDirty
+                    ? "Enregistrer l’écriture"
+                    : "Enregistré"
+              }}
+            </button>
+          </div>
         </div>
 
         <!-- === SECTION 3 : CONFIGURATION DISPONIBILITÉ (LECTURE) === -->
         <div
-          class="admin-settings-section"
-          style="
-            margin-bottom: 24px;
-            border: 1px solid var(--dp-line);
-            border-radius: 12px;
-            background: var(--dp-panel-2);
-            overflow: hidden;
-          "
+          class="admin-settings-section admin-settings-section--read"
         >
-          <div
-            style="
-              padding: 16px 20px;
-              border-bottom: 1px solid var(--dp-line);
-              background: var(--dp-panel-3);
-            "
-          >
+          <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
                 name="lucide:eye"
                 size="16"
                 style="color: var(--dp-accent)"
               />
-              <h3 style="margin: 0; font-size: 15px; color: var(--dp-text)">
+              <h3>
                 Configuration Disponibilité (lecture)
               </h3>
             </div>
           </div>
-          <div style="padding: 20px">
-            <p
-              style="
-                margin: 0 0 16px 0;
-                font-size: 12px;
-                color: var(--dp-text-dim);
-              "
-            >
-              Lecture des statuts LSES/BCES/SAFD depuis un second Google Sheets.
-              Les credentials du compte de service sont partagés avec la
-              configuration Dispatch.
+          <div class="admin-settings-section__body">
+            <p class="google-sheets-section-intro">
+              Lecture des statuts LSES/BCES/SAFD depuis une feuille dédiée. Le
+              compte de service Google est partagé avec la configuration
+              d’écriture.
             </p>
-            <div
-              style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px"
-            >
+            <div class="admin-settings-grid">
               <div>
                 <label
                   style="
@@ -3656,7 +3627,13 @@ function statusLabel(status: string) {
                 />
               </div>
             </div>
-            <div style="margin-top: 16px">
+            <div class="google-sheets-cell-group">
+              <div class="google-sheets-cell-group__heading">
+                <h4>Cellules des disponibilités</h4>
+                <p>Indiquez où lire les statuts dans la feuille.</p>
+              </div>
+              <div class="google-sheets-cell-grid google-sheets-cell-grid--read">
+            <div class="google-sheets-field">
               <label
                 style="
                   display: block;
@@ -3683,7 +3660,7 @@ function statusLabel(status: string) {
                 "
               />
             </div>
-            <div style="margin-bottom: 16px">
+            <div class="google-sheets-field">
               <label
                 style="
                   display: block;
@@ -3709,150 +3686,67 @@ function statusLabel(status: string) {
                   font-size: 11px;
                 "
               />
+                </div>
+              </div>
             </div>
-            <div
-              style="
-                margin-bottom: 16px;
-                display: flex;
-                align-items: center;
-                gap: 10px;
-              "
-            >
+            <div class="google-sheets-switch">
               <input
                 id="google-sheets-read-enabled"
                 type="checkbox"
                 v-model="googleSheetsConfig.read_enabled"
                 class="admin-checkbox"
               />
-              <label
-                for="google-sheets-read-enabled"
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin: 0;
-                  cursor: pointer;
-                "
-              >
-                Activer la lecture des disponibilités
-              </label>
-              <span
-                style="
-                  font-size: 11px;
-                  color: var(--dp-text-dim);
-                  margin-left: 8px;
-                "
-              >
-                Lorsque activé, les statuts LSES/SAFD sont lus depuis ce Sheet.
+              <span class="google-sheets-switch__copy">
+                <label for="google-sheets-read-enabled">
+                  Activer la lecture des disponibilités
+                </label>
+                <span>
+                  Lorsque activé, les statuts LSES/SAFD sont lus depuis ce
+                  Sheet.
+                </span>
               </span>
             </div>
           </div>
-        </div>
-
-        <!-- Actions finales -->
-        <div
-          style="
-            display: flex;
-            justify-content: flex-end;
-            gap: 8px;
-            margin-top: 8px;
-          "
-        >
-          <button
-            type="button"
-            @click="saveGoogleSheetsConfig"
-            class="admin-button admin-button--primary"
-            style="min-width: 140px"
-            :disabled="googleSheetsSaving || !googleSheetsDirty"
-          >
-            <Icon
-              :name="googleSheetsSaving ? 'lucide:loader-circle' : 'lucide:save'"
-              size="14"
-              :class="{ 'admin-spin': googleSheetsSaving }"
-            />
-            {{ googleSheetsSaving ? "Enregistrement…" : googleSheetsDirty ? "Enregistrer les modifications" : "Configuration enregistrée" }}
-          </button>
-          <button
-            type="button"
-            @click="deleteGoogleServiceAccount"
-            class="admin-button admin-button--danger"
-            style="min-width: 140px"
-          >
-            <Icon name="lucide:trash-2" size="14" /> Supprimer la configuration
-          </button>
-        </div>
-
-        <!-- Statut de connexion -->
-        <div
-          v-if="googleSheetsConfig.connection_status === 'connecté'"
-          style="
-            margin-top: 16px;
-            padding: 16px;
-            background: var(--dp-accent-soft);
-            border: 1px solid var(--dp-accent-line);
-            border-radius: 8px;
-          "
-        >
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 8px;
-              color: var(--dp-accent);
-              font-size: 12px;
-            "
-          >
-            <Icon name="lucide:check-circle" size="14" />
-            <strong>Connecté avec succès</strong>
+          <div class="google-sheets-section__footer">
+            <span
+              :class="
+                googleSheetsReadDirty
+                  ? 'google-sheets-section__pending'
+                  : 'google-sheets-section__saved'
+              "
+            >
+              {{
+                googleSheetsReadDirty
+                  ? "Modifications de lecture non enregistrées"
+                  : "Configuration de lecture enregistrée"
+              }}
+            </span>
+            <button
+              type="button"
+              class="admin-button admin-button--primary"
+              :disabled="googleSheetsSaving || !googleSheetsReadDirty"
+              @click="saveGoogleSheetsSection('read')"
+            >
+              <Icon
+                :name="
+                  googleSheetsSaving
+                    ? 'lucide:loader-circle'
+                    : googleSheetsReadDirty
+                      ? 'lucide:save'
+                      : 'lucide:check'
+                "
+                size="14"
+                :class="{ 'admin-spin': googleSheetsSaving }"
+              />
+              {{
+                googleSheetsSaving
+                  ? "Enregistrement…"
+                  : googleSheetsReadDirty
+                    ? "Enregistrer la lecture"
+                    : "Enregistré"
+              }}
+            </button>
           </div>
-          <p
-            style="
-              margin: 4px 0 0 0;
-              font-size: 12px;
-              color: var(--dp-text-dim);
-            "
-          >
-            Spreadsheet : {{ googleSheetsConfig.spreadsheet_id }}
-          </p>
-          <p style="margin: 0; font-size: 12px; color: var(--dp-text-dim)">
-            Onglet : {{ googleSheetsConfig.sheet_name }}
-          </p>
-        </div>
-        <div
-          v-if="
-            googleSheetsConfig.connection_status !== 'connecté' &&
-            googleSheetsConfig.connection_status !== 'non_configuré'
-          "
-          style="
-            margin-top: 16px;
-            padding: 12px;
-            background: var(--dp-danger-soft);
-            border: 1px solid var(--dp-danger-line);
-            border-radius: 8px;
-          "
-        >
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 8px;
-              color: var(--dp-danger);
-              font-size: 12px;
-            "
-          >
-            <Icon name="lucide:alert-circle" size="14" />
-            <strong>Erreur de connexion</strong>
-          </div>
-          <p
-            v-if="googleSheetsConfig.connection_error"
-            style="
-              margin: 4px 0 0 0;
-              font-size: 12px;
-              color: var(--dp-text-dim);
-            "
-          >
-            {{ googleSheetsConfig.connection_error }}
-          </p>
         </div>
       </div>
     </section>
@@ -4848,6 +4742,454 @@ function statusLabel(status: string) {
   display: none;
 }
 
+.admin-settings-section {
+  margin-bottom: 20px;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 16px;
+  background: var(--dp-panel-2);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dp-bg) 30%, transparent);
+}
+.admin-settings-section__header {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--dp-line);
+  background: var(--dp-panel-3);
+}
+.admin-settings-section__header > div {
+  min-height: 34px;
+}
+.admin-settings-section__header :deep(svg) {
+  box-sizing: content-box;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 28%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dp-accent) 12%, var(--dp-panel-3));
+}
+.admin-settings-section__header h3 {
+  margin: 0;
+  color: var(--dp-text);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.admin-settings-section__body {
+  padding: 22px;
+}
+.admin-settings-section__body > p {
+  max-width: 860px;
+  margin-top: 0;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.admin-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.admin-settings-section--write .admin-settings-grid,
+.admin-settings-section--read .admin-settings-grid {
+  margin-bottom: 16px;
+}
+.admin-settings-section--write input[type="text"],
+.admin-settings-section--write input[type="number"],
+.admin-settings-section--write textarea,
+.admin-settings-section--read input[type="text"] {
+  box-sizing: border-box;
+  border-radius: 10px !important;
+  font-size: 12px !important;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.admin-settings-section--write input:focus,
+.admin-settings-section--write textarea:focus,
+.admin-settings-section--read input:focus {
+  border-color: var(--dp-accent) !important;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 18%, transparent);
+}
+.admin-settings-section--write label,
+.admin-settings-section--read label {
+  color: var(--dp-text-2) !important;
+  font-size: 11px !important;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.service-account-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-height: 78px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-bg);
+}
+.service-account-status__main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.service-account-status__main .status-indicator {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.service-account-status__copy {
+  display: grid;
+  gap: 3px;
+}
+.service-account-status__copy strong {
+  color: var(--dp-text) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+.service-account-status__copy > span {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.service-account-connection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 13px 16px;
+  border-radius: 11px;
+}
+.google-sheets-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel);
+}
+.google-sheets-switch .admin-checkbox {
+  flex: 0 0 18px;
+  margin: 0;
+}
+.google-sheets-switch__copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.google-sheets-switch__copy label {
+  margin: 0 !important;
+  color: var(--dp-text) !important;
+  cursor: pointer;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+.google-sheets-switch__copy > span {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.import-zone {
+  margin-bottom: 18px;
+  padding: 26px 20px;
+  border: 1px dashed color-mix(in srgb, var(--dp-accent) 42%, var(--dp-line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dp-accent) 4%, var(--dp-bg));
+  text-align: center;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.import-zone--dragging {
+  border-color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 12%, var(--dp-bg));
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dp-accent) 20%, transparent);
+}
+.import-zone--uploading {
+  border-style: solid;
+  cursor: progress;
+}
+.import-zone__empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.import-zone__icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 24%, var(--dp-line));
+  border-radius: 14px;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 10%, var(--dp-panel));
+}
+.import-zone__title {
+  color: var(--dp-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.import-zone__description {
+  max-width: 420px;
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.import-zone__or {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.import-zone__selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  text-align: left;
+}
+.import-zone__file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-accent);
+  background: var(--dp-panel-2);
+}
+.service-account-file-name {
+  overflow: hidden;
+  color: var(--dp-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-zone__progress,
+.import-zone__retry-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.google-sheets-section__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 22px 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.google-sheets-section__saved,
+.google-sheets-section__pending {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.google-sheets-section__saved {
+  color: var(--dp-success);
+}
+.google-sheets-section__pending {
+  color: var(--dp-warn);
+}
+.google-sheets-section__footer button:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+.admin-settings-section--write .admin-settings-section__body > div:not(.admin-settings-grid):not(.google-sheets-switch),
+.admin-settings-section--read .admin-settings-section__body > div:not(.admin-settings-grid):not(.google-sheets-switch) {
+  margin-top: 14px;
+}
+.google-sheets-section-intro {
+  margin: 0 0 18px;
+}
+.admin-settings-section--write .admin-settings-grid > div,
+.admin-settings-section--read .admin-settings-grid > div,
+.google-sheets-field {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+}
+.google-sheets-cell-group {
+  padding: 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 13px;
+  background: var(--dp-panel);
+}
+.google-sheets-cell-group__heading {
+  margin-bottom: 14px;
+}
+.google-sheets-cell-group__heading h4 {
+  margin: 0;
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 750;
+}
+.google-sheets-cell-group__heading p {
+  margin: 4px 0 0;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.google-sheets-cell-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.google-sheets-cell-grid--read {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.google-sheets-info-panel {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 13px;
+  background: var(--dp-panel);
+}
+.google-sheets-info-panel__heading h4 {
+  margin: 0;
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 750;
+}
+.google-sheets-info-panel__heading p {
+  margin: 5px 0 0;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.google-sheets-info-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.google-sheets-field > span {
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+.google-sheets-field small {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.google-sheets-field code {
+  color: var(--dp-accent);
+  font-size: 10px;
+}
+.google-sheets-field--wide {
+  margin-top: 16px;
+}
+.google-sheets-field--compact {
+  width: min(100%, 220px);
+}
+.google-sheets-field input,
+.google-sheets-field textarea,
+.admin-settings-grid input {
+  box-sizing: border-box;
+  width: 100% !important;
+  min-height: 42px !important;
+  padding: 0 12px !important;
+  border: 1px solid var(--dp-line) !important;
+  border-radius: 10px !important;
+  color: var(--dp-text) !important;
+  background: var(--dp-bg) !important;
+  font: inherit !important;
+  font-size: 12px !important;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.google-sheets-field textarea {
+  min-height: 88px !important;
+  padding: 10px 12px !important;
+  resize: vertical;
+}
+.admin-settings-section--write .admin-settings-grid input:focus,
+.google-sheets-field input:focus,
+.google-sheets-field textarea:focus {
+  border-color: var(--dp-accent) !important;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 18%, transparent);
+}
+.service-account-status > div:first-child {
+  width: auto;
+  flex: 1;
+}
+.import-zone__empty {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+}
+.import-zone__empty > div:first-of-type {
+  margin: 0 !important;
+  color: var(--dp-text) !important;
+  font-size: 13px !important;
+}
+.import-zone__selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.import-zone__file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+}
+.service-account-file-name {
+  overflow: hidden;
+  color: var(--dp-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .admin-settings-section__header,
+  .admin-settings-section__body {
+    padding: 16px;
+  }
+  .admin-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .google-sheets-cell-grid,
+  .google-sheets-cell-grid--read {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .google-sheets-section__footer {
+    align-items: flex-start;
+    flex-direction: column;
+    margin: 0 16px 16px;
+  }
+}
+@media (max-width: 480px) {
+  .google-sheets-cell-grid,
+  .google-sheets-cell-grid--read {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .admin-checkbox {
   width: 18px;
   height: 18px;
@@ -4919,11 +5261,205 @@ function statusLabel(status: string) {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+.admin-storm--astreinte,
+.admin-storm--auto {
+  border-radius: 16px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dp-bg) 35%, transparent);
+}
+.admin-storm--astreinte .admin-storm__head,
+.admin-storm--auto .admin-storm__head {
+  min-height: 58px;
+  padding: 16px 22px;
+}
+.admin-storm--astreinte .admin-storm__head :deep(svg),
+.admin-storm--auto .admin-storm__head :deep(svg) {
+  box-sizing: content-box;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 28%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dp-accent) 12%, var(--dp-panel-3));
+}
+.admin-storm--astreinte .admin-storm__head h3,
+.admin-storm--auto .admin-storm__head h3 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.admin-storm--astreinte .admin-storm__body,
+.admin-storm--auto .admin-storm__body {
+  gap: 18px;
+  padding: 20px 22px 18px;
+}
+.admin-storm--astreinte .admin-storm__hint,
+.admin-storm--auto .admin-storm__hint {
+  max-width: 760px;
+  line-height: 1.55;
+}
+.admin-storm--astreinte .admin-storm__fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+.admin-storm__time-card {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel);
+}
+.admin-storm__time-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.admin-storm__feature-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: var(--dp-text-dim);
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 1;
+}
+.admin-storm__feature-toggle .admin-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+.admin-storm__time-label {
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.admin-storm__time-help {
+  min-height: 30px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.admin-storm__time-control {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 3px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-storm__time-control input {
+  width: 92px;
+  min-height: 42px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.admin-storm__schedule-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 1px minmax(190px, 0.8fr);
+  align-items: center;
+  gap: 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel);
+}
+.admin-storm__toggle-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  color: var(--dp-text-2);
+  cursor: pointer;
+}
+.admin-storm__toggle-copy {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+.admin-storm__toggle-card .admin-checkbox {
+  flex: 0 0 18px;
+  align-self: flex-start;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--dp-accent);
+}
+.admin-storm__schedule-divider {
+  width: 1px;
+  height: 48px;
+  background: var(--dp-line);
+}
+.admin-storm__schedule-time {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.admin-storm__state {
+  margin-left: auto;
+  padding: 5px 9px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-dim);
+  background: var(--dp-panel-2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.admin-storm__state--on {
+  border-color: var(--dp-success-line);
+  color: var(--dp-success);
+  background: var(--dp-success-soft);
+}
+.admin-storm__schedule-time .admin-storm__time-control input {
+  width: 130px;
+}
+.admin-storm--auto .admin-storm__footer {
+  padding-top: 2px;
+}
+.admin-storm--astreinte .admin-storm__footer {
+  padding-top: 2px;
+}
 .admin-storm__footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+@media (max-width: 900px) {
+  .admin-storm--astreinte .admin-storm__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .admin-storm--astreinte .admin-storm__body {
+    padding: 16px;
+  }
+  .admin-storm--astreinte .admin-storm__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-storm--auto .admin-storm__body {
+    padding: 16px;
+  }
+  .admin-storm__schedule-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 15px;
+  }
+  .admin-storm__schedule-divider {
+    width: 100%;
+    height: 1px;
+  }
+  .admin-storm__time-help {
+    min-height: 0;
+  }
 }
 </style>

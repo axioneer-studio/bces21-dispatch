@@ -93,6 +93,7 @@ _EMPLOYEE_ALTER_STATEMENTS = [
 _GRADE_ALTER_STATEMENTS = [
     "ALTER TABLE grades ADD COLUMN color VARCHAR(7) DEFAULT '#46996d' NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_direction BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE grades ADD COLUMN google_sheets_info_enabled BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_trial BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE grades ADD COLUMN is_training BOOLEAN DEFAULT FALSE NOT NULL",
 ]
@@ -335,8 +336,19 @@ _DISPATCH_SLOT_ALTER_STATEMENTS = [
     "ALTER TABLE dispatch_slots ADD COLUMN consultation_room VARCHAR(32)",
 ]
 
+_DISPATCH_ASSIGNMENT_ALTER_STATEMENTS = [
+    "ALTER TABLE dispatch_employee_assignments ADD COLUMN astreinte_fin_from_astreinte BOOLEAN DEFAULT FALSE NOT NULL",
+]
+
 
 async def _run_dispatch_migrations(conn) -> None:
+    for stmt in _DISPATCH_ASSIGNMENT_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
     for stmt in _DISPATCH_SLOT_ALTER_STATEMENTS:
         try:
             async with conn.begin_nested():
@@ -463,11 +475,13 @@ async def _seed_once(
 
 
 async def _seed_intern_defaults(conn) -> None:
-    """Modules et questionnaire de la page Formation (feuille de suivi du BCES)."""
+    """Modules, questionnaire et lignes des simulations de la page Formation
+    (feuille de suivi du BCES)."""
     from app.services.intern_defaults import (
         DEFAULT_INTERN_MODULES,
         DEFAULT_INTERN_QUESTIONS,
         DEFAULT_RESIDENT_MODULES,
+        DEFAULT_SIMULATION_CRITERIA,
         REQUIRED_CATEGORIES,
     )
 
@@ -516,6 +530,17 @@ async def _seed_intern_defaults(conn) -> None:
         conn,
         "intern_required_seeded",
         f"UPDATE intern_modules SET is_required = TRUE WHERE category IN ({categories})",
+    )
+    await _seed_once(
+        conn,
+        "intern_criteria_seeded",
+        "INSERT INTO intern_simulation_criteria (stage, key, label, created_at) "
+        "VALUES (:stage, :key, :label, :now)",
+        [
+            {"stage": stage, "key": key, "label": label, "now": now}
+            for stage, criteria in DEFAULT_SIMULATION_CRITERIA.items()
+            for key, label in criteria
+        ],
     )
 
 

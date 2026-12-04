@@ -5,9 +5,10 @@ import ConfirmDialog from "~/components/ConfirmDialog.vue";
  * Page Formation : une fiche par employé en formation, comme la feuille de
  * suivi du BCES. Deux onglets, nommés d'après les grades cochés dans Direction :
  * « Période d'essai » (ex. Interne) et « En formation » (ex. Résident). Les
- * formateurs remplissent les fiches ; les modules, le questionnaire et les
- * seuils de passage se gèrent par la Direction, « Gérer l'hôpital » et le
- * Responsable du pôle Formation (`can_manage`).
+ * formateurs remplissent les fiches ; les modules, le questionnaire, les
+ * lignes des simulations, les seuils de passage et le délai d'alerte se gèrent
+ * par la Direction, « Gérer l'hôpital » et le Responsable du pôle Formation
+ * (`can_manage`).
  */
 type Stage = "trial" | "training";
 type Category =
@@ -21,6 +22,8 @@ type Tone = "done" | "ready" | "normal" | "warning" | "urgent";
 type Bar = Category | "overall";
 /** Seuils du passage : barres en %, notes sur 20 (moyenne, simulation de la période de formation). */
 type ThresholdKey = Bar | "average" | "resident_simulation";
+/** Réglages communs aux fiches : seuils du passage et délai d'alerte (jours depuis l'arrivée). */
+type SettingKey = ThresholdKey | "warning_days";
 
 interface FormationModule {
   id: number;
@@ -48,7 +51,9 @@ interface Grade {
   level: number;
 }
 
+/** Ligne d'une simulation ; les notes des fiches sont rangées sous `key`. */
 interface Criterion {
+  id: number;
   key: string;
   label: string;
 }
@@ -65,7 +70,7 @@ interface Fiche {
   /** Niveau par module ; absent : Non observé. */
   levels: Record<string, number>;
   answers: number[];
-  /** Note de 1 à 5 par critère. */
+  /** Note de 1 à 5 par ligne de la simulation. */
   simulation: Record<string, number>;
   resident_simulation: Record<string, number>;
   notes: string;
@@ -105,7 +110,7 @@ interface FormationPage {
   trainers: Person[];
   trial_grades: Grade[];
   training_grades: Grade[];
-  thresholds: Record<ThresholdKey, number>;
+  thresholds: Record<SettingKey, number>;
   can_manage: boolean;
   /** Forcer un passage : Direction et Responsable du pôle Formation. */
   can_force: boolean;
@@ -630,8 +635,8 @@ function saveNotes() {
   );
 }
 
-/** Seuil de passage, commun à toutes les fiches : la page se recharge pour recalculer les passages. */
-async function saveThreshold(key: ThresholdKey, value: number) {
+/** Seuil de passage ou délai d'alerte, communs à toutes les fiches : la page se recharge pour recalculer les passages et les statuts. */
+async function saveThreshold(key: SettingKey, value: number) {
   if (busy.value) return false;
   busy.value = true;
   try {
@@ -648,6 +653,25 @@ async function saveThreshold(key: ThresholdKey, value: number) {
   } finally {
     busy.value = false;
   }
+}
+
+/** Délai d'alerte : un nombre entier de jours, de 0 à 365 ; sinon le champ reprend l'ancien délai. */
+async function saveWarningDays(event: Event) {
+  const field = event.target as HTMLInputElement;
+  const previous = page.value?.thresholds.warning_days ?? 0;
+  const value = Number(field.value);
+  if (
+    field.value === "" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 365
+  ) {
+    field.value = String(previous);
+    return;
+  }
+  if (value === previous) return;
+  if (!(await saveThreshold("warning_days", value)))
+    field.value = String(previous);
 }
 
 // --- Passages de grade et annulations ---
@@ -764,7 +788,7 @@ async function runTransition() {
   }
 }
 
-// --- Modules et questions (Direction, « Gérer l'hôpital », Responsable du pôle Formation) ---
+// --- Modules, questions et lignes des simulations (Direction, « Gérer l'hôpital », Responsable du pôle Formation) ---
 
 const moduleDialog = ref<HTMLDialogElement | null>(null);
 const moduleForm = reactive({
@@ -779,6 +803,12 @@ const questionForm = reactive({
   id: null as number | null,
   question: "",
   answer: "",
+});
+const criterionDialog = ref<HTMLDialogElement | null>(null);
+const criterionForm = reactive({
+  id: null as number | null,
+  stage: "trial" as Stage,
+  label: "",
 });
 const saving = ref(false);
 
@@ -859,8 +889,32 @@ function saveQuestion() {
   });
 }
 
+/** Ligne de la simulation affichée (celle de l'étape de la fiche). */
+async function openCriterion(criterion?: Criterion) {
+  criterionForm.id = criterion?.id ?? null;
+  criterionForm.stage = viewStage.value;
+  criterionForm.label = criterion?.label ?? "";
+  await nextTick();
+  if (!criterionDialog.value?.open) criterionDialog.value?.showModal();
+  criterionDialog.value
+    ?.querySelector<HTMLInputElement>('input[name="label"]')
+    ?.focus();
+}
+
+function saveCriterion() {
+  if (!criterionForm.label.trim()) return;
+  void save(
+    criterionDialog.value,
+    "criteria",
+    criterionForm.id,
+    criterionForm.id
+      ? { label: criterionForm.label }
+      : { stage: criterionForm.stage, label: criterionForm.label },
+  );
+}
+
 const deleting = ref<{
-  kind: "modules" | "questions";
+  kind: "modules" | "questions" | "criteria";
   id: number;
   title: string;
   message: string;
@@ -886,6 +940,17 @@ function askDeleteQuestion(question: Question) {
     title: "Supprimer la question ?",
     message:
       "Les réponses à cette question sont perdues ; les notes sont recalculées.",
+  };
+  deleteVisible.value = true;
+}
+
+function askDeleteCriterion(criterion: Criterion) {
+  deleting.value = {
+    kind: "criteria",
+    id: criterion.id,
+    title: `Supprimer la ligne « ${criterion.label} » ?`,
+    message:
+      "Les notes des fiches sur cette ligne sont perdues ; la note de la simulation est recalculée sur les lignes restantes.",
   };
   deleteVisible.value = true;
 }
@@ -919,7 +984,12 @@ function refresh() {
     deleteVisible.value
   )
     return;
-  if (moduleDialog.value?.open || questionDialog.value?.open) return;
+  if (
+    moduleDialog.value?.open ||
+    questionDialog.value?.open ||
+    criterionDialog.value?.open
+  )
+    return;
   if (
     root.value?.contains(document.activeElement) &&
     document.activeElement?.matches("input, textarea, select")
@@ -1171,7 +1241,32 @@ onBeforeUnmount(() => {
                 />
               </dd>
               <dt>Jours depuis l’arrivée</dt>
-              <dd>{{ current.days ?? "—" }}</dd>
+              <dd class="fiche-days">
+                {{ current.days ?? "—" }}
+                <span
+                  v-if="current.stage === 'trial'"
+                  class="fiche-days__alert"
+                  title="Commun à toutes les fiches : avant ce nombre de jours depuis l’arrivée, le statut reste « Progression normale »"
+                >
+                  <template v-if="page.can_manage">
+                    alerte dès
+                    <input
+                      type="number"
+                      :value="page.thresholds.warning_days"
+                      min="0"
+                      max="365"
+                      step="1"
+                      :disabled="busy"
+                      aria-label="Jours depuis l’arrivée avant l’alerte, communs à toutes les fiches"
+                      @change="saveWarningDays"
+                    />
+                    j
+                  </template>
+                  <template v-else
+                    >alerte dès {{ page.thresholds.warning_days }} j</template
+                  >
+                </span>
+              </dd>
               <dt>Mentors</dt>
               <dd class="fiche-mentors">
                 <span
@@ -1468,18 +1563,49 @@ onBeforeUnmount(() => {
                 <span class="fiche-box__percent">{{
                   score(simulationScore)
                 }}</span>
-              </h4>
-              <p class="formation-muted">De 1 (pas réalisé) à 5 (très bien).</p>
-              <ul class="fiche-rows">
-                <li
-                  v-for="criterion in simulationCriteria"
-                  :key="criterion.key"
+                <button
+                  v-if="page.can_manage && !archived"
+                  type="button"
+                  class="fiche-icon"
+                  aria-label="Ajouter une ligne à la simulation"
+                  title="Ajouter une ligne"
+                  @click="openCriterion()"
                 >
+                  <Icon name="lucide:plus" size="13" />
+                </button>
+              </h4>
+              <p class="formation-muted">
+                De 1 (pas réalisée) à 5 (très bien), total ramené sur 20.
+              </p>
+              <ul class="fiche-rows">
+                <li v-for="criterion in simulationCriteria" :key="criterion.id">
                   <span class="fiche-rows__name"
                     ><span class="fiche-rows__label" :title="criterion.label">{{
                       criterion.label
-                    }}</span></span
-                  >
+                    }}</span>
+                    <span
+                      v-if="page.can_manage && !archived"
+                      class="fiche-actions"
+                    >
+                      <button
+                        type="button"
+                        :aria-label="`Modifier la ligne ${criterion.label}`"
+                        title="Modifier"
+                        @click="openCriterion(criterion)"
+                      >
+                        <Icon name="lucide:pencil" size="11" />
+                      </button>
+                      <button
+                        v-if="simulationCriteria.length > 1"
+                        type="button"
+                        class="is-danger"
+                        :aria-label="`Supprimer la ligne ${criterion.label}`"
+                        title="Supprimer"
+                        @click="askDeleteCriterion(criterion)"
+                      >
+                        <Icon name="lucide:trash-2" size="11" />
+                      </button> </span
+                  ></span>
                   <select
                     class="fiche-score"
                     :value="current[simulationField][criterion.key] ?? 0"
@@ -1737,6 +1863,78 @@ onBeforeUnmount(() => {
                 : questionForm.id
                   ? "Enregistrer"
                   : "Ajouter la question"
+            }}
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog
+      ref="criterionDialog"
+      class="formation-dialog"
+      aria-labelledby="criterion-dialog-title"
+      @cancel.prevent="!saving && criterionDialog?.close()"
+    >
+      <form @submit.prevent="saveCriterion">
+        <header class="formation-dialog__head">
+          <div>
+            <h2 id="criterion-dialog-title">
+              {{ criterionForm.id ? "Modifier la ligne" : "Ajouter une ligne" }}
+            </h2>
+            <p>
+              Simulation
+              {{ criterionForm.stage === "trial" ? trialLabel : trainingLabel }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="formation-dialog__close"
+            aria-label="Fermer"
+            :disabled="saving"
+            @click="criterionDialog?.close()"
+          >
+            <Icon name="lucide:x" size="16" />
+          </button>
+        </header>
+        <div class="formation-form formation-form--single">
+          <label>
+            <span>Nom</span>
+            <input
+              v-model="criterionForm.label"
+              name="label"
+              required
+              maxlength="64"
+              placeholder="Ex. Diagnostic"
+            />
+          </label>
+          <p class="formation-muted">
+            {{
+              criterionForm.id
+                ? "Les notes des fiches sur cette ligne restent."
+                : "Notée de 1 à 5 sur chaque fiche : tant qu’elle n’est pas notée, la fiche n’a pas de note de simulation."
+            }}
+          </p>
+        </div>
+        <footer class="formation-dialog__foot">
+          <button
+            type="button"
+            class="formation-button"
+            :disabled="saving"
+            @click="criterionDialog?.close()"
+          >
+            Annuler
+          </button>
+          <button
+            type="submit"
+            class="formation-button formation-button--primary"
+            :disabled="saving || !criterionForm.label.trim()"
+          >
+            {{
+              saving
+                ? "Enregistrement…"
+                : criterionForm.id
+                  ? "Enregistrer"
+                  : "Ajouter la ligne"
             }}
           </button>
         </footer>
@@ -2241,6 +2439,41 @@ onBeforeUnmount(() => {
 .fiche-info .is-ok {
   color: var(--dp-accent);
 }
+.fiche-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+/* Délai d'alerte, commun à toutes les fiches : lu par tous, réglé par ceux qui gèrent la formation. */
+.fiche-days__alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fiche-days__alert input {
+  width: 46px;
+  min-height: 24px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 1px solid var(--dp-line);
+  border-radius: 6px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.fiche-days__alert input:focus {
+  border-color: var(--dp-accent-line);
+  outline: none;
+}
 .fiche-info input[type="date"],
 .fiche-mentors select,
 .fiche-level,
@@ -2382,8 +2615,9 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 /*
- * Modifier / supprimer un module : par-dessus la fin du nom, au survol. Hors du
- * flux, sinon ils passent à la ligne sous le nom et décalent la liste du niveau.
+ * Modifier / supprimer un module ou une ligne de simulation : par-dessus la fin
+ * du nom, au survol. Hors du flux, sinon ils passent à la ligne sous le nom et
+ * décalent la liste du niveau.
  */
 .fiche-rows__name .fiche-actions {
   position: absolute;
@@ -2468,7 +2702,8 @@ onBeforeUnmount(() => {
   width: 64px;
   text-align: center;
 }
-/* Modifier / supprimer un module ou une question : au survol de la ligne. */
+/* Modifier / supprimer un module, une ligne de simulation ou une question : au
+ * survol de la ligne. */
 .fiche-actions {
   display: inline-flex;
   gap: 2px;

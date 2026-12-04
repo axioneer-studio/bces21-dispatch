@@ -358,6 +358,7 @@ class GradeOut(BaseModel):
     color: str
     permissions: list[str]
     is_direction: bool
+    google_sheets_info_enabled: bool = False
     is_trial: bool
     is_training: bool
     employees_count: int
@@ -378,6 +379,7 @@ class GradeCreateRequest(BaseModel):
     color: str = Field(default="#46996d", pattern=r"^#[0-9A-Fa-f]{6}$")
     permissions: list[str] = Field(default_factory=list, max_length=32)
     is_direction: bool = False
+    google_sheets_info_enabled: bool = False
     is_trial: bool = False
     is_training: bool = False
 
@@ -396,6 +398,7 @@ class GradeUpdateRequest(BaseModel):
     color: str = Field(default="#46996d", pattern=r"^#[0-9A-Fa-f]{6}$")
     permissions: list[str] | None = Field(default=None, max_length=32)
     is_direction: bool | None = None
+    google_sheets_info_enabled: bool | None = None
     is_trial: bool | None = None
     is_training: bool | None = None
 
@@ -588,6 +591,10 @@ class ApplicationSettingsOut(BaseModel):
     registration_open: bool
     astreinte_alert_delay_minutes: int
     astreinte_fin_alert_delay_minutes: int
+    astreinte_to_fin_alert_delay_minutes: int
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class ApplicationSettingsUpdateRequest(BaseModel):
@@ -596,6 +603,10 @@ class ApplicationSettingsUpdateRequest(BaseModel):
     registration_open: bool
     astreinte_alert_delay_minutes: int = Field(ge=0)
     astreinte_fin_alert_delay_minutes: int = Field(ge=0)
+    astreinte_to_fin_alert_delay_minutes: int = Field(default=15, ge=0)
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class StormSettingsOut(BaseModel):
@@ -642,6 +653,7 @@ class GoogleSheetsConfigOut(BaseModel):
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
     write_info_text: str = ""
+    write_info_auto_text: str = "En service : {grade}."
 
 
 class GoogleSheetsConfigUpdateRequest(BaseModel):
@@ -663,6 +675,9 @@ class GoogleSheetsConfigUpdateRequest(BaseModel):
     write_hospital_cell: str = "C1"
     write_info_cell: str = "D1"
     write_info_text: str = ""
+    write_info_auto_text: str = Field(
+        default="En service : {grade}.", max_length=500
+    )
 
 
 class GoogleSheetsServiceAccountUploadRequest(BaseModel):
@@ -753,6 +768,7 @@ class AssignmentOut(BaseModel):
     employee_id: int
     order: int
     created_at: datetime
+    astreinte_fin_from_astreinte: bool = False
 
     @field_validator("created_at", mode="before")
     @classmethod
@@ -1075,6 +1091,10 @@ class DispatchSnapshot(BaseModel):
     frequency_bounds: dict[FrequencyKind, FrequencyBounds] = Field(default_factory=dict)
     astreinte_alert_delay_minutes: int = 15
     astreinte_fin_alert_delay_minutes: int = 45
+    astreinte_to_fin_alert_delay_minutes: int = 15
+    astreinte_fin_alert_enabled: bool = True
+    astreinte_to_fin_alert_enabled: bool = True
+    astreinte_alert_enabled: bool = True
 
 
 class DispatchResetRequest(BaseModel):
@@ -1750,8 +1770,36 @@ class InternPersonOut(BaseModel):
 
 
 class SimulationCriterionOut(BaseModel):
+    """Ligne d'une simulation validante ; les notes des fiches sont sous `key`."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
     key: str
     label: str
+
+
+class SimulationCriterionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage: InternStage
+    label: str = Field(min_length=1, max_length=64)
+
+    @field_validator("label")
+    @classmethod
+    def _criterion_label(cls, value: str) -> str:
+        return _clean_required(value, "Le nom de la ligne")
+
+
+class SimulationCriterionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=64)
+
+    @field_validator("label")
+    @classmethod
+    def _criterion_label(cls, value: str) -> str:
+        return _clean_required(value, "Le nom de la ligne")
 
 
 class InternProgressOut(BaseModel):
@@ -1772,7 +1820,8 @@ class InternThresholdsOut(BaseModel):
     """Seuils du passage sans forçage, communs à toutes les fiches : barres de
     progression en % et note de l'étape sur 20 (moyenne en période d'essai,
     simulation en période de formation), qui doit alors être donnée. 0 : pas de
-    seuil (ni note exigée)."""
+    seuil (ni note exigée). `warning_days` : jours depuis l'arrivée à partir
+    desquels le statut d'une fiche de période d'essai peut passer en alerte."""
 
     basics: int
     tools: int
@@ -1783,6 +1832,7 @@ class InternThresholdsOut(BaseModel):
     mandatory: int
     optional: int
     resident_simulation: float
+    warning_days: int
 
 
 class InternThresholdsUpdate(BaseModel):
@@ -1799,6 +1849,7 @@ class InternThresholdsUpdate(BaseModel):
     mandatory: int | None = Field(default=None, ge=0, le=100)
     optional: int | None = Field(default=None, ge=0, le=100)
     resident_simulation: float | None = Field(default=None, ge=0, le=20)
+    warning_days: int | None = Field(default=None, ge=0, le=365)
 
 
 class InternStatusOut(BaseModel):
@@ -1821,13 +1872,13 @@ class InternRecordOut(BaseModel):
     levels: dict[int, int]
     # Questions du questionnaire de passage bien répondues.
     answers: list[int]
-    # Note de 1 à 5 par critère des simulations validantes.
+    # Note de 1 à 5 par ligne des simulations validantes, sous la clé de la ligne.
     simulation: dict[str, int]
     resident_simulation: dict[str, int]
     notes: str
     progress: InternProgressOut
     # Notes sur 20 : questionnaire (bonnes réponses ramenées sur 20),
-    # simulations (critères de 0 à 4 points, ramenés sur 20) et moyenne des
+    # simulations (lignes de 0 à 4 points, ramenées sur 20) et moyenne des
     # deux notes de la période d'essai.
     questionnaire_score: float | None
     simulation_score: float | None
@@ -1870,8 +1921,8 @@ class InternsPageOut(BaseModel):
     trial_grades: list[TrainingGradeOut]
     training_grades: list[TrainingGradeOut]
     thresholds: InternThresholdsOut
-    # Modules, questionnaire et seuils : Direction, « Gérer l'hôpital » et
-    # Responsable du pôle qui donne le droit Formateur.
+    # Modules, questionnaire, lignes des simulations et seuils : Direction,
+    # « Gérer l'hôpital » et Responsable du pôle qui donne le droit Formateur.
     can_manage: bool
     # Forcer un passage de grade : Direction et Responsable du pôle qui donne
     # le droit Formateur.
