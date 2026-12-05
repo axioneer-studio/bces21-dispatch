@@ -12,8 +12,9 @@ import { useDispatchSocket } from "~/composables/useDispatchSocket";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import DOMPurify from "isomorphic-dompurify";
-import { marked } from "marked";
+import MarkdownIt from "markdown-it";
+
+const md = new MarkdownIt({ html: false, breaks: true, linkify: true });
 
 definePageMeta({ layout: "dispatch" });
 useHead({ title: "Dispatch • BCES" });
@@ -103,41 +104,10 @@ const noteDirty = ref(false);
 const savingNote = ref(false);
 const editingNote = ref(false);
 const noteEditor = ref<HTMLTextAreaElement | null>(null);
+const noteText = computed(() => snapshot.value.note?.trim() ?? "");
 const noteHtml = computed(() => {
-  const note = snapshot.value.note?.trim();
-  if (!note) return "";
-
-  const html = marked.parse(note, { breaks: true, gfm: true });
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: [
-      "p",
-      "br",
-      "strong",
-      "em",
-      "del",
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-      "h5",
-      "h6",
-      "ul",
-      "ol",
-      "li",
-      "blockquote",
-      "code",
-      "pre",
-      "hr",
-      "a",
-      "table",
-      "thead",
-      "tbody",
-      "tr",
-      "th",
-      "td",
-    ],
-    ALLOWED_ATTR: ["href", "title", "start"],
-  });
+  const note = noteText.value;
+  return note ? md.render(note) : "";
 });
 
 const { data: initialSnapshot, pending: snapshotPending } = await useAsyncData(
@@ -582,7 +552,7 @@ async function finishNoteEdit() {
             @keydown.space.prevent="editNote"
           >
             <span v-if="!snapshot.note">Double-cliquez pour ajouter une note…</span>
-            <span v-else class="dp__note-markdown" v-html="noteHtml" />
+            <span v-else class="dp__note-markdown" v-html="noteHtml"></span>
           </div>
         </section>
       </div>
