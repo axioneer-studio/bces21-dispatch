@@ -102,14 +102,21 @@ async def notify_realtime_clients(request, call_next):
         and request.method in {"POST", "PUT", "PATCH", "DELETE"}
         and response.status_code < 400
     ):
-        await ws_manager.broadcast({"type": "data_changed"})
+        # Le broadcast WebSocket ne doit jamais faire échouer une écriture HTTP.
+        try:
+            await ws_manager.broadcast({"type": "data_changed"})
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Broadcast data_changed échoué: %s", exc)
         if request.url.path.startswith("/api/agenda/"):
-            async with SessionLocal() as db:
-                events = await agenda_controller.list_events(None, None, db)
-            await ws_manager.broadcast({
-                "type": "agenda_events",
-                "data": [event.model_dump(mode="json") for event in events],
-            })
+            try:
+                async with SessionLocal() as db:
+                    events = await agenda_controller.list_events(None, None, db)
+                await ws_manager.broadcast({
+                    "type": "agenda_events",
+                    "data": [event.model_dump(mode="json") for event in events],
+                })
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("Broadcast agenda_events échoué: %s", exc)
     return response
 
 app.add_middleware(
