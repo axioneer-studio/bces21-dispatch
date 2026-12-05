@@ -129,6 +129,20 @@ _TRAINING_ALTER_STATEMENTS = [
     "ALTER TABLE trainings ALTER COLUMN emoji DROP NOT NULL",
 ]
 
+_AGENDA_ALTER_STATEMENTS = [
+    "ALTER TABLE agenda_events ADD COLUMN all_day BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE agenda_events ADD COLUMN location VARCHAR(255)",
+]
+
+
+async def _run_agenda_migrations(conn) -> None:
+    for stmt in _AGENDA_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
 
 async def _run_user_migrations(conn) -> None:
     for stmt in _USER_ALTER_STATEMENTS:
@@ -629,6 +643,7 @@ async def init_db() -> None:
         await _run_training_migrations(conn)
         await _run_access_migrations(conn)
         await _run_dispatch_migrations(conn)
+        await _run_agenda_migrations(conn)
         await _seed_intervention_statuses(conn)
         await _seed_intern_defaults(conn)
 

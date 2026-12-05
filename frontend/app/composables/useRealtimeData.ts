@@ -3,6 +3,8 @@ export interface RealtimeAgendaEvent {
   title: string;
   starts_at: string;
   ends_at: string | null;
+  all_day?: boolean;
+  location?: string | null;
   description: string | null;
   color: string;
   is_automatic?: boolean;
