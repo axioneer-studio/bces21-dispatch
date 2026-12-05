@@ -75,6 +75,7 @@ async def list_events(
                     title=f"Anniversaire de {name}",
                     starts_at=datetime.combine(birthday, time(9), tzinfo=timezone_info),
                     ends_at=None,
+                    all_day=True,
                     description=f"Anniversaire de {name} : {age} ans.",
                     color="#d69e38",
                     created_at=generated_at,

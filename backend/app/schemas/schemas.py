@@ -1109,6 +1109,8 @@ class AgendaEventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     starts_at: datetime
     ends_at: datetime | None = None
+    all_day: bool = False
+    location: str | None = Field(default=None, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     color: str = Field(default="#46996d", pattern=r"^#[0-9A-Fa-f]{6}$")
 
@@ -1117,6 +1119,8 @@ class AgendaEventUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=120)
     starts_at: datetime | None = None
     ends_at: datetime | None = None
+    all_day: bool | None = None
+    location: str | None = Field(default=None, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
 
@@ -1127,6 +1131,8 @@ class AgendaEventOut(BaseModel):
     title: str
     starts_at: datetime
     ends_at: datetime | None
+    all_day: bool = False
+    location: str | None = None
     description: str | None
     color: str
     created_at: datetime

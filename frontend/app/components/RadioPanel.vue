@@ -26,8 +26,11 @@ const agendaDateTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
   day: "numeric",
   month: "long",
   year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
+});
+const agendaShortDateTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
 });
 
 function openAgendaEvent(event: RealtimeAgendaEvent) {
@@ -48,16 +51,7 @@ function agendaEventTime(event: RealtimeAgendaEvent) {
     startsAt.getMonth() === endsAt.getMonth() &&
     startsAt.getDate() === endsAt.getDate();
   if (sameDay) {
-    return `${agendaTimeFormatter.format(startsAt)} – ${agendaTimeFormatter.format(endsAt)}`;
-  }
-
-  const nextDayAfterStart = new Date(startsAt);
-  nextDayAfterStart.setHours(0, 0, 0, 0);
-  nextDayAfterStart.setDate(nextDayAfterStart.getDate() + 1);
-  const endDate = new Date(endsAt);
-  endDate.setHours(0, 0, 0, 0);
-  if (endDate.getTime() === nextDayAfterStart.getTime()) {
-    return `${agendaTimeFormatter.format(startsAt)} - ${agendaTimeFormatter.format(endsAt)}`;
+    return `${agendaTimeFormatter.format(startsAt)} à ${agendaTimeFormatter.format(endsAt)}`;
   }
 
   const today = new Date();
@@ -66,10 +60,34 @@ function agendaEventTime(event: RealtimeAgendaEvent) {
   tomorrow.setDate(tomorrow.getDate() + 1);
   if (startsAt < today) {
     return endsAt < tomorrow
-      ? `Fin ${agendaTimeFormatter.format(endsAt)}`
+      ? `Jusqu’à ${agendaTimeFormatter.format(endsAt)}`
       : "En cours";
   }
-  return agendaTimeFormatter.format(startsAt);
+  return `${agendaTimeFormatter.format(startsAt)} → ${agendaShortDateTimeFormatter.format(endsAt)} à ${agendaTimeFormatter.format(endsAt)}`;
+}
+
+function agendaEventDateRange(event: RealtimeAgendaEvent) {
+  const startsAt = new Date(event.starts_at);
+  const startDate = agendaDateTimeFormatter.format(startsAt);
+  const startTime = agendaTimeFormatter.format(startsAt);
+  if (event.all_day) {
+    if (
+      !event.ends_at ||
+      startsAt.toDateString() === new Date(event.ends_at).toDateString()
+    ) {
+      return `Toute la journée - ${startDate}`;
+    }
+    return `Toute la journée - du ${startDate} au ${agendaDateTimeFormatter.format(new Date(event.ends_at))}`;
+  }
+  if (!event.ends_at) return `${startDate} à ${startTime}`;
+
+  const endsAt = new Date(event.ends_at);
+  const endDate = agendaDateTimeFormatter.format(endsAt);
+  const endTime = agendaTimeFormatter.format(endsAt);
+  if (startsAt.toDateString() === endsAt.toDateString()) {
+    return `${startDate} de ${startTime} à ${endTime}`;
+  }
+  return `Du ${startDate} à ${startTime} au ${endDate} à ${endTime}`;
 }
 
 const agendaDays = computed(() => {
@@ -414,12 +432,13 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
               v-for="event in day.events"
               :key="event.id"
               class="rp__agenda-event"
+              :title="event.title"
               :aria-label="`Détails de ${event.title}`"
               :style="{ '--event-color': event.color || 'var(--dp-accent)' }"
               @click="openAgendaEvent(event)"
             >
-              <time>{{ agendaEventTime(event) }}</time>
               <span>{{ event.title }}</span>
+              <time v-if="!event.all_day">{{ agendaEventTime(event) }}</time>
             </button>
           </section>
         </template>
@@ -444,7 +463,13 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
               <Icon name="lucide:calendar-days" size="18" />
             </div>
             <div class="rp__agenda-detail-heading">
-              <h2 id="agenda-detail-title">{{ selectedAgendaEvent.title }}</h2>
+              <h2
+                id="agenda-detail-title"
+                :title="selectedAgendaEvent.title"
+                tabindex="0"
+              >
+                {{ selectedAgendaEvent.title }}
+              </h2>
               <p>Détails de l’événement</p>
             </div>
             <button
@@ -459,21 +484,14 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           <div class="rp__agenda-detail-body">
             <div class="rp__agenda-detail-time">
               <span class="rp__agenda-detail-label">Date et heure</span>
-              <strong>
-                {{
-                  agendaDateTimeFormatter.format(
-                    new Date(selectedAgendaEvent.starts_at),
-                  )
-                }}
-                <template v-if="selectedAgendaEvent.ends_at">
-                  <span> – </span
-                  >{{
-                    agendaDateTimeFormatter.format(
-                      new Date(selectedAgendaEvent.ends_at),
-                    )
-                  }}
-                </template>
-              </strong>
+              <strong>{{ agendaEventDateRange(selectedAgendaEvent) }}</strong>
+            </div>
+            <div
+              v-if="selectedAgendaEvent.location?.trim()"
+              class="rp__agenda-detail-description"
+            >
+              <span class="rp__agenda-detail-label">Lieu</span>
+              <p>{{ selectedAgendaEvent.location }}</p>
             </div>
             <div class="rp__agenda-detail-description">
               <span class="rp__agenda-detail-label">Description</span>
@@ -624,9 +642,10 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 }
 
 .rp__agenda-event {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   margin-bottom: 3px;
   padding: 4px 5px;
@@ -651,12 +670,16 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 
 .rp__agenda-event time {
   flex: 0 0 auto;
+  justify-self: end;
   color: var(--dp-text-dim);
   font-family: ui-monospace, monospace;
   font-size: 9px;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .rp__agenda-event span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -713,11 +736,14 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 }
 
 .rp__agenda-detail-heading h2 {
+  overflow: hidden;
   margin: 0;
   color: var(--dp-text);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rp__agenda-detail-heading p {

@@ -78,7 +78,7 @@ const loadError = ref("");
 /** Défunt en cours d'enregistrement, d'incinération, de mise en cercueil ou de retrait. */
 const busyId = ref<number | null>(null);
 
-const dialog = ref<HTMLDialogElement | null>(null);
+const morgueDialogVisible = ref(false);
 const confirmVisible = ref(false);
 const confirmMessage = ref("");
 let confirmResolve: ((value: boolean) => void) | null = null;
@@ -201,7 +201,7 @@ function refresh() {
     !props.active ||
     saving.value ||
     busyId.value !== null ||
-    dialog.value?.open ||
+    morgueDialogVisible.value ||
     confirmVisible.value
   )
     return;
@@ -239,12 +239,12 @@ function openDialog(entry?: MorgueEntry) {
   form.affiliation = entry?.affiliation ?? "";
   form.info_shareable = entry?.info_shareable ?? false;
   form.emergency_contacts = entry?.emergency_contacts ?? "";
-  dialog.value?.showModal();
+  morgueDialogVisible.value = true;
 }
 
 function closeDialog() {
   if (saving.value) return;
-  dialog.value?.close();
+  morgueDialogVisible.value = false;
 }
 
 async function save() {
@@ -269,7 +269,7 @@ async function save() {
       id === null
         ? [...entries.value, saved]
         : entries.value.map((entry) => (entry.id === id ? saved : entry));
-    dialog.value?.close();
+    morgueDialogVisible.value = false;
     toast.success(
       id === null
         ? "Défunt ajouté à la morgue."
@@ -673,31 +673,24 @@ async function remove(entry: MorgueEntry) {
       <p>Aucun défunt à la morgue.</p>
     </div>
 
-    <dialog
-      ref="dialog"
-      class="morgue-dialog"
-      aria-labelledby="morgue-dialog-title"
-      @cancel.prevent="closeDialog"
+    <ConfirmDialog
+      v-model:visible="morgueDialogVisible"
+      :title="editingId === null ? 'Ajouter un défunt' : 'Modifier le défunt'"
+      :message="
+        editingId === null
+          ? 'Ajoutez une fiche à la morgue.'
+          : 'Modifiez les informations du défunt.'
+      "
+      :icon="editingId === null ? 'lucide:user-plus' : 'lucide:pencil'"
+      :busy="saving"
+      :close-on-confirm="false"
+      :confirm-label="editingId === null ? 'Ajouter' : 'Enregistrer'"
+      cancel-label="Annuler"
+      @confirm="save"
+      @cancel="closeDialog"
     >
-      <form class="morgue-dialog__content" @submit.prevent="save">
-        <header class="morgue-dialog__header">
-          <h2 id="morgue-dialog-title">
-            {{
-              editingId === null ? "Ajouter un défunt" : "Modifier le défunt"
-            }}
-          </h2>
-          <button
-            type="button"
-            class="morgue-dialog__close"
-            aria-label="Fermer"
-            :disabled="saving"
-            @click="closeDialog"
-          >
-            <Icon name="lucide:x" size="16" />
-          </button>
-        </header>
-
-        <div class="morgue-form">
+      <template #content>
+        <form class="morgue-form" @submit.prevent="save">
           <label
             >Date du décès
             <input v-model="form.death_date" type="date" required />
@@ -735,33 +728,9 @@ async function remove(entry: MorgueEntry) {
             ><input v-model="form.info_shareable" type="checkbox" />
             Informations communicables</label
           >
-        </div>
-
-        <footer class="morgue-dialog__footer">
-          <button
-            type="button"
-            class="morgue-button"
-            :disabled="saving"
-            @click="closeDialog"
-          >
-            Annuler
-          </button>
-          <button
-            type="submit"
-            class="morgue-button morgue-button--primary"
-            :disabled="saving"
-          >
-            <Icon
-              v-if="saving"
-              name="lucide:loader-circle"
-              size="14"
-              class="morgue-spin"
-            />
-            {{ editingId === null ? "Ajouter" : "Enregistrer" }}
-          </button>
-        </footer>
-      </form>
-    </dialog>
+        </form>
+      </template>
+    </ConfirmDialog>
 
     <ConfirmDialog
       v-model:visible="confirmVisible"
@@ -1235,6 +1204,9 @@ async function remove(entry: MorgueEntry) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 12px;
+  padding: 22px 24px 24px;
+  overflow-y: auto;
+  background: var(--dp-panel);
 }
 .morgue-form > label {
   display: grid;
@@ -1257,15 +1229,20 @@ async function remove(entry: MorgueEntry) {
   font: inherit;
   font-size: 12px;
 }
+.morgue-form input:not([type="checkbox"])::placeholder,
+.morgue-form textarea::placeholder {
+  color: var(--dp-text-dim);
+}
 .morgue-form textarea {
+  min-height: 72px;
   padding: 9px 11px;
   resize: vertical;
 }
 .morgue-form input:focus-visible,
 .morgue-form textarea:focus-visible {
-  border-color: var(--dp-accent-line);
-  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
-  outline-offset: 1px;
+  border-color: var(--dp-accent);
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 14%, transparent);
+  outline-offset: 0;
 }
 .morgue-form__wide {
   grid-column: 1 / -1;
@@ -1273,12 +1250,22 @@ async function remove(entry: MorgueEntry) {
 .morgue-form > label.morgue-form__check {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 500;
+  gap: 10px;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font-weight: 550;
   cursor: pointer;
 }
 .morgue-form__check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
   accent-color: var(--dp-accent);
+  cursor: pointer;
 }
 
 .morgue-spin {
@@ -1293,6 +1280,8 @@ async function remove(entry: MorgueEntry) {
 @media (max-width: 640px) {
   .morgue-form {
     grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 16px;
   }
   .morgue-dialog__footer {
     flex-direction: column-reverse;

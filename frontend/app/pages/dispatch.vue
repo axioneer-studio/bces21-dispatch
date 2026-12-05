@@ -12,6 +12,8 @@ import { useDispatchSocket } from "~/composables/useDispatchSocket";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import DOMPurify from "isomorphic-dompurify";
+import { marked } from "marked";
 
 definePageMeta({ layout: "dispatch" });
 useHead({ title: "Dispatch • BCES" });
@@ -101,6 +103,42 @@ const noteDirty = ref(false);
 const savingNote = ref(false);
 const editingNote = ref(false);
 const noteEditor = ref<HTMLTextAreaElement | null>(null);
+const noteHtml = computed(() => {
+  const note = snapshot.value.note?.trim();
+  if (!note) return "";
+
+  const html = marked.parse(note, { breaks: true, gfm: true });
+  return DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [
+      "p",
+      "br",
+      "strong",
+      "em",
+      "del",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "ul",
+      "ol",
+      "li",
+      "blockquote",
+      "code",
+      "pre",
+      "hr",
+      "a",
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td",
+    ],
+    ALLOWED_ATTR: ["href", "title", "start"],
+  });
+});
 
 const { data: initialSnapshot, pending: snapshotPending } = await useAsyncData(
   "dispatch-snapshot-initial",
@@ -531,17 +569,21 @@ async function finishNoteEdit() {
             @input="noteDirty = true"
             @blur="finishNoteEdit"
           />
-          <button
+          <div
             v-else
-            type="button"
             class="dp__note-display"
             :class="{ 'is-empty': !snapshot.note }"
             aria-label="Double-cliquer pour modifier la prise de note centrale"
             title="Double-cliquer pour modifier"
+            role="button"
+            tabindex="0"
             @dblclick="editNote"
+            @keydown.enter.prevent="editNote"
+            @keydown.space.prevent="editNote"
           >
-            {{ snapshot.note || "Double-cliquez pour ajouter une note…" }}
-          </button>
+            <span v-if="!snapshot.note">Double-cliquez pour ajouter une note…</span>
+            <span v-else class="dp__note-markdown" v-html="noteHtml" />
+          </div>
         </section>
       </div>
     </div>
@@ -626,13 +668,13 @@ async function finishNoteEdit() {
   resize: none;
   border: 0;
   outline: 0;
-  padding: 8px;
+  padding: 10px 12px;
   color: var(--dp-text);
   background: var(--dp-panel-2);
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.4;
+  font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   text-align: center;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dp-line-strong) transparent;
 }
 
 .dp__note-display {
@@ -644,21 +686,203 @@ async function finishNoteEdit() {
   min-height: 0;
   overflow: auto;
   border: 0;
-  padding: 8px;
+  padding: 10px 12px;
   color: var(--dp-text);
   background: var(--dp-panel-2);
   font: inherit;
   font-size: 11px;
-  line-height: 1.4;
-  text-align: center;
-  white-space: pre-wrap;
+  line-height: 1.55;
+  text-align: left;
   overflow-wrap: anywhere;
   cursor: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dp-line-strong) transparent;
 }
 
 .dp__note-display.is-empty {
   color: var(--dp-text-dim);
   font-style: italic;
+  justify-content: center;
+  text-align: center;
+}
+
+.dp__note-markdown {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+
+.dp__note-display :deep(p) {
+  margin: 0 0 0.55em;
+  color: var(--dp-text);
+  text-align: center;
+}
+
+.dp__note-display :deep(> :first-child) {
+  margin-top: 0;
+}
+
+.dp__note-display :deep(> :last-child) {
+  margin-bottom: 0;
+}
+
+.dp__note-display :deep(h1),
+.dp__note-display :deep(h2),
+.dp__note-display :deep(h3),
+.dp__note-display :deep(h4),
+.dp__note-display :deep(h5),
+.dp__note-display :deep(h6) {
+  margin: 0.8em 0 0.35em;
+  color: var(--dp-lift);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.dp__note-display :deep(h1) {
+  font-size: 1.25em;
+}
+
+.dp__note-display :deep(h2) {
+  font-size: 1.15em;
+}
+
+.dp__note-display :deep(h3) {
+  color: var(--dp-accent);
+  font-size: 1.12em;
+}
+
+.dp__note-display :deep(h4),
+.dp__note-display :deep(h5),
+.dp__note-display :deep(h6) {
+  font-size: 1em;
+}
+
+.dp__note-display :deep(strong) {
+  color: var(--dp-lift);
+  font-weight: 700;
+}
+
+.dp__note-display :deep(em) {
+  color: var(--dp-text-2);
+}
+
+.dp__note-display :deep(del) {
+  color: var(--dp-text-dim);
+  text-decoration-thickness: 1px;
+}
+
+.dp__note-display :deep(ul),
+.dp__note-display :deep(ol) {
+  margin: 0.15em 0 0.55em;
+  padding: 0;
+  list-style-position: inside;
+  text-align: center;
+}
+
+.dp__note-display :deep(li) {
+  margin: 0.12em 0;
+  padding-left: 0.15em;
+  text-align: center;
+}
+
+.dp__note-display :deep(li::marker) {
+  color: var(--dp-accent);
+}
+
+.dp__note-display :deep(blockquote) {
+  margin: 0.55em 0;
+  padding: 0.45em 0.7em;
+  border-left: 3px solid var(--dp-accent);
+  border-radius: 0 4px 4px 0;
+  color: var(--dp-text-2);
+  background: var(--dp-accent-soft);
+  text-align: center;
+}
+
+.dp__note-display :deep(blockquote p) {
+  margin: 0;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.dp__note-display :deep(code) {
+  padding: 0.12em 0.32em;
+  border: 1px solid var(--dp-line);
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--dp-accent) 30%, var(--dp-text));
+  background: var(--dp-panel-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.dp__note-display :deep(pre) {
+  margin: 0.55em 0;
+  padding: 0.65em 0.75em;
+  overflow: auto;
+  border: 1px solid var(--dp-line);
+  border-radius: 5px;
+  background: var(--dp-panel-3);
+  text-align: center;
+}
+
+.dp__note-display :deep(pre code) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dp-text);
+}
+
+.dp__note-display :deep(a) {
+  color: var(--dp-accent);
+  text-decoration: underline;
+  text-decoration-color: var(--dp-accent-line);
+  text-underline-offset: 2px;
+}
+
+.dp__note-display :deep(a:hover) {
+  color: color-mix(in srgb, var(--dp-accent) 72%, var(--dp-lift));
+  text-decoration-color: var(--dp-accent);
+}
+
+.dp__note-display :deep(hr) {
+  margin: 0.7em 0;
+  border: 0;
+  border-top: 1px solid var(--dp-line);
+}
+
+.dp__note-display :deep(table) {
+  width: 100%;
+  margin: 0.55em 0;
+  border-spacing: 0;
+  border-collapse: separate;
+  border: 1px solid var(--dp-line);
+  border-radius: 5px;
+  overflow: hidden;
+  font-size: 0.95em;
+}
+
+.dp__note-display :deep(th),
+.dp__note-display :deep(td) {
+  padding: 0.35em 0.5em;
+  border-right: 1px solid var(--dp-line);
+  border-bottom: 1px solid var(--dp-line);
+  text-align: center;
+}
+
+.dp__note-display :deep(th) {
+  color: var(--dp-lift);
+  background: var(--dp-panel-3);
+  font-weight: 700;
+}
+
+.dp__note-display :deep(tr:last-child td) {
+  border-bottom: 0;
+}
+
+.dp__note-display :deep(th:last-child),
+.dp__note-display :deep(td:last-child) {
+  border-right: 0;
 }
 
 .dp__note-input:focus,
