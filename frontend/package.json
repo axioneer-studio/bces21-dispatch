@@ -22,8 +22,6 @@
     "@tiptap/vue-3": "^3.35.1",
     "@vueuse/core": "^15.1.0",
     "@vueuse/nuxt": "^15.1.0",
-    "isomorphic-dompurify": "^4.10.0",
-    "marked": "^18.4.0",
     "pinia": "^4.1.0",
     "tailwindcss": "^4.3.5",
     "vue": "^3.5.46",
