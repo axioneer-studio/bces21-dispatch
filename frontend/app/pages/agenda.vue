@@ -8,6 +8,8 @@ type EventItem = {
   title: string;
   starts_at: string;
   ends_at: string | null;
+  all_day: boolean;
+  location: string | null;
   description: string | null;
   color: string;
   is_automatic?: boolean;
@@ -66,6 +68,8 @@ const form = reactive({
   title: "",
   starts_at: "",
   ends_at: "",
+  all_day: false,
+  location: "",
   description: "",
   color: "#58ad7b",
 });
@@ -210,6 +214,8 @@ function eventOccursOnDate(event: EventItem, date: Date) {
 }
 
 function eventTime(event: EventItem, date = new Date(event.starts_at)) {
+  if (event.all_day) return "";
+
   const timeFormatter = new Intl.DateTimeFormat("fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
@@ -223,12 +229,50 @@ function eventTime(event: EventItem, date = new Date(event.starts_at)) {
   const currentDay = dateKey(date);
 
   if (startDay === endDay)
-    return `${timeFormatter.format(startsAt)} – ${timeFormatter.format(endsAt)}`;
+    return `${timeFormatter.format(startsAt)} à ${timeFormatter.format(endsAt)}`;
   if (currentDay === startDay) {
-    return `${timeFormatter.format(startsAt)} → ${shortDateFormatter.format(endsAt)} ${timeFormatter.format(endsAt)}`;
+    return `${timeFormatter.format(startsAt)} → jusqu’au ${shortDateFormatter.format(endsAt)} à ${timeFormatter.format(endsAt)}`;
   }
   if (currentDay === endDay) return `Fin ${timeFormatter.format(endsAt)}`;
   return "Suite";
+}
+
+function formatEventDateRange(event: EventItem) {
+  const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const timeFormatter = new Intl.DateTimeFormat("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const startsAt = new Date(event.starts_at);
+  const startDate = dateFormatter.format(startsAt);
+  const startTime = timeFormatter.format(startsAt);
+
+  if (event.all_day) {
+    if (!event.ends_at || dateKey(startsAt) === dateKey(new Date(event.ends_at))) {
+      return `Toute la journée - ${startDate}`;
+    }
+
+    const endsAt = new Date(event.ends_at);
+    return `Toute la journée - du ${startDate} au ${dateFormatter.format(endsAt)}`;
+  }
+
+  if (!event.ends_at) return `${startDate} à ${startTime}`;
+
+  const endsAt = new Date(event.ends_at);
+  const endDate = dateFormatter.format(endsAt);
+  const endTime = timeFormatter.format(endsAt);
+
+  if (dateKey(startsAt) === dateKey(endsAt)) {
+    return `${startDate} de ${startTime} à ${endTime}`;
+  }
+
+  return `Du ${startDate} à ${startTime} au ${endDate} à ${endTime}`;
 }
 
 function formatDay(date: Date) {
@@ -260,12 +304,20 @@ function openEditor(date = cursor.value, event?: EventItem) {
   viewingEvent.value = null;
   editingEvent.value = event ?? null;
   form.title = event?.title ?? "";
+  form.location = event?.location ?? "";
   form.description = event?.description ?? "";
   form.color = event?.color ?? "#58ad7b";
-  form.starts_at = event
-    ? toLocalDateTime(event.starts_at)
-    : `${dateKey(date)}T09:00`;
-  form.ends_at = event?.ends_at ? toLocalDateTime(event.ends_at) : "";
+  form.all_day = event?.all_day ?? false;
+  if (form.all_day) {
+    form.starts_at = event ? dateKey(new Date(event.starts_at)) : dateKey(date);
+    form.ends_at =
+      event?.ends_at ? dateKey(new Date(event.ends_at)) : dateKey(date);
+  } else {
+    form.starts_at = event
+      ? toLocalDateTime(event.starts_at)
+      : `${dateKey(date)}T09:00`;
+    form.ends_at = event?.ends_at ? toLocalDateTime(event.ends_at) : "";
+  }
   actionError.value = "";
   editorOpen.value = true;
 }
@@ -322,6 +374,20 @@ watch(
 );
 watch(realtimeRevision, () => void loadEvents());
 
+function toggleAllDay() {
+  if (form.all_day) {
+    const startDate = form.starts_at ? form.starts_at.slice(0, 10) : dateKey(cursor.value);
+    const endDate = form.ends_at ? form.ends_at.slice(0, 10) : startDate;
+    form.starts_at = startDate;
+    form.ends_at = endDate;
+  } else {
+    const startDate = form.starts_at || `${dateKey(cursor.value)}T09:00`;
+    const endDate = form.ends_at || startDate;
+    form.starts_at = startDate.includes("T") ? startDate : `${startDate}T09:00`;
+    form.ends_at = endDate.includes("T") ? endDate : `${endDate}T10:00`;
+  }
+}
+
 async function saveEvent() {
   if (!canManageEvents.value) return;
   actionError.value = "";
@@ -335,12 +401,22 @@ async function saveEvent() {
   }
 
   saving.value = true;
+  const startsAt = form.all_day
+    ? new Date(`${form.starts_at}T00:00:00`)
+    : new Date(form.starts_at);
+  const endsAt = form.ends_at
+    ? form.all_day
+      ? new Date(`${form.ends_at}T23:59:59`)
+      : new Date(form.ends_at)
+    : null;
   const body = {
     title: form.title.trim(),
+    location: form.location.trim() || null,
     description: form.description.trim() || null,
     color: form.color,
-    starts_at: new Date(form.starts_at).toISOString(),
-    ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
+    all_day: form.all_day,
+    starts_at: startsAt.toISOString(),
+    ends_at: endsAt?.toISOString() ?? null,
   };
 
   try {
@@ -739,11 +815,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                   type="button"
                   class="month-event"
                   :style="{ '--event-color': event.color || '#58ad7b' }"
-                  :title="`${formatDay(date)} · ${eventTime(event, date)} · ${event.title}`"
+                  :title="event.title"
                   @click="openEventDetails(event)"
                 >
-                  <time>{{ eventTime(event, date) }}</time>
                   <span>{{ event.title }}</span>
+                  <time v-if="!event.all_day">{{ eventTime(event, date) }}</time>
                 </button>
                 <span v-if="eventsFor(date).length > 3" class="month-day__more">
                   + {{ eventsFor(date).length - 3 }} autre{{
@@ -840,7 +916,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                   @click="openEventDetails(event)"
                 >
                   <span class="event-card__accent"></span>
-                  <time>{{ eventTime(event, group.date) }}</time>
+                  <time v-if="!event.all_day">{{ eventTime(event, group.date) }}</time>
                   <div class="event-card__content">
                     <h3>{{ event.title }}</h3>
                     <p v-if="event.description">{{ event.description }}</p>
@@ -899,7 +975,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                   @click="openEventDetails(event)"
                 >
                   <span class="event-card__accent"></span>
-                  <time>{{ eventTime(event, date) }}</time>
+                  <time v-if="!event.all_day">{{ eventTime(event, date) }}</time>
                   <div class="event-card__content">
                     <h3>{{ event.title }}</h3>
                     <p v-if="event.description">{{ event.description }}</p>
@@ -952,8 +1028,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           <span class="agenda-dialog__icon"
             ><Icon name="lucide:calendar-days" size="18"
           /></span>
-          <div class="agenda-dialog__heading">
-            <h2 id="agenda-detail-title">{{ viewingEvent.title }}</h2>
+          <div class="agenda-dialog__heading agenda-dialog__heading--detail">
+            <h2
+              id="agenda-detail-title"
+              :title="viewingEvent.title"
+              tabindex="0"
+            >
+              {{ viewingEvent.title }}
+            </h2>
             <p>Détails de l’événement</p>
           </div>
           <button type="button" aria-label="Fermer" @click="closeEventDetails">
@@ -964,30 +1046,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
           <section class="agenda-detail__section">
             <span>Date et heure</span>
             <strong>
-              {{
-                new Intl.DateTimeFormat("fr-FR", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }).format(new Date(viewingEvent.starts_at))
-              }}
-              <template v-if="viewingEvent.ends_at">
-                <span> – </span
-                >{{
-                  new Intl.DateTimeFormat("fr-FR", {
-                    weekday: "long",
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }).format(new Date(viewingEvent.ends_at))
-                }}
-              </template>
+              {{ formatEventDateRange(viewingEvent) }}
             </strong>
+          </section>
+          <section
+            v-if="viewingEvent.location?.trim()"
+            class="agenda-detail__section"
+          >
+            <span>Lieu</span>
+            <p>{{ viewingEvent.location }}</p>
           </section>
           <section class="agenda-detail__section">
             <span>Description</span>
@@ -1062,16 +1129,60 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
               placeholder="Ex. Réunion d’équipe"
             />
           </label>
+          <article
+            class="agenda-all-day"
+            :class="{ 'is-checked': form.all_day }"
+          >
+            <header class="agenda-all-day__header">
+              <span class="agenda-all-day__symbol">
+                <Icon name="lucide:sun" size="17" />
+              </span>
+              <div class="agenda-all-day__copy">
+                <strong>Toute la journée</strong>
+                <small>
+                  {{
+                    form.all_day
+                      ? "Aucune heure de début ou de fin."
+                      : "Activer pour un événement sans horaire précis."
+                  }}
+                </small>
+              </div>
+              <label class="agenda-all-day__switch">
+                <input
+                  v-model="form.all_day"
+                  type="checkbox"
+                  aria-label="Événement toute la journée"
+                  @change="toggleAllDay"
+                />
+                <span class="agenda-all-day__track" aria-hidden="true"></span>
+              </label>
+            </header>
+          </article>
           <div class="agenda-dialog__dates">
             <label class="agenda-field">
               <span>Début <i>*</i></span>
-              <input v-model="form.starts_at" type="datetime-local" required />
+              <input
+                v-model="form.starts_at"
+                :type="form.all_day ? 'date' : 'datetime-local'"
+                required
+              />
             </label>
             <label class="agenda-field">
               <span>Fin</span>
-              <input v-model="form.ends_at" type="datetime-local" />
+              <input
+                v-model="form.ends_at"
+                :type="form.all_day ? 'date' : 'datetime-local'"
+              />
             </label>
           </div>
+          <label class="agenda-field">
+            <span>Lieu</span>
+            <input
+              v-model="form.location"
+              maxlength="255"
+              placeholder="Ex. Salle de réunion, caserne…"
+            />
+          </label>
           <label class="agenda-field">
             <span>Description</span>
             <textarea
@@ -1789,7 +1900,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   margin-top: 3px;
 }
 .month-event {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
   gap: 5px;
   min-width: 0;
@@ -1804,11 +1916,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   background: color-mix(in srgb, var(--event-color) 21%, var(--dp-panel-2));
 }
 .month-event time {
-  flex: 0 0 auto;
+  justify-self: end;
   color: var(--agenda-muted);
   font-size: 9px;
+  text-align: right;
+  white-space: nowrap;
 }
 .month-event span {
+  min-width: 0;
   overflow: hidden;
   font-size: 10px;
   font-weight: 550;
@@ -2232,6 +2347,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-weight: 700;
   letter-spacing: -0.02em;
 }
+.agenda-dialog__heading--detail h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agenda-dialog__header p {
   margin: 3px 0 0;
   color: var(--agenda-muted);
@@ -2299,6 +2419,125 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
 }
 .agenda-field textarea {
   resize: vertical;
+}
+.agenda-all-day {
+  min-width: 0;
+  padding: 12px 14px;
+  margin: 0;
+  border: 1px solid var(--agenda-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--agenda-bg) 34%, transparent);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.agenda-all-day.is-checked {
+  border-color: var(--dp-accent-line);
+  background: linear-gradient(
+    110deg,
+    var(--dp-accent-soft),
+    color-mix(in srgb, var(--dp-accent) 2.5%, transparent)
+  );
+}
+.agenda-all-day__header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.agenda-all-day__symbol {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 1px solid var(--agenda-border);
+  border-radius: 11px;
+  color: var(--agenda-muted);
+  background: var(--agenda-surface-raised);
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.agenda-all-day.is-checked .agenda-all-day__symbol {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.agenda-all-day__copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.agenda-all-day__copy strong {
+  overflow: hidden;
+  color: var(--agenda-text);
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agenda-all-day__copy small {
+  color: var(--agenda-muted);
+  font-size: 9px;
+  line-height: 1.35;
+}
+.agenda-all-day__switch {
+  position: relative;
+  display: inline-flex;
+  width: 38px;
+  height: 22px;
+  flex: 0 0 38px;
+  cursor: pointer;
+}
+.agenda-all-day__switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.agenda-all-day__track {
+  position: relative;
+  display: block;
+  width: 38px;
+  height: 22px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 999px;
+  background: var(--dp-panel-3);
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+.agenda-all-day__track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dp-text-dim);
+  content: "";
+  transition:
+    transform 0.16s ease,
+    background 0.16s ease;
+}
+.agenda-all-day__switch input:checked + .agenda-all-day__track {
+  border-color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.agenda-all-day__switch input:checked + .agenda-all-day__track::after {
+  transform: translateX(16px);
+  background: var(--dp-accent);
+}
+.agenda-all-day__switch input:focus-visible + .agenda-all-day__track {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 3px;
 }
 .agenda-dialog__dates {
   display: grid;
@@ -2409,7 +2648,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   font-size: 13px;
   font-weight: 650;
   line-height: 1.5;
-  text-transform: capitalize;
 }
 .agenda-detail__section > p,
 .agenda-confirm__body > p {

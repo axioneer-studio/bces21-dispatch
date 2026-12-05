@@ -1,7 +1,7 @@
 # BCES Dev Launcher
 
 [![Rust](https://img.shields.io/badge/Rust-2024_edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/version-1.2.0-blue)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-1.3.0-blue)](Cargo.toml)
 
 `bces-dev` est un utilitaire Rust qui prépare l’environnement local et lance ou arrête le backend FastAPI et le frontend Nuxt.
 

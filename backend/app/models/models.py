@@ -364,6 +364,10 @@ class AgendaEvent(Base):
     ends_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    all_day: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     color: Mapped[str] = mapped_column(String(16), default="#46996d", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
