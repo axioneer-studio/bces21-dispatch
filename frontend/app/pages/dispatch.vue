@@ -83,28 +83,6 @@ async function refreshAgents() {
   }
 }
 
-function assignmentErrorMessage(cause: unknown, fallback: string): string {
-  if (typeof cause !== "object" || cause === null) return fallback;
-
-  if ("data" in cause) {
-    const data = cause.data;
-    if (
-      typeof data === "object" &&
-      data !== null &&
-      "detail" in data &&
-      typeof data.detail === "string"
-    ) {
-      return data.detail;
-    }
-  }
-
-  if ("statusCode" in cause && typeof cause.statusCode === "number") {
-    return `${fallback} (HTTP ${cause.statusCode}).`;
-  }
-
-  return fallback;
-}
-
 const dispatchStore = useDispatchStore();
 const {
   slots,
@@ -247,12 +225,12 @@ async function onEmployeeDrop(employeeId: number, targetSlotId: number | null) {
         ? await unassignUser(sourceSlot!.id, employeeId)
         : await assignUser(targetSlotId, employeeId);
     completeEmployeeMove(employeeId, updatedSlot);
-  } catch (cause) {
-    const fallback =
+  } catch {
+    toast.error(
       targetSlotId === null
         ? "Désassignation impossible."
-        : "Assignation impossible.";
-    toast.error(assignmentErrorMessage(cause, fallback));
+        : "Assignation impossible.",
+    );
     cancelEmployeeMove(employeeId);
     try {
       applySnapshot(await fetchSnapshot());
