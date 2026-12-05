@@ -15,7 +15,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the Coolify environment}
 
       # Coolify provides public URLs without exposing the internal container ports.
-      SERVICE_URL_BACKEND: ${SERVICE_URL_BACKEND}
+      SERVICE_URL_BACKEND: /
       FRONTEND_BASE_URL: ${SERVICE_URL_FRONTEND}
       CORS_ALLOW_ORIGINS: ${SERVICE_URL_FRONTEND}
 

@@ -6,9 +6,6 @@ declare const process: any;
 
 const publicApiBase =
   process.env.NUXT_PUBLIC_API_BASE || "http://localhost:8000";
-// En production, NUXT_PUBLIC_API_BASE doit pointer vers l'URL absolue du backend
-// (ex. https://api.bces.axioneer.com). Une valeur relative (« / ») ferait que
-// les appels /api/** restent sur le domaine du front au lieu d'atteindre l'API.
 const apiProxyBase = (
   process.env.API_INTERNAL_BASE ||
   process.env.NUXT_PUBLIC_API_BASE ||
