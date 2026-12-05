@@ -1,6 +1,6 @@
 [package]
 name = "bces-dev"
-version = "1.3.0"
+version = "1.3.1"
 edition = "2024"
 description = "Cross-platform development launcher for BCES Dispatch"
 
