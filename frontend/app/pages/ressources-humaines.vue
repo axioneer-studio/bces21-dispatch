@@ -392,7 +392,9 @@ async function saveEmployee() {
     account_user_id: employeeForm.account_id
       ? Number(employeeForm.account_id)
       : null,
-    display_name: employeeForm.display_name.trim() || null,
+    ...(editingEmployeeId.value
+      ? { display_name: employeeForm.display_name.trim() || null }
+      : {}),
   };
   try {
     const saved = editingEmployeeId.value
