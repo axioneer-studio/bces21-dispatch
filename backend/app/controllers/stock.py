@@ -490,11 +490,13 @@ async def update_item(
     item = await _get_item(db, item_id, allow_blood=True)
     if item.is_blood:
         # Le reste est calculé : stock depuis les lots, prix depuis l'entreprise
-        # de destruction. Se modifient : emoji, image, poids et stock de base.
+        # de destruction. Se modifient : emoji, image, poids, stock de base et
+        # entreprises qui le vendent.
         item.emoji = payload.emoji.strip() or BLOOD_ITEM_EMOJI
         item.image_url = payload.image_url.strip() or BLOOD_ITEM_IMAGE
         item.unit_weight = payload.unit_weight
         item.base_stock = payload.base_stock
+        item.companies = await _companies_by_ids(db, payload.company_ids)
         await _touch_location(db, user, item.location)
         await db.commit()
         await db.refresh(item)

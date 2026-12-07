@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "BCES Dispatch API"
-    app_version: str = "1.4.3"
+    app_version: str = "1.4.4"
     debug: bool = False
 
     app_timezone: str = "Europe/Paris"
