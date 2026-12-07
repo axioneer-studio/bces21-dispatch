@@ -321,33 +321,71 @@
   color: var(--dp-text-dim);
 }
 
-.stk-qty {
+/* Champ numérique du stock actuel et des quantités de commande. */
+.stk-stock {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: flex-end;
+  gap: 6px;
 }
-.stk-qty input {
-  width: 74px;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--dp-line);
+.stk-stock input {
+  width: 86px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
   border-radius: 8px;
   outline: none;
   color: var(--dp-text);
-  background: var(--dp-bg);
+  background: color-mix(in srgb, var(--dp-bg) 70%, transparent);
   font: inherit;
+  font-size: 13px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   text-align: right;
+  cursor: text;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
-.stk-qty input:focus {
+.stk-stock input:hover {
+  border-color: var(--dp-line);
+}
+.stk-stock input:focus {
   border-color: var(--dp-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
+  background: var(--dp-bg);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 14%, transparent);
 }
-.stk-qty.is-dirty input {
+.stk-stock.is-low input {
+  color: var(--dp-warn);
+}
+.stk-stock.is-dirty input {
   border-color: var(--dp-warn);
 }
-.stk-qty.is-low input {
+.stk-stock.is-saved input {
+  border-color: var(--dp-accent-line);
+}
+.stk-stock input:disabled {
+  border-color: transparent;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-bg) 40%, transparent);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.stk-stock.is-locked .stk-stock__status {
+  color: var(--dp-text-dim);
+}
+.stk-stock__status {
+  display: inline-flex;
+  min-width: 14px;
+  justify-content: flex-end;
+  color: var(--dp-accent);
+}
+.stk-stock__preview {
   color: var(--dp-warn);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.stk-stock.is-saving .stk-stock__status {
+  color: var(--dp-text-dim);
 }
 
 .stk-handle {

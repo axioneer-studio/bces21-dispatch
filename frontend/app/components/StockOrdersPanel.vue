@@ -102,6 +102,8 @@ const companySummaries = computed(() =>
 interface DraftLine {
   item: StockItem;
   quantity: string;
+  /** Quantité au moment où le champ prend le focus : base de « +10 » / « -5 ». */
+  before?: number;
 }
 const orderVisible = ref(false);
 const orderCompanyId = ref<number | "">("");
@@ -132,8 +134,57 @@ function fillLines() {
 }
 watch(orderCompanyId, fillLines);
 
+/**
+ * Même saisie que le stock actuel : un nombre, ou « +10 » / « -5 » pour
+ * ajouter ou retirer ; Entrée passe à la ligne suivante.
+ */
+function parseQuantity(line: DraftLine): number | null {
+  const text = line.quantity.replace(/\s/g, "");
+  const relative = /^([+-])(\d+)$/.exec(text);
+  if (relative) {
+    const delta = Number(relative[2]) * (relative[1] === "-" ? -1 : 1);
+    return Math.max(0, (line.before ?? 0) + delta);
+  }
+  if (text === "") return 0;
+  return /^\d+$/.test(text) ? Number(text) : null;
+}
 const lineQuantity = (line: DraftLine) =>
-  Math.max(0, Math.floor(Number(line.quantity) || 0));
+  parseQuantity(line) ?? line.before ?? 0;
+/** « +20 » : on montre le résultat pendant la saisie. */
+const relativePreview = (line: DraftLine) =>
+  /^[+-]/.test(line.quantity.trim()) ? lineQuantity(line) : null;
+function onQuantityFocus(line: DraftLine, event: FocusEvent) {
+  line.before = lineQuantity(line);
+  (event.target as HTMLInputElement).select();
+}
+function onQuantityBlur(line: DraftLine) {
+  line.quantity = String(lineQuantity(line));
+  line.before = undefined;
+}
+const linesRef = ref<HTMLElement | null>(null);
+function focusSiblingQuantity(event: KeyboardEvent, delta: 1 | -1) {
+  const inputs = [
+    ...(linesRef.value?.querySelectorAll<HTMLInputElement>("input[data-qty-input]") ?? []),
+  ];
+  const next = inputs[inputs.indexOf(event.target as HTMLInputElement) + delta];
+  if (next) next.focus();
+  else (event.target as HTMLInputElement).blur();
+}
+function onQuantityKey(line: DraftLine, event: KeyboardEvent) {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    focusSiblingQuantity(event, event.shiftKey ? -1 : 1);
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    focusSiblingQuantity(event, event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Escape") {
+    // Annule la saisie sans fermer la fenêtre.
+    event.preventDefault();
+    event.stopPropagation();
+    line.quantity = String(line.before ?? lineQuantity(line));
+    (event.target as HTMLInputElement).blur();
+  }
+}
 const shownLines = computed(() =>
   showAllLines.value
     ? orderLines.value
@@ -579,7 +630,7 @@ onBeforeUnmount(() => emit("editing", false));
             Aucun article n’est lié à cette entreprise.
           </p>
           <template v-if="orderCompanyId !== '' && orderLines.length">
-            <ul class="stk-order-form__lines">
+            <ul ref="linesRef" class="stk-order-form__lines">
               <li
                 v-for="line in shownLines"
                 :key="line.item.id"
@@ -605,13 +656,26 @@ onBeforeUnmount(() => emit("editing", false));
                 <span v-if="line.item.out_of_stock" class="stk-chip stk-chip--danger"
                   >Rupture</span
                 >
-                <span class="stk-qty">
+                <span
+                  class="stk-stock"
+                  :class="{ 'is-dirty': parseQuantity(line) === null }"
+                >
+                  <span
+                    v-if="relativePreview(line) !== null"
+                    class="stk-stock__preview"
+                    >→ {{ formatCount(relativePreview(line)!) }}</span
+                  >
                   <input
                     v-model="line.quantity"
-                    type="number"
-                    min="0"
-                    step="1"
+                    data-qty-input
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
                     :aria-label="`Quantité de ${line.item.name}`"
+                    title="Tapez la quantité, ou +10 / -5. Entrée : ligne suivante."
+                    @focus="onQuantityFocus(line, $event)"
+                    @blur="onQuantityBlur(line)"
+                    @keydown="onQuantityKey(line, $event)"
                   />
                 </span>
                 <span class="stk-order-form__total">
