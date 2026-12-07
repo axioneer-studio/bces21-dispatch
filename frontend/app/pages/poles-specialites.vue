@@ -2,7 +2,7 @@
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
 
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Pôles & Spé • BCES" });
+useHead({ title: "Pôles & Spé" });
 
 /**
  * Formations générales, rangées en pôles (ex. Pilote Medicopter, Stock,

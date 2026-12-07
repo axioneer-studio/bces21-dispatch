@@ -6,7 +6,7 @@ import ShareDialog from "~/components/ShareDialog.vue";
 import { useAppToast } from "~/composables/useAppToast";
 
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Ressources humaines • BCES" });
+useHead({ title: "Ressources humaines" });
 
 interface AccountOption {
   id: number;

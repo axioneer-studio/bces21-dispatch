@@ -33,7 +33,8 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: "Dispatch • BCES",
+      // Titre « <page> • <nom du site> » : titleTemplate dans app.vue.
+      title: "Dispatch",
       htmlAttrs: { lang: "fr", class: "dark" },
       bodyAttrs: { class: "dark-body" },
       meta: [
@@ -47,7 +48,6 @@ export default defineNuxtConfig({
             "Dispatch BCES - Plateforme web tout-en-un dédiée à la gestion opérationnelle des services de secours, centralisant les interventions, les équipes, les effectifs, les véhicules, les ressources et l'ensemble des opérations quotidiennes au sein d'une interface unique.",
         },
         // Open Graph
-        { property: "og:title", content: "Dispatch • BCES" },
         {
           property: "og:description",
           content:
@@ -55,35 +55,19 @@ export default defineNuxtConfig({
         },
         { property: "og:type", content: "website" },
         { property: "og:url", content: "https://bces.axioneer.com" },
-        {
-          property: "og:image",
-          content:
-            "https://s3.axioneer.com/bces21-dispatch/images/background.webp",
-        },
-        { property: "og:site_name", content: "Dispatch • BCES" },
+        // og:title, og:site_name, twitter:title, og:image, twitter:image : app.vue
+        // (nom et image de fond réglés dans Administration › Paramètres).
         // Twitter
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:title", content: "Dispatch • BCES" },
         {
           name: "twitter:description",
           content:
             "Dispatch BCES - Plateforme web tout-en-un dédiée à la gestion opérationnelle des services de secours, centralisant les interventions, les équipes, les effectifs, les véhicules, les ressources et l'ensemble des opérations quotidiennes au sein d'une interface unique.",
         },
-        {
-          name: "twitter:image",
-          content:
-            "https://s3.axioneer.com/bces21-dispatch/images/background.webp",
-        },
         // Facebook
         { property: "fb:app_id", content: "" },
       ],
-      link: [
-        {
-          rel: "icon",
-          type: "image/png",
-          href: "https://s3.axioneer.com/bces21-dispatch/images/favicon.png",
-        },
-      ],
+      // Favicon : le logo du site, ajouté par app.vue (réglable dans Paramètres).
     },
   },
 

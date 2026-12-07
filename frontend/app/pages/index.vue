@@ -1,5 +1,6 @@
 <script setup lang="ts">
-useHead({ title: "Connexion • BCES" });
+const { logoUrl, siteName } = useBranding();
+useHead({ title: "Connexion" });
 
 const config = useRuntimeConfig();
 const toast = useAppToast();
@@ -22,20 +23,16 @@ onMounted(async () => {
   <main class="bces-card bces-card--wide">
     <div class="bces-card__brand">
       <img
-        src="https://s3.axioneer.com/bces21-dispatch/images/logo-72.webp"
-        srcset="
-          https://s3.axioneer.com/bces21-dispatch/images/logo-72.webp 1x,
-          https://s3.axioneer.com/bces21-dispatch/images/logo.webp    2x
-        "
-        alt="BCES"
+        :src="logoUrl"
+        :alt="siteName"
         width="72"
         height="72"
         fetchpriority="high"
       />
-      <span class="bces-card__brand-name">BCES Dispatch</span>
+      <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
 
-    <h1 class="bces-card__title">BCES Connexion</h1>
+    <h1 class="bces-card__title">{{ siteName }} Connexion</h1>
     <p class="bces-card__subtitle">
       Connecte-toi avec Discord pour accéder à ton espace.
     </p>

@@ -6,7 +6,38 @@ const route = useRoute();
 const toast = useAppToast();
 const appearance = useAppearance();
 
+const { branding, load: loadBranding } = useBranding();
+await callOnce("branding", loadBranding);
+
+// Aperçu des liens partagés (SEO) : l'image de fond réglée dans Paramètres.
+// Les robots veulent une adresse absolue.
+const requestOrigin = useRequestURL().origin;
+const seoImage = computed(
+  () => new URL(branding.value.background_url, requestOrigin).href,
+);
+const siteTitle = computed(() => `Dispatch • ${branding.value.name}`);
+useSeoMeta({
+  ogTitle: siteTitle,
+  ogSiteName: siteTitle,
+  twitterTitle: siteTitle,
+  ogImage: seoImage,
+  twitterImage: seoImage,
+});
+
 useHead({
+  // « Administration » → « Administration • <nom du site> ».
+  titleTemplate: computed(() => `%s • ${branding.value.name}`),
+  htmlAttrs: {
+    // Image de fond réglée dans Administration › Paramètres (cf. main.css).
+    style: computed(
+      () =>
+        `--bces-background-image: url("${branding.value.background_url}")`,
+    ),
+  },
+  link: [
+    // Le logo sert aussi de favicon.
+    { key: "bces-favicon", rel: "icon", href: computed(() => branding.value.logo_url) },
+  ],
   script: [
     {
       key: "bces-appearance",

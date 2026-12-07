@@ -14,7 +14,7 @@ import { useAppToast } from "~/composables/useAppToast";
 import "~/assets/css/stock.css";
 
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Stock • BCES" });
+useHead({ title: "Stock" });
 
 const toast = useAppToast();
 const requestHeaders = import.meta.server
