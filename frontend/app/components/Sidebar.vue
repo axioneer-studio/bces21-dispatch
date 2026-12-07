@@ -255,7 +255,9 @@ const appVersion = config.public.appVersion;
         width="28"
         height="28"
       />
-      <span v-if="expanded" class="sidebar__brand-name">{{ siteName }}</span>
+      <span v-if="expanded" class="sidebar__brand-name" :title="siteName">{{
+        siteName
+      }}</span>
       <span
         v-if="expanded"
         class="sidebar__version"
@@ -436,6 +438,8 @@ const appVersion = config.public.appVersion;
 
 .sidebar__brand {
   display: flex;
+  min-width: 0;
+  overflow: hidden;
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
@@ -462,6 +466,10 @@ const appVersion = config.public.appVersion;
 }
 
 .sidebar__brand-name {
+  /* Nom réglable dans Paramètres : coupé avec « … » s'il est trop long. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -473,6 +481,7 @@ const appVersion = config.public.appVersion;
 }
 
 .sidebar__version {
+  flex: none;
   color: var(--dp-text-dim);
   font-size: 10px;
   white-space: nowrap;

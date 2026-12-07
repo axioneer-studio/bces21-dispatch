@@ -229,6 +229,10 @@ button {
   letter-spacing: 0.1em;
   color: var(--bces-accent);
   text-transform: uppercase;
+  /* Nom réglable dans Paramètres : passe à la ligne plutôt que de déborder. */
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .bces-card__title {

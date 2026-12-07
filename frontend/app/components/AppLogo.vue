@@ -20,6 +20,8 @@ defineProps<{
 <style scoped>
 .bces-brand {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   color: var(--bces-accent);
@@ -31,11 +33,16 @@ defineProps<{
 
 .bces-brand img {
   display: block;
+  flex: none;
   height: auto;
   filter: drop-shadow(0 2px 6px rgba(70, 153, 109, 0.35));
 }
 
 .bces-brand__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 18px;
   font-weight: 700;
   letter-spacing: 0.06em;
