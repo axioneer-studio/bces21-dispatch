@@ -3,6 +3,7 @@ import { onClickOutside } from "@vueuse/core";
 import ShareDialog from "~/components/ShareDialog.vue";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { useAppToast } from "~/composables/useAppToast";
+import { useTouchSort } from "~/composables/useTouchSort";
 import {
   STOCK_EMOJIS,
   STOCK_LOCATIONS,
@@ -289,6 +290,24 @@ async function onDrop(target: StockItem) {
   ids.splice(ids.indexOf(target.id), 0, sourceId);
   await saveOrder(ids);
 }
+/** Même tri au doigt : appui long sur la poignée, puis glisser. */
+useTouchSort(tableWrap, {
+  canStart: (id) =>
+    canReorder.value && props.items.some((item) => item.id === id && !item.is_blood),
+  onStart: (id) => {
+    dragId.value = id;
+  },
+  onOver: (id) => {
+    const target = props.items.find((item) => item.id === id);
+    dropId.value = target && !target.is_blood ? target.id : null;
+  },
+  onDrop: () => {
+    const target = props.items.find((item) => item.id === dropId.value);
+    if (target) void onDrop(target);
+    else onDragEnd();
+  },
+  onCancel: onDragEnd,
+});
 async function move(item: StockItem, delta: -1 | 1) {
   const ids = [...sortableIds.value];
   const index = ids.indexOf(item.id);
@@ -714,6 +733,7 @@ function markBroken(id: number) {
               'is-dragging': dragId === item.id,
               'is-drop-target': dropId === item.id && dragId !== item.id,
             }"
+            :data-sort-id="item.is_blood ? undefined : item.id"
             :draggable="canReorder && armedId === item.id"
             @dragstart="onDragStart(item, $event)"
             @dragover="onDragOver(item, $event)"
@@ -742,6 +762,7 @@ function markBroken(id: number) {
                   size="16"
                   class="stk-handle"
                   :class="{ 'is-disabled': !canReorder }"
+                  data-sort-handle
                   @mousedown="armedId = item.id"
                   @mouseup="armedId = null"
                 />

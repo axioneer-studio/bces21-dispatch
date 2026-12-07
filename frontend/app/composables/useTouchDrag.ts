@@ -12,9 +12,9 @@ import { onBeforeUnmount, onMounted, ref, type Ref } from "vue";
  * - près des bords, la zone qui défile (ou la page) défile toute seule.
  */
 
-const LONG_PRESS_MS = 280;
+export const LONG_PRESS_MS = 280;
 /** Au-delà, le doigt fait défiler la page : pas de glisser. */
-const MOVE_TOLERANCE_PX = 10;
+export const MOVE_TOLERANCE_PX = 10;
 const EDGE_PX = 56;
 const MAX_SCROLL_STEP = 18;
 
@@ -86,14 +86,22 @@ function edgeStep(position: number, size: number) {
   return 0;
 }
 
-function autoScroll() {
-  if (!drag) return;
-  const under = document.elementFromPoint(drag.x, drag.y) as HTMLElement | null;
-  const dy = edgeStep(drag.y, window.innerHeight);
-  const dx = edgeStep(drag.x, window.innerWidth);
+/**
+ * Fait défiler d'un cran la zone sous le doigt s'il est près d'un bord.
+ * Renvoie vrai si quelque chose a pu bouger.
+ */
+export function scrollNearEdges(x: number, y: number) {
+  const under = document.elementFromPoint(x, y) as HTMLElement | null;
+  const dy = edgeStep(y, window.innerHeight);
+  const dx = edgeStep(x, window.innerWidth);
   if (dy) scrollableAncestor(under, true)?.scrollBy(0, dy);
   if (dx) scrollableAncestor(under, false)?.scrollBy(dx, 0);
-  if (dx || dy) setZone(zoneAt(drag.x, drag.y));
+  return Boolean(dx || dy);
+}
+
+function autoScroll() {
+  if (!drag) return;
+  if (scrollNearEdges(drag.x, drag.y)) setZone(zoneAt(drag.x, drag.y));
   drag.frame = requestAnimationFrame(autoScroll);
 }
 
