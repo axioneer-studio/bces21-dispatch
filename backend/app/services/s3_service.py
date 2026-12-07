@@ -2,15 +2,16 @@
 
 Les fichiers JSON des comptes de service Google sont stockés sur un stockage
 compatible S3 (MinIO, AWS S3, etc.) et jamais en base de données ni sur le
-système de fichiers local de l'application. Les images de profil y sont aussi,
-dans `images/profiles/`, non chiffrées : l'API les sert aux comptes connectés.
+système de fichiers local de l'application. Les images (profils, logo, fond)
+y sont aussi, dans `images/`, non chiffrées : ce dossier est lisible
+publiquement et les pages utilisent l'adresse S3 directe.
 
 Sécurité :
   - Les credentials S3 proviennent exclusivement des variables d'environnement.
   - Jamais exposés au frontend.
   - Jamais retournés dans les réponses API.
   - Jamais journalisés.
-  - Les objets S3 sont privés (pas d'accès public).
+  - Les objets S3 sont privés (pas d'accès public), sauf le dossier `images/`.
 """
 
 import logging
@@ -163,6 +164,13 @@ class S3Service:
         except BotoCoreError as exc:
             logger.error("Échec S3 delete (clé=%s): %s", full_key, exc, exc_info=True)
             raise S3ServiceError(f"Échec de la suppression depuis S3 : {exc}") from exc
+
+    def public_url(self, key: str) -> str:
+        """Adresse publique d'un objet (style chemin : endpoint/bucket/clé).
+
+        Seul le dossier `images/` du bucket est lisible publiquement.
+        """
+        return f"{self._endpoint.rstrip('/')}/{self._bucket}/{key}"
 
     # --- Objets bruts (images de profil) ---
 

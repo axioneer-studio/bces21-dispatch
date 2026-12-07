@@ -1,5 +1,6 @@
 <script setup lang="ts">
-useHead({ title: "Activation de compte • BCES" });
+const { logoUrl, siteName } = useBranding();
+useHead({ title: "Activation de compte" });
 
 const config = useRuntimeConfig();
 const route = useRoute();
@@ -287,12 +288,12 @@ onBeforeUnmount(() => {
   <main class="bces-card bces-card--wide">
     <div class="bces-card__brand">
       <img
-        src="https://s3.axioneer.com/bces21-dispatch/images/logo.webp"
-        alt="BCES"
+        :src="logoUrl"
+        :alt="siteName"
         width="72"
         height="72"
       />
-      <span class="bces-card__brand-name">BCES Dispatch</span>
+      <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
 
     <template v-if="meData">

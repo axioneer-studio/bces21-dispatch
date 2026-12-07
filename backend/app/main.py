@@ -20,6 +20,7 @@ from app.routes.administration import router as administration_router
 from app.routes.affiliation_groups import router as affiliation_groups_router
 from app.routes.agenda import router as agenda_router
 from app.routes.agents import router as agents_router
+from app.routes.branding import router as branding_router
 from app.routes.crisis import router as crisis_router
 from app.routes.direction import router as direction_router
 from app.routes.dispatch import router as dispatch_router
@@ -30,6 +31,7 @@ from app.routes.hospital_rooms import router as hospital_rooms_router
 from app.routes.human_resources import router as human_resources_router
 from app.routes.intervention_statuses import router as intervention_statuses_router
 from app.routes.morgue import router as morgue_router
+from app.routes.stock import router as stock_router
 from app.routes.trainings import router as trainings_router
 from app.services.profile_moderation import user_can_moderate_profiles
 from app.schemas import (
@@ -257,6 +259,7 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
 
 app.include_router(auth_router)
 app.include_router(administration_router)
+app.include_router(branding_router)
 app.include_router(direction_router)
 app.include_router(agents_router)
 app.include_router(agenda_router)
@@ -266,6 +269,7 @@ app.include_router(frequencies_router)
 app.include_router(human_resources_router)
 app.include_router(hospital_rooms_router)
 app.include_router(morgue_router)
+app.include_router(stock_router)
 app.include_router(crisis_router)
 app.include_router(affiliation_groups_router)
 app.include_router(intervention_statuses_router)

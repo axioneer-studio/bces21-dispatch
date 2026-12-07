@@ -118,18 +118,25 @@ async def update_status(
 
 
 async def move_status(
-    status_id: int, direction: int, db: AsyncSession
+    status_id: int,
+    direction: int | None,
+    db: AsyncSession,
+    position: int | None = None,
 ) -> list[InterventionStatusOut]:
-    """Monte (`direction=-1`) ou descend (`direction=1`) l'entrée dans la liste de son
-    type (statuts ou lieux). Renvoie toute la liste, statuts puis lieux."""
-    if direction not in (-1, 1):
+    """Déplace l'entrée dans la liste de son type (statuts ou lieux) : d'un cran
+    (`direction=-1` ou `1`) ou directement à `position` (1 = en tête, ramenée
+    dans les bornes). Renvoie toute la liste, statuts puis lieux."""
+    if position is None and direction not in (-1, 1):
         raise HTTPException(status_code=422, detail="La direction doit être -1 ou 1.")
     moved = await _get_status(db, status_id)
     items = [item for item in await _ordered(db) if item.kind == moved.kind]
     index = items.index(moved)
-    target = index + direction
-    if 0 <= target < len(items):
-        items[index], items[target] = items[target], items[index]
+    if position is not None:
+        target = min(max(position, 1), len(items)) - 1
+    else:
+        target = index + direction
+    if 0 <= target < len(items) and target != index:
+        items.insert(target, items.pop(index))
         for order, item in enumerate(items):
             item.order = order
         await db.commit()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Direction • BCES" });
+useHead({ title: "Direction" });
 
 interface GradePermission {
   key: string;
@@ -1910,7 +1910,8 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   outline: 2px solid var(--dp-accent);
   outline-offset: -2px;
 }
-.direction-nav button span {
+/* Compteurs des onglets. Pas les icônes : elles se dessinent avec leur fond. */
+.direction-nav button span:not(.iconify) {
   display: grid;
   min-width: 20px;
   height: 20px;
@@ -1922,7 +1923,7 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
   font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
-.direction-nav button.is-active span {
+.direction-nav button.is-active span:not(.iconify) {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
   background: color-mix(in srgb, var(--dp-accent) 13%, transparent);

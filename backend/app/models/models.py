@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -691,7 +692,7 @@ class TrainingMember(Base):
     """Rôle d'un employé dans une formation générale, quand ce n'est pas un simple
     « Validé » (qui ne tient qu'à l'emoji dans ses compétences) : « lead »
     (Responsable) et « second » (Second) ont l'emoji, « in_progress » (En cours)
-    ne l'a pas encore. Dans une formation sans emoji, un Validé a sa ligne
+    ne l'a pas encore, mais reçoit déjà les droits de la formation. Dans une formation sans emoji, un Validé a sa ligne
     « validated »."""
 
     __tablename__ = "training_members"
@@ -840,4 +841,174 @@ class InternAnswer(Base):
     )
     question_id: Mapped[int] = mapped_column(
         ForeignKey("intern_questions.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+# --- Stock -------------------------------------------------------------------
+
+# Entreprises auprès desquelles un article peut être commandé.
+stock_item_companies = Table(
+    "stock_item_companies",
+    Base.metadata,
+    Column(
+        "item_id", ForeignKey("stock_items.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column(
+        "company_id",
+        ForeignKey("stock_companies.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+
+class StockCompany(Base):
+    """Entreprise fournisseuse (Black Cat, Human Labs…), liée aux articles qu'elle
+    vend. `orderable` faux : ses articles restent suivis mais on ne la propose
+    pas pour une commande (comme la liste noire de l'ancien script)."""
+
+    __tablename__ = "stock_companies"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    logo_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    orderable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class StockPriceGroup(Base):
+    """Groupe de prix de gros : quand la quantité à commander de tous ses
+    articles dépasse `threshold`, chacun passe à son prix de gros (comme
+    `SI(SOMME(...) > 100 ; prix de gros ; prix normal)` dans le tableur)."""
+
+    __tablename__ = "stock_price_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    threshold: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+
+
+class StockItem(Base):
+    """Article rangé dans un emplacement (`frigo`, `placard` ou `sang`).
+
+    `position` donne l'ordre d'affichage dans l'emplacement : alphabétique à la
+    création, puis libre. La quantité à commander se calcule à partir du stock
+    de base et du stock actuel (arrondie à la dizaine, comme le tableur)."""
+
+    __tablename__ = "stock_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    location: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    # Emoji placé devant le nom dans les récapitulatifs de commande (Discord).
+    emoji: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    image_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    unit_weight: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    base_stock: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    current_stock: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # « Rupture de stock » chez le fournisseur : rien à commander.
+    out_of_stock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Article système « Poche de sang » : toujours dans les Placards, épinglé en
+    # haut, hors du tri ; son stock actuel est le total des lots de poches.
+    is_blood: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Prix de gros, appliqué quand son groupe dépasse le seuil.
+    price_group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stock_price_groups.id", ondelete="SET NULL"), nullable=True
+    )
+    bulk_price: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    # Prix réduit certains jours (« SI(JOURSEM(aujourd'hui; 2) = 5; 30; 40) »).
+    # Jours ISO séparés par des virgules : 1 = lundi … 7 = dimanche.
+    day_price: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    day_price_days: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    companies: Mapped[list["StockCompany"]] = relationship(
+        secondary=stock_item_companies, lazy="selectin", order_by="StockCompany.name"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class StockLocation(Base):
+    """Emplacement de stockage : capacité en kg et dernière mise à jour du stock."""
+
+    __tablename__ = "stock_locations"
+
+    key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    capacity_kg: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    updated_by: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+
+
+class BloodBagBatch(Base):
+    """Lot de poches de sang du BCES : quantité qui périme à une date donnée."""
+
+    __tablename__ = "blood_bag_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    expires_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class BloodBagSettings(Base):
+    """Réglages des poches de sang (ligne unique, id 1).
+
+    `window_start` : premier jour de la liste de 30 jours (« recalage » du
+    tableur). `destroyer_company_id` : entreprise qui détruit les poches
+    périmées (Human Labs dans le tableur), payée `price_per_bag` par poche."""
+
+    __tablename__ = "blood_bag_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    window_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    destroyer_company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stock_companies.id", ondelete="SET NULL"), nullable=True
+    )
+    price_per_bag: Mapped[float] = mapped_column(Float, default=100, nullable=False)
+    # Au-delà de ce nombre de poches utilisables, le surplus peut être donné au LSES.
+    donation_threshold: Mapped[int] = mapped_column(Integer, default=140, nullable=False)
+
+
+class BloodBagDestruction(Base):
+    """Destruction de poches périmées confiée à une entreprise (historique,
+    comme la feuille « Destruction poche périmé HL »)."""
+
+    __tablename__ = "blood_bag_destructions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stock_companies.id", ondelete="SET NULL"), nullable=True
+    )
+    company_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    destroyed_by: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )
+
+
+class StockOrder(Base):
+    """Commande passée à une entreprise. Les lignes et le nom de l'entreprise
+    sont figés au moment de la commande (JSON dans `lines`)."""
+
+    __tablename__ = "stock_company_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stock_companies.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    company_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    ordered_by: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    lines: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    total_price: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    total_weight: Mapped[float] = mapped_column(Float, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
     )

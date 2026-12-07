@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
+import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { STATUS_KINDS } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
 import type { AffiliationGroup } from "~/utils/groups";
+import type { Branding } from "~/composables/useBranding";
 
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Administration • BCES" });
+useHead({ title: "Administration" });
 
 interface AppRole {
   id: number;
@@ -238,7 +240,8 @@ const editablePages = computed(() =>
 /** Pages et permissions du rôle que le compte ne peut pas changer : affichées sans case, et le rôle ne se supprime pas. */
 function lockedPagesOf(role: AppRole) {
   return pageOptions.filter(
-    (page) => lockedPageKeys.value.has(page.key) && role.pages.includes(page.key),
+    (page) =>
+      lockedPageKeys.value.has(page.key) && role.pages.includes(page.key),
   );
 }
 function lockedPermissionsOf(role: AppRole) {
@@ -440,22 +443,22 @@ const readConfigKeys = [
 ] as const satisfies readonly (keyof GoogleSheetsConfigValues)[];
 
 const googleSheetsConfigSnapshot = (): GoogleSheetsConfigValues => ({
-    enabled: googleSheetsConfig.enabled,
-    spreadsheet_id: googleSheetsConfig.spreadsheet_id,
-    sheet_name: googleSheetsConfig.sheet_name,
-    timeout_seconds: googleSheetsConfig.timeout_seconds,
-    read_enabled: googleSheetsConfig.read_enabled,
-    read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
-    read_sheet_name: googleSheetsConfig.read_sheet_name,
-    read_lses_cell: googleSheetsConfig.read_lses_cell,
-    read_safd_cell: googleSheetsConfig.read_safd_cell,
-    write_name_cell: googleSheetsConfig.write_name_cell,
-    write_phone_cell: googleSheetsConfig.write_phone_cell,
-    write_hospital_cell: googleSheetsConfig.write_hospital_cell,
-    write_info_cell: googleSheetsConfig.write_info_cell,
-    write_info_text: googleSheetsConfig.write_info_text,
-    write_info_auto_text: googleSheetsConfig.write_info_auto_text,
-  });
+  enabled: googleSheetsConfig.enabled,
+  spreadsheet_id: googleSheetsConfig.spreadsheet_id,
+  sheet_name: googleSheetsConfig.sheet_name,
+  timeout_seconds: googleSheetsConfig.timeout_seconds,
+  read_enabled: googleSheetsConfig.read_enabled,
+  read_spreadsheet_id: googleSheetsConfig.read_spreadsheet_id,
+  read_sheet_name: googleSheetsConfig.read_sheet_name,
+  read_lses_cell: googleSheetsConfig.read_lses_cell,
+  read_safd_cell: googleSheetsConfig.read_safd_cell,
+  write_name_cell: googleSheetsConfig.write_name_cell,
+  write_phone_cell: googleSheetsConfig.write_phone_cell,
+  write_hospital_cell: googleSheetsConfig.write_hospital_cell,
+  write_info_cell: googleSheetsConfig.write_info_cell,
+  write_info_text: googleSheetsConfig.write_info_text,
+  write_info_auto_text: googleSheetsConfig.write_info_auto_text,
+});
 function googleSheetsConfigValuesFrom(
   config: GoogleSheetsConfig,
 ): GoogleSheetsConfigValues {
@@ -482,15 +485,14 @@ const googleSheetsWriteDirty = computed(() => {
   const saved = savedGoogleSheetsConfig.value;
   return Boolean(
     saved &&
-      writeConfigKeys.some(
-        (key) => googleSheetsConfig[key] !== saved[key],
-      ),
+    writeConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
   );
 });
 const googleSheetsReadDirty = computed(() => {
   const saved = savedGoogleSheetsConfig.value;
   return Boolean(
-    saved && readConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
+    saved &&
+    readConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
   );
 });
 const roleForm = reactive({
@@ -665,13 +667,60 @@ async function refreshRoles() {
   roles.value = nextRoles;
 }
 
+/*
+ * Popup de confirmation globale (ConfirmDialog) à la place de la boîte du
+ * navigateur : `await askConfirm(...)` renvoie true si l'utilisateur confirme.
+ */
+interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  icon?: string;
+  /** Aperçu détaillé sous le message (ex. import de véhicules). */
+  details?: ConfirmDetails;
+}
+type ConfirmTone = "add" | "edit" | "same" | "remove";
+interface ConfirmDetails {
+  file?: string;
+  stats: { label: string; count: number; tone: ConfirmTone; icon: string }[];
+  sections: {
+    title: string;
+    tone: ConfirmTone;
+    icon: string;
+    rows: { name: string; plate?: string | null; detail?: string }[];
+  }[];
+}
+const confirmRequest = ref<ConfirmRequest | null>(null);
+const confirmVisible = ref(false);
+let confirmResolve: ((value: boolean) => void) | null = null;
+
+function askConfirm(request: ConfirmRequest): Promise<boolean> {
+  confirmResolve?.(false);
+  confirmRequest.value = request;
+  confirmVisible.value = true;
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+  });
+}
+function settleConfirm(value: boolean) {
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  confirmVisible.value = false;
+  resolve?.(value);
+}
+
 async function deleteRole(role: AppRole) {
   if (deletingRoleIds.value.includes(role.id)) return;
   const usersCount = role.users_count || 0;
   if (
-    !window.confirm(
-      `Supprimer le rôle « ${role.name} » ?\nIl sera retiré de ${usersCount} compte${usersCount > 1 ? "s" : ""} qui le possèdent.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le rôle",
+      message: `Supprimer le rôle « ${role.name} » ? Il sera retiré de ${usersCount} compte${usersCount > 1 ? "s" : ""} qui le possèdent.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   adminError.value = "";
@@ -770,9 +819,13 @@ async function deleteUser(user: AppUser) {
     [user.first_name, user.last_name].filter(Boolean).join(" ") ||
     user.discord_username;
   if (
-    !window.confirm(
-      `Supprimer définitivement le compte de ${displayName} ? Sa tuile employé sera conservée sans compte lié.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le compte",
+      message: `Supprimer définitivement le compte de ${displayName} ? Sa tuile employé sera conservée sans compte lié.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:user-x",
+    }))
   )
     return;
   adminError.value = "";
@@ -931,9 +984,13 @@ async function saveVehicle(vehicle: FleetVehicle) {
 
 async function deleteVehicle(vehicle: FleetVehicle) {
   if (
-    !window.confirm(
-      `Supprimer le véhicule « ${vehicle.name} » ? Il sera retiré des lignes de la flotte.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le véhicule",
+      message: `Supprimer le véhicule « ${vehicle.name} » ? Il sera retiré des lignes de la flotte.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   await withWorking(workingVehicleIds, vehicle.id, async () => {
@@ -992,21 +1049,62 @@ function parseGarageJson(text: string): ImportedVehicle[] {
   });
 }
 
-/** Véhicules actuels absents du fichier (reconnus par plaque, ou par nom sans plaque). */
-function vehiclesMissingFrom(imported: ImportedVehicle[]): FleetVehicle[] {
-  const plates = new Set(
-    imported.flatMap((vehicle) => (vehicle.plate ? [vehicle.plate] : [])),
+/**
+ * Aperçu de l'import, avec la même correspondance que le serveur : par plaque,
+ * sinon par nom pour les véhicules sans plaque.
+ */
+function previewVehicleImport(imported: ImportedVehicle[]) {
+  const byPlate = new Map(
+    vehicles.value.flatMap((vehicle) =>
+      vehicle.plate ? [[vehicle.plate.toUpperCase(), vehicle] as const] : [],
+    ),
   );
-  const plateless = imported
-    .filter((vehicle) => !vehicle.plate)
-    .map((vehicle) => vehicle.name);
-  return vehicles.value.filter((vehicle) => {
-    if (vehicle.plate) return !plates.has(vehicle.plate.toUpperCase());
-    const index = plateless.indexOf(vehicle.name);
-    if (index < 0) return true;
-    plateless.splice(index, 1);
-    return false;
-  });
+  const withoutPlate = new Map<string, FleetVehicle[]>();
+  for (const vehicle of vehicles.value) {
+    if (vehicle.plate) continue;
+    withoutPlate.set(vehicle.name, [
+      ...(withoutPlate.get(vehicle.name) ?? []),
+      vehicle,
+    ]);
+  }
+  const kept = new Set<number>();
+  const added: ImportedVehicle[] = [];
+  const changed: { before: FleetVehicle; after: ImportedVehicle }[] = [];
+  let unchanged = 0;
+  for (const item of imported) {
+    const vehicle = item.plate
+      ? byPlate.get(item.plate)
+      : withoutPlate.get(item.name)?.shift();
+    if (!vehicle) {
+      added.push(item);
+      continue;
+    }
+    kept.add(vehicle.id);
+    if (
+      vehicle.name !== item.name ||
+      (vehicle.plate ?? null) !== item.plate ||
+      (vehicle.model ?? null) !== item.model
+    )
+      changed.push({ before: vehicle, after: item });
+    else unchanged += 1;
+  }
+  const removed = vehicles.value.filter((vehicle) => !kept.has(vehicle.id));
+  return { added, changed, unchanged, removed };
+}
+
+/** Ce qui change sur un véhicule : « Ancien nom → Nouveau nom · modèle ». */
+function vehicleChange(before: FleetVehicle, after: ImportedVehicle): string {
+  const parts: string[] = [];
+  if (before.name !== after.name) parts.push(`ancien nom : ${before.name}`);
+  if ((before.plate ?? null) !== after.plate)
+    parts.push(
+      `plaque : ${before.plate || "aucune"} → ${after.plate || "aucune"}`,
+    );
+  if ((before.model ?? null) !== after.model)
+    parts.push(
+      `modèle : ${before.model || "aucun"} → ${after.model || "aucun"}`,
+    );
+  return parts.join(" · ");
 }
 
 async function importVehicles(event: Event) {
@@ -1025,14 +1123,84 @@ async function importVehicles(event: Event) {
     return;
   }
 
-  const missing = vehiclesMissingFrom(imported);
-  const warning = missing.length
-    ? `\n\nVéhicules absents du fichier, supprimés et retirés des lignes de la flotte (${missing.length}) :\n${missing.map((vehicle) => `• ${vehicle.name}`).join("\n")}`
-    : "";
+  const preview = previewVehicleImport(imported);
+  const sections: ConfirmDetails["sections"] = [];
+  if (preview.removed.length)
+    sections.push({
+      title: "Supprimés et retirés des lignes de la flotte",
+      tone: "remove",
+      icon: "lucide:minus",
+      rows: preview.removed.map((vehicle) => ({
+        name: vehicle.name,
+        plate: vehicle.plate,
+        detail: vehicle.model ?? undefined,
+      })),
+    });
+  if (preview.added.length)
+    sections.push({
+      title: "Ajoutés",
+      tone: "add",
+      icon: "lucide:plus",
+      rows: preview.added.map((vehicle) => ({
+        name: vehicle.name,
+        plate: vehicle.plate,
+        detail: vehicle.model ?? undefined,
+      })),
+    });
+  if (preview.changed.length)
+    sections.push({
+      title: "Modifiés",
+      tone: "edit",
+      icon: "lucide:pencil",
+      rows: preview.changed.map(({ before, after }) => ({
+        name: after.name,
+        plate: after.plate,
+        detail: vehicleChange(before, after),
+      })),
+    });
+  const nothingChanges = !sections.length;
   if (
-    !window.confirm(
-      `Remplacer la liste par les ${imported.length} véhicules du fichier « ${file.name} » ?${warning}`,
-    )
+    !(await askConfirm({
+      title: "Importer les véhicules",
+      message: nothingChanges
+        ? "Le fichier correspond déjà à la liste actuelle : rien ne changera."
+        : `La liste des véhicules sera remplacée par les ${imported.length} véhicules du fichier.`,
+      confirmLabel: preview.removed.length
+        ? `Importer et supprimer ${preview.removed.length}`
+        : "Importer",
+      danger: preview.removed.length > 0,
+      icon: "lucide:file-up",
+      details: {
+        file: file.name,
+        stats: [
+          {
+            label: "Ajoutés",
+            count: preview.added.length,
+            tone: "add",
+            icon: "lucide:plus",
+          },
+          {
+            label: "Modifiés",
+            count: preview.changed.length,
+            tone: "edit",
+            icon: "lucide:pencil",
+          },
+          {
+            label: "Inchangés",
+            count: preview.unchanged,
+            tone: "same",
+            icon: "lucide:check",
+          },
+          {
+            label: "Supprimés",
+            count: preview.removed.length,
+            tone: "remove",
+            icon: "lucide:minus",
+          },
+        ],
+        sections,
+      },
+    }))
   )
     return;
 
@@ -1105,7 +1273,16 @@ async function saveSpot(spot: ParkingSpot) {
 }
 
 async function deleteSpot(spot: ParkingSpot) {
-  if (!window.confirm(`Supprimer l’emplacement « ${spot.name} » ?`)) return;
+  if (
+    !(await askConfirm({
+      title: "Supprimer l’emplacement",
+      message: `Supprimer l’emplacement « ${spot.name} » ?`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
+  )
+    return;
   await withWorking(workingSpotIds, spot.id, async () => {
     try {
       await $fetch(`/api/admin/parking-spots/${spot.id}`, {
@@ -1242,12 +1419,17 @@ async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
   ];
 }
 
-async function moveStatus(status: AdminInterventionStatus, direction: -1 | 1) {
+/** Place le statut au rang voulu (1 = en tête) dans la liste de son type. */
+async function moveStatusToPosition(
+  status: AdminInterventionStatus,
+  position: number,
+): Promise<boolean> {
+  let moved = false;
   await withWorking(workingStatusIds, status.id, async () => {
     try {
       const ordered = await $fetch<AdminInterventionStatus[]>(
         `/api/admin/intervention-statuses/${status.id}/move`,
-        { method: "POST", query: { direction }, credentials: "include" },
+        { method: "POST", query: { position }, credentials: "include" },
       );
       // Garde les saisies en cours : seul l'ordre vient du serveur.
       const byId = new Map(
@@ -1256,6 +1438,7 @@ async function moveStatus(status: AdminInterventionStatus, direction: -1 | 1) {
       interventionStatuses.value = ordered.map(
         (item) => byId.get(item.id) ?? item,
       );
+      moved = true;
     } catch (cause) {
       adminError.value = messageFromError(
         cause,
@@ -1263,11 +1446,109 @@ async function moveStatus(status: AdminInterventionStatus, direction: -1 | 1) {
       );
     }
   });
+  return moved;
+}
+
+/** Champ « position » : le statut va directement au rang tapé. */
+async function moveStatusTo(
+  status: AdminInterventionStatus,
+  index: number,
+  event: Event,
+) {
+  const input = event.target as HTMLInputElement;
+  const position = Math.round(Number(input.value));
+  if (!Number.isFinite(position) || position < 1 || position === index + 1) {
+    input.value = String(index + 1);
+    return;
+  }
+  if (!(await moveStatusToPosition(status, position)))
+    input.value = String(index + 1);
+}
+
+/*
+ * Glisser-déposer, comme la liste de souhaits Steam : on attrape la poignée,
+ * un trait montre où le statut va tomber, et on lâche. Seulement à
+ * l'intérieur de son type (statuts, lieux, consultations).
+ */
+const statusArmedId = ref<number | null>(null);
+const statusDragId = ref<number | null>(null);
+const statusDrop = ref<{ id: number; after: boolean } | null>(null);
+
+function draggedStatus() {
+  return interventionStatuses.value.find(
+    (item) => item.id === statusDragId.value,
+  );
+}
+
+function onStatusDragStart(status: AdminInterventionStatus, event: DragEvent) {
+  if (statusArmedId.value !== status.id) {
+    event.preventDefault();
+    return;
+  }
+  statusDragId.value = status.id;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(status.id));
+  }
+}
+
+function onStatusDragOver(status: AdminInterventionStatus, event: DragEvent) {
+  const dragged = draggedStatus();
+  if (!dragged || dragged.kind !== status.kind) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  statusDrop.value = {
+    id: status.id,
+    after: event.clientY > box.top + box.height / 2,
+  };
+}
+
+function onStatusDragEnd() {
+  statusArmedId.value = null;
+  statusDragId.value = null;
+  statusDrop.value = null;
+}
+
+async function onStatusDrop(items: AdminInterventionStatus[]) {
+  const dragged = draggedStatus();
+  const drop = statusDrop.value;
+  onStatusDragEnd();
+  if (!dragged || !drop) return;
+  const from = items.findIndex((item) => item.id === dragged.id);
+  let to =
+    items.findIndex((item) => item.id === drop.id) + (drop.after ? 1 : 0);
+  if (from < 0 || to < 0) return;
+  if (from < to) to -= 1;
+  if (to === from) return;
+  await moveStatusToPosition(dragged, to + 1);
+}
+
+/** Trait de dépose au-dessus ou en dessous de la ligne survolée. */
+function statusDropClass(status: AdminInterventionStatus) {
+  if (statusDragId.value === null) return {};
+  return {
+    "is-dragging": statusDragId.value === status.id,
+    "is-drop-before":
+      statusDrop.value?.id === status.id &&
+      !statusDrop.value.after &&
+      statusDragId.value !== status.id,
+    "is-drop-after":
+      statusDrop.value?.id === status.id &&
+      statusDrop.value.after &&
+      statusDragId.value !== status.id,
+  };
 }
 
 async function deleteStatus(status: AdminInterventionStatus) {
   if (
-    !window.confirm(`Supprimer le statut « ${status.emoji} ${status.label} » ?`)
+    !(await askConfirm({
+      title: "Supprimer le statut",
+      message: `Supprimer le statut « ${status.emoji} ${status.label} » ?`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   await withWorking(workingStatusIds, status.id, async () => {
@@ -1346,9 +1627,13 @@ async function saveGroup(group: AffiliationGroup) {
 
 async function deleteGroup(group: AffiliationGroup) {
   if (
-    !window.confirm(
-      `Supprimer le groupe « ${group.name} » ? Les blessés et défunts gardent leur appartenance.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le groupe",
+      message: `Supprimer le groupe « ${group.name} » ? Les blessés et défunts gardent leur appartenance.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   await withWorking(workingGroupIds, group.id, async () => {
@@ -1432,7 +1717,9 @@ async function loadGoogleSheetsConfig(preserveUnsaved = false) {
 async function saveGoogleSheetsSection(section: "write" | "read") {
   if (
     googleSheetsSaving.value ||
-    (section === "write" ? !googleSheetsWriteDirty.value : !googleSheetsReadDirty.value)
+    (section === "write"
+      ? !googleSheetsWriteDirty.value
+      : !googleSheetsReadDirty.value)
   )
     return;
 
@@ -1450,7 +1737,7 @@ async function saveGoogleSheetsSection(section: "write" | "read") {
     const response = await $fetch<GoogleSheetsConfig>(
       "/api/admin/settings/google-sheets",
       {
-      method: "PUT",
+        method: "PUT",
         body: {
           ...saved,
           ...sectionValues,
@@ -1458,8 +1745,7 @@ async function saveGoogleSheetsSection(section: "write" | "read") {
         credentials: "include",
       },
     );
-    savedGoogleSheetsConfig.value =
-      googleSheetsConfigValuesFrom(response);
+    savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(response);
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
@@ -1522,9 +1808,14 @@ function cancelServiceAccountUpload() {
 
 async function deleteGoogleServiceAccount() {
   if (
-    !window.confirm(
-      "Voulez-vous vraiment supprimer le compte de service Google de S3 ?",
-    )
+    !(await askConfirm({
+      title: "Supprimer le compte de service",
+      message:
+        "Voulez-vous vraiment supprimer le compte de service Google de S3 ?",
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   googleSheetsError.value = "";
@@ -1539,6 +1830,130 @@ async function deleteGoogleServiceAccount() {
       cause,
       "Échec de la suppression du compte de service.",
     );
+  }
+}
+
+// --- Logo et image de fond du site (S3 : images/logos/, images/backgrounds/) ---
+type BrandingKind = "logo" | "background";
+const BRANDING_LABELS: Record<BrandingKind, string> = {
+  logo: "le logo",
+  background: "l'image de fond",
+};
+const { branding, set: setBranding } = useBranding();
+const brandingInputs: Record<BrandingKind, HTMLInputElement | null> = {
+  logo: null,
+  background: null,
+};
+const brandingBusy = ref<BrandingKind | null>(null);
+
+const appVersion = useRuntimeConfig().public.appVersion;
+const siteNameDraft = ref(branding.value.name);
+const siteNameSaving = ref(false);
+watch(
+  () => branding.value.name,
+  (name) => {
+    siteNameDraft.value = name;
+  },
+);
+const siteNameDirty = computed(
+  () => (siteNameDraft.value.trim() || "BCES") !== branding.value.name,
+);
+
+async function saveSiteName() {
+  if (siteNameSaving.value || !siteNameDirty.value) return;
+  siteNameSaving.value = true;
+  try {
+    const saved = await $fetch<Branding>("/api/admin/settings/branding/name", {
+      method: "PUT",
+      body: { name: siteNameDraft.value },
+      credentials: "include",
+    });
+    setBranding(saved);
+    siteNameDraft.value = saved.name;
+    toast.success("Nom du site enregistré.");
+  } catch (cause) {
+    toast.error(messageFromError(cause, "Échec de l'enregistrement du nom."));
+  } finally {
+    siteNameSaving.value = false;
+  }
+}
+
+function setBrandingInput(kind: BrandingKind, el: unknown) {
+  brandingInputs[kind] = el instanceof HTMLInputElement ? el : null;
+}
+
+function pickBrandingFile(kind: BrandingKind) {
+  const input = brandingInputs[kind];
+  if (!input || brandingBusy.value) return;
+  input.value = "";
+  input.click();
+}
+
+async function handleBrandingInput(kind: BrandingKind, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || brandingBusy.value) return;
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    toast.error("Format non pris en charge : PNG, JPEG ou WebP.");
+    return;
+  }
+  brandingBusy.value = kind;
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const saved = await $fetch<Branding>(
+      `/api/admin/settings/branding/${kind}`,
+      { method: "POST", body: formData, credentials: "include" },
+    );
+    setBranding(saved);
+    toast.success(
+      kind === "logo" ? "Logo mis à jour." : "Image de fond mise à jour.",
+    );
+  } catch (cause) {
+    toast.error(
+      messageFromError(cause, `Échec de l'envoi de ${BRANDING_LABELS[kind]}.`),
+    );
+  } finally {
+    brandingBusy.value = null;
+  }
+}
+
+async function resetBranding(kind: BrandingKind) {
+  if (brandingBusy.value) return;
+  if (
+    !(await askConfirm({
+      title:
+        kind === "logo"
+          ? "Rétablir le logo par défaut"
+          : "Rétablir l'image de fond par défaut",
+      message: `L'image envoyée sera supprimée du S3 et ${BRANDING_LABELS[kind]} d'origine reviendra sur toutes les pages.`,
+      confirmLabel: "Rétablir",
+      icon: "lucide:rotate-ccw",
+    }))
+  )
+    return;
+  brandingBusy.value = kind;
+  try {
+    const saved = await $fetch<Branding>(
+      `/api/admin/settings/branding/${kind}`,
+      { method: "DELETE", credentials: "include" },
+    );
+    setBranding(saved);
+    toast.success(
+      kind === "logo"
+        ? "Logo par défaut rétabli."
+        : "Image de fond par défaut rétablie.",
+    );
+  } catch (cause) {
+    toast.error(
+      messageFromError(
+        cause,
+        `Échec du retour à ${BRANDING_LABELS[kind]} par défaut.`,
+      ),
+    );
+  } finally {
+    brandingBusy.value = null;
   }
 }
 
@@ -1861,7 +2276,7 @@ function statusLabel(status: string) {
               user.super_admin_enabled
                 ? undefined
                 : 'Droits super-admin désactivés par l’utilisateur'
-          "
+            "
             ><Icon
               :name="
                 user.super_admin_enabled
@@ -2030,7 +2445,10 @@ function statusLabel(status: string) {
         </fieldset>
         <fieldset v-if="editablePermissions.length">
           <legend>Permissions applicatives</legend>
-          <label v-for="permission in editablePermissions" :key="permission.key">
+          <label
+            v-for="permission in editablePermissions"
+            :key="permission.key"
+          >
             <input
               v-model="roleForm.permissions"
               type="checkbox"
@@ -2101,7 +2519,9 @@ function statusLabel(status: string) {
             >
           </fieldset>
           <fieldset
-            v-if="editablePermissions.length || lockedPermissionsOf(role).length"
+            v-if="
+              editablePermissions.length || lockedPermissionsOf(role).length
+            "
           >
             <legend>Permissions applicatives</legend>
             <label
@@ -2119,7 +2539,9 @@ function statusLabel(status: string) {
               :key="permission.key"
               class="admin-role-card__locked"
               title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette permission de ce rôle."
-              ><Icon name="lucide:check" size="12" />{{ permission.label }}</span
+              ><Icon name="lucide:check" size="12" />{{
+                permission.label
+              }}</span
             >
           </fieldset>
           <div class="admin-row__actions">
@@ -2396,11 +2818,11 @@ function statusLabel(status: string) {
           <div>
             <h2>Statuts d’intervention</h2>
             <p>
-              Statuts, consultations et lieux proposés sur les interventions
-              du Dispatch, dans cet ordre. Une couleur teinte l’intervention ;
-              « Primo Inter » lie l’intervention à la page Crise. Une
-              consultation remplace le ZIP de l’intervention par une salle
-              (chambres et lits cochés « Lieu de consultation »).
+              Statuts, consultations et lieux proposés sur les interventions du
+              Dispatch, dans cet ordre. Une couleur teinte l’intervention ; «
+              Primo Inter » lie l’intervention à la page Crise. Une consultation
+              remplace le ZIP de l’intervention par une salle (chambres et lits
+              cochés « Lieu de consultation »).
             </p>
           </div>
         </div>
@@ -2487,11 +2909,33 @@ function statusLabel(status: string) {
         <form
           v-for="(status, index) in group.items"
           :key="status.id"
-          class="admin-row admin-status-row"
+          class="admin-row admin-status-row admin-status-row--sortable"
           :style="status.color ? { '--row-color': status.color } : undefined"
-          :class="{ 'admin-row--colored': status.color }"
+          :class="[
+            { 'admin-row--colored': status.color },
+            statusDropClass(status),
+          ]"
+          :draggable="statusArmedId === status.id"
           @submit.prevent="saveStatus(status)"
+          @dragstart="onStatusDragStart(status, $event)"
+          @dragover="onStatusDragOver(status, $event)"
+          @drop.prevent="onStatusDrop(group.items)"
+          @dragend="onStatusDragEnd"
         >
+          <span
+            class="admin-grip"
+            :class="{ 'is-disabled': workingStatusIds.includes(status.id) }"
+            title="Glisser pour déplacer"
+            aria-hidden="true"
+            @mousedown="
+              statusArmedId = workingStatusIds.includes(status.id)
+                ? null
+                : status.id
+            "
+            @mouseup="statusArmedId = null"
+          >
+            <Icon name="lucide:grip-vertical" size="16" />
+          </span>
           <label
             ><span class="sr-only">Type</span>
             <select
@@ -2537,29 +2981,22 @@ function statusLabel(status: string) {
             Inter</label
           >
           <div class="admin-row__actions">
-            <button
-              type="button"
-              class="admin-button"
-              :disabled="workingStatusIds.includes(status.id) || index === 0"
-              aria-label="Monter"
-              title="Monter"
-              @click="moveStatus(status, -1)"
-            >
-              <Icon name="lucide:arrow-up" size="14" />
-            </button>
-            <button
-              type="button"
-              class="admin-button"
-              :disabled="
-                workingStatusIds.includes(status.id) ||
-                index === group.items.length - 1
-              "
-              aria-label="Descendre"
-              title="Descendre"
-              @click="moveStatus(status, 1)"
-            >
-              <Icon name="lucide:arrow-down" size="14" />
-            </button>
+            <label class="admin-position" title="Position dans la liste">
+              <Icon name="lucide:arrow-up-down" size="13" />
+              <span class="sr-only">Position</span>
+              <input
+                :key="`${status.id}-${index}`"
+                type="number"
+                min="1"
+                :max="group.items.length"
+                :value="index + 1"
+                :disabled="workingStatusIds.includes(status.id)"
+                @keydown.enter.prevent="
+                  ($event.target as HTMLInputElement).blur()
+                "
+                @change="moveStatusTo(status, index, $event)"
+              />
+            </label>
             <button
               type="submit"
               class="admin-button"
@@ -2727,11 +3164,211 @@ function statusLabel(status: string) {
           <div>
             <h2>Paramètres généraux</h2>
             <p class="admin-setting__lead">
-              Centralisez l'automatisation de la Tempête et les flux Google Sheets.
+              Identité du site, alertes d’astreinte, Tempête automatique et
+              liaison avec Google Sheets.
             </p>
           </div>
         </div>
       </div>
+
+      <section class="admin-storm admin-storm--auto admin-branding">
+        <div class="admin-storm__head">
+          <Icon name="lucide:image" size="16" />
+          <h3>Nom, logo et image de fond</h3>
+        </div>
+        <div class="admin-storm__body">
+          <p class="admin-storm__hint">
+            L’identité visuelle du site. Chaque modification s’applique
+            immédiatement sur toutes les pages, sans redéploiement.
+          </p>
+          <form
+            class="admin-branding__card admin-branding__name"
+            @submit.prevent="saveSiteName"
+          >
+            <!-- Aperçu : un extrait de la barre latérale, avec ses styles. -->
+            <div class="admin-branding__sidebar" aria-hidden="true">
+              <div class="admin-branding__sidebar-brand">
+                <img :src="branding.logo_url" alt="" width="28" height="28" />
+                <span class="admin-branding__sidebar-name">{{
+                  siteNameDraft.trim() || "BCES"
+                }}</span>
+                <span class="admin-branding__sidebar-version">
+                  v{{ appVersion }}
+                </span>
+              </div>
+              <div class="admin-branding__sidebar-nav">
+                <span
+                  ><Icon name="lucide:radio-tower" size="15" /> Dispatch</span
+                >
+                <span><Icon name="lucide:hospital" size="15" /> Hôpital</span>
+              </div>
+            </div>
+            <div class="admin-branding__info">
+              <div class="admin-branding__meta">
+                <label
+                  for="admin-branding-name"
+                  class="admin-storm__time-label"
+                >
+                  Nom du site
+                </label>
+                <span class="admin-storm__time-help">
+                  Barre latérale, pages de connexion et titre des onglets
+                  (« Dispatch • {{ siteNameDraft.trim() || "BCES" }} »).
+                </span>
+                <span class="admin-storm__time-help">
+                  Laisser vide pour revenir à « BCES ».
+                </span>
+              </div>
+              <div class="admin-branding__name-row">
+                <div class="admin-branding__field">
+                  <Icon name="lucide:type" size="15" aria-hidden="true" />
+                  <input
+                    id="admin-branding-name"
+                    v-model="siteNameDraft"
+                    type="text"
+                    maxlength="32"
+                    placeholder="BCES"
+                    autocomplete="off"
+                    spellcheck="false"
+                    @keydown.esc="siteNameDraft = branding.name"
+                  />
+                  <span class="admin-branding__count">
+                    {{ siteNameDraft.length }}/32
+                  </span>
+                </div>
+                <button
+                  type="submit"
+                  class="admin-button admin-button--primary"
+                  :disabled="siteNameSaving || !siteNameDirty"
+                >
+                  <Icon
+                    :name="
+                      siteNameSaving ? 'lucide:loader-circle' : 'lucide:save'
+                    "
+                    size="14"
+                    :class="{ 'admin-spin': siteNameSaving }"
+                  />
+                  {{ siteNameSaving ? "Enregistrement…" : "Enregistrer" }}
+                </button>
+                <button
+                  v-if="siteNameDirty && !siteNameSaving"
+                  type="button"
+                  class="admin-button"
+                  @click="siteNameDraft = branding.name"
+                >
+                  <Icon name="lucide:undo-2" size="14" />
+                  Annuler
+                </button>
+              </div>
+            </div>
+          </form>
+          <div class="admin-branding__grid">
+            <div
+              v-for="kind in ['logo', 'background'] as const"
+              :key="kind"
+              class="admin-branding__card"
+            >
+              <div
+                class="admin-branding__preview"
+                :class="`admin-branding__preview--${kind}`"
+              >
+                <img
+                  :src="
+                    kind === 'logo'
+                      ? branding.logo_url
+                      : branding.background_url
+                  "
+                  :alt="
+                    kind === 'logo' ? 'Logo actuel' : 'Image de fond actuelle'
+                  "
+                />
+              </div>
+              <div class="admin-branding__info">
+                <div class="admin-branding__meta">
+                  <span class="admin-branding__title">
+                    <span class="admin-storm__time-label">
+                      {{ kind === "logo" ? "Logo" : "Image de fond" }}
+                    </span>
+                    <span
+                      class="admin-branding__badge"
+                      :class="{
+                        'admin-branding__badge--custom':
+                          kind === 'logo'
+                            ? branding.logo_custom
+                            : branding.background_custom,
+                      }"
+                    >
+                      {{
+                        (
+                          kind === "logo"
+                            ? branding.logo_custom
+                            : branding.background_custom
+                        )
+                          ? "Personnalisé"
+                          : "Par défaut"
+                      }}
+                    </span>
+                  </span>
+                  <span class="admin-storm__time-help">
+                    {{
+                      kind === "logo"
+                        ? "Barre latérale, pages de connexion et favicon."
+                        : "Fond de la page de connexion et aperçu des liens partagés."
+                    }}
+                  </span>
+                  <span class="admin-storm__time-help">
+                    {{
+                      kind === "logo"
+                        ? "PNG, JPEG ou WebP · carré, fond transparent · réduit au-delà de 1 Mo."
+                        : "PNG, JPEG ou WebP · paysage 16:9 · réduit au-delà de 8 Mo."
+                    }}
+                  </span>
+                </div>
+                <div class="admin-branding__actions">
+                  <input
+                    :ref="(el) => setBrandingInput(kind, el)"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    @change="handleBrandingInput(kind, $event)"
+                  />
+                  <button
+                    type="button"
+                    class="admin-button admin-button--primary"
+                    :disabled="brandingBusy !== null"
+                    @click="pickBrandingFile(kind)"
+                  >
+                    <Icon
+                      :name="
+                        brandingBusy === kind
+                          ? 'lucide:loader-circle'
+                          : 'lucide:upload'
+                      "
+                      size="14"
+                      :class="{ 'admin-spin': brandingBusy === kind }"
+                    />
+                    {{ brandingBusy === kind ? "Envoi…" : "Envoyer une image" }}
+                  </button>
+                  <button
+                    v-if="
+                      kind === 'logo'
+                        ? branding.logo_custom
+                        : branding.background_custom
+                    "
+                    type="button"
+                    class="admin-button"
+                    :disabled="brandingBusy !== null"
+                    @click="resetBranding(kind)"
+                  >
+                    <Icon name="lucide:rotate-ccw" size="14" />
+                    Par défaut
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <form
         class="admin-storm admin-storm--astreinte"
@@ -2743,10 +3380,9 @@ function statusLabel(status: string) {
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            Le badge devient rouge après le délai choisi. Le premier délai
-            concerne l’entrée en Astreinte depuis « Hors service BCES », le
-            second toute affectation en Astreinte fin de service, et le
-            troisième le passage d’Astreinte à Astreinte fin de service.
+            Le badge d’un agent passe au rouge quand il reste trop longtemps en
+            astreinte. Chaque cas ci-dessous a son propre délai et peut être
+            désactivé.
           </p>
           <div class="admin-storm__fields">
             <div class="admin-storm__time-card">
@@ -2858,10 +3494,7 @@ function statusLabel(status: string) {
         </div>
       </form>
 
-      <form
-        class="admin-storm admin-storm--auto"
-        @submit.prevent="saveStorm"
-      >
+      <form class="admin-storm admin-storm--auto" @submit.prevent="saveStorm">
         <div class="admin-storm__head">
           <Icon name="lucide:tornado" size="16" />
           <h3>Tempête automatique</h3>
@@ -2878,9 +3511,9 @@ function statusLabel(status: string) {
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            Chaque jour à l’heure définie, le Dispatch est réinitialisé : les
-            affectations sont retirées, les radios éteintes et l’hôpital fermé.
-            Les interventions restent en place.
+            Remet le Dispatch à zéro chaque jour à l’heure choisie : affectations
+            retirées, radios éteintes, hôpital fermé. Les interventions sont
+            conservées.
           </p>
           <div class="admin-storm__schedule-card">
             <label class="admin-storm__toggle-card">
@@ -3017,9 +3650,7 @@ function statusLabel(status: string) {
         </div>
 
         <!-- === SECTION 1 : COMPTE DE SERVICE === -->
-        <div
-          class="admin-settings-section admin-settings-section--service"
-        >
+        <div class="admin-settings-section admin-settings-section--service">
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -3027,9 +3658,7 @@ function statusLabel(status: string) {
                 size="16"
                 style="color: var(--dp-accent)"
               />
-              <h3>
-                Compte de service Google
-              </h3>
+              <h3>Compte de service Google</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
@@ -3040,9 +3669,8 @@ function statusLabel(status: string) {
                 color: var(--dp-text-dim);
               "
             >
-              Le fichier JSON du compte de service Google est stocké de manière
-              sécurisée sur S3 (chiffré, jamais en base de données, jamais
-              exposé au frontend).
+              Le fichier JSON du compte de service est chiffré et stocké sur le
+              S3. Il n’est jamais enregistré en base ni envoyé au navigateur.
             </p>
 
             <!-- État du compte de service -->
@@ -3072,7 +3700,7 @@ function statusLabel(status: string) {
                     }}
                   </span>
                 </span>
-                </div>
+              </div>
               <button
                 v-if="googleSheetsConfig.service_account_configured"
                 type="button"
@@ -3096,10 +3724,7 @@ function statusLabel(status: string) {
               @dragleave.prevent="serviceAccountDragging = false"
               @drop.prevent="handleServiceAccountDrop"
             >
-              <div
-                v-if="!serviceAccountFile"
-                class="import-zone__empty"
-              >
+              <div v-if="!serviceAccountFile" class="import-zone__empty">
                 <span class="import-zone__icon">
                   <Icon name="lucide:file-json-2" size="24" />
                 </span>
@@ -3111,8 +3736,8 @@ function statusLabel(status: string) {
                   }}
                 </div>
                 <p class="import-zone__description">
-                  L’import commence dès que vous déposez un fichier .json.
-                  Le contenu est chiffré avant son stockage sur S3.
+                  L’import commence dès que vous déposez un fichier .json. Le
+                  contenu est chiffré avant son stockage sur S3.
                 </p>
                 <span class="import-zone__or">ou</span>
                 <button
@@ -3128,10 +3753,19 @@ function statusLabel(status: string) {
               <div v-else class="import-zone__selected">
                 <div class="import-zone__file">
                   <Icon name="lucide:file-json-2" size="18" />
-                  <span class="service-account-file-name">{{ serviceAccountFile.name }}</span>
+                  <span class="service-account-file-name">{{
+                    serviceAccountFile.name
+                  }}</span>
                 </div>
-                <span v-if="googleSheetsUploading" class="import-zone__progress">
-                  <Icon name="lucide:loader-circle" size="14" class="admin-spin" />
+                <span
+                  v-if="googleSheetsUploading"
+                  class="import-zone__progress"
+                >
+                  <Icon
+                    name="lucide:loader-circle"
+                    size="14"
+                    class="admin-spin"
+                  />
                   Configuration du compte de service…
                 </span>
                 <div v-else class="import-zone__retry-actions">
@@ -3226,14 +3860,11 @@ function statusLabel(status: string) {
                 {{ googleSheetsConfig.sheet_name }}
               </div>
             </div>
-
           </div>
         </div>
 
         <!-- === SECTION 2 : CONFIGURATION DISPATCH (ÉCRITURE) === -->
-        <div
-          class="admin-settings-section admin-settings-section--write"
-        >
+        <div class="admin-settings-section admin-settings-section--write">
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -3241,14 +3872,12 @@ function statusLabel(status: string) {
                 size="16"
                 style="color: var(--dp-accent)"
               />
-              <h3>
-                Configuration Dispatch (écriture)
-              </h3>
+              <h3>Configuration Dispatch (écriture)</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
             <p class="google-sheets-section-intro">
-              Indiquez la feuille et les cellules où le Dispatch écrit les
+              Choisissez la feuille et les cellules où le Dispatch écrit les
               informations du service.
             </p>
             <div class="admin-settings-grid">
@@ -3313,114 +3942,114 @@ function statusLabel(status: string) {
                 <p>Choisissez la cellule de destination de chaque donnée.</p>
               </div>
               <div class="google-sheets-cell-grid">
-            <div class="google-sheets-field">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Cellule Nom/Prénom (central)</label
-              >
-              <input
-                v-model="googleSheetsConfig.write_name_cell"
-                type="text"
-                placeholder="Ex. A1"
-                style="
-                  width: 100%;
-                  min-height: 40px;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 0 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
-            </div>
-            <div class="google-sheets-field">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Cellule Téléphone (central)</label
-              >
-              <input
-                v-model="googleSheetsConfig.write_phone_cell"
-                type="text"
-                placeholder="Ex. B1"
-                style="
-                  width: 100%;
-                  min-height: 40px;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 0 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
-            </div>
-            <div class="google-sheets-field">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Cellule Statut Hôpital</label
-              >
-              <input
-                v-model="googleSheetsConfig.write_hospital_cell"
-                type="text"
-                placeholder="Ex. C1"
-                style="
-                  width: 100%;
-                  min-height: 40px;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 0 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
-            </div>
-            <div class="google-sheets-field">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Cellule Information supplémentaire</label
-              >
-              <input
-                v-model="googleSheetsConfig.write_info_cell"
-                type="text"
-                placeholder="Ex. D1"
-                style="
-                  width: 100%;
-                  min-height: 40px;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 0 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
-            </div>
+                <div class="google-sheets-field">
+                  <label
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule Nom/Prénom (central)</label
+                  >
+                  <input
+                    v-model="googleSheetsConfig.write_name_cell"
+                    type="text"
+                    placeholder="Ex. A1"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule Téléphone (central)</label
+                  >
+                  <input
+                    v-model="googleSheetsConfig.write_phone_cell"
+                    type="text"
+                    placeholder="Ex. B1"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule Statut Hôpital</label
+                  >
+                  <input
+                    v-model="googleSheetsConfig.write_hospital_cell"
+                    type="text"
+                    placeholder="Ex. C1"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule Information supplémentaire</label
+                  >
+                  <input
+                    v-model="googleSheetsConfig.write_info_cell"
+                    type="text"
+                    placeholder="Ex. D1"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
+                </div>
               </div>
             </div>
             <div class="google-sheets-info-panel">
@@ -3436,7 +4065,10 @@ function statusLabel(status: string) {
               </div>
               <div class="google-sheets-info-grid">
                 <label class="google-sheets-field">
-                  <span>Message personnalisé (cellule {{ googleSheetsConfig.write_info_cell }})</span>
+                  <span
+                    >Message personnalisé (cellule
+                    {{ googleSheetsConfig.write_info_cell }})</span
+                  >
                   <textarea
                     v-model="googleSheetsConfig.write_info_text"
                     rows="3"
@@ -3455,9 +4087,9 @@ function statusLabel(status: string) {
                 />
                 <small>
                   <code>{grade}</code> est remplacé par la liste des grades
-                  présents et activés (ex. Grade 1, Grade 2 et Grade 3). Si un grade
-                  présent n’est pas activé dans Direction → Grades, le texte
-                  automatique ne s’affiche pas.
+                  présents et activés (ex. Grade 1, Grade 2 et Grade 3). Si un
+                  grade présent n’est pas activé dans Direction → Grades, le
+                  texte automatique ne s’affiche pas.
                 </small>
               </label>
             </div>
@@ -3550,9 +4182,7 @@ function statusLabel(status: string) {
         </div>
 
         <!-- === SECTION 3 : CONFIGURATION DISPONIBILITÉ (LECTURE) === -->
-        <div
-          class="admin-settings-section admin-settings-section--read"
-        >
+        <div class="admin-settings-section admin-settings-section--read">
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -3560,16 +4190,13 @@ function statusLabel(status: string) {
                 size="16"
                 style="color: var(--dp-accent)"
               />
-              <h3>
-                Configuration Disponibilité (lecture)
-              </h3>
+              <h3>Configuration Disponibilité (lecture)</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
             <p class="google-sheets-section-intro">
-              Lecture des statuts LSES/BCES/SAFD depuis une feuille dédiée. Le
-              compte de service Google est partagé avec la configuration
-              d’écriture.
+              La feuille d’où le Dispatch lit les statuts LSES, BCES et SAFD.
+              Elle utilise le même compte de service que l’écriture.
             </p>
             <div class="admin-settings-grid">
               <div>
@@ -3632,60 +4259,62 @@ function statusLabel(status: string) {
                 <h4>Cellules des disponibilités</h4>
                 <p>Indiquez où lire les statuts dans la feuille.</p>
               </div>
-              <div class="google-sheets-cell-grid google-sheets-cell-grid--read">
-            <div class="google-sheets-field">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Cellule LSES</label
+              <div
+                class="google-sheets-cell-grid google-sheets-cell-grid--read"
               >
-              <input
-                v-model="googleSheetsConfig.read_lses_cell"
-                type="text"
-                placeholder="Ex. B3"
-                style="
-                  width: 100%;
-                  min-height: 40px;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 0 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
-            </div>
-            <div class="google-sheets-field">
-              <label
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--dp-text-2);
-                  margin-bottom: 4px;
-                "
-                >Cellule SAFD</label
-              >
-              <input
-                v-model="googleSheetsConfig.read_safd_cell"
-                type="text"
-                placeholder="Ex. D3"
-                style="
-                  width: 100%;
-                  min-height: 40px;
-                  border: 1px solid var(--dp-line);
-                  border-radius: 9px;
-                  padding: 0 10px;
-                  color: var(--dp-text);
-                  background: var(--dp-bg);
-                  font: inherit;
-                  font-size: 11px;
-                "
-              />
+                <div class="google-sheets-field">
+                  <label
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule LSES</label
+                  >
+                  <input
+                    v-model="googleSheetsConfig.read_lses_cell"
+                    type="text"
+                    placeholder="Ex. B3"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule SAFD</label
+                  >
+                  <input
+                    v-model="googleSheetsConfig.read_safd_cell"
+                    type="text"
+                    placeholder="Ex. D3"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
                 </div>
               </div>
             </div>
@@ -3750,6 +4379,67 @@ function statusLabel(status: string) {
         </div>
       </div>
     </section>
+    <ConfirmDialog
+      :visible="confirmVisible"
+      :title="confirmRequest?.title"
+      :message="confirmRequest?.message"
+      :confirm-label="confirmRequest?.confirmLabel"
+      :danger="confirmRequest?.danger"
+      :icon="confirmRequest?.icon"
+      @confirm="settleConfirm(true)"
+      @cancel="settleConfirm(false)"
+    >
+      <template v-if="confirmRequest?.details" #content>
+        <div class="admin-confirm-details">
+          <p v-if="confirmRequest.details.file" class="admin-confirm-file">
+            <Icon name="lucide:file-json" size="14" />
+            <span>{{ confirmRequest.details.file }}</span>
+          </p>
+          <ul class="admin-confirm-stats">
+            <li
+              v-for="stat in confirmRequest.details.stats"
+              :key="stat.label"
+              :class="[`is-${stat.tone}`, { 'is-zero': !stat.count }]"
+            >
+              <span class="admin-confirm-badge">
+                <Icon :name="stat.icon" size="12" />
+              </span>
+              <strong>{{ stat.count }}</strong>
+              <small>{{ stat.label }}</small>
+            </li>
+          </ul>
+          <div
+            v-if="confirmRequest.details.sections.length"
+            class="admin-confirm-sections"
+          >
+            <section
+              v-for="section in confirmRequest.details.sections"
+              :key="section.title"
+              :class="`is-${section.tone}`"
+            >
+              <h3>
+                {{ section.title }}
+                <span class="admin-confirm-count">{{
+                  section.rows.length
+                }}</span>
+              </h3>
+              <ul>
+                <li v-for="(row, index) in section.rows" :key="index">
+                  <span class="admin-confirm-badge">
+                    <Icon :name="section.icon" size="12" />
+                  </span>
+                  <span class="admin-confirm-row">
+                    <span class="admin-confirm-row__name">{{ row.name }}</span>
+                    <small v-if="row.detail">{{ row.detail }}</small>
+                  </span>
+                  <code v-if="row.plate">{{ row.plate }}</code>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </template>
+    </ConfirmDialog>
   </main>
 </template>
 
@@ -3785,7 +4475,11 @@ function statusLabel(status: string) {
   border: 1px solid var(--dp-line);
   border-radius: 22px;
   background:
-    linear-gradient(110deg, color-mix(in srgb, var(--dp-accent) 12%, transparent), transparent 72%),
+    linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--dp-accent) 12%, transparent),
+      transparent 72%
+    ),
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
@@ -3884,7 +4578,8 @@ function statusLabel(status: string) {
   outline: 2px solid var(--dp-accent);
   outline-offset: -2px;
 }
-.admin-nav button span {
+/* Compteurs des onglets. Pas les icônes : elles se dessinent avec leur fond. */
+.admin-nav button span:not(.iconify) {
   display: grid;
   min-width: 20px;
   height: 20px;
@@ -3896,7 +4591,7 @@ function statusLabel(status: string) {
   font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
-.admin-nav button.is-active span {
+.admin-nav button.is-active span:not(.iconify) {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
   background: color-mix(in srgb, var(--dp-accent) 13%, transparent);
@@ -3908,7 +4603,11 @@ function statusLabel(status: string) {
   border: 1px solid var(--dp-line);
   border-radius: 18px;
   background:
-    linear-gradient(140deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
+    linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 55%
+    ),
     var(--dp-panel);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14);
 }
@@ -4200,6 +4899,211 @@ function statusLabel(status: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.admin-position {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text-dim);
+}
+.admin-position:focus-within {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+}
+.admin-position input {
+  width: 42px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--dp-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.admin-position input::-webkit-inner-spin-button,
+.admin-position input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+.admin-position input:focus {
+  outline: none;
+}
+.admin-confirm-details {
+  --tone: var(--dp-text-dim);
+  display: grid;
+  gap: 18px;
+  margin: 20px 24px 14px;
+}
+.admin-confirm-details .is-add {
+  --tone: var(--dp-accent);
+}
+.admin-confirm-details .is-edit {
+  --tone: var(--dp-info);
+}
+.admin-confirm-details .is-remove {
+  --tone: var(--dp-danger);
+}
+.admin-confirm-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-confirm-file span {
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-confirm-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: var(--tone);
+}
+.admin-confirm-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+  list-style: none;
+}
+.admin-confirm-stats li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 14px 16px;
+}
+.admin-confirm-stats li + li {
+  border-left: 1px solid var(--dp-line);
+}
+.admin-confirm-stats strong {
+  color: var(--dp-text);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.admin-confirm-stats small {
+  grid-column: 1 / -1;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-confirm-stats li.is-zero {
+  opacity: 0.4;
+}
+.admin-confirm-sections {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.admin-confirm-sections h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--dp-line);
+  background: var(--dp-panel-2);
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.admin-confirm-sections h3::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+  content: "";
+}
+.admin-confirm-sections section + section h3 {
+  border-top: 1px solid var(--dp-line);
+}
+.admin-confirm-count {
+  margin-left: auto;
+  color: var(--tone);
+  font-variant-numeric: tabular-nums;
+}
+.admin-confirm-sections ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.admin-confirm-sections li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+}
+.admin-confirm-sections li + li {
+  border-top: 1px solid color-mix(in srgb, var(--dp-line) 55%, transparent);
+}
+.admin-confirm-row {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+.admin-confirm-row__name {
+  overflow: hidden;
+  color: var(--dp-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-confirm-row small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-confirm-sections code {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 6px;
+  background: var(--dp-panel);
+  color: var(--dp-text-dim);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+@media (max-width: 520px) {
+  .admin-confirm-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-confirm-stats li:nth-child(3) {
+    border-left: 0;
+  }
+  .admin-confirm-stats li:nth-child(n + 3) {
+    border-top: 1px solid var(--dp-line);
+  }
 }
 .admin-button {
   display: inline-flex;
@@ -4508,6 +5412,53 @@ function statusLabel(status: string) {
 .admin-status-group__empty {
   margin: 0 0 8px;
 }
+.admin-status-row--sortable {
+  position: relative;
+  grid-template-columns: 22px 90px 70px minmax(150px, 1fr) auto auto auto;
+  transition: opacity 0.15s ease;
+}
+.admin-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 36px;
+  margin-left: -4px;
+  border-radius: 7px;
+  color: var(--dp-text-dim);
+  cursor: grab;
+}
+.admin-grip:hover {
+  background: color-mix(in srgb, var(--dp-text) 8%, transparent);
+  color: var(--dp-text);
+}
+.admin-grip:active {
+  cursor: grabbing;
+}
+.admin-grip.is-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.admin-status-row--sortable.is-dragging {
+  opacity: 0.4;
+}
+.admin-status-row--sortable.is-drop-before::before,
+.admin-status-row--sortable.is-drop-after::after {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--dp-accent);
+  box-shadow: 0 0 10px var(--dp-accent);
+  content: "";
+  pointer-events: none;
+}
+.admin-status-row--sortable.is-drop-before::before {
+  top: -6px;
+}
+.admin-status-row--sortable.is-drop-after::after {
+  bottom: -6px;
+}
 .admin-status-row--create {
   align-items: end;
   margin-bottom: 8px;
@@ -4541,9 +5492,14 @@ function statusLabel(status: string) {
   align-items: center;
   gap: 10px;
   padding: 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--row-color, var(--dp-accent)) 28%, var(--dp-line));
+  border: 1px solid
+    color-mix(in srgb, var(--row-color, var(--dp-accent)) 28%, var(--dp-line));
   border-radius: 12px;
-  background: color-mix(in srgb, var(--row-color, var(--dp-accent)) 7%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--row-color, var(--dp-accent)) 7%,
+    transparent
+  );
   min-height: 36px;
 }
 .admin-status-row__color input[type="color"] {
@@ -4557,17 +5513,21 @@ function statusLabel(status: string) {
   block-size: 32px !important;
   aspect-ratio: 1 / 1;
   padding: 0 !important;
-  border: 2px solid color-mix(in srgb, var(--row-color, var(--dp-accent)) 55%, var(--dp-line));
+  border: 2px solid
+    color-mix(in srgb, var(--row-color, var(--dp-accent)) 55%, var(--dp-line));
   border-radius: 10px;
   background: transparent;
   box-sizing: border-box;
   appearance: none;
   cursor: pointer;
-  transition: transform .16s ease, box-shadow .16s ease;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .admin-status-row__color input[type="color"]:hover {
   transform: scale(1.08);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--row-color, var(--dp-accent)) 16%, transparent);
+  box-shadow: 0 0 0 4px
+    color-mix(in srgb, var(--row-color, var(--dp-accent)) 16%, transparent);
 }
 .admin-status-row__color input[type="color"]::-webkit-color-swatch-wrapper {
   padding: 0;
@@ -4588,11 +5548,20 @@ function statusLabel(status: string) {
 }
 .admin-row--colored {
   border-left: 4px solid var(--row-color);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--row-color) 8%, transparent), transparent 32%), var(--dp-panel-2);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--row-color) 8%, transparent),
+      transparent 32%
+    ),
+    var(--dp-panel-2);
 }
 @media (max-width: 900px) {
   .admin-status-row {
     grid-template-columns: 90px 64px minmax(0, 1fr);
+  }
+  .admin-status-row--sortable {
+    grid-template-columns: 22px 90px 64px minmax(0, 1fr);
   }
   .admin-status-row .admin-row__actions,
   .admin-status-row--create > button {
@@ -4908,7 +5877,8 @@ function statusLabel(status: string) {
 .import-zone--dragging {
   border-color: var(--dp-accent);
   background: color-mix(in srgb, var(--dp-accent) 12%, var(--dp-bg));
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dp-accent) 20%, transparent);
+  box-shadow: inset 0 0 0 2px
+    color-mix(in srgb, var(--dp-accent) 20%, transparent);
 }
 .import-zone--uploading {
   border-style: solid;
@@ -5007,8 +5977,12 @@ function statusLabel(status: string) {
   opacity: 0.72;
   cursor: default;
 }
-.admin-settings-section--write .admin-settings-section__body > div:not(.admin-settings-grid):not(.google-sheets-switch),
-.admin-settings-section--read .admin-settings-section__body > div:not(.admin-settings-grid):not(.google-sheets-switch) {
+.admin-settings-section--write
+  .admin-settings-section__body
+  > div:not(.admin-settings-grid):not(.google-sheets-switch),
+.admin-settings-section--read
+  .admin-settings-section__body
+  > div:not(.admin-settings-grid):not(.google-sheets-switch) {
   margin-top: 14px;
 }
 .google-sheets-section-intro {
@@ -5426,6 +6400,210 @@ function statusLabel(status: string) {
 }
 .admin-storm--astreinte .admin-storm__footer {
   padding-top: 2px;
+}
+/* Aperçu du nom : reprend les styles de Sidebar.vue (.sidebar__brand…). */
+.admin-branding__sidebar {
+  flex: none;
+  width: 230px;
+  max-width: 42%;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+}
+.admin-branding__sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--dp-line);
+}
+.admin-branding__sidebar-brand img {
+  flex: none;
+  width: 30px;
+  height: auto;
+}
+.admin-branding__sidebar-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dp-accent);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.admin-branding__sidebar-version {
+  flex: none;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.admin-branding__sidebar-nav {
+  display: grid;
+  gap: 2px;
+  padding: 8px 8px 10px;
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(180deg, #000 40%, transparent);
+  mask-image: linear-gradient(180deg, #000 40%, transparent);
+}
+.admin-branding__sidebar-nav span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px;
+  color: var(--dp-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-branding__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.admin-branding__badge {
+  padding: 2px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 650;
+}
+.admin-branding__badge--custom {
+  border-color: color-mix(in srgb, var(--dp-accent) 40%, transparent);
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
+}
+.admin-branding__name-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-branding__field {
+  display: flex;
+  flex: 1 1 260px;
+  max-width: 420px;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text-dim);
+  background: var(--dp-bg);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.admin-branding__field:focus-within {
+  border-color: var(--dp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 22%, transparent);
+  color: var(--dp-accent);
+}
+.admin-branding__field input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--dp-text);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-branding__field input::placeholder {
+  color: var(--dp-text-dim);
+  font-weight: 400;
+}
+.admin-branding__count {
+  flex: none;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.admin-branding__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+}
+.admin-branding__card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dp-bg) 40%, transparent);
+}
+.admin-branding__preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 132px;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dp-bg) 70%, transparent);
+}
+/* Logo : carré, image entière, damier discret pour voir la transparence. */
+.admin-branding__preview--logo {
+  aspect-ratio: 1;
+  padding: 14px;
+  background-color: color-mix(in srgb, var(--dp-bg) 70%, transparent);
+  background-image: repeating-conic-gradient(
+    color-mix(in srgb, var(--dp-line) 55%, transparent) 0% 25%,
+    transparent 0% 50%
+  );
+  background-position: 50%;
+  background-size: 16px 16px;
+}
+.admin-branding__preview--logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* Fond : au format d'un écran, comme sur le site. */
+.admin-branding__preview--background {
+  aspect-ratio: 16 / 9;
+}
+.admin-branding__preview--background img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.admin-branding__info {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+}
+.admin-branding__meta {
+  display: grid;
+  gap: 4px;
+}
+.admin-branding__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .admin-branding__card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-branding__preview {
+    align-self: center;
+  }
+  .admin-branding__sidebar {
+    width: auto;
+    max-width: none;
+  }
 }
 .admin-storm__footer {
   display: flex;

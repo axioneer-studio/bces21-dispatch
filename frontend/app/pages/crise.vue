@@ -3,7 +3,7 @@ import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { groupColor, type AffiliationGroup } from "~/utils/groups";
 
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Crise • BCES" });
+useHead({ title: "Crise" });
 
 interface CrisisEmployee {
   id: number;

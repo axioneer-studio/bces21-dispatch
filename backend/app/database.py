@@ -117,6 +117,17 @@ _MORGUE_ALTER_STATEMENTS = [
     "ALTER TABLE morgue_entries ADD COLUMN coffined_at TIMESTAMP WITH TIME ZONE",
 ]
 
+_STOCK_ALTER_STATEMENTS = [
+    "ALTER TABLE stock_items ADD COLUMN is_blood BOOLEAN DEFAULT FALSE NOT NULL",
+    "ALTER TABLE stock_items ADD COLUMN price_group_id INTEGER "
+    "REFERENCES stock_price_groups(id) ON DELETE SET NULL",
+    "ALTER TABLE stock_items ADD COLUMN bulk_price FLOAT DEFAULT 0 NOT NULL",
+    "ALTER TABLE stock_items ADD COLUMN day_price FLOAT DEFAULT 0 NOT NULL",
+    "ALTER TABLE blood_bag_settings ADD COLUMN donation_threshold INTEGER DEFAULT 140 NOT NULL",
+    "ALTER TABLE stock_items ADD COLUMN day_price_days VARCHAR(20) DEFAULT '' NOT NULL",
+    "ALTER TABLE stock_items ADD COLUMN emoji VARCHAR(16) DEFAULT '' NOT NULL",
+]
+
 _GROUP_ALTER_STATEMENTS = [
     "ALTER TABLE affiliation_groups ADD COLUMN color VARCHAR(7)",
 ]
@@ -275,6 +286,15 @@ async def _run_hospital_migrations(conn) -> None:
 
 async def _run_morgue_migrations(conn) -> None:
     for stmt in _MORGUE_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass
+
+
+async def _run_stock_migrations(conn) -> None:
+    for stmt in _STOCK_ALTER_STATEMENTS:
         try:
             async with conn.begin_nested():
                 await conn.execute(text(stmt))
@@ -639,6 +659,7 @@ async def init_db() -> None:
         await _run_vehicle_migrations(conn)
         await _run_hospital_migrations(conn)
         await _run_morgue_migrations(conn)
+        await _run_stock_migrations(conn)
         await _run_group_migrations(conn)
         await _run_training_migrations(conn)
         await _run_access_migrations(conn)

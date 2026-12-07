@@ -445,7 +445,7 @@ async def validate_training(
     """Donne à l'employé son rôle dans la formation : Responsable (« lead »),
     Second (« second ») et Validé (« validated ») ont l'emoji dans leurs
     compétences, avec les droits que la formation donne ; En cours
-    (« in_progress ») ne l'a pas encore."""
+    (« in_progress ») n'a pas encore l'emoji mais a déjà les droits."""
     member_status = payload.status if payload else "validated"
     training = await get_training_of_kind(db, training_id, _GENERAL)
     await _ensure_can_edit_roster(db, user, training, employee_id, member_status)

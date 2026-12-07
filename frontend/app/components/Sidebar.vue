@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const { logoUrl, siteName } = useBranding();
 import { NAV_ITEMS, type NavItem } from "~/utils/navigation";
 
 type SidebarMode = "collapsed" | "expanded" | "hover";
@@ -51,6 +52,21 @@ const {
     return 0;
   }
 });
+/** Stock : emplacements sans mise à jour depuis plus de 24 h. */
+const { data: staleStockCount, refresh: refreshStaleStockCount } =
+  await useAsyncData("sidebar-stale-stock", async () => {
+    if (!currentUser.value) return 0;
+    try {
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
+      const result = await requestFetch<{ count: number }>("/api/stock/stale", {
+        credentials: "include",
+        headers: requestHeaders,
+      });
+      return result.count;
+    } catch {
+      return 0;
+    }
+  });
 const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 
 const modeOptions: ReadonlyArray<{
@@ -164,10 +180,20 @@ watch(
   () => route.fullPath,
   () => {
     if (canViewRegistrations.value) void refreshPendingRegistrationCount();
+    void refreshStaleStockCount();
   },
 );
 watch(realtimeRevision, () => {
   if (canViewRegistrations.value) void refreshPendingRegistrationCount();
+  void refreshStaleStockCount();
+});
+// Le délai de 24 h passe aussi sans aucune modification : on revérifie.
+let staleTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  staleTimer = setInterval(() => void refreshStaleStockCount(), 5 * 60 * 1000);
+});
+onBeforeUnmount(() => {
+  if (staleTimer) clearInterval(staleTimer);
 });
 const togglingSuperAdmin = ref(false);
 const superAdminEnabled = computed(() =>
@@ -223,13 +249,15 @@ const appVersion = config.public.appVersion;
   >
     <div class="sidebar__brand">
       <img
-        src="https://s3.axioneer.com/bces21-dispatch/images/logo.webp"
-        alt="BCES"
+        :src="logoUrl"
+        :alt="siteName"
         class="sidebar__logo"
         width="28"
         height="28"
       />
-      <span v-if="expanded" class="sidebar__brand-name">BCES</span>
+      <span v-if="expanded" class="sidebar__brand-name" :title="siteName">{{
+        siteName
+      }}</span>
       <span
         v-if="expanded"
         class="sidebar__version"
@@ -260,6 +288,14 @@ const appVersion = config.public.appVersion;
           :class="{ 'sidebar__badge--expanded': expanded }"
           :aria-label="`${pendingRegistrationCount ?? 0} inscription${(pendingRegistrationCount ?? 0) > 1 ? 's' : ''} à valider`"
           >{{ pendingRegistrationCount ?? 0 }}</span
+        >
+        <span
+          v-if="item.page === 'stock' && (staleStockCount ?? 0) > 0"
+          class="sidebar__badge"
+          :class="{ 'sidebar__badge--expanded': expanded }"
+          :aria-label="`${staleStockCount ?? 0} emplacement${(staleStockCount ?? 0) > 1 ? 's' : ''} du stock à mettre à jour (plus de 24 h)`"
+          :title="`${staleStockCount ?? 0} emplacement${(staleStockCount ?? 0) > 1 ? 's' : ''} à mettre à jour (plus de 24 h)`"
+          >{{ staleStockCount ?? 0 }}</span
         >
         <span
           v-if="expanded"
@@ -402,6 +438,8 @@ const appVersion = config.public.appVersion;
 
 .sidebar__brand {
   display: flex;
+  min-width: 0;
+  overflow: hidden;
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
@@ -428,6 +466,10 @@ const appVersion = config.public.appVersion;
 }
 
 .sidebar__brand-name {
+  /* Nom réglable dans Paramètres : coupé avec « … » s'il est trop long. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -439,6 +481,7 @@ const appVersion = config.public.appVersion;
 }
 
 .sidebar__version {
+  flex: none;
   color: var(--dp-text-dim);
   font-size: 10px;
   white-space: nowrap;

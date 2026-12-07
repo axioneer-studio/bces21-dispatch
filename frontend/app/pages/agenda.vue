@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Agenda • BCES" });
+useHead({ title: "Agenda" });
 
 type View = "day" | "week" | "month" | "year" | "agenda";
 type EventItem = {
@@ -2680,7 +2680,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
   .agenda-view-switch button {
     padding: 0 7px;
   }
-  .agenda-view-switch button span {
+  .agenda-view-switch button span:not(.iconify) {
     display: none;
   }
 }
@@ -2842,7 +2842,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
     flex: 1;
     min-width: 30px;
   }
-  .agenda-view-switch button span {
+  .agenda-view-switch button span:not(.iconify) {
     display: inline;
     font-size: 9px;
   }
