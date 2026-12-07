@@ -3,17 +3,17 @@
 Le navigateur recadre et réduit l'image (carré de 256 px) avant l'envoi ; le
 serveur n'accepte que du PNG, du JPEG ou du WebP, reconnus à leurs premiers
 octets. Le SVG est exclu : il peut contenir du script. La base ne garde que la
-clé de l'objet (table user_avatar_objects) ; l'API sert l'image aux comptes
-connectés, les objets restent privés sur le S3.
+clé de l'objet (table user_avatar_objects). Le dossier `images/` du bucket est
+lisible publiquement : les pages utilisent l'adresse S3 directe de l'objet, qui
+change à chaque envoi (nom unique).
 """
 
 import asyncio
 import logging
 import uuid
-from datetime import datetime
 
 from fastapi import HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,16 +43,16 @@ def _sniff_image_type(data: bytes) -> str | None:
     return None
 
 
-def _avatar_url(user_id: int, updated_at: datetime) -> str:
-    """Adresse versionnée : une nouvelle image change l'adresse, le cache du navigateur suit."""
-    return f"/api/users/{user_id}/avatar?v={int(updated_at.timestamp() * 1000)}"
+def _avatar_url(object_key: str) -> str:
+    """Adresse S3 directe : le nom de l'objet change à chaque envoi, le cache suit."""
+    return s3_service.public_url(object_key)
 
 
 async def user_avatar_url(db: AsyncSession, user_id: int) -> str | None:
-    updated_at = await db.scalar(
-        select(UserAvatar.updated_at).where(UserAvatar.user_id == user_id)
+    object_key = await db.scalar(
+        select(UserAvatar.object_key).where(UserAvatar.user_id == user_id)
     )
-    return _avatar_url(user_id, updated_at) if updated_at else None
+    return _avatar_url(object_key) if object_key else None
 
 
 async def delete_stored_object(key: str) -> None:
@@ -121,7 +121,7 @@ async def save_my_avatar(request: Request, user: User, db: AsyncSession) -> Avat
     await db.refresh(avatar)
     if previous_key and previous_key != key:
         await delete_stored_object(previous_key)
-    return AvatarOut(avatar_url=_avatar_url(user.id, avatar.updated_at))
+    return AvatarOut(avatar_url=_avatar_url(avatar.object_key))
 
 
 async def delete_user_avatar(db: AsyncSession, user_id: int) -> bool:
@@ -142,23 +142,10 @@ async def delete_my_avatar(user: User, db: AsyncSession) -> AvatarOut:
 
 
 async def get_avatar(user_id: int, db: AsyncSession) -> Response:
-    avatar = await db.get(UserAvatar, user_id)
-    if avatar is None or not avatar_storage_available():
-        raise HTTPException(status_code=404, detail="Aucune image de profil.")
-    try:
-        data = await asyncio.to_thread(s3_service.get_bytes, avatar.object_key)
-    except S3ServiceError as exc:
-        raise HTTPException(
-            status_code=502, detail="Image de profil indisponible pour le moment."
-        ) from exc
-    if data is None:
-        raise HTTPException(status_code=404, detail="Aucune image de profil.")
-    return Response(
-        content=data,
-        media_type=avatar.content_type,
-        headers={
-            "Cache-Control": "private, max-age=86400",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'",
-        },
+    """Ancienne adresse (/api/users/{id}/avatar) : renvoie vers l'objet sur le S3."""
+    object_key = await db.scalar(
+        select(UserAvatar.object_key).where(UserAvatar.user_id == user_id)
     )
+    if object_key is None:
+        raise HTTPException(status_code=404, detail="Aucune image de profil.")
+    return RedirectResponse(_avatar_url(object_key), status_code=302)

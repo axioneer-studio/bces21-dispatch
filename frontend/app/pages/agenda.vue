@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Agenda • BCES" });
+useHead({ title: "Agenda" });
 
 type View = "day" | "week" | "month" | "year" | "agenda";
 type EventItem = {

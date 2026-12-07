@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Hôpital • BCES" });
+useHead({ title: "Hôpital" });
 
 const hospitalSections = [
   {

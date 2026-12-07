@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const { logoUrl, siteName } = useBranding();
 import { NAV_ITEMS, type NavItem } from "~/utils/navigation";
 
 type SidebarMode = "collapsed" | "expanded" | "hover";
@@ -248,13 +249,13 @@ const appVersion = config.public.appVersion;
   >
     <div class="sidebar__brand">
       <img
-        src="https://s3.axioneer.com/bces21-dispatch/images/logo.webp"
-        alt="BCES"
+        :src="logoUrl"
+        :alt="siteName"
         class="sidebar__logo"
         width="28"
         height="28"
       />
-      <span v-if="expanded" class="sidebar__brand-name">BCES</span>
+      <span v-if="expanded" class="sidebar__brand-name">{{ siteName }}</span>
       <span
         v-if="expanded"
         class="sidebar__version"

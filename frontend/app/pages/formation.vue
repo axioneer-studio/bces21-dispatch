@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Formation • BCES" });
+useHead({ title: "Formation" });
 </script>
 
 <template>

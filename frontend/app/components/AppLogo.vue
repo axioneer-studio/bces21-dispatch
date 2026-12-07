@@ -1,18 +1,19 @@
 <script setup lang="ts">
+const { logoUrl, siteName } = useBranding();
 defineProps<{
   size?: number;
 }>();
 </script>
 
 <template>
-  <NuxtLink to="/" class="bces-brand" aria-label="BCES Dispatch - Accueil">
+  <NuxtLink to="/" class="bces-brand" :aria-label="`${siteName} Dispatch - Accueil`">
     <img
-      src="https://s3.axioneer.com/bces21-dispatch/images/logo.webp"
-      alt="BCES Dispatch"
+      :src="logoUrl"
+      :alt="`${siteName} Dispatch`"
       :width="size ?? 44"
       :height="size ?? 44"
     />
-    <span class="bces-brand__name">BCES</span>
+    <span class="bces-brand__name">{{ siteName }}</span>
   </NuxtLink>
 </template>
 

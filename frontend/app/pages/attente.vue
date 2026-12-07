@@ -1,5 +1,6 @@
 <script setup lang="ts">
-useHead({ title: "Validation du compte • BCES" });
+const { logoUrl, siteName } = useBranding();
+useHead({ title: "Validation du compte" });
 
 let statusTimer: ReturnType<typeof setInterval> | null = null;
 let checking = false;
@@ -43,12 +44,12 @@ onBeforeUnmount(() => {
   <main class="bces-card bces-card--wide waiting-card">
     <div class="bces-card__brand">
       <img
-        src="https://s3.axioneer.com/bces21-dispatch/images/logo-72.webp"
-        alt="BCES"
+        :src="logoUrl"
+        :alt="siteName"
         width="72"
         height="72"
       />
-      <span class="bces-card__brand-name">BCES Dispatch</span>
+      <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
     <div class="waiting-icon" aria-hidden="true">
       <Icon name="lucide:clock-3" size="24" />

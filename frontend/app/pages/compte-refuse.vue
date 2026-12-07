@@ -1,17 +1,18 @@
 <script setup lang="ts">
-useHead({ title: "Compte refusé ou désactivé • BCES" });
+const { logoUrl, siteName } = useBranding();
+useHead({ title: "Compte refusé ou désactivé" });
 </script>
 
 <template>
   <main class="bces-card bces-card--wide refused-card">
     <div class="bces-card__brand">
       <img
-        src="https://s3.axioneer.com/bces21-dispatch/images/logo-72.webp"
-        alt="BCES"
+        :src="logoUrl"
+        :alt="siteName"
         width="72"
         height="72"
       />
-      <span class="bces-card__brand-name">BCES Dispatch</span>
+      <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
     <div class="refused-icon" aria-hidden="true">
       <Icon name="lucide:user-round-x" size="24" />

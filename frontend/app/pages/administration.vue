@@ -5,9 +5,10 @@ import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { STATUS_KINDS } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
 import type { AffiliationGroup } from "~/utils/groups";
+import type { Branding } from "~/composables/useBranding";
 
 definePageMeta({ layout: "dispatch" });
-useHead({ title: "Administration • BCES" });
+useHead({ title: "Administration" });
 
 interface AppRole {
   id: number;
@@ -1825,6 +1826,130 @@ async function deleteGoogleServiceAccount() {
   }
 }
 
+// --- Logo et image de fond du site (S3 : images/logos/, images/backgrounds/) ---
+type BrandingKind = "logo" | "background";
+const BRANDING_LABELS: Record<BrandingKind, string> = {
+  logo: "le logo",
+  background: "l'image de fond",
+};
+const { branding, set: setBranding } = useBranding();
+const brandingInputs: Record<BrandingKind, HTMLInputElement | null> = {
+  logo: null,
+  background: null,
+};
+const brandingBusy = ref<BrandingKind | null>(null);
+
+const appVersion = useRuntimeConfig().public.appVersion;
+const siteNameDraft = ref(branding.value.name);
+const siteNameSaving = ref(false);
+watch(
+  () => branding.value.name,
+  (name) => {
+    siteNameDraft.value = name;
+  },
+);
+const siteNameDirty = computed(
+  () => (siteNameDraft.value.trim() || "BCES") !== branding.value.name,
+);
+
+async function saveSiteName() {
+  if (siteNameSaving.value || !siteNameDirty.value) return;
+  siteNameSaving.value = true;
+  try {
+    const saved = await $fetch<Branding>("/api/admin/settings/branding/name", {
+      method: "PUT",
+      body: { name: siteNameDraft.value },
+      credentials: "include",
+    });
+    setBranding(saved);
+    siteNameDraft.value = saved.name;
+    toast.success("Nom du site enregistré.");
+  } catch (cause) {
+    toast.error(messageFromError(cause, "Échec de l'enregistrement du nom."));
+  } finally {
+    siteNameSaving.value = false;
+  }
+}
+
+function setBrandingInput(kind: BrandingKind, el: unknown) {
+  brandingInputs[kind] = el instanceof HTMLInputElement ? el : null;
+}
+
+function pickBrandingFile(kind: BrandingKind) {
+  const input = brandingInputs[kind];
+  if (!input || brandingBusy.value) return;
+  input.value = "";
+  input.click();
+}
+
+async function handleBrandingInput(kind: BrandingKind, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || brandingBusy.value) return;
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    toast.error("Format non pris en charge : PNG, JPEG ou WebP.");
+    return;
+  }
+  brandingBusy.value = kind;
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const saved = await $fetch<Branding>(
+      `/api/admin/settings/branding/${kind}`,
+      { method: "POST", body: formData, credentials: "include" },
+    );
+    setBranding(saved);
+    toast.success(
+      kind === "logo" ? "Logo mis à jour." : "Image de fond mise à jour.",
+    );
+  } catch (cause) {
+    toast.error(
+      messageFromError(cause, `Échec de l'envoi de ${BRANDING_LABELS[kind]}.`),
+    );
+  } finally {
+    brandingBusy.value = null;
+  }
+}
+
+async function resetBranding(kind: BrandingKind) {
+  if (brandingBusy.value) return;
+  if (
+    !(await askConfirm({
+      title:
+        kind === "logo"
+          ? "Rétablir le logo par défaut"
+          : "Rétablir l'image de fond par défaut",
+      message: `L'image envoyée sera supprimée du S3 et ${BRANDING_LABELS[kind]} d'origine reviendra sur toutes les pages.`,
+      confirmLabel: "Rétablir",
+      icon: "lucide:rotate-ccw",
+    }))
+  )
+    return;
+  brandingBusy.value = kind;
+  try {
+    const saved = await $fetch<Branding>(
+      `/api/admin/settings/branding/${kind}`,
+      { method: "DELETE", credentials: "include" },
+    );
+    setBranding(saved);
+    toast.success(
+      kind === "logo"
+        ? "Logo par défaut rétabli."
+        : "Image de fond par défaut rétablie.",
+    );
+  } catch (cause) {
+    toast.error(
+      messageFromError(
+        cause,
+        `Échec du retour à ${BRANDING_LABELS[kind]} par défaut.`,
+      ),
+    );
+  } finally {
+    brandingBusy.value = null;
+  }
+}
+
 function statusLabel(status: string) {
   if (status === "pending") return "En attente";
   if (status === "disabled") return "Désactivé";
@@ -3028,6 +3153,166 @@ function statusLabel(status: string) {
           </div>
         </div>
       </div>
+
+      <section class="admin-storm admin-storm--auto admin-branding">
+        <div class="admin-storm__head">
+          <Icon name="lucide:image" size="16" />
+          <h3>Nom, logo et image de fond</h3>
+        </div>
+        <div class="admin-storm__body">
+          <p class="admin-storm__hint">
+            Le logo sert partout : barre latérale, pages de connexion et
+            favicon. L’image de fond s’affiche derrière le site et la page de
+            connexion. PNG, JPEG ou WebP ; le changement s’applique sans
+            redéploiement.
+          </p>
+          <form
+            class="admin-branding__card admin-branding__name"
+            @submit.prevent="saveSiteName"
+          >
+            <!-- Aperçu : un extrait de la barre latérale, avec ses styles. -->
+            <div class="admin-branding__sidebar" aria-hidden="true">
+              <div class="admin-branding__sidebar-brand">
+                <img :src="branding.logo_url" alt="" width="28" height="28" />
+                <span class="admin-branding__sidebar-name">{{
+                  siteNameDraft.trim() || "BCES"
+                }}</span>
+                <span class="admin-branding__sidebar-version">
+                  v{{ appVersion }}
+                </span>
+              </div>
+              <div class="admin-branding__sidebar-nav">
+                <span
+                  ><Icon name="lucide:radio-tower" size="15" /> Dispatch</span
+                >
+                <span><Icon name="lucide:hospital" size="15" /> Hôpital</span>
+              </div>
+            </div>
+            <div class="admin-branding__info">
+              <div class="admin-branding__meta">
+                <label for="admin-branding-name" class="admin-storm__time-label">
+                  Nom du site
+                </label>
+                <span class="admin-storm__time-help">
+                  En majuscules dans la barre latérale et sur les pages de
+                  connexion ; tel quel dans les titres des onglets
+                  (« Dispatch • {{ siteNameDraft.trim() || "BCES" }} »). Vide :
+                  « BCES ».
+                </span>
+              </div>
+              <div class="admin-branding__name-row">
+                <div class="admin-branding__field">
+                  <Icon name="lucide:type" size="15" aria-hidden="true" />
+                  <input
+                    id="admin-branding-name"
+                    v-model="siteNameDraft"
+                    type="text"
+                    maxlength="32"
+                    placeholder="BCES"
+                    autocomplete="off"
+                    spellcheck="false"
+                    @keydown.esc="siteNameDraft = branding.name"
+                  />
+                  <span class="admin-branding__count">
+                    {{ siteNameDraft.length }}/32
+                  </span>
+                </div>
+                <button
+                  type="submit"
+                  class="admin-button admin-button--primary"
+                  :disabled="siteNameSaving || !siteNameDirty"
+                >
+                  <Icon
+                    :name="siteNameSaving ? 'lucide:loader-circle' : 'lucide:save'"
+                    size="14"
+                    :class="{ 'admin-spin': siteNameSaving }"
+                  />
+                  {{ siteNameSaving ? "Enregistrement…" : "Enregistrer" }}
+                </button>
+                <button
+                  v-if="siteNameDirty && !siteNameSaving"
+                  type="button"
+                  class="admin-button"
+                  @click="siteNameDraft = branding.name"
+                >
+                  <Icon name="lucide:undo-2" size="14" />
+                  Annuler
+                </button>
+              </div>
+            </div>
+          </form>
+          <div class="admin-branding__grid">
+            <div
+              v-for="kind in (['logo', 'background'] as const)"
+              :key="kind"
+              class="admin-branding__card"
+            >
+              <div
+                class="admin-branding__preview"
+                :class="`admin-branding__preview--${kind}`"
+              >
+                <img
+                  :src="kind === 'logo' ? branding.logo_url : branding.background_url"
+                  :alt="kind === 'logo' ? 'Logo actuel' : 'Image de fond actuelle'"
+                />
+              </div>
+              <div class="admin-branding__info">
+                <div class="admin-branding__meta">
+                  <span class="admin-storm__time-label">
+                    {{ kind === "logo" ? "Logo" : "Image de fond" }}
+                  </span>
+                  <span class="admin-storm__time-help">
+                    {{
+                      (kind === "logo" ? branding.logo_custom : branding.background_custom)
+                        ? "Image personnalisée"
+                        : "Image par défaut"
+                    }}
+                  </span>
+                  <span class="admin-storm__time-help">
+                    {{
+                      kind === "logo"
+                        ? "Carré conseillé, fond transparent · réduit au-delà de 1 Mo"
+                        : "Format paysage (16:9 conseillé) · réduit au-delà de 8 Mo"
+                    }}
+                  </span>
+                </div>
+                <div class="admin-branding__actions">
+                  <input
+                    :ref="(el) => setBrandingInput(kind, el)"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    @change="handleBrandingInput(kind, $event)"
+                  />
+                  <button
+                    type="button"
+                    class="admin-button admin-button--primary"
+                    :disabled="brandingBusy !== null"
+                    @click="pickBrandingFile(kind)"
+                  >
+                    <Icon
+                      :name="brandingBusy === kind ? 'lucide:loader-circle' : 'lucide:upload'"
+                      size="14"
+                      :class="{ 'admin-spin': brandingBusy === kind }"
+                    />
+                    {{ brandingBusy === kind ? "Envoi…" : "Envoyer une image" }}
+                  </button>
+                  <button
+                    v-if="kind === 'logo' ? branding.logo_custom : branding.background_custom"
+                    type="button"
+                    class="admin-button"
+                    :disabled="brandingBusy !== null"
+                    @click="resetBranding(kind)"
+                  >
+                    <Icon name="lucide:rotate-ccw" size="14" />
+                    Par défaut
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <form
         class="admin-storm admin-storm--astreinte"
@@ -6037,6 +6322,190 @@ function statusLabel(status: string) {
 }
 .admin-storm--astreinte .admin-storm__footer {
   padding-top: 2px;
+}
+/* Aperçu du nom : reprend les styles de Sidebar.vue (.sidebar__brand…). */
+.admin-branding__sidebar {
+  flex: none;
+  width: 230px;
+  max-width: 42%;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+}
+.admin-branding__sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--dp-line);
+}
+.admin-branding__sidebar-brand img {
+  flex: none;
+  width: 30px;
+  height: auto;
+}
+.admin-branding__sidebar-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dp-accent);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.admin-branding__sidebar-version {
+  flex: none;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.admin-branding__sidebar-nav {
+  display: grid;
+  gap: 2px;
+  padding: 8px 8px 10px;
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(180deg, #000 40%, transparent);
+  mask-image: linear-gradient(180deg, #000 40%, transparent);
+}
+.admin-branding__sidebar-nav span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px;
+  color: var(--dp-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-branding__name-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-branding__field {
+  display: flex;
+  flex: 1 1 260px;
+  max-width: 420px;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text-dim);
+  background: var(--dp-bg);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.admin-branding__field:focus-within {
+  border-color: var(--dp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 22%, transparent);
+  color: var(--dp-accent);
+}
+.admin-branding__field input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--dp-text);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-branding__field input::placeholder {
+  color: var(--dp-text-dim);
+  font-weight: 400;
+}
+.admin-branding__count {
+  flex: none;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.admin-branding__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+}
+.admin-branding__card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dp-bg) 40%, transparent);
+}
+.admin-branding__preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 132px;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dp-bg) 70%, transparent);
+}
+/* Logo : carré, image entière, damier discret pour voir la transparence. */
+.admin-branding__preview--logo {
+  aspect-ratio: 1;
+  padding: 14px;
+  background-color: color-mix(in srgb, var(--dp-bg) 70%, transparent);
+  background-image: repeating-conic-gradient(
+    color-mix(in srgb, var(--dp-line) 55%, transparent) 0% 25%,
+    transparent 0% 50%
+  );
+  background-position: 50%;
+  background-size: 16px 16px;
+}
+.admin-branding__preview--logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* Fond : au format d'un écran, comme sur le site. */
+.admin-branding__preview--background {
+  aspect-ratio: 16 / 9;
+}
+.admin-branding__preview--background img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.admin-branding__info {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+}
+.admin-branding__meta {
+  display: grid;
+  gap: 4px;
+}
+.admin-branding__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .admin-branding__card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-branding__preview {
+    align-self: center;
+  }
+  .admin-branding__sidebar {
+    width: auto;
+    max-width: none;
+  }
 }
 .admin-storm__footer {
   display: flex;

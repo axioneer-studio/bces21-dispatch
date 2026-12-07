@@ -116,7 +116,10 @@ body {
       rgba(70, 153, 109, 0.07),
       transparent 50%
     ),
-    url("https://s3.axioneer.com/bces21-dispatch/images/background.webp");
+    var(
+      --bces-background-image,
+      url("/assets/img/background.png")
+    );
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
