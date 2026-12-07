@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTouchDropZone } from "~/composables/useTouchDrag";
 import type { DispatchSlot } from "~/composables/useDispatchStore";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
@@ -125,6 +126,13 @@ function onDragLeave() {
   dropOver.value = false;
 }
 
+/* Au doigt : même dépôt que le glisser natif, voir useTouchDrag. */
+const dropRef = ref<HTMLElement | null>(null);
+useTouchDropZone(dropRef, {
+  onOver: (over) => (dropOver.value = over),
+  onDrop: (employeeId) => emitDrop(employeeId),
+});
+
 function onDrop(e: DragEvent) {
   e.preventDefault();
   e.stopPropagation();
@@ -147,7 +155,11 @@ function onDrop(e: DragEvent) {
     if (Number.isInteger(plainTextId) && plainTextId > 0)
       employeeId = plainTextId;
   }
-  if (employeeId !== null) emit("employee-drop", employeeId, props.slot.id);
+  if (employeeId !== null) emitDrop(employeeId);
+}
+
+function emitDrop(employeeId: number) {
+  emit("employee-drop", employeeId, props.slot.id);
 }
 
 function unassign(agentId: number) {
@@ -157,6 +169,7 @@ function unassign(agentId: number) {
 
 <template>
   <div
+    ref="dropRef"
     class="iv"
     :class="{
       'iv--compact': compact || !fixed,
