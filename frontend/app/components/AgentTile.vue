@@ -3,6 +3,7 @@ import type { Agent } from "~/utils/agent";
 import { agentDisplayName } from "~/utils/agent";
 import { computed } from "vue";
 import { useTileDetail } from "~/composables/useTileDetail";
+import { useTouchDragSource } from "~/composables/useTouchDrag";
 
 const props = withDefaults(
   defineProps<{
@@ -125,7 +126,20 @@ const competencyRows = computed(() => {
   return rows;
 });
 
+/* Au doigt : glisser tactile (appui long), voir useTouchDrag. */
+const tileRef = ref<HTMLElement | null>(null);
+useTouchDragSource(tileRef, {
+  enabled: () => props.draggable,
+  employeeId: () => props.agent.id,
+});
+/** Le glisser natif ne sert qu'à la souris : au doigt, il entrerait en conflit. */
+let lastPointerType = "mouse";
+
 function onDragStart(e: DragEvent) {
+  if (lastPointerType !== "mouse") {
+    e.preventDefault();
+    return;
+  }
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData(
@@ -140,6 +154,7 @@ function onDragStart(e: DragEvent) {
 
 <template>
   <div
+    ref="tileRef"
     class="at"
     :class="[
       `at--${tone}`,
@@ -158,6 +173,7 @@ function onDragStart(e: DragEvent) {
     "
     :draggable="draggable"
     :title="`${detail ? 'Double-cliquez pour voir les détails' : ''}`"
+    @pointerdown="lastPointerType = $event.pointerType"
     @dragstart="onDragStart"
     @dblclick="onDoubleClick"
   >
@@ -222,6 +238,14 @@ function onDragStart(e: DragEvent) {
   border-radius: 3px;
   font-variant-numeric: tabular-nums;
   user-select: none;
+  -webkit-user-select: none;
+  /* Appui long : pas de menu « copier / enregistrer » sur mobile. */
+  -webkit-touch-callout: none;
+}
+
+/* Tuile attrapée au doigt : elle reste à sa place, en transparence. */
+.at.touch-drag-source {
+  opacity: 0.35;
 }
 
 .at--compact {

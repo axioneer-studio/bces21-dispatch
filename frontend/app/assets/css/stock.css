@@ -392,6 +392,13 @@
   color: var(--dp-text-dim);
   cursor: grab;
 }
+/* Au doigt, la poignée attrape la ligne au lieu de faire défiler. */
+.stk-handle {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .stk-handle.is-disabled {
   cursor: default;
   opacity: 0.3;
@@ -552,6 +559,13 @@
   background: var(--dp-bg);
   font: inherit;
   font-size: 11px;
+}
+.stk-form input:disabled,
+.stk-form select:disabled {
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-bg) 45%, transparent);
+  border-style: dashed;
+  cursor: not-allowed;
 }
 .stk-form input:focus,
 .stk-form select:focus,

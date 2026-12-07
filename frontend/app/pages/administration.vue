@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { useTouchSort } from "~/composables/useTouchSort";
 import { STATUS_KINDS } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
 import type { AffiliationGroup } from "~/utils/groups";
@@ -1540,6 +1541,30 @@ function statusDropClass(status: AdminInterventionStatus) {
   };
 }
 
+/** Même tri au doigt : appui long sur la poignée, puis glisser. */
+const statusSection = ref<HTMLElement | null>(null);
+useTouchSort(statusSection, {
+  canStart: (id) => !workingStatusIds.value.includes(id),
+  onStart: (id) => {
+    statusDragId.value = id;
+  },
+  onOver: (id, after) => {
+    const dragged = draggedStatus();
+    const target = interventionStatuses.value.find((item) => item.id === id);
+    statusDrop.value =
+      dragged && target && target.kind === dragged.kind
+        ? { id: target.id, after }
+        : null;
+  },
+  onDrop: () => {
+    const dragged = draggedStatus();
+    const group = statusGroups.value.find((item) => item.value === dragged?.kind);
+    if (group) void onStatusDrop(group.items);
+    else onStatusDragEnd();
+  },
+  onCancel: onStatusDragEnd,
+});
+
 async function deleteStatus(status: AdminInterventionStatus) {
   if (
     !(await askConfirm({
@@ -2804,6 +2829,7 @@ function statusLabel(status: string) {
 
     <section
       id="admin-statuses"
+      ref="statusSection"
       v-show="activeAdminSection === 'statuses'"
       class="admin-section"
       role="tabpanel"
@@ -2915,6 +2941,7 @@ function statusLabel(status: string) {
             { 'admin-row--colored': status.color },
             statusDropClass(status),
           ]"
+          :data-sort-id="status.id"
           :draggable="statusArmedId === status.id"
           @submit.prevent="saveStatus(status)"
           @dragstart="onStatusDragStart(status, $event)"
@@ -2927,6 +2954,7 @@ function statusLabel(status: string) {
             :class="{ 'is-disabled': workingStatusIds.includes(status.id) }"
             title="Glisser pour déplacer"
             aria-hidden="true"
+            data-sort-handle
             @mousedown="
               statusArmedId = workingStatusIds.includes(status.id)
                 ? null
@@ -5430,6 +5458,13 @@ function statusLabel(status: string) {
 .admin-grip:hover {
   background: color-mix(in srgb, var(--dp-text) 8%, transparent);
   color: var(--dp-text);
+}
+.admin-grip {
+  /* Au doigt, la poignée attrape la ligne au lieu de faire défiler. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .admin-grip:active {
   cursor: grabbing;
