@@ -1,11 +1,12 @@
 """Droits donnés par les formations générales.
 
-Une formation générale peut donner des droits (Formateur, Médecin légiste, RH)
-à ceux qui l'ont validée, c'est-à-dire aux employés qui ont son emoji dans leurs
-compétences (`pole_competencies` : sans les emojis des modules de leur étape de
-formation, qu'un pôle peut partager). Le compte lié à la tuile de l'employé
-reçoit ces droits. La Direction (grade `is_direction`) a le droit RH par
-défaut. Les super-admins ont tous les droits.
+Une formation générale peut donner des droits (Formateur, Médecin légiste, RH,
+Stock) à ceux qui l'ont validée, c'est-à-dire aux employés qui ont son emoji
+dans leurs compétences (`pole_competencies` : sans les emojis des modules de
+leur étape de formation, qu'un pôle peut partager), et à ceux qui y sont
+« En cours » (sans l'emoji, mais déjà avec les droits). Le compte lié à la
+tuile de l'employé reçoit ces droits. La Direction (grade `is_direction`) a le
+droit RH par défaut. Les super-admins ont tous les droits.
 """
 
 import json
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import Employee, Training, User
+from app.models import Employee, Training, TrainingMember, User
 from app.services.formation_stages import employee_stage, module_emojis_by_stage
 
 TRAINER_PERMISSION = "training.validate"
@@ -103,14 +104,40 @@ async def _granting_trainings(db: AsyncSession) -> list[Training]:
     ]
 
 
+# « En cours » dans une formation : pas encore l'emoji, mais déjà ses droits.
+IN_PROGRESS_STATUS = "in_progress"
+
+
+async def _in_progress_trainings(
+    db: AsyncSession, employee_id: int | None = None
+) -> dict[int, set[int]]:
+    """Formations où l'employé est « En cours » : {employee_id: {training_id}}."""
+    query = select(TrainingMember.employee_id, TrainingMember.training_id).where(
+        TrainingMember.status == IN_PROGRESS_STATUS
+    )
+    if employee_id is not None:
+        query = query.where(TrainingMember.employee_id == employee_id)
+    result: dict[int, set[int]] = {}
+    for member_employee_id, training_id in (await db.execute(query)).all():
+        result.setdefault(member_employee_id, set()).add(training_id)
+    return result
+
+
 def _permissions_of(
-    employee: Employee, trainings: list[Training], module_emojis: dict[str, list[str]]
+    employee: Employee,
+    trainings: list[Training],
+    module_emojis: dict[str, list[str]],
+    in_progress: set[int] | None = None,
 ) -> set[str]:
+    """Droits des formations validées (emoji dans les compétences) et de celles
+    où l'employé est « En cours » (`in_progress` : ids de formation)."""
     owned = {emoji_key(item) for item in pole_competencies(employee, module_emojis)}
+    in_progress = in_progress or set()
     return {
         permission
         for training in trainings
-        if training.emoji is not None and emoji_key(training.emoji) in owned
+        if training.id in in_progress
+        or (training.emoji is not None and emoji_key(training.emoji) in owned)
         for permission in parse_training_permissions(training.permissions)
     }
 
@@ -134,10 +161,14 @@ async def employees_with_training_permission(
         .all()
     )
     module_emojis = await module_emojis_by_stage(db)
+    in_progress = await _in_progress_trainings(db)
     return [
         employee
         for employee in employees
-        if permission in _permissions_of(employee, trainings, module_emojis)
+        if permission
+        in _permissions_of(
+            employee, trainings, module_emojis, in_progress.get(employee.id)
+        )
     ]
 
 
@@ -152,7 +183,10 @@ async def user_training_permissions(db: AsyncSession, user: User) -> list[str]:
     if employee is None or not employee.is_active:
         return []
     permissions = _permissions_of(
-        employee, await _granting_trainings(db), await module_emojis_by_stage(db)
+        employee,
+        await _granting_trainings(db),
+        await module_emojis_by_stage(db),
+        (await _in_progress_trainings(db, employee.id)).get(employee.id),
     )
     if employee.grade and employee.grade.is_direction:
         permissions.add(HR_PERMISSION)

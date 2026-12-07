@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
+import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { STATUS_KINDS } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
 import type { AffiliationGroup } from "~/utils/groups";
@@ -665,13 +666,60 @@ async function refreshRoles() {
   roles.value = nextRoles;
 }
 
+/*
+ * Popup de confirmation globale (ConfirmDialog) à la place de la boîte du
+ * navigateur : `await askConfirm(...)` renvoie true si l'utilisateur confirme.
+ */
+interface ConfirmRequest {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  icon?: string;
+  /** Aperçu détaillé sous le message (ex. import de véhicules). */
+  details?: ConfirmDetails;
+}
+type ConfirmTone = "add" | "edit" | "same" | "remove";
+interface ConfirmDetails {
+  file?: string;
+  stats: { label: string; count: number; tone: ConfirmTone; icon: string }[];
+  sections: {
+    title: string;
+    tone: ConfirmTone;
+    icon: string;
+    rows: { name: string; plate?: string | null; detail?: string }[];
+  }[];
+}
+const confirmRequest = ref<ConfirmRequest | null>(null);
+const confirmVisible = ref(false);
+let confirmResolve: ((value: boolean) => void) | null = null;
+
+function askConfirm(request: ConfirmRequest): Promise<boolean> {
+  confirmResolve?.(false);
+  confirmRequest.value = request;
+  confirmVisible.value = true;
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+  });
+}
+function settleConfirm(value: boolean) {
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  confirmVisible.value = false;
+  resolve?.(value);
+}
+
 async function deleteRole(role: AppRole) {
   if (deletingRoleIds.value.includes(role.id)) return;
   const usersCount = role.users_count || 0;
   if (
-    !window.confirm(
-      `Supprimer le rôle « ${role.name} » ?\nIl sera retiré de ${usersCount} compte${usersCount > 1 ? "s" : ""} qui le possèdent.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le rôle",
+      message: `Supprimer le rôle « ${role.name} » ? Il sera retiré de ${usersCount} compte${usersCount > 1 ? "s" : ""} qui le possèdent.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   adminError.value = "";
@@ -770,9 +818,13 @@ async function deleteUser(user: AppUser) {
     [user.first_name, user.last_name].filter(Boolean).join(" ") ||
     user.discord_username;
   if (
-    !window.confirm(
-      `Supprimer définitivement le compte de ${displayName} ? Sa tuile employé sera conservée sans compte lié.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le compte",
+      message: `Supprimer définitivement le compte de ${displayName} ? Sa tuile employé sera conservée sans compte lié.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:user-x",
+    }))
   )
     return;
   adminError.value = "";
@@ -931,9 +983,13 @@ async function saveVehicle(vehicle: FleetVehicle) {
 
 async function deleteVehicle(vehicle: FleetVehicle) {
   if (
-    !window.confirm(
-      `Supprimer le véhicule « ${vehicle.name} » ? Il sera retiré des lignes de la flotte.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le véhicule",
+      message: `Supprimer le véhicule « ${vehicle.name} » ? Il sera retiré des lignes de la flotte.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   await withWorking(workingVehicleIds, vehicle.id, async () => {
@@ -992,21 +1048,58 @@ function parseGarageJson(text: string): ImportedVehicle[] {
   });
 }
 
-/** Véhicules actuels absents du fichier (reconnus par plaque, ou par nom sans plaque). */
-function vehiclesMissingFrom(imported: ImportedVehicle[]): FleetVehicle[] {
-  const plates = new Set(
-    imported.flatMap((vehicle) => (vehicle.plate ? [vehicle.plate] : [])),
+/**
+ * Aperçu de l'import, avec la même correspondance que le serveur : par plaque,
+ * sinon par nom pour les véhicules sans plaque.
+ */
+function previewVehicleImport(imported: ImportedVehicle[]) {
+  const byPlate = new Map(
+    vehicles.value.flatMap((vehicle) =>
+      vehicle.plate ? [[vehicle.plate.toUpperCase(), vehicle] as const] : [],
+    ),
   );
-  const plateless = imported
-    .filter((vehicle) => !vehicle.plate)
-    .map((vehicle) => vehicle.name);
-  return vehicles.value.filter((vehicle) => {
-    if (vehicle.plate) return !plates.has(vehicle.plate.toUpperCase());
-    const index = plateless.indexOf(vehicle.name);
-    if (index < 0) return true;
-    plateless.splice(index, 1);
-    return false;
-  });
+  const withoutPlate = new Map<string, FleetVehicle[]>();
+  for (const vehicle of vehicles.value) {
+    if (vehicle.plate) continue;
+    withoutPlate.set(vehicle.name, [
+      ...(withoutPlate.get(vehicle.name) ?? []),
+      vehicle,
+    ]);
+  }
+  const kept = new Set<number>();
+  const added: ImportedVehicle[] = [];
+  const changed: { before: FleetVehicle; after: ImportedVehicle }[] = [];
+  let unchanged = 0;
+  for (const item of imported) {
+    const vehicle = item.plate
+      ? byPlate.get(item.plate)
+      : withoutPlate.get(item.name)?.shift();
+    if (!vehicle) {
+      added.push(item);
+      continue;
+    }
+    kept.add(vehicle.id);
+    if (
+      vehicle.name !== item.name ||
+      (vehicle.plate ?? null) !== item.plate ||
+      (vehicle.model ?? null) !== item.model
+    )
+      changed.push({ before: vehicle, after: item });
+    else unchanged += 1;
+  }
+  const removed = vehicles.value.filter((vehicle) => !kept.has(vehicle.id));
+  return { added, changed, unchanged, removed };
+}
+
+/** Ce qui change sur un véhicule : « Ancien nom → Nouveau nom · modèle ». */
+function vehicleChange(before: FleetVehicle, after: ImportedVehicle): string {
+  const parts: string[] = [];
+  if (before.name !== after.name) parts.push(`ancien nom : ${before.name}`);
+  if ((before.plate ?? null) !== after.plate)
+    parts.push(`plaque : ${before.plate || "aucune"} → ${after.plate || "aucune"}`);
+  if ((before.model ?? null) !== after.model)
+    parts.push(`modèle : ${before.model || "aucun"} → ${after.model || "aucun"}`);
+  return parts.join(" · ");
 }
 
 async function importVehicles(event: Event) {
@@ -1025,14 +1118,84 @@ async function importVehicles(event: Event) {
     return;
   }
 
-  const missing = vehiclesMissingFrom(imported);
-  const warning = missing.length
-    ? `\n\nVéhicules absents du fichier, supprimés et retirés des lignes de la flotte (${missing.length}) :\n${missing.map((vehicle) => `• ${vehicle.name}`).join("\n")}`
-    : "";
+  const preview = previewVehicleImport(imported);
+  const sections: ConfirmDetails["sections"] = [];
+  if (preview.removed.length)
+    sections.push({
+      title: "Supprimés et retirés des lignes de la flotte",
+      tone: "remove",
+      icon: "lucide:minus",
+      rows: preview.removed.map((vehicle) => ({
+        name: vehicle.name,
+        plate: vehicle.plate,
+        detail: vehicle.model ?? undefined,
+      })),
+    });
+  if (preview.added.length)
+    sections.push({
+      title: "Ajoutés",
+      tone: "add",
+      icon: "lucide:plus",
+      rows: preview.added.map((vehicle) => ({
+        name: vehicle.name,
+        plate: vehicle.plate,
+        detail: vehicle.model ?? undefined,
+      })),
+    });
+  if (preview.changed.length)
+    sections.push({
+      title: "Modifiés",
+      tone: "edit",
+      icon: "lucide:pencil",
+      rows: preview.changed.map(({ before, after }) => ({
+        name: after.name,
+        plate: after.plate,
+        detail: vehicleChange(before, after),
+      })),
+    });
+  const nothingChanges = !sections.length;
   if (
-    !window.confirm(
-      `Remplacer la liste par les ${imported.length} véhicules du fichier « ${file.name} » ?${warning}`,
-    )
+    !(await askConfirm({
+      title: "Importer les véhicules",
+      message: nothingChanges
+        ? "Le fichier correspond déjà à la liste actuelle : rien ne changera."
+        : `La liste des véhicules sera remplacée par les ${imported.length} véhicules du fichier.`,
+      confirmLabel: preview.removed.length
+        ? `Importer et supprimer ${preview.removed.length}`
+        : "Importer",
+      danger: preview.removed.length > 0,
+      icon: "lucide:file-up",
+      details: {
+        file: file.name,
+        stats: [
+          {
+            label: "Ajoutés",
+            count: preview.added.length,
+            tone: "add",
+            icon: "lucide:plus",
+          },
+          {
+            label: "Modifiés",
+            count: preview.changed.length,
+            tone: "edit",
+            icon: "lucide:pencil",
+          },
+          {
+            label: "Inchangés",
+            count: preview.unchanged,
+            tone: "same",
+            icon: "lucide:check",
+          },
+          {
+            label: "Supprimés",
+            count: preview.removed.length,
+            tone: "remove",
+            icon: "lucide:minus",
+          },
+        ],
+        sections,
+      },
+    }))
   )
     return;
 
@@ -1105,7 +1268,16 @@ async function saveSpot(spot: ParkingSpot) {
 }
 
 async function deleteSpot(spot: ParkingSpot) {
-  if (!window.confirm(`Supprimer l’emplacement « ${spot.name} » ?`)) return;
+  if (
+    !(await askConfirm({
+      title: "Supprimer l’emplacement",
+      message: `Supprimer l’emplacement « ${spot.name} » ?`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
+  )
+    return;
   await withWorking(workingSpotIds, spot.id, async () => {
     try {
       await $fetch(`/api/admin/parking-spots/${spot.id}`, {
@@ -1242,12 +1414,17 @@ async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
   ];
 }
 
-async function moveStatus(status: AdminInterventionStatus, direction: -1 | 1) {
+/** Place le statut au rang voulu (1 = en tête) dans la liste de son type. */
+async function moveStatusToPosition(
+  status: AdminInterventionStatus,
+  position: number,
+): Promise<boolean> {
+  let moved = false;
   await withWorking(workingStatusIds, status.id, async () => {
     try {
       const ordered = await $fetch<AdminInterventionStatus[]>(
         `/api/admin/intervention-statuses/${status.id}/move`,
-        { method: "POST", query: { direction }, credentials: "include" },
+        { method: "POST", query: { position }, credentials: "include" },
       );
       // Garde les saisies en cours : seul l'ordre vient du serveur.
       const byId = new Map(
@@ -1256,6 +1433,7 @@ async function moveStatus(status: AdminInterventionStatus, direction: -1 | 1) {
       interventionStatuses.value = ordered.map(
         (item) => byId.get(item.id) ?? item,
       );
+      moved = true;
     } catch (cause) {
       adminError.value = messageFromError(
         cause,
@@ -1263,11 +1441,108 @@ async function moveStatus(status: AdminInterventionStatus, direction: -1 | 1) {
       );
     }
   });
+  return moved;
+}
+
+/** Champ « position » : le statut va directement au rang tapé. */
+async function moveStatusTo(
+  status: AdminInterventionStatus,
+  index: number,
+  event: Event,
+) {
+  const input = event.target as HTMLInputElement;
+  const position = Math.round(Number(input.value));
+  if (!Number.isFinite(position) || position < 1 || position === index + 1) {
+    input.value = String(index + 1);
+    return;
+  }
+  if (!(await moveStatusToPosition(status, position)))
+    input.value = String(index + 1);
+}
+
+/*
+ * Glisser-déposer, comme la liste de souhaits Steam : on attrape la poignée,
+ * un trait montre où le statut va tomber, et on lâche. Seulement à
+ * l'intérieur de son type (statuts, lieux, consultations).
+ */
+const statusArmedId = ref<number | null>(null);
+const statusDragId = ref<number | null>(null);
+const statusDrop = ref<{ id: number; after: boolean } | null>(null);
+
+function draggedStatus() {
+  return interventionStatuses.value.find(
+    (item) => item.id === statusDragId.value,
+  );
+}
+
+function onStatusDragStart(status: AdminInterventionStatus, event: DragEvent) {
+  if (statusArmedId.value !== status.id) {
+    event.preventDefault();
+    return;
+  }
+  statusDragId.value = status.id;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(status.id));
+  }
+}
+
+function onStatusDragOver(status: AdminInterventionStatus, event: DragEvent) {
+  const dragged = draggedStatus();
+  if (!dragged || dragged.kind !== status.kind) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  statusDrop.value = {
+    id: status.id,
+    after: event.clientY > box.top + box.height / 2,
+  };
+}
+
+function onStatusDragEnd() {
+  statusArmedId.value = null;
+  statusDragId.value = null;
+  statusDrop.value = null;
+}
+
+async function onStatusDrop(items: AdminInterventionStatus[]) {
+  const dragged = draggedStatus();
+  const drop = statusDrop.value;
+  onStatusDragEnd();
+  if (!dragged || !drop) return;
+  const from = items.findIndex((item) => item.id === dragged.id);
+  let to = items.findIndex((item) => item.id === drop.id) + (drop.after ? 1 : 0);
+  if (from < 0 || to < 0) return;
+  if (from < to) to -= 1;
+  if (to === from) return;
+  await moveStatusToPosition(dragged, to + 1);
+}
+
+/** Trait de dépose au-dessus ou en dessous de la ligne survolée. */
+function statusDropClass(status: AdminInterventionStatus) {
+  if (statusDragId.value === null) return {};
+  return {
+    "is-dragging": statusDragId.value === status.id,
+    "is-drop-before":
+      statusDrop.value?.id === status.id &&
+      !statusDrop.value.after &&
+      statusDragId.value !== status.id,
+    "is-drop-after":
+      statusDrop.value?.id === status.id &&
+      statusDrop.value.after &&
+      statusDragId.value !== status.id,
+  };
 }
 
 async function deleteStatus(status: AdminInterventionStatus) {
   if (
-    !window.confirm(`Supprimer le statut « ${status.emoji} ${status.label} » ?`)
+    !(await askConfirm({
+      title: "Supprimer le statut",
+      message: `Supprimer le statut « ${status.emoji} ${status.label} » ?`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   await withWorking(workingStatusIds, status.id, async () => {
@@ -1346,9 +1621,13 @@ async function saveGroup(group: AffiliationGroup) {
 
 async function deleteGroup(group: AffiliationGroup) {
   if (
-    !window.confirm(
-      `Supprimer le groupe « ${group.name} » ? Les blessés et défunts gardent leur appartenance.`,
-    )
+    !(await askConfirm({
+      title: "Supprimer le groupe",
+      message: `Supprimer le groupe « ${group.name} » ? Les blessés et défunts gardent leur appartenance.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   await withWorking(workingGroupIds, group.id, async () => {
@@ -1522,9 +1801,13 @@ function cancelServiceAccountUpload() {
 
 async function deleteGoogleServiceAccount() {
   if (
-    !window.confirm(
-      "Voulez-vous vraiment supprimer le compte de service Google de S3 ?",
-    )
+    !(await askConfirm({
+      title: "Supprimer le compte de service",
+      message: "Voulez-vous vraiment supprimer le compte de service Google de S3 ?",
+      confirmLabel: "Supprimer",
+      danger: true,
+      icon: "lucide:trash-2",
+    }))
   )
     return;
   googleSheetsError.value = "";
@@ -2487,11 +2770,33 @@ function statusLabel(status: string) {
         <form
           v-for="(status, index) in group.items"
           :key="status.id"
-          class="admin-row admin-status-row"
+          class="admin-row admin-status-row admin-status-row--sortable"
           :style="status.color ? { '--row-color': status.color } : undefined"
-          :class="{ 'admin-row--colored': status.color }"
+          :class="[
+            { 'admin-row--colored': status.color },
+            statusDropClass(status),
+          ]"
+          :draggable="statusArmedId === status.id"
           @submit.prevent="saveStatus(status)"
+          @dragstart="onStatusDragStart(status, $event)"
+          @dragover="onStatusDragOver(status, $event)"
+          @drop.prevent="onStatusDrop(group.items)"
+          @dragend="onStatusDragEnd"
         >
+          <span
+            class="admin-grip"
+            :class="{ 'is-disabled': workingStatusIds.includes(status.id) }"
+            title="Glisser pour déplacer"
+            aria-hidden="true"
+            @mousedown="
+              statusArmedId = workingStatusIds.includes(status.id)
+                ? null
+                : status.id
+            "
+            @mouseup="statusArmedId = null"
+          >
+            <Icon name="lucide:grip-vertical" size="16" />
+          </span>
           <label
             ><span class="sr-only">Type</span>
             <select
@@ -2537,29 +2842,20 @@ function statusLabel(status: string) {
             Inter</label
           >
           <div class="admin-row__actions">
-            <button
-              type="button"
-              class="admin-button"
-              :disabled="workingStatusIds.includes(status.id) || index === 0"
-              aria-label="Monter"
-              title="Monter"
-              @click="moveStatus(status, -1)"
-            >
-              <Icon name="lucide:arrow-up" size="14" />
-            </button>
-            <button
-              type="button"
-              class="admin-button"
-              :disabled="
-                workingStatusIds.includes(status.id) ||
-                index === group.items.length - 1
-              "
-              aria-label="Descendre"
-              title="Descendre"
-              @click="moveStatus(status, 1)"
-            >
-              <Icon name="lucide:arrow-down" size="14" />
-            </button>
+            <label class="admin-position" title="Position dans la liste">
+              <Icon name="lucide:arrow-up-down" size="13" />
+              <span class="sr-only">Position</span>
+              <input
+                :key="`${status.id}-${index}`"
+                type="number"
+                min="1"
+                :max="group.items.length"
+                :value="index + 1"
+                :disabled="workingStatusIds.includes(status.id)"
+                @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+                @change="moveStatusTo(status, index, $event)"
+              />
+            </label>
             <button
               type="submit"
               class="admin-button"
@@ -3750,6 +4046,65 @@ function statusLabel(status: string) {
         </div>
       </div>
     </section>
+    <ConfirmDialog
+      :visible="confirmVisible"
+      :title="confirmRequest?.title"
+      :message="confirmRequest?.message"
+      :confirm-label="confirmRequest?.confirmLabel"
+      :danger="confirmRequest?.danger"
+      :icon="confirmRequest?.icon"
+      @confirm="settleConfirm(true)"
+      @cancel="settleConfirm(false)"
+    >
+      <template v-if="confirmRequest?.details" #content>
+        <div class="admin-confirm-details">
+          <p v-if="confirmRequest.details.file" class="admin-confirm-file">
+            <Icon name="lucide:file-json" size="14" />
+            <span>{{ confirmRequest.details.file }}</span>
+          </p>
+          <ul class="admin-confirm-stats">
+            <li
+              v-for="stat in confirmRequest.details.stats"
+              :key="stat.label"
+              :class="[`is-${stat.tone}`, { 'is-zero': !stat.count }]"
+            >
+              <span class="admin-confirm-badge">
+                <Icon :name="stat.icon" size="12" />
+              </span>
+              <strong>{{ stat.count }}</strong>
+              <small>{{ stat.label }}</small>
+            </li>
+          </ul>
+          <div
+            v-if="confirmRequest.details.sections.length"
+            class="admin-confirm-sections"
+          >
+            <section
+              v-for="section in confirmRequest.details.sections"
+              :key="section.title"
+              :class="`is-${section.tone}`"
+            >
+              <h3>
+                {{ section.title }}
+                <span class="admin-confirm-count">{{ section.rows.length }}</span>
+              </h3>
+              <ul>
+                <li v-for="(row, index) in section.rows" :key="index">
+                  <span class="admin-confirm-badge">
+                    <Icon :name="section.icon" size="12" />
+                  </span>
+                  <span class="admin-confirm-row">
+                    <span class="admin-confirm-row__name">{{ row.name }}</span>
+                    <small v-if="row.detail">{{ row.detail }}</small>
+                  </span>
+                  <code v-if="row.plate">{{ row.plate }}</code>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </template>
+    </ConfirmDialog>
   </main>
 </template>
 
@@ -3884,7 +4239,8 @@ function statusLabel(status: string) {
   outline: 2px solid var(--dp-accent);
   outline-offset: -2px;
 }
-.admin-nav button span {
+/* Compteurs des onglets. Pas les icônes : elles se dessinent avec leur fond. */
+.admin-nav button span:not(.iconify) {
   display: grid;
   min-width: 20px;
   height: 20px;
@@ -3896,7 +4252,7 @@ function statusLabel(status: string) {
   font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
-.admin-nav button.is-active span {
+.admin-nav button.is-active span:not(.iconify) {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
   background: color-mix(in srgb, var(--dp-accent) 13%, transparent);
@@ -4200,6 +4556,211 @@ function statusLabel(status: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.admin-position {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text-dim);
+}
+.admin-position:focus-within {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+}
+.admin-position input {
+  width: 42px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--dp-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.admin-position input::-webkit-inner-spin-button,
+.admin-position input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+.admin-position input:focus {
+  outline: none;
+}
+.admin-confirm-details {
+  --tone: var(--dp-text-dim);
+  display: grid;
+  gap: 18px;
+  margin: 20px 24px 14px;
+}
+.admin-confirm-details .is-add {
+  --tone: var(--dp-accent);
+}
+.admin-confirm-details .is-edit {
+  --tone: var(--dp-info);
+}
+.admin-confirm-details .is-remove {
+  --tone: var(--dp-danger);
+}
+.admin-confirm-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-confirm-file span {
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-confirm-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: var(--tone);
+}
+.admin-confirm-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+  list-style: none;
+}
+.admin-confirm-stats li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 14px 16px;
+}
+.admin-confirm-stats li + li {
+  border-left: 1px solid var(--dp-line);
+}
+.admin-confirm-stats strong {
+  color: var(--dp-text);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.admin-confirm-stats small {
+  grid-column: 1 / -1;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-confirm-stats li.is-zero {
+  opacity: 0.4;
+}
+.admin-confirm-sections {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.admin-confirm-sections h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--dp-line);
+  background: var(--dp-panel-2);
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.admin-confirm-sections h3::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+  content: "";
+}
+.admin-confirm-sections section + section h3 {
+  border-top: 1px solid var(--dp-line);
+}
+.admin-confirm-count {
+  margin-left: auto;
+  color: var(--tone);
+  font-variant-numeric: tabular-nums;
+}
+.admin-confirm-sections ul {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.admin-confirm-sections li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+}
+.admin-confirm-sections li + li {
+  border-top: 1px solid color-mix(in srgb, var(--dp-line) 55%, transparent);
+}
+.admin-confirm-row {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+.admin-confirm-row__name {
+  overflow: hidden;
+  color: var(--dp-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-confirm-row small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-confirm-sections code {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 6px;
+  background: var(--dp-panel);
+  color: var(--dp-text-dim);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+@media (max-width: 520px) {
+  .admin-confirm-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-confirm-stats li:nth-child(3) {
+    border-left: 0;
+  }
+  .admin-confirm-stats li:nth-child(n + 3) {
+    border-top: 1px solid var(--dp-line);
+  }
 }
 .admin-button {
   display: inline-flex;
@@ -4508,6 +5069,53 @@ function statusLabel(status: string) {
 .admin-status-group__empty {
   margin: 0 0 8px;
 }
+.admin-status-row--sortable {
+  position: relative;
+  grid-template-columns: 22px 90px 70px minmax(150px, 1fr) auto auto auto;
+  transition: opacity 0.15s ease;
+}
+.admin-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 36px;
+  margin-left: -4px;
+  border-radius: 7px;
+  color: var(--dp-text-dim);
+  cursor: grab;
+}
+.admin-grip:hover {
+  background: color-mix(in srgb, var(--dp-text) 8%, transparent);
+  color: var(--dp-text);
+}
+.admin-grip:active {
+  cursor: grabbing;
+}
+.admin-grip.is-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.admin-status-row--sortable.is-dragging {
+  opacity: 0.4;
+}
+.admin-status-row--sortable.is-drop-before::before,
+.admin-status-row--sortable.is-drop-after::after {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--dp-accent);
+  box-shadow: 0 0 10px var(--dp-accent);
+  content: "";
+  pointer-events: none;
+}
+.admin-status-row--sortable.is-drop-before::before {
+  top: -6px;
+}
+.admin-status-row--sortable.is-drop-after::after {
+  bottom: -6px;
+}
 .admin-status-row--create {
   align-items: end;
   margin-bottom: 8px;
@@ -4593,6 +5201,9 @@ function statusLabel(status: string) {
 @media (max-width: 900px) {
   .admin-status-row {
     grid-template-columns: 90px 64px minmax(0, 1fr);
+  }
+  .admin-status-row--sortable {
+    grid-template-columns: 22px 90px 64px minmax(0, 1fr);
   }
   .admin-status-row .admin-row__actions,
   .admin-status-row--create > button {

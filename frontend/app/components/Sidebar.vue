@@ -51,6 +51,21 @@ const {
     return 0;
   }
 });
+/** Stock : emplacements sans mise à jour depuis plus de 24 h. */
+const { data: staleStockCount, refresh: refreshStaleStockCount } =
+  await useAsyncData("sidebar-stale-stock", async () => {
+    if (!currentUser.value) return 0;
+    try {
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
+      const result = await requestFetch<{ count: number }>("/api/stock/stale", {
+        credentials: "include",
+        headers: requestHeaders,
+      });
+      return result.count;
+    } catch {
+      return 0;
+    }
+  });
 const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 
 const modeOptions: ReadonlyArray<{
@@ -164,10 +179,20 @@ watch(
   () => route.fullPath,
   () => {
     if (canViewRegistrations.value) void refreshPendingRegistrationCount();
+    void refreshStaleStockCount();
   },
 );
 watch(realtimeRevision, () => {
   if (canViewRegistrations.value) void refreshPendingRegistrationCount();
+  void refreshStaleStockCount();
+});
+// Le délai de 24 h passe aussi sans aucune modification : on revérifie.
+let staleTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  staleTimer = setInterval(() => void refreshStaleStockCount(), 5 * 60 * 1000);
+});
+onBeforeUnmount(() => {
+  if (staleTimer) clearInterval(staleTimer);
 });
 const togglingSuperAdmin = ref(false);
 const superAdminEnabled = computed(() =>
@@ -260,6 +285,14 @@ const appVersion = config.public.appVersion;
           :class="{ 'sidebar__badge--expanded': expanded }"
           :aria-label="`${pendingRegistrationCount ?? 0} inscription${(pendingRegistrationCount ?? 0) > 1 ? 's' : ''} à valider`"
           >{{ pendingRegistrationCount ?? 0 }}</span
+        >
+        <span
+          v-if="item.page === 'stock' && (staleStockCount ?? 0) > 0"
+          class="sidebar__badge"
+          :class="{ 'sidebar__badge--expanded': expanded }"
+          :aria-label="`${staleStockCount ?? 0} emplacement${(staleStockCount ?? 0) > 1 ? 's' : ''} du stock à mettre à jour (plus de 24 h)`"
+          :title="`${staleStockCount ?? 0} emplacement${(staleStockCount ?? 0) > 1 ? 's' : ''} à mettre à jour (plus de 24 h)`"
+          >{{ staleStockCount ?? 0 }}</span
         >
         <span
           v-if="expanded"
