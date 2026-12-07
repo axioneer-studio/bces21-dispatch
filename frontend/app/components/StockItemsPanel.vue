@@ -981,8 +981,8 @@ function markBroken(id: number) {
         <div class="stk-form">
           <p v-if="editingBlood" class="stk-note is-wide">
             <Icon name="lucide:lock" size="12" />
-            Le stock actuel vient de la liste des poches de sang, et le prix du
-            prix par poche de l’entreprise de destruction.
+            Le stock actuel est le total des poches de sang, et le prix unitaire
+            est le prix par poche de l’entreprise de destruction.
           </p>
           <div class="stk-field">
             <span>Nom de l’article <i>*</i></span>
@@ -1140,25 +1140,27 @@ function markBroken(id: number) {
                 </button>
               </div>
             </div>
-            <div class="stk-field is-wide">
-              <span>Entreprises qui vendent cet article</span>
-              <div v-if="props.companies.length" class="stk-pick">
-                <button
-                  v-for="company in props.companies"
-                  :key="company.id"
-                  type="button"
-                  :class="{ 'is-selected': itemForm.company_ids.includes(company.id) }"
-                  :aria-pressed="itemForm.company_ids.includes(company.id)"
-                  @click="toggleCompany(company.id)"
-                >
-                  <img v-if="company.logo_url" :src="company.logo_url" alt="" />
-                  {{ company.name }}
-                </button>
-              </div>
-              <p v-else class="stk-note">
-                Aucune entreprise : ajoutez-en avec le bouton « Entreprises ».
-              </p>
+          </template>
+          <div class="stk-field is-wide">
+            <span>Entreprises qui vendent cet article</span>
+            <div v-if="props.companies.length" class="stk-pick">
+              <button
+                v-for="company in props.companies"
+                :key="company.id"
+                type="button"
+                :class="{ 'is-selected': itemForm.company_ids.includes(company.id) }"
+                :aria-pressed="itemForm.company_ids.includes(company.id)"
+                @click="toggleCompany(company.id)"
+              >
+                <img v-if="company.logo_url" :src="company.logo_url" alt="" />
+                {{ company.name }}
+              </button>
             </div>
+            <p v-else class="stk-note">
+              Aucune entreprise : ajoutez-en avec le bouton « Entreprises ».
+            </p>
+          </div>
+          <template v-if="!editingBlood">
             <label class="stk-check is-wide">
               <input v-model="itemForm.out_of_stock" type="checkbox" />
               <span
