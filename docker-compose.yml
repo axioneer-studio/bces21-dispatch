@@ -7,7 +7,7 @@ services:
 
     environment:
       APP_NAME: "BCES Dispatch API"
-      APP_VERSION: "1.4.0"
+      APP_VERSION: "1.4.1"
       DEBUG: "false"
       APP_TIMEZONE: "Europe/Paris"
 
