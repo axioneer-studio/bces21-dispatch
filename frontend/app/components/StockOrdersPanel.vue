@@ -68,6 +68,10 @@ const expiredBags = computed(() => {
     .filter((batch) => batch.expires_on < today)
     .reduce((sum, batch) => sum + batch.quantity, 0);
 });
+/** Image de l'article « Poche de sang », reprise pour la ligne de destruction. */
+const bloodImage = computed(
+  () => props.items.find((item) => item.is_blood)?.image_url ?? "",
+);
 const isDestroyer = (companyId: number | "") =>
   companyId !== "" && companyId === props.bloodSettings.destroyer_company_id;
 
@@ -611,19 +615,37 @@ onBeforeUnmount(() => emit("editing", false));
           </p>
           <label
             v-if="isDestroyer(orderCompanyId)"
-            class="stk-check stk-order-form__blood"
-            :class="{ 'is-disabled': !expiredBags }"
+            class="stk-destroy"
+            :class="{ 'is-on': destroyBlood && expiredBags, 'is-disabled': !expiredBags }"
           >
-            <input v-model="destroyBlood" type="checkbox" :disabled="!expiredBags" />
-            <span>
-              Joindre la destruction des poches périmées
+            <span class="stk-thumb">
+              <img v-if="bloodImage" :src="bloodImage" alt="" />
+              <Icon v-else name="lucide:droplet" size="16" />
+            </span>
+            <span class="stk-order-form__name">
+              <strong>Destruction des poches périmées</strong>
               <small v-if="expiredBags">
-                {{ formatCount(expiredBags) }} poche{{ expiredBags > 1 ? "s" : "" }} ×
-                {{ formatPrice(props.bloodSettings.price_per_bag) }} =
-                {{ formatPrice(expiredBags * props.bloodSettings.price_per_bag) }} ;
-                elles sortent du stock et s’ajoutent à l’historique des destructions.
+                {{ formatCount(expiredBags) }} poche{{ expiredBags > 1 ? "s" : "" }}
+                périmée{{ expiredBags > 1 ? "s" : "" }} ·
+                {{ formatPrice(props.bloodSettings.price_per_bag) }} la poche ·
+                retirées du stock à la commande
               </small>
               <small v-else>Aucune poche périmée à détruire.</small>
+            </span>
+            <span class="stk-switch">
+              <input
+                v-model="destroyBlood"
+                type="checkbox"
+                role="switch"
+                :disabled="!expiredBags"
+                aria-label="Joindre la destruction des poches périmées à la commande"
+              />
+              <span class="stk-switch__track" aria-hidden="true"></span>
+              <span class="stk-switch__label">{{ destroyBlood && expiredBags ? "Jointe" : "Joindre" }}</span>
+            </span>
+            <span class="stk-order-form__total">
+              {{ formatPrice(expiredBags * props.bloodSettings.price_per_bag) }}
+              <small>{{ destroyBlood && expiredBags ? "ajouté au total" : "non inclus" }}</small>
             </span>
           </label>
           <p v-if="orderCompanyId !== '' && !orderLines.length" class="stk-note">
@@ -844,14 +866,84 @@ onBeforeUnmount(() => emit("editing", false));
 .stk-company-card > .stk-button {
   margin-top: auto;
 }
-.stk-order-form__blood {
-  padding: 10px 12px;
-  border: 1px solid var(--dp-danger-line);
+/* Destruction des poches : présentée comme une ligne de la commande. */
+.stk-destroy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px dashed var(--dp-line);
   border-radius: 11px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.stk-destroy:hover {
+  border-color: var(--dp-danger-line);
+}
+.stk-destroy.is-on {
+  border-style: solid;
+  border-color: var(--dp-danger-line);
   background: var(--dp-danger-soft);
 }
-.stk-order-form__blood.is-disabled {
-  opacity: 0.6;
+.stk-destroy.is-on .stk-order-form__total {
+  color: var(--dp-danger);
+}
+.stk-destroy:not(.is-on) .stk-order-form__total {
+  color: var(--dp-text-dim);
+}
+.stk-destroy.is-disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.stk-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.stk-switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.stk-switch__track {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--dp-line);
+  transition: background 0.15s;
+}
+.stk-switch__track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dp-text);
+  content: "";
+  transition: transform 0.15s;
+}
+.stk-switch input:checked + .stk-switch__track {
+  background: var(--dp-danger);
+}
+.stk-switch input:checked + .stk-switch__track::after {
+  transform: translateX(14px);
+}
+.stk-switch input:focus-visible + .stk-switch__track {
+  box-shadow: 0 0 0 3px var(--dp-danger-soft);
+}
+.stk-switch__label {
+  min-width: 42px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  font-weight: 650;
+}
+.stk-destroy.is-on .stk-switch__label {
+  color: var(--dp-danger);
 }
 .stk-bulk {
   color: var(--dp-accent);
