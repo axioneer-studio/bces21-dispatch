@@ -324,6 +324,7 @@ export function orderRecap(order: StockOrder, items: StockItem[] = []): string {
     const emoji = emojiOf(line);
     return emoji ? `${emoji} ${line.name}` : line.name;
   };
+  const bloodEmoji = items.find((item) => item.is_blood)?.emoji.trim() || "🩸";
   const status = ORDER_STATUSES.find((entry) => entry.key === order.status);
   const created = new Date(order.created_at).toLocaleDateString("fr-FR");
   const pad = (value: string, size: number) =>
@@ -339,9 +340,10 @@ export function orderRecap(order: StockOrder, items: StockItem[] = []): string {
         `${pad(label(line), 30)} | ${pad(formatWeight(line.quantity * line.unit_weight), 10)} | x ${formatCount(line.quantity)}`,
     ),
     "----------------------------------------",
-    // Destruction de poches jointe à la commande : sa propre ligne, à part.
+    // Destruction de poches jointe à la commande : sa propre ligne, à part,
+    // avec l'emoji de l'article « Poche de sang ».
     ...destructions.flatMap((line) => [
-      `➡️ ${formatCount(line.quantity)} poche${line.quantity > 1 ? "s" : ""} de sang à détruire | ${formatPrice(line.quantity * line.unit_price)}`,
+      `${bloodEmoji} ${formatCount(line.quantity)} poche${line.quantity > 1 ? "s" : ""} de sang à détruire | ${formatPrice(line.quantity * line.unit_price)}`,
       "----------------------------------------",
     ]),
     `➡️ ${pad("Total", 28)} | ${pad(formatWeight(order.total_weight), 10)} | ${formatPrice(order.total_price)}`,

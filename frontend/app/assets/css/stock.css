@@ -553,6 +553,13 @@
   font: inherit;
   font-size: 11px;
 }
+.stk-form input:disabled,
+.stk-form select:disabled {
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-bg) 45%, transparent);
+  border-style: dashed;
+  cursor: not-allowed;
+}
 .stk-form input:focus,
 .stk-form select:focus,
 .stk-input:focus {

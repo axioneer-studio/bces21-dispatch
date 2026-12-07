@@ -364,6 +364,12 @@ async function saveCapacity() {
 
 /* ---------- Ajout / modification d'un article ---------- */
 const itemDialogVisible = ref(false);
+/** « Poche de sang » : seuls le poids et le stock de base se modifient. */
+const editingBlood = computed(
+  () =>
+    editingId.value !== null &&
+    props.items.some((item) => item.id === editingId.value && item.is_blood),
+);
 const editingId = ref<number | null>(null);
 const itemBusy = ref(false);
 const itemError = ref("");
@@ -878,7 +884,17 @@ function markBroken(id: number) {
             <td :class="{ 'is-dim': !orderQuantity(item) }">
               {{ formatWeight(orderQuantity(item) * item.unit_weight) }}
             </td>
-            <td v-if="props.canManage && item.is_blood"></td>
+            <td v-if="props.canManage && item.is_blood">
+              <button
+                type="button"
+                class="stk-icon-button"
+                aria-label="Modifier Poche de sang"
+                title="Modifier l’emoji, l’image, le poids et le stock de base"
+                @click="openItemDialog(item)"
+              >
+                <Icon name="lucide:pencil" size="14" />
+              </button>
+            </td>
             <td v-else-if="props.canManage">
               <button
                 type="button"
@@ -928,7 +944,13 @@ function markBroken(id: number) {
 
     <ShareDialog
       v-model:visible="itemDialogVisible"
-      :title="editingId === null ? 'Ajouter un article' : 'Modifier l’article'"
+      :title="
+        editingId === null
+          ? 'Ajouter un article'
+          : editingBlood
+            ? 'Modifier Poche de sang'
+            : 'Modifier l’article'
+      "
       :error="itemError"
       :busy="itemBusy"
       :confirm-label="editingId === null ? 'Ajouter' : 'Enregistrer'"
@@ -936,6 +958,11 @@ function markBroken(id: number) {
     >
       <template #content>
         <div class="stk-form">
+          <p v-if="editingBlood" class="stk-note is-wide">
+            <Icon name="lucide:lock" size="12" />
+            Le stock actuel vient de la liste des poches de sang, et le prix du
+            prix par poche de l’entreprise de destruction.
+          </p>
           <div class="stk-field">
             <span>Nom de l’article <i>*</i></span>
             <div ref="emojiZone" class="stk-name-field">
@@ -955,6 +982,7 @@ function markBroken(id: number) {
                 v-model="itemForm.name"
                 maxlength="120"
                 aria-label="Nom de l’article"
+                :disabled="editingBlood"
               />
               <div v-if="emojiOpen" class="stk-emoji-popover">
                 <div class="stk-emoji-popover__head">
@@ -991,7 +1019,7 @@ function markBroken(id: number) {
           </div>
           <label>
             <span>Emplacement</span>
-            <select v-model="itemForm.location">
+            <select v-model="itemForm.location" :disabled="editingBlood">
               <option
                 v-for="entry in itemLocations"
                 :key="entry.key"
@@ -1026,88 +1054,102 @@ function markBroken(id: number) {
           </label>
           <label>
             <span>Stock actuel</span>
-            <input v-model="itemForm.current_stock" type="number" min="0" step="1" />
+            <input
+              v-model="itemForm.current_stock"
+              type="number"
+              min="0"
+              step="1"
+              :disabled="editingBlood"
+            />
           </label>
           <label>
             <span>Prix unité ($)</span>
-            <input v-model="itemForm.unit_price" type="number" min="0" step="0.01" />
+            <input
+              v-model="itemForm.unit_price"
+              type="number"
+              min="0"
+              step="0.01"
+              :disabled="editingBlood"
+            />
           </label>
           <label>
             <span>Poids unité (kg)</span>
             <input v-model="itemForm.unit_weight" type="number" min="0" step="0.001" />
           </label>
-          <label>
-            <span>
-              Groupe de prix de gros
-              <button type="button" class="stk-link" @click="groupsVisible = true">gérer</button>
-            </span>
-            <select v-model="itemForm.price_group_id">
-              <option value="">Aucun (prix normal)</option>
-              <option v-for="group in props.priceGroups" :key="group.id" :value="group.id">
-                {{ group.name }} (au-delà de {{ group.threshold }})
-              </option>
-            </select>
-          </label>
-          <label>
-            <span>Prix de gros ($)</span>
-            <input
-              v-model="itemForm.bulk_price"
-              type="number"
-              min="0"
-              step="0.01"
-              :disabled="itemForm.price_group_id === ''"
-            />
-          </label>
-          <label>
-            <span>Prix réduit certains jours ($)</span>
-            <input v-model="itemForm.day_price" type="number" min="0" step="0.01" />
-          </label>
-          <div class="stk-field">
-            <span>Jours du prix réduit</span>
-            <div class="stk-days" role="group" aria-label="Jours du prix réduit">
-              <button
-                v-for="entry in WEEKDAYS"
-                :key="entry.day"
-                type="button"
-                :class="{ 'is-selected': itemForm.day_price_days.includes(entry.day) }"
-                :aria-pressed="itemForm.day_price_days.includes(entry.day)"
-                :title="entry.label"
-                @click="toggleDay(entry.day)"
-              >
-                {{ entry.short }}
-              </button>
+          <template v-if="!editingBlood">
+            <label>
+              <span>
+                Groupe de prix de gros
+                <button type="button" class="stk-link" @click="groupsVisible = true">gérer</button>
+              </span>
+              <select v-model="itemForm.price_group_id">
+                <option value="">Aucun (prix normal)</option>
+                <option v-for="group in props.priceGroups" :key="group.id" :value="group.id">
+                  {{ group.name }} (au-delà de {{ group.threshold }})
+                </option>
+              </select>
+            </label>
+            <label>
+              <span>Prix de gros ($)</span>
+              <input
+                v-model="itemForm.bulk_price"
+                type="number"
+                min="0"
+                step="0.01"
+                :disabled="itemForm.price_group_id === ''"
+              />
+            </label>
+            <label>
+              <span>Prix réduit certains jours ($)</span>
+              <input v-model="itemForm.day_price" type="number" min="0" step="0.01" />
+            </label>
+            <div class="stk-field">
+              <span>Jours du prix réduit</span>
+              <div class="stk-days" role="group" aria-label="Jours du prix réduit">
+                <button
+                  v-for="entry in WEEKDAYS"
+                  :key="entry.day"
+                  type="button"
+                  :class="{ 'is-selected': itemForm.day_price_days.includes(entry.day) }"
+                  :aria-pressed="itemForm.day_price_days.includes(entry.day)"
+                  :title="entry.label"
+                  @click="toggleDay(entry.day)"
+                >
+                  {{ entry.short }}
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="stk-field is-wide">
-            <span>Entreprises qui vendent cet article</span>
-            <div v-if="props.companies.length" class="stk-pick">
-              <button
-                v-for="company in props.companies"
-                :key="company.id"
-                type="button"
-                :class="{ 'is-selected': itemForm.company_ids.includes(company.id) }"
-                :aria-pressed="itemForm.company_ids.includes(company.id)"
-                @click="toggleCompany(company.id)"
-              >
-                <img v-if="company.logo_url" :src="company.logo_url" alt="" />
-                {{ company.name }}
-              </button>
+            <div class="stk-field is-wide">
+              <span>Entreprises qui vendent cet article</span>
+              <div v-if="props.companies.length" class="stk-pick">
+                <button
+                  v-for="company in props.companies"
+                  :key="company.id"
+                  type="button"
+                  :class="{ 'is-selected': itemForm.company_ids.includes(company.id) }"
+                  :aria-pressed="itemForm.company_ids.includes(company.id)"
+                  @click="toggleCompany(company.id)"
+                >
+                  <img v-if="company.logo_url" :src="company.logo_url" alt="" />
+                  {{ company.name }}
+                </button>
+              </div>
+              <p v-else class="stk-note">
+                Aucune entreprise : ajoutez-en avec le bouton « Entreprises ».
+              </p>
             </div>
-            <p v-else class="stk-note">
-              Aucune entreprise : ajoutez-en avec le bouton « Entreprises ».
+            <label class="stk-check is-wide">
+              <input v-model="itemForm.out_of_stock" type="checkbox" />
+              <span
+                >Rupture de stock chez le fournisseur
+                <small>L’article n’est plus proposé à la commande.</small></span
+              >
+            </label>
+            <p class="stk-note is-wide">
+              À commander : <strong>{{ formatCount(formOrderQuantity) }}</strong>
+              (écart entre stock de base et stock actuel, arrondi à la dizaine).
             </p>
-          </div>
-          <label class="stk-check is-wide">
-            <input v-model="itemForm.out_of_stock" type="checkbox" />
-            <span
-              >Rupture de stock chez le fournisseur
-              <small>L’article n’est plus proposé à la commande.</small></span
-            >
-          </label>
-          <p class="stk-note is-wide">
-            À commander : <strong>{{ formatCount(formOrderQuantity) }}</strong>
-            (écart entre stock de base et stock actuel, arrondi à la dizaine).
-          </p>
+          </template>
         </div>
       </template>
     </ShareDialog>

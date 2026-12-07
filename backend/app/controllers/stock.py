@@ -160,7 +160,8 @@ BLOOD_ITEM_EMOJI = "🩸"
 async def ensure_blood_item(db: AsyncSession) -> StockItem:
     """L'article « Poche de sang » existe toujours, dans les Placards, et son
     stock actuel est le total des lots de poches (périmées comprises : elles
-    restent dans le placard jusqu'à leur destruction)."""
+    restent dans le placard jusqu'à leur destruction). Son prix unitaire est
+    le prix par poche de l'entreprise de destruction (onglet Poches de sang)."""
     item = await db.scalar(select(StockItem).where(StockItem.is_blood.is_(True)))
     if item is None:
         item = await db.scalar(
@@ -185,6 +186,7 @@ async def ensure_blood_item(db: AsyncSession) -> StockItem:
     item.position = -1
     total = await db.scalar(select(func.coalesce(func.sum(BloodBagBatch.quantity), 0)))
     item.current_stock = int(total or 0)
+    item.unit_price = (await _blood_settings(db)).price_per_bag
     return item
 
 
@@ -436,12 +438,15 @@ async def _insert_alphabetically(
     _renumber(others)
 
 
-async def _get_item(db: AsyncSession, item_id: int) -> StockItem:
-    """Article modifiable : l'article « Poche de sang » est en lecture seule."""
+async def _get_item(
+    db: AsyncSession, item_id: int, *, allow_blood: bool = False
+) -> StockItem:
+    """Article modifiable : l'article « Poche de sang » est en lecture seule
+    (sauf `allow_blood` : emoji, image, poids et stock de base restent modifiables)."""
     item = await db.get(StockItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Article introuvable.")
-    if item.is_blood:
+    if item.is_blood and not allow_blood:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="« Poche de sang » est en lecture seule : son stock se met à jour depuis la liste des poches de sang.",
@@ -482,7 +487,18 @@ async def create_item(
 async def update_item(
     item_id: int, payload: StockItemRequest, user: User, db: AsyncSession
 ) -> StockItemOut:
-    item = await _get_item(db, item_id)
+    item = await _get_item(db, item_id, allow_blood=True)
+    if item.is_blood:
+        # Le reste est calculé : stock depuis les lots, prix depuis l'entreprise
+        # de destruction. Se modifient : emoji, image, poids et stock de base.
+        item.emoji = payload.emoji.strip() or BLOOD_ITEM_EMOJI
+        item.image_url = payload.image_url.strip() or BLOOD_ITEM_IMAGE
+        item.unit_weight = payload.unit_weight
+        item.base_stock = payload.base_stock
+        await _touch_location(db, user, item.location)
+        await db.commit()
+        await db.refresh(item)
+        return _item_out(item)
     previous_location = item.location
     await _check_price_group(db, payload.price_group_id)
     _apply_item(item, payload)
@@ -691,6 +707,8 @@ async def set_blood_destroyer(
     settings = await _blood_settings(db)
     settings.destroyer_company_id = payload.company_id
     settings.price_per_bag = payload.price_per_bag
+    # Le prix de l'article « Poche de sang » suit le prix par poche.
+    await ensure_blood_item(db)
     await db.commit()
     return _blood_settings_out(settings)
 
