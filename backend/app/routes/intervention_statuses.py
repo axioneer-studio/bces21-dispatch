@@ -40,9 +40,12 @@ async def update_status(
 
 @router.post("/{status_id}/move", response_model=list[cis.InterventionStatusOut])
 async def move_status(
-    status_id: int, direction: int, db: AsyncSession = Depends(get_db)
+    status_id: int,
+    direction: int | None = None,
+    position: int | None = None,
+    db: AsyncSession = Depends(get_db),
 ) -> list[cis.InterventionStatusOut]:
-    return await cis.move_status(status_id, direction, db)
+    return await cis.move_status(status_id, direction, db, position)
 
 
 @router.delete("/{status_id}", response_model=cis.MessageResponse)
