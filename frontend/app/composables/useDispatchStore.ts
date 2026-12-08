@@ -112,7 +112,17 @@ interface PendingEmployeeMove {
   assignment: DispatchAssignment | null;
   previousSlotId: number | null;
   previousAssignment: DispatchAssignment | null;
+  /** Le serveur a confirmé le déplacement (réponse REST) à cet instant. */
+  confirmedAt?: number;
 }
+
+/**
+ * Après la confirmation du serveur, un état complet envoyé juste avant (déjà
+ * en route par WebSocket) peut encore arriver et montrer l'agent à son ancienne
+ * place. Le déplacement reste donc affiché jusqu'à ce qu'un état le confirme,
+ * ou au plus ce délai (si quelqu'un d'autre l'a déplacé entre-temps).
+ */
+const CONFIRMED_MOVE_GRACE_MS = 3000;
 
 const emptyState = (): DispatchState => ({
   hospital_status: "ouvert",
@@ -171,7 +181,10 @@ export const useDispatchStore = () => {
               (assignment) => assignment.employee_id === Number(employeeId),
             ),
           )?.id ?? null;
-        if (actualSlotId === move.slotId) delete pending[employeeId];
+        const expired =
+          move.confirmedAt !== undefined &&
+          Date.now() - move.confirmedAt > CONFIRMED_MOVE_GRACE_MS;
+        if (actualSlotId === move.slotId || expired) delete pending[employeeId];
       }
       pendingMoves.value = pending;
     }
@@ -248,17 +261,20 @@ export const useDispatchStore = () => {
     // this one-slot response overwrite it.
     if (!move) return;
 
-    if (move?.slotId === null) {
-      // The unassign API response confirms the employee is in the pool.
-      // Clear this optimistic filter now, even if the WS acknowledgement is late.
-      delete pending[employeeId];
-    } else if (move?.slotId !== undefined) {
-      const serverAssignment = slot.assignments.find(
-        (assignment) => assignment.employee_id === employeeId,
-      );
-      if (serverAssignment)
-        pending[employeeId] = { ...move, assignment: serverAssignment };
-    }
+    // On garde le déplacement jusqu'à ce qu'un état WebSocket le confirme :
+    // l'effacer ici laissait un état plus ancien, encore en route, remettre
+    // l'agent dans sa case une fraction de seconde (cf. CONFIRMED_MOVE_GRACE_MS).
+    const serverAssignment =
+      move.slotId === null
+        ? null
+        : slot.assignments.find(
+            (assignment) => assignment.employee_id === employeeId,
+          );
+    pending[employeeId] = {
+      ...move,
+      assignment: serverAssignment ?? move.assignment,
+      confirmedAt: Date.now(),
+    };
     pendingMoves.value = pending;
     const slots = snapshot.value.slots.map((current) =>
       current.id === slot.id ? slot : current,
