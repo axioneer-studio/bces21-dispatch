@@ -1712,6 +1712,8 @@ class TrainingEmployeeOut(BaseModel):
     grade_name: str | None
     grade_level: int | None
     grade_color: str | None
+    # Ancienneté : tri des équipes à grade égal.
+    arrival_date: date | None = None
     # Grade « Période d'essai » ou « En formation » : ne rejoint ni pôle ni spécialité.
     in_formation: bool = False
     competencies: list[str]
