@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { APPEARANCE_BOOT_SCRIPT } from "~/utils/appearance";
+import {
+  emitRealtimeMessage,
+  useRealtimeConnected,
+} from "~/composables/useRealtimeBus";
 
 const config = useRuntimeConfig();
 const route = useRoute();
@@ -8,6 +12,13 @@ const appearance = useAppearance();
 
 const { branding, load: loadBranding } = useBranding();
 await callOnce("branding", loadBranding);
+// Logo, fond et nom du site changés dans Paramètres : visibles partout tout de suite.
+useLiveRefresh(loadBranding, {
+  onFocus: false,
+  paths: ["/api/admin/settings/branding"],
+});
+// Changement de jour à minuit : les pages se mettent à jour (cf. useToday).
+useToday();
 
 // Aperçu des liens partagés (SEO) : l'image de fond réglée dans Paramètres.
 // Les robots veulent une adresse absolue.
@@ -60,12 +71,16 @@ async function loadAppearance() {
 }
 const revision = useState("realtime-data-revision", () => 0);
 const { agendaEvents, agendaLoaded } = useRealtimeData();
+/** Seule connexion WebSocket de l'onglet : les pages s'y abonnent (useRealtimeBus). */
+const realtimeConnected = useRealtimeConnected();
 let socket: WebSocket | null = null;
 let reconnect: ReturnType<typeof setTimeout> | undefined;
 let ping: ReturnType<typeof setInterval> | undefined;
 let attempt = 0;
 let alive = true;
 let connecting = false;
+/** Déjà connecté une fois : une reconnexion peut avoir manqué des messages. */
+let everConnected = false;
 
 function clearSocket() {
   if (reconnect) clearTimeout(reconnect);
@@ -77,6 +92,7 @@ function clearSocket() {
     socket.close();
     socket = null;
   }
+  realtimeConnected.value = false;
 }
 
 async function connect() {
@@ -108,6 +124,10 @@ async function connect() {
   socket.onopen = () => {
     connecting = false;
     attempt = 0;
+    realtimeConnected.value = true;
+    // Après une coupure, les pages se remettent à jour (cf. useLiveRefresh).
+    if (everConnected) revision.value += 1;
+    everConnected = true;
     ping = setInterval(
       () => socket?.readyState === WebSocket.OPEN && socket.send("ping"),
       25_000,
@@ -123,11 +143,17 @@ async function connect() {
         void handleAccountRevoked();
         return;
       }
-      if (message.type === "data_changed") revision.value += 1;
+      // Changement précis : chaque page décide (useLiveRefresh, via le bus).
+      // « * » ou sans chemin (tâche de fond) : tout le monde recharge.
+      if (message.type === "data_changed") {
+        const path = (message as { path?: unknown }).path;
+        if (typeof path !== "string" || path === "*") revision.value += 1;
+      }
       if (message.type === "agenda_events" && Array.isArray(message.data)) {
         agendaEvents.value = message.data;
         agendaLoaded.value = true;
       }
+      if (message.type) emitRealtimeMessage(message);
     } catch {
       /* Ignore malformed messages. */
     }
@@ -135,6 +161,7 @@ async function connect() {
   socket.onclose = () => {
     connecting = false;
     socket = null;
+    realtimeConnected.value = false;
     if (ping) clearInterval(ping);
     ping = undefined;
     if (alive) {
@@ -181,9 +208,22 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <NuxtRouteAnnouncer />
-    <NuxtLayout>
-      <NuxtPage />
-    </NuxtLayout>
-    <ToastStack />
+    <div class="app-shell">
+      <NuxtLayout>
+        <NuxtPage />
+      </NuxtLayout>
+      <ToastStack />
+    </div>
+    <SmallScreenNotice />
   </div>
 </template>
+
+<style>
+/* Téléphone, tablette à la verticale, fenêtre étroite : rien n'est
+   utilisable, connexion comprise (cf. SmallScreenNotice). */
+@media (max-width: 1023px), (orientation: portrait) and (pointer: coarse) {
+  .app-shell {
+    display: none;
+  }
+}
+</style>

@@ -8,28 +8,33 @@ const emit = defineEmits<{
 }>();
 
 const draft = ref<string>(props.modelValue ?? "");
+const editing = ref(false);
 
+// Les changements reçus (WebSocket) n'écrasent jamais la saisie en cours :
+// on les prend dès que le champ n'a plus le focus.
 watch(
   () => props.modelValue,
   (v) => {
-    draft.value = v ?? "";
+    if (!editing.value) draft.value = v ?? "";
   },
 );
 
-let commitTimer: ReturnType<typeof setTimeout> | null = null;
-
-function onInput() {
-  if (commitTimer) clearTimeout(commitTimer);
-  commitTimer = setTimeout(() => {
-    const v = draft.value.trim();
-    emit("update:modelValue", v === "" ? null : v);
-  }, 400);
+/** Envoie le ZIP seulement quand la saisie est finie (sortie du champ ou Entrée). */
+function commit() {
+  editing.value = false;
+  const v = draft.value.trim();
+  const next = v === "" ? null : v;
+  if (next !== (props.modelValue ?? null)) emit("update:modelValue", next);
+  else draft.value = props.modelValue ?? "";
 }
 
-function onBlur() {
-  if (commitTimer) clearTimeout(commitTimer);
-  const v = draft.value.trim();
-  emit("update:modelValue", v === "" ? null : v);
+function onEnter(event: KeyboardEvent) {
+  (event.target as HTMLInputElement).blur();
+}
+
+function onEscape(event: KeyboardEvent) {
+  draft.value = props.modelValue ?? "";
+  (event.target as HTMLInputElement).blur();
 }
 </script>
 
@@ -42,8 +47,10 @@ function onBlur() {
       type="text"
       class="zp__input"
       maxlength="12"
-      @input="onInput"
-      @blur="onBlur"
+      @focus="editing = true"
+      @blur="commit"
+      @keydown.enter.prevent="onEnter"
+      @keydown.esc.prevent="onEscape"
     />
   </label>
 </template>

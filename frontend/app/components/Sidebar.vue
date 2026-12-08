@@ -13,7 +13,7 @@ let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
   : undefined;
-const { data: currentUser } = await useAsyncData(
+const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
   "sidebar-current-user",
   async () => {
     try {
@@ -67,7 +67,6 @@ const { data: staleStockCount, refresh: refreshStaleStockCount } =
       return 0;
     }
   });
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 
 const modeOptions: ReadonlyArray<{
   value: SidebarMode;
@@ -183,10 +182,16 @@ watch(
     void refreshStaleStockCount();
   },
 );
-watch(realtimeRevision, () => {
-  if (canViewRegistrations.value) void refreshPendingRegistrationCount();
-  void refreshStaleStockCount();
+// En direct : droits du compte (pages visibles), demandes d'inscription et
+// stock à mettre à jour (cf. useLiveRefresh).
+useLiveRefresh(refreshCurrentUser, {
+  paths: ["/api/me", "/api/admin", "/api/direction", "/api/auth"],
 });
+useLiveRefresh(
+  () => (canViewRegistrations.value ? refreshPendingRegistrationCount() : null),
+  { onFocus: false, paths: ["/api/auth", "/api/admin/registrations", "/api/admin/users"] },
+);
+useLiveRefresh(refreshStaleStockCount, { onFocus: false, paths: ["/api/stock"] });
 // Le délai de 24 h passe aussi sans aucune modification : on revérifie.
 let staleTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {

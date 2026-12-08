@@ -14,6 +14,7 @@ import asyncio
 import logging
 
 from app.database import SessionLocal
+from app.services import realtime
 from app.models import DispatchState
 from app.services.google_sheets_service import (
     DEFAULT_S3_KEY,
@@ -135,6 +136,7 @@ async def sync_statuses() -> tuple[bool, float]:
             state.safd_status = safd
             await db.commit()
             await push_snapshot(db)
+            await realtime.notify_data_changed()
             logger.debug(
                 "Statuts synchronisés depuis le Sheet : LSES=%s SAFD=%s", lses, safd
             )

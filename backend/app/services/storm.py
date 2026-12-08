@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.controllers.dispatch import reset_dispatch
 from app.database import SessionLocal
+from app.services import realtime
 from app.models import ApplicationSetting
 
 logger = logging.getLogger("bces.storm")
@@ -80,6 +81,8 @@ def next_storm(now: datetime, at: time) -> datetime:
 async def run_storm() -> None:
     async with SessionLocal() as db:
         await reset_dispatch(db)
+    # Hôpital fermé, interventions supprimées… : toutes les pages ouvertes.
+    await realtime.notify_data_changed()
     logger.info("Tempête automatique : Dispatch réinitialisé.")
 
 

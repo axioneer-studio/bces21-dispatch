@@ -462,8 +462,10 @@ function restoreCollapsed() {
   }
 }
 
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
-watch(realtimeRevision, refresh);
+useLiveRefresh(refresh, {
+  onFocus: false,
+  paths: ["/api/trainings", "/api/employee", "/api/direction", "/api/admin/users"],
+});
 onMounted(() => {
   restoreCollapsed();
   void load();

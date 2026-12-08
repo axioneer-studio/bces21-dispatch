@@ -14,7 +14,7 @@ interface AccountUser {
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
   : undefined;
-const { data: account } = await useAsyncData("account-menu-user", async () => {
+const { data: account, refresh: refreshAccount } = await useAsyncData("account-menu-user", async () => {
   try {
     const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
     return await requestFetch<AccountUser>("/api/me", {
@@ -24,6 +24,12 @@ const { data: account } = await useAsyncData("account-menu-user", async () => {
   } catch {
     return null;
   }
+});
+
+// Nom, photo et grade à jour sans F5 (cf. useLiveRefresh).
+useLiveRefresh(refreshAccount, {
+  onFocus: false,
+  paths: ["/api/me", "/api/auth", "/api/admin/users", "/api/employee", "/api/direction"],
 });
 
 const { logout, loggingOut } = useLogout();

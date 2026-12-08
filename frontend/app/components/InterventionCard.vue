@@ -454,6 +454,15 @@ function unassign(agentId: number) {
   gap: 3px;
 }
 
+/* Colonne étroite : les tuiles rétrécissent un peu pour rester 2 par ligne. */
+.iv__drop > :deep(.at) {
+  width: min(var(--at-width, 96px), calc((100% - 3px) / 2));
+  flex: 0 0 auto;
+}
+.iv__drop > :deep(.at--compact) {
+  --at-width: 84px;
+}
+
 .iv--compact .iv__drop {
   flex: 0 0 auto;
   height: auto;

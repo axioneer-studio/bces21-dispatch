@@ -7,7 +7,7 @@ services:
 
     environment:
       APP_NAME: "BCES Dispatch API"
-      APP_VERSION: "1.4.4"
+      APP_VERSION: "1.5.0"
       DEBUG: "false"
       APP_TIMEZONE: "Europe/Paris"
 
@@ -55,6 +55,13 @@ services:
       #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
       GOOGLE_SA_ENCRYPTION_KEY: ${GOOGLE_SA_ENCRYPTION_KEY:-}
       STATUS_SYNC_INTERVAL_SECONDS: "10"
+
+      # Temps réel : cache de l'état du Dispatch et diffusion WebSocket entre
+      # processus. Vide = tout en mémoire dans le backend.
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
     expose:
       - "8000"
     volumes:
@@ -98,6 +105,20 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  # Copies seulement (cache, diffusion) : rien d'important n'y est stocké,
+  # d'où aucune sauvegarde sur disque.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
 volumes:
   dispatch-data:

@@ -5,7 +5,6 @@ import {
   formatCount,
   formatPrice,
   orderQuantity,
-  todayIso,
   type StockLocationKey,
   type StockPage,
   unitPrices,
@@ -72,8 +71,12 @@ async function load(force = false) {
   }
 }
 
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
-watch(realtimeRevision, () => void load());
+useLiveRefresh(() => load(), {
+  onFocus: false,
+  paths: ["/api/stock"],
+  // Un panneau en cours d'édition : on attend qu'il ait fini.
+  isBusy: () => editingPanels.value.size > 0,
+});
 const onFocus = () => void load();
 onMounted(() => window.addEventListener("focus", onFocus));
 onBeforeUnmount(() => window.removeEventListener("focus", onFocus));
@@ -132,10 +135,11 @@ const estimatedOrderPrice = computed(() =>
     0,
   ),
 );
+const today = useToday();
 const usableBloodBags = computed(() => {
-  const today = todayIso();
+  const todayValue = today.value;
   return stock.value.blood_batches
-    .filter((batch) => batch.expires_on >= today)
+    .filter((batch) => batch.expires_on >= todayValue)
     .reduce((sum, batch) => sum + batch.quantity, 0);
 });
 const pendingOrders = computed(

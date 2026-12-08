@@ -33,6 +33,7 @@ from app.routes.intervention_statuses import router as intervention_statuses_rou
 from app.routes.morgue import router as morgue_router
 from app.routes.stock import router as stock_router
 from app.routes.trainings import router as trainings_router
+from app.services import realtime
 from app.services.profile_moderation import user_can_moderate_profiles
 from app.schemas import (
     AvatarOut,
@@ -63,6 +64,7 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logger.info("Initialisation de la base de données…")
     await init_db()
+    await realtime.start()
 
     stop_event = asyncio.Event()
     tasks = [
@@ -86,6 +88,7 @@ async def lifespan(app: FastAPI):
                 await asyncio.wait_for(task, timeout=5)
             except TimeoutError:
                 task.cancel()
+        await realtime.stop()
 
 
 settings = get_settings()
@@ -104,22 +107,32 @@ async def notify_realtime_clients(request, call_next):
         and request.method in {"POST", "PUT", "PATCH", "DELETE"}
         and response.status_code < 400
     ):
-        # Le broadcast WebSocket ne doit jamais faire échouer une écriture HTTP.
-        try:
-            await ws_manager.broadcast({"type": "data_changed"})
-        except Exception as exc:  # pylint: disable=broad-except
-            logger.warning("Broadcast data_changed échoué: %s", exc)
-        if request.url.path.startswith("/api/agenda/"):
-            try:
-                async with SessionLocal() as db:
-                    events = await agenda_controller.list_events(None, None, db)
-                await ws_manager.broadcast({
-                    "type": "agenda_events",
-                    "data": [event.model_dump(mode="json") for event in events],
-                })
-            except Exception as exc:  # pylint: disable=broad-except
-                logger.warning("Broadcast agenda_events échoué: %s", exc)
+        # Une écriture peut toucher des données de l'état du Dispatch sans le
+        # signaler : la copie en cache n'est plus sûre.
+        await realtime.invalidate_snapshot()
+        # Diffusion en tâche de fond : la réponse part tout de suite, et un
+        # échec de diffusion ne fait jamais échouer l'écriture.
+        realtime.run_in_background(_notify_data_changed(request.url.path))
     return response
+
+
+async def _notify_data_changed(path: str) -> None:
+    # Le chemin dit ce qui a changé : chaque page ne recharge que ce qui la
+    # concerne (cf. useLiveRefresh côté navigateur).
+    try:
+        await ws_manager.broadcast({"type": "data_changed", "path": path})
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Broadcast data_changed échoué: %s", exc)
+    if path.startswith("/api/agenda/"):
+        try:
+            async with SessionLocal() as db:
+                events = await agenda_controller.list_events(None, None, db)
+            await ws_manager.broadcast({
+                "type": "agenda_events",
+                "data": [event.model_dump(mode="json") for event in events],
+            })
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Broadcast agenda_events échoué: %s", exc)
 
 app.add_middleware(
     CORSMiddleware,

@@ -76,10 +76,8 @@ async def dispatch_ws(
     await cd.manager.connect(ws, user.id)
     try:
         if user_has_page_access(user, "dispatch"):
-            async with cd.snapshot_lock:
-                async with SessionLocal() as db:
-                    snap = await cd.build_snapshot(db)
-                await cd.manager.send(ws, {"type": "snapshot", "data": snap})
+            snap = await cd.current_snapshot()
+            await cd.manager.send(ws, {"type": "snapshot", "data": snap})
         if user_has_page_access(user, "agenda"):
             async with SessionLocal() as db:
                 events = await ca.list_events(None, None, db)

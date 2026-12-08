@@ -208,8 +208,10 @@ function refresh() {
   void load();
 }
 
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
-watch(realtimeRevision, refresh);
+useLiveRefresh(refresh, {
+  onFocus: false,
+  paths: ["/api/hospital", "/api/crisis", "/api/employee", "/api/direction", "/api/admin/users"],
+});
 onMounted(() => {
   window.addEventListener("focus", refresh);
   refresh();

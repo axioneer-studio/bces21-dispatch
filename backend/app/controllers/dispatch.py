@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import SessionLocal
+from app.services import realtime
 from app.models import (
     ApplicationSetting,
     DispatchAssignment,
@@ -335,69 +336,10 @@ async def sync_google_sheets_now() -> None:
         await _sync_all_to_google_sheets(state)
 
 
-# --- WebSocket connection manager ---
+# --- Temps réel (cf. services/realtime.py) ---
 
-
-class ConnectionManager:
-    def __init__(self) -> None:
-        self.active: set = set()
-        self._lock = asyncio.Lock()
-        self._send_locks: dict[Any, asyncio.Lock] = {}
-        self._user_ids: dict[Any, int] = {}
-
-    async def connect(self, ws, user_id: int | None = None) -> None:
-        await ws.accept()
-        async with self._lock:
-            self.active.add(ws)
-            self._send_locks[ws] = asyncio.Lock()
-            if user_id is not None:
-                self._user_ids[ws] = user_id
-
-    async def disconnect(self, ws) -> None:
-        async with self._lock:
-            self.active.discard(ws)
-            self._send_locks.pop(ws, None)
-            self._user_ids.pop(ws, None)
-
-    async def send(self, ws, message: dict[str, Any]) -> None:
-        async with self._lock:
-            send_lock = self._send_locks.get(ws)
-        if send_lock is None:
-            return
-
-        try:
-            async with send_lock:
-                await ws.send_json(message)
-        except Exception:
-            await self.disconnect(ws)
-            try:
-                await ws.close(code=1011, reason="Envoi WebSocket impossible")
-            except Exception:
-                pass
-            raise
-
-    async def broadcast(self, message: dict[str, Any]) -> None:
-        async with self._lock:
-            clients = list(self.active)
-        for ws in clients:
-            try:
-                await self.send(ws, message)
-            except Exception:
-                pass
-
-    async def revoke_user(self, user_id: int) -> None:
-        async with self._lock:
-            clients = [ws for ws, connected_user_id in self._user_ids.items() if connected_user_id == user_id]
-        for ws in clients:
-            try:
-                await self.send(ws, {"type": "account_revoked"})
-                await ws.close(code=4403, reason="Compte désactivé ou supprimé")
-            except Exception:
-                await self.disconnect(ws)
-
-
-manager = ConnectionManager()
-snapshot_lock = asyncio.Lock()
+# Réexportés : d'autres contrôleurs et main.py les importent d'ici.
+manager = realtime.manager
 
 
 def sorted_radios(radios: Sequence) -> list:
@@ -484,10 +426,51 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def push_snapshot(db: AsyncSession) -> None:
-    async with snapshot_lock:
+_push_pending = False
+_push_task: asyncio.Task | None = None
+
+
+async def push_snapshot(db: AsyncSession | None = None) -> None:
+    """Signale un changement du Dispatch, après le commit.
+
+    L'état est reconstruit et diffusé en tâche de fond : la requête répond
+    sans l'attendre. Une rafale de changements ne donne qu'une ou deux
+    reconstructions, toujours avec le dernier état, au lieu d'une file
+    d'attente. `db` n'est plus utilisé (gardé pour les appels existants).
+    """
+    del db
+    global _push_pending, _push_task
+    await realtime.invalidate_snapshot()
+    _push_pending = True
+    if _push_task is None or _push_task.done():
+        _push_task = realtime.run_in_background(_push_pending_snapshots())
+
+
+async def _push_pending_snapshots() -> None:
+    global _push_pending
+    while _push_pending:
+        _push_pending = False
+        try:
+            snap = await _build_and_cache_snapshot()
+            await manager.broadcast({"type": "snapshot", "data": snap})
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("Diffusion de l'état du Dispatch impossible.")
+
+
+async def _build_and_cache_snapshot() -> dict[str, Any]:
+    version = await realtime.snapshot_version()
+    async with SessionLocal() as db:
         snap = await build_snapshot(db)
-        await manager.broadcast({"type": "snapshot", "data": snap})
+    await realtime.store_snapshot(version, snap)
+    return snap
+
+
+async def current_snapshot() -> dict[str, Any]:
+    """L'état du Dispatch, depuis le cache s'il est à jour."""
+    cached = await realtime.cached_snapshot()
+    if cached is not None:
+        return cached
+    return await _build_and_cache_snapshot()
 
 
 async def push_employees_changed() -> None:
@@ -498,7 +481,8 @@ async def push_employees_changed() -> None:
 
 
 async def get_snapshot(db: AsyncSession) -> DispatchSnapshot:
-    return await build_snapshot(db)
+    del db
+    return await current_snapshot()
 
 
 async def update_dispatch_note(
@@ -511,9 +495,8 @@ async def update_dispatch_note(
     else:
         note.content = payload.content
     await db.commit()
-    snapshot = await build_snapshot(db)
-    await manager.broadcast({"type": "snapshot", "data": snapshot})
-    return snapshot
+    await push_snapshot()
+    return await current_snapshot()
 
 
 async def reset_assignments(
@@ -564,7 +547,8 @@ async def reset_dispatch(db: AsyncSession, delete_interventions: bool = False) -
         db.add(state)
     state.hospital_status = "ferme"
     await db.commit()
-    snapshot = await build_snapshot(db)
+    await realtime.invalidate_snapshot()
+    snapshot = await _build_and_cache_snapshot()
     await manager.broadcast({"type": "assignments_reset", "data": snapshot})
     asyncio.create_task(_sync_all_to_google_sheets(state))
     return snapshot

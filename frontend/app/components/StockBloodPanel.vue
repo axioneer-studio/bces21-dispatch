@@ -39,8 +39,8 @@ const emit = defineEmits<{
 }>();
 
 const toast = useAppToast();
-const today = ref(todayIso());
-onMounted(() => (today.value = todayIso()));
+/** Change à minuit : périmées, « Demain »… sans F5. */
+const today = useToday();
 
 const windowStart = computed(() => props.settings.window_start || today.value);
 /** Une poche de sang donnée est valable 5 jours. */

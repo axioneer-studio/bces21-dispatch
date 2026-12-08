@@ -38,7 +38,7 @@ interface TileCustomization {
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
   : undefined;
-const { data: currentUser } = await useAsyncData("hr-current-user", () =>
+const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData("hr-current-user", () =>
   $fetch<CurrentUser>("/api/me", {
     credentials: "include",
     headers: requestHeaders,
@@ -73,7 +73,7 @@ const [{ data: initialEmployees }, { data: initialGrades }] = await Promise.all(
     ),
   ],
 );
-const { data: accounts } = await useAsyncData("hr-accounts", () =>
+const { data: accounts, refresh: refreshAccounts } = await useAsyncData("hr-accounts", () =>
   canLinkAccounts.value
     ? $fetch<AccountOption[]>("/api/employee-accounts", {
         credentials: "include",
@@ -83,8 +83,9 @@ const { data: accounts } = await useAsyncData("hr-accounts", () =>
 );
 
 const employees = ref<Agent[]>(initialEmployees.value ?? []);
-const accountOptions = accounts.value ?? [];
-const grades = initialGrades.value ?? [];
+// Calculés : ils suivent les mises à jour en direct (cf. refreshHumanResources).
+const accountOptions = computed(() => accounts.value ?? []);
+const grades = computed(() => initialGrades.value ?? []);
 const actionError = ref("");
 const employeeDialogError = ref("");
 const savingEmployee = ref(false);
@@ -546,6 +547,28 @@ async function confirmDeleteEmployee() {
     deleteConfirmVisible.value = false;
   }
 }
+/*
+ * Tout se met à jour en direct (cf. useLiveRefresh). Les fiches se modifient
+ * dans une fenêtre à part (employeeForm) : on remplace simplement la liste.
+ */
+async function refreshHumanResources() {
+  await Promise.allSettled([
+    refreshCurrentUser(),
+    $fetch<Agent[]>("/api/employees", { credentials: "include" }).then((fresh) => {
+      employees.value = fresh;
+    }),
+    $fetch<GradeOption[]>("/api/employee-grades", { credentials: "include" }).then(
+      (fresh) => {
+        initialGrades.value = fresh;
+      },
+    ),
+    refreshAccounts(),
+  ]);
+}
+
+useLiveRefresh(refreshHumanResources, {
+  paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/formation", "/api/trainings", "/api/me", "/api/auth"],
+});
 </script>
 
 <template>

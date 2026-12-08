@@ -9,6 +9,7 @@ import {
   unassignUser,
 } from "~/composables/useDispatchApi";
 import { useDispatchSocket } from "~/composables/useDispatchSocket";
+import { touchDragging } from "~/composables/useTouchDrag";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
@@ -44,11 +45,6 @@ if (!mePending && !meData.value) {
   await navigateTo("/");
 }
 
-// Lit le token passé en paramètre d'URL par la route de callback Discord
-// pour l'authentification WebSocket cross-origin.
-const route = useRoute();
-const wsToken = route.query.token as string | undefined;
-
 const { data: agentsData, pending: agentsPending } = await useAsyncData<
   Agent[]
 >("dispatch-employees", async () => {
@@ -83,6 +79,20 @@ async function refreshAgents() {
     toast.error("Mise à jour des employés impossible.");
   }
 }
+// Le reste du Dispatch arrive par WebSocket (snapshot) ; les tuiles des agents
+// (grade, compétences, photo…) suivent aussi toute autre modification.
+useLiveRefresh(
+  async () => {
+    agentsData.value = await $fetch<Agent[]>("/api/employees", {
+      credentials: "include",
+    });
+  },
+  {
+    onFocus: false,
+    isBusy: () => touchDragging.value,
+    paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/formation", "/api/trainings", "/api/me"],
+  },
+);
 
 const dispatchStore = useDispatchStore();
 const {
@@ -97,7 +107,7 @@ const {
   completeEmployeeMove,
   cancelEmployeeMove,
 } = dispatchStore;
-const { connect, disconnect } = useDispatchSocket(refreshAgents, wsToken);
+const { connect, disconnect } = useDispatchSocket(refreshAgents);
 const movingEmployees = new Set<number>();
 const noteDraft = ref("");
 const noteDirty = ref(false);
@@ -324,75 +334,79 @@ async function finishNoteEdit() {
 
   <main class="dp">
     <div class="dp__board">
-      <section class="z z--centrale">
-        <header class="z__head">
-          <Icon name="lucide:phone" size="12" />
-          <span>Centrale</span>
-          <button
-            v-if="canManageSlots"
-            type="button"
-            class="z__plus z__clear"
-            :disabled="!hasCentraleInfo || clearingCentrale"
-            title="Vider les informations de Centrale"
-            aria-label="Vider les informations de Centrale"
-            @click="clearCentraleVisible = true"
-          >
-            <Icon name="lucide:eraser" size="13" />
-          </button>
-        </header>
-        <div class="z__rail z__rail--one">
-          <InterventionCard
-            v-if="centrale"
-            :slot="centrale"
-            :agents="agents"
-            :fixed="true"
-            compact
-            label="Centrale"
-            @employee-drop="onEmployeeDrop"
-            @employee-remove="onEmployeeDrop"
-          />
-          <EmptySlotState v-else message="Chargement…" />
-        </div>
-      </section>
+      <!-- Centrale prend la hauteur de ses agents (jusqu'à 70 % de la
+           colonne), Intervention le reste. -->
+      <div class="dp__left">
+        <section class="z z--centrale">
+          <header class="z__head">
+            <Icon name="lucide:phone" size="12" />
+            <span>Centrale</span>
+            <button
+              v-if="canManageSlots"
+              type="button"
+              class="z__plus z__clear"
+              :disabled="!hasCentraleInfo || clearingCentrale"
+              title="Vider les informations de Centrale"
+              aria-label="Vider les informations de Centrale"
+              @click="clearCentraleVisible = true"
+            >
+              <Icon name="lucide:eraser" size="13" />
+            </button>
+          </header>
+          <div class="z__rail z__rail--one">
+            <InterventionCard
+              v-if="centrale"
+              :slot="centrale"
+              :agents="agents"
+              :fixed="true"
+              compact
+              label="Centrale"
+              @employee-drop="onEmployeeDrop"
+              @employee-remove="onEmployeeDrop"
+            />
+            <EmptySlotState v-else message="Chargement…" />
+          </div>
+        </section>
 
-      <section class="z z--inter">
-        <header class="z__head">
-          <Icon name="lucide:siren" size="12" />
-          <span>Intervention</span>
-          <button
-            type="button"
-            class="z__plus"
-            :disabled="adding"
-            title="Créer une intervention"
-            aria-label="Créer une intervention"
-            @click="addIntervention"
-          >
-            <Icon name="lucide:plus" size="13" />
-          </button>
-        </header>
-        <div class="z__rail">
-          <InterventionCard
-            v-for="(slot, i) in interventions"
-            :key="slot.id"
-            :slot="slot"
-            :agents="agents"
-            :hospital-slot-id="hopital?.id"
-            :label="`Int. ${i + 1}`"
-            @employee-drop="onEmployeeDrop"
-            @employee-remove="onEmployeeDrop"
-          />
-          <button
-            type="button"
-            class="z__addcard"
-            :disabled="adding"
-            title="Créer une intervention"
-            @click="addIntervention"
-          >
-            <Icon name="lucide:plus" size="16" />
-            <span>Créer</span>
-          </button>
-        </div>
-      </section>
+        <section class="z z--inter">
+          <header class="z__head">
+            <Icon name="lucide:siren" size="12" />
+            <span>Intervention</span>
+            <button
+              type="button"
+              class="z__plus"
+              :disabled="adding"
+              title="Créer une intervention"
+              aria-label="Créer une intervention"
+              @click="addIntervention"
+            >
+              <Icon name="lucide:plus" size="13" />
+            </button>
+          </header>
+          <div class="z__rail">
+            <InterventionCard
+              v-for="(slot, i) in interventions"
+              :key="slot.id"
+              :slot="slot"
+              :agents="agents"
+              :hospital-slot-id="hopital?.id"
+              :label="`Int. ${i + 1}`"
+              @employee-drop="onEmployeeDrop"
+              @employee-remove="onEmployeeDrop"
+            />
+            <button
+              type="button"
+              class="z__addcard"
+              :disabled="adding"
+              title="Créer une intervention"
+              @click="addIntervention"
+            >
+              <Icon name="lucide:plus" size="16" />
+              <span>Créer</span>
+            </button>
+          </div>
+        </section>
+      </div>
 
       <section class="z z--hors">
         <header class="z__head z__head--hors">
@@ -579,11 +593,11 @@ async function finishNoteEdit() {
     minmax(160px, max-content) minmax(170px, 1fr)
     auto auto 200px;
   grid-template-areas:
-    "centrale hopital hors radio"
-    "inter hopital hors radio"
-    "inter lower lower radio"
-    "inter lower lower radio"
-    "inter tools tools radio";
+    "left hopital hors radio"
+    "left hopital hors radio"
+    "left lower lower radio"
+    "left lower lower radio"
+    "left tools tools radio";
   gap: 4px;
   height: 100%;
   min-height: 0;
@@ -879,11 +893,23 @@ async function finishNoteEdit() {
   overflow: hidden;
 }
 
+.dp__left {
+  grid-area: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+}
+/* Hauteur de ses agents, jusqu'à 70 % de la colonne : au-delà, elle défile. */
 .z--centrale {
-  grid-area: centrale;
+  flex: 0 1 auto;
+  min-height: 160px;
+  max-height: 70%;
 }
 .z--inter {
-  grid-area: inter;
+  flex: 1 1 0;
+  min-height: 170px;
 }
 .z--hors {
   grid-area: hors;
@@ -940,9 +966,13 @@ async function finishNoteEdit() {
   height: auto;
 }
 
+/* Taille du contenu, mais rétrécit et défile quand Centrale est pleine
+   (la hauteur de la ligne est limitée par le reste de la grille). */
 .z--centrale .z__rail {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .z--inter .z__rail {
@@ -1241,15 +1271,14 @@ async function finishNoteEdit() {
   .dp__board {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
-      "centrale centrale"
-      "inter inter"
+      "left left"
       "hopital hopital"
       "hors hors"
       "lower lower"
       "tools tools"
       "radio radio";
     grid-template-rows:
-      minmax(120px, max-content) 280px minmax(220px, auto)
+      minmax(420px, max-content) minmax(220px, auto)
       220px 230px 180px 400px;
     height: auto;
     min-height: 100%;
