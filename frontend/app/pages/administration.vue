@@ -2037,8 +2037,140 @@ async function refreshAdministration() {
     ),
     fetchAdmin<AffiliationGroup[]>("/api/admin/groups").then(groupsLive.apply),
     loadGoogleSheetsConfig(true, true),
+    loadBloodSheet(true),
   ]);
 }
+
+// --- Poches de sang → Google Sheets ---
+interface BloodSheetValues {
+  enabled: boolean;
+  spreadsheet_id: string;
+  sheet_name: string;
+  updated_cell: string;
+  usable_cell: string;
+  list_range: string;
+  updated_label_cell: string;
+  usable_label_cell: string;
+  title_cell: string;
+  header_range: string;
+}
+interface BloodSheetConfig extends BloodSheetValues {
+  last_synced_at: string | null;
+  last_error: string | null;
+  truncated: number;
+}
+const bloodSheet = reactive<BloodSheetValues>({
+  enabled: false,
+  spreadsheet_id: "",
+  sheet_name: "",
+  updated_cell: "D2",
+  usable_cell: "D4",
+  list_range: "D7:E45",
+  updated_label_cell: "D1",
+  usable_label_cell: "D3",
+  title_cell: "D5",
+  header_range: "D6:E6",
+});
+const bloodSheetSaved = ref<BloodSheetValues | null>(null);
+const bloodSheetStatus = ref<Pick<
+  BloodSheetConfig,
+  "last_synced_at" | "last_error" | "truncated"
+> | null>(null);
+const bloodSheetSaving = ref(false);
+const bloodSheetSyncing = ref(false);
+const bloodSheetError = ref("");
+const bloodSheetKeys = Object.keys(bloodSheet) as (keyof BloodSheetValues)[];
+const bloodSheetDirty = computed(
+  () =>
+    !!bloodSheetSaved.value &&
+    bloodSheetKeys.some((key) => bloodSheet[key] !== bloodSheetSaved.value![key]),
+);
+
+function applyBloodSheet(config: BloodSheetConfig, keepUnsaved = false) {
+  bloodSheetStatus.value = {
+    last_synced_at: config.last_synced_at,
+    last_error: config.last_error,
+    truncated: config.truncated,
+  };
+  const values = Object.fromEntries(
+    bloodSheetKeys.map((key) => [key, config[key]]),
+  ) as unknown as BloodSheetValues;
+  if (!(keepUnsaved && bloodSheetDirty.value)) Object.assign(bloodSheet, values);
+  bloodSheetSaved.value = values;
+}
+
+async function loadBloodSheet(keepUnsaved = false) {
+  applyBloodSheet(
+    await fetchAdmin<BloodSheetConfig>("/api/admin/settings/blood-sheet"),
+    keepUnsaved,
+  );
+}
+
+async function saveBloodSheet() {
+  if (bloodSheetSaving.value || !bloodSheetDirty.value) return;
+  bloodSheetSaving.value = true;
+  bloodSheetError.value = "";
+  try {
+    applyBloodSheet(
+      await $fetch<BloodSheetConfig>("/api/admin/settings/blood-sheet", {
+        method: "PUT",
+        credentials: "include",
+        body: { ...bloodSheet },
+      }),
+    );
+    if (bloodSheetStatus.value?.last_error)
+      toast.error("Réglages enregistrés, mais l'envoi vers Google Sheets a échoué.");
+    else toast.success("Réglages des poches de sang enregistrés.");
+  } catch (cause) {
+    bloodSheetError.value = messageFromError(
+      cause,
+      "Impossible d'enregistrer les réglages des poches de sang.",
+    );
+  } finally {
+    bloodSheetSaving.value = false;
+  }
+}
+
+async function syncBloodSheet() {
+  if (bloodSheetSyncing.value) return;
+  bloodSheetSyncing.value = true;
+  bloodSheetError.value = "";
+  try {
+    applyBloodSheet(
+      await $fetch<BloodSheetConfig>("/api/admin/settings/blood-sheet/sync", {
+        method: "POST",
+        credentials: "include",
+      }),
+      true,
+    );
+    if (bloodSheetStatus.value?.last_error)
+      toast.error("L'envoi vers Google Sheets a échoué.");
+    else toast.success("Poches de sang envoyées sur Google Sheets.");
+  } catch (cause) {
+    bloodSheetError.value = messageFromError(cause, "Envoi impossible.");
+  } finally {
+    bloodSheetSyncing.value = false;
+  }
+}
+
+function formatSyncDate(iso: string) {
+  return new Date(iso).toLocaleString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+onMounted(() => {
+  loadBloodSheet().catch((cause) => {
+    bloodSheetError.value = messageFromError(
+      cause,
+      "Impossible de charger les réglages des poches de sang.",
+    );
+  });
+});
 
 useLiveRefresh(refreshAdministration, {
   paths: ["/api/admin", "/api/auth", "/api/me"],
@@ -4462,6 +4594,274 @@ useLiveRefresh(refreshAdministration, {
             </button>
           </div>
         </div>
+
+        <!-- === SECTION 4 : POCHES DE SANG (ÉCRITURE) === -->
+        <div
+          id="admin-blood-sheet"
+          class="admin-settings-section admin-settings-section--read"
+        >
+          <div class="admin-settings-section__header">
+            <div style="display: flex; align-items: center; gap: 10px">
+              <Icon
+                name="lucide:droplet"
+                size="16"
+                style="color: var(--dp-danger)"
+              />
+              <h3>Poches de sang (écriture)</h3>
+            </div>
+          </div>
+          <div class="admin-settings-section__body">
+            <p class="google-sheets-section-intro">
+              Recopie le stock de poches de sang dans une feuille : dernière
+              mise à jour, poches utilisables et liste des poches non périmées
+              (date de péremption, quantité). La feuille est mise à jour après
+              chaque modification du stock et à minuit. Même compte de service
+              que l’écriture.
+            </p>
+            <div class="admin-settings-grid">
+              <div>
+                <label class="blood-sheet-label" for="blood-sheet-spreadsheet"
+                  >Spreadsheet ID ou lien</label
+                >
+                <input
+                  id="blood-sheet-spreadsheet"
+                  v-model.trim="bloodSheet.spreadsheet_id"
+                  type="text"
+                  class="blood-sheet-input"
+                  placeholder="ID ou lien du Google Sheets"
+                />
+              </div>
+              <div>
+                <label class="blood-sheet-label" for="blood-sheet-tab"
+                  >Nom de l'onglet</label
+                >
+                <input
+                  id="blood-sheet-tab"
+                  v-model="bloodSheet.sheet_name"
+                  type="text"
+                  class="blood-sheet-input"
+                  placeholder="Ex. LE SANG 🔴"
+                />
+              </div>
+            </div>
+            <div class="google-sheets-cell-group">
+              <div class="google-sheets-cell-group__heading">
+                <h4>Où écrire</h4>
+                <p>
+                  La liste remplit la plage ligne par ligne : date dans la
+                  1re colonne, quantité dans la 2e. Avec 4 colonnes (ex.
+                  D7:G45), elle continue sur la 2e paire quand la 1re est
+                  pleine. Les lignes restantes sont vidées.
+                </p>
+              </div>
+              <div class="google-sheets-cell-grid google-sheets-cell-grid--blood">
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-updated"
+                    >Cellule « Dernière mise à jour »</label
+                  >
+                  <input
+                    id="blood-sheet-updated"
+                    v-model.trim="bloodSheet.updated_cell"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D2"
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-usable"
+                    >Cellule « Poches utilisables »</label
+                  >
+                  <input
+                    id="blood-sheet-usable"
+                    v-model.trim="bloodSheet.usable_cell"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D4"
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-list"
+                    >Plage de la liste (date, quantité)</label
+                  >
+                  <input
+                    id="blood-sheet-list"
+                    v-model.trim="bloodSheet.list_range"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D7:E45"
+                  />
+                </div>
+              </div>
+            </div>
+            <div class="google-sheets-cell-group">
+              <div class="google-sheets-cell-group__heading">
+                <h4>Titres écrits automatiquement</h4>
+                <p>
+                  Ces textes sont réécrits à chaque envoi. « Date | Quantité »
+                  prend deux cellules côte à côte (ex. D6:E6). Laissez une case
+                  vide pour ne pas écrire ce titre.
+                </p>
+              </div>
+              <div class="google-sheets-cell-grid">
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-updated_label_cell"
+                    >« Mise a jour : »</label
+                  >
+                  <input
+                    id="blood-sheet-updated_label_cell"
+                    v-model.trim="bloodSheet.updated_label_cell"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D1"
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-usable_label_cell"
+                    >« 🩸 Poches utilisables »</label
+                  >
+                  <input
+                    id="blood-sheet-usable_label_cell"
+                    v-model.trim="bloodSheet.usable_label_cell"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D3"
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-title_cell"
+                    >« Poches de Sangs BCES »</label
+                  >
+                  <input
+                    id="blood-sheet-title_cell"
+                    v-model.trim="bloodSheet.title_cell"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D5"
+                  />
+                </div>
+                <div class="google-sheets-field">
+                  <label class="blood-sheet-label" for="blood-sheet-header_range"
+                    >« Date | Quantité »</label
+                  >
+                  <input
+                    id="blood-sheet-header_range"
+                    v-model.trim="bloodSheet.header_range"
+                    type="text"
+                    class="blood-sheet-input"
+                    placeholder="Ex. D6:E6"
+                  />
+                </div>
+              </div>
+            </div>
+            <div class="google-sheets-switch">
+              <input
+                id="blood-sheet-enabled"
+                v-model="bloodSheet.enabled"
+                type="checkbox"
+                class="admin-checkbox"
+              />
+              <span class="google-sheets-switch__copy">
+                <label for="blood-sheet-enabled">
+                  Activer l'envoi des poches de sang
+                </label>
+                <span>
+                  Les cellules ci-dessus sont réécrites par l'application :
+                  n'y laissez pas de formule (IMPORTRANGE…).
+                </span>
+              </span>
+            </div>
+            <div v-if="bloodSheetError" class="admin-error" role="alert">
+              <Icon name="lucide:circle-alert" size="17" /><span>{{
+                bloodSheetError
+              }}</span>
+            </div>
+            <div
+              v-else-if="bloodSheetStatus?.last_error"
+              class="admin-error"
+              role="alert"
+            >
+              <Icon name="lucide:circle-alert" size="17" /><span
+                >Dernier envoi échoué : {{ bloodSheetStatus.last_error }}</span
+              >
+            </div>
+            <div
+              v-if="bloodSheetStatus?.truncated"
+              class="admin-alert admin-alert--warning"
+            >
+              <Icon name="lucide:triangle-alert" size="16" /><span
+                >{{ bloodSheetStatus.truncated }} date{{
+                  bloodSheetStatus.truncated > 1 ? "s" : ""
+                }}
+                de péremption ne tiennent pas dans la plage de la liste :
+                agrandissez-la.</span
+              >
+            </div>
+          </div>
+          <div class="google-sheets-section__footer">
+            <span
+              :class="
+                bloodSheetDirty
+                  ? 'google-sheets-section__pending'
+                  : 'google-sheets-section__saved'
+              "
+            >
+              {{
+                bloodSheetDirty
+                  ? "Modifications non enregistrées"
+                  : bloodSheetStatus?.last_synced_at
+                    ? `Dernier envoi : ${formatSyncDate(bloodSheetStatus.last_synced_at)}`
+                    : bloodSheetSaved?.enabled
+                      ? "Pas encore envoyé depuis le démarrage du serveur"
+                      : "Envoi désactivé"
+              }}
+            </span>
+            <div class="blood-sheet-actions">
+              <button
+                type="button"
+                class="admin-button"
+                :disabled="
+                  bloodSheetSyncing || bloodSheetDirty || !bloodSheetSaved?.enabled
+                "
+                title="Réécrit la feuille maintenant, même sans changement"
+                @click="syncBloodSheet"
+              >
+                <Icon
+                  :name="
+                    bloodSheetSyncing ? 'lucide:loader-circle' : 'lucide:refresh-cw'
+                  "
+                  size="14"
+                  :class="{ 'admin-spin': bloodSheetSyncing }"
+                />
+                Envoyer maintenant
+              </button>
+              <button
+                type="button"
+                class="admin-button admin-button--primary"
+                :disabled="bloodSheetSaving || !bloodSheetDirty"
+                @click="saveBloodSheet"
+              >
+                <Icon
+                  :name="
+                    bloodSheetSaving
+                      ? 'lucide:loader-circle'
+                      : bloodSheetDirty
+                        ? 'lucide:save'
+                        : 'lucide:check'
+                  "
+                  size="14"
+                  :class="{ 'admin-spin': bloodSheetSaving }"
+                />
+                {{
+                  bloodSheetSaving
+                    ? "Enregistrement…"
+                    : bloodSheetDirty
+                      ? "Enregistrer"
+                      : "Enregistré"
+                }}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
     <ConfirmDialog
@@ -6116,6 +6516,31 @@ useLiveRefresh(refreshAdministration, {
 }
 .google-sheets-cell-grid--read {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.google-sheets-cell-grid--blood {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.blood-sheet-label {
+  display: block;
+  font-size: 12px;
+  color: var(--dp-text-2);
+  margin-bottom: 4px;
+}
+.blood-sheet-input {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  padding: 0 10px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font: inherit;
+  font-size: 11px;
+}
+.blood-sheet-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .google-sheets-info-panel {
   display: grid;

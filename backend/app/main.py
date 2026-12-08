@@ -33,7 +33,7 @@ from app.routes.intervention_statuses import router as intervention_statuses_rou
 from app.routes.morgue import router as morgue_router
 from app.routes.stock import router as stock_router
 from app.routes.trainings import router as trainings_router
-from app.services import realtime
+from app.services import blood_sheet, realtime
 from app.services.profile_moderation import user_can_moderate_profiles
 from app.schemas import (
     AvatarOut,
@@ -71,6 +71,9 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(cleanup_loop(stop_event), name="cleanup"),
         asyncio.create_task(status_sync_loop(stop_event), name="status-sync"),
         asyncio.create_task(storm_loop(stop_event), name="storm"),
+        asyncio.create_task(
+            blood_sheet.blood_sheet_loop(stop_event), name="blood-sheet"
+        ),
     ]
     logger.info(
         "Démarrage de l'API %s v%s (debug=%s)",
@@ -113,6 +116,9 @@ async def notify_realtime_clients(request, call_next):
         # Diffusion en tâche de fond : la réponse part tout de suite, et un
         # échec de diffusion ne fait jamais échouer l'écriture.
         realtime.run_in_background(_notify_data_changed(request.url.path))
+        if request.url.path.startswith("/api/stock/"):
+            # Poches de sang → Google Sheets (ignoré si rien n'a changé).
+            blood_sheet.request_sync()
     return response
 
 

@@ -680,6 +680,30 @@ class GoogleSheetsConfigUpdateRequest(BaseModel):
     )
 
 
+class BloodSheetConfigUpdateRequest(BaseModel):
+    """Poches de sang → Google Sheets (même compte de service que le reste)."""
+
+    enabled: bool = False
+    spreadsheet_id: str = Field(default="", max_length=200)
+    sheet_name: str = Field(default="", max_length=100)
+    updated_cell: str = Field(default="D2", max_length=12)
+    usable_cell: str = Field(default="D4", max_length=12)
+    list_range: str = Field(default="D7:E45", max_length=25)
+    # Titres écrits automatiquement ; vide : rien n'est écrit.
+    updated_label_cell: str = Field(default="D1", max_length=12)
+    usable_label_cell: str = Field(default="D3", max_length=12)
+    title_cell: str = Field(default="D5", max_length=12)
+    # Deux cellules côte à côte : « Date » puis « Quantité ».
+    header_range: str = Field(default="D6:E6", max_length=25)
+
+
+class BloodSheetConfigOut(BloodSheetConfigUpdateRequest):
+    last_synced_at: datetime | None = None
+    last_error: str | None = None
+    # Lots non périmés qui ne tenaient pas dans la plage de la liste.
+    truncated: int = 0
+
+
 class GoogleSheetsServiceAccountUploadRequest(BaseModel):
     """Corps de la requête d'upload du JSON du compte de service (multipart, pas de JSON)."""
 
