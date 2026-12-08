@@ -231,7 +231,7 @@ async def toggle_own_super_admin(
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
     # Statut réel, pas les droits actifs : un super-admin désactivé doit
-    # toujours pouvoir se réactiver. Le chef de service a les mêmes droits.
+    # toujours pouvoir se réactiver. La Direction a les mêmes droits.
     if not (user.is_super_admin or user.is_service_chief):
         raise HTTPException(status_code=403, detail="Réservé aux super-admins.")
     user.super_admin_enabled = payload.enabled
@@ -261,6 +261,9 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
     return response.model_copy(
         update={
             "role_names": [role.name for role in user.roles],
+            "needs_rp_name": get_settings().requires_rp_name(
+                user.discord_id, user.prenom_rp, user.nom_rp
+            ),
             "is_super_admin": user.has_super_admin_rights,
             "super_admin_available": user.is_super_admin or user.is_service_chief,
             "is_service_chief": user.is_service_chief,

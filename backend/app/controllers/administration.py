@@ -47,7 +47,7 @@ from app.services.astreinte_alert_settings import (
     write_astreinte_alert_delays,
 )
 from app.services.app_permissions import APP_PERMISSION_CATALOG
-from app.services.service_chief import chief_employees, chief_grade
+from app.services.service_chief import chief_employees
 from app.services.google_sheets_service import (
     GoogleSheetsError,
     build_from_db,
@@ -60,7 +60,6 @@ from app.services.role_locks import (
     role_locks as account_role_locks,
 )
 from app.services.s3_service import S3ServiceError, s3_service
-from app.services.service_chief import ensure_chief_grade_free
 
 logger = logging.getLogger("bces.admin")
 
@@ -185,8 +184,7 @@ async def _ensure_another_admin_remains(db: AsyncSession, target: User) -> None:
 
 
 async def list_users(db: AsyncSession) -> list[AdminUserOut]:
-    grade = await chief_grade(db)
-    chiefs = await chief_employees(db, grade)
+    chiefs = await chief_employees(db)
     chief_user_ids = {
         employee.account_user_id
         for employee in chiefs
@@ -985,7 +983,6 @@ async def approve_registration(user_id: int, db: AsyncSession) -> MessageRespons
         await db.execute(select(Employee).where(Employee.account_user_id == target.id))
     ).scalar_one_or_none()
     if employee is not None:
-        await ensure_chief_grade_free(db, employee.grade_id, employee.id)
         employee.is_active = True
     await db.commit()
     if employee is not None:

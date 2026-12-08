@@ -20,7 +20,7 @@ interface Grade {
   /** En formation : en formation complémentaire (CDI, Résident). */
   is_training: boolean;
   employees_count: number;
-  /** Grade le plus élevé : celui du chef de service, donné à une seule personne. */
+  /** Grade de la Direction (= is_direction) : super-admin par son grade. */
   is_service_chief: boolean;
 }
 
@@ -35,7 +35,7 @@ interface SuperAdminAccount {
   grade_color: string | null;
   /** Statut du compte, donné ou retiré dans l'onglet. */
   is_super_admin: boolean;
-  /** Super-admin par son grade, même sans le statut du compte. */
+  /** Direction : super-admin par son grade, même sans le statut du compte. */
   is_service_chief: boolean;
   /** Le compte connecté : son propre statut ne se change pas. */
   is_self: boolean;
@@ -46,8 +46,9 @@ interface SuperAdminAccount {
 
 interface DirectionSuperAdmins {
   accounts: SuperAdminAccount[];
-  chief_grade_name: string | null;
-  /** Employés actifs du grade de chef : un seul attendu. */
+  /** Grades « Fait partie de la Direction », du plus haut au plus bas. */
+  direction_grade_names: string[];
+  /** Employés actifs d'un grade de la Direction. */
   chief_count: number;
 }
 
@@ -117,7 +118,7 @@ const [
       headers: requestHeaders,
     }),
   ),
-  // Onglet réservé au chef de service et aux super-admins : refusé (403)
+  // Onglet réservé à la Direction et aux super-admins : refusé (403)
   // pour les autres, il reste caché.
   useAsyncData("direction-super-admins", async () => {
     try {
@@ -218,11 +219,11 @@ function messageFromError(cause: unknown, fallback: string) {
   return fallback;
 }
 
-// --- Super-admins : statut donné ou retiré par le chef de service et les super-admins ---
+// --- Super-admins : statut donné ou retiré par la Direction et les super-admins ---
 
 const superAdminSearch = ref("");
 const savingSuperAdminId = ref<number | null>(null);
-/** Comptes qui ont les droits super-admin : par leur statut ou comme chef de service. */
+/** Comptes qui ont les droits super-admin : par leur statut ou par la Direction. */
 const superAdminCount = computed(
   () =>
     superAdmins.value?.accounts.filter(
@@ -874,7 +875,10 @@ useLiveRefresh(refreshDirection, {
             <input v-model="form.is_direction" type="checkbox" />
             <span
               >Fait partie de la Direction
-              <small>(peut recevoir une radio Direction)</small></span
+              <small
+                >(super-admin par son grade, peut recevoir une radio
+                Direction)</small
+              ></span
             >
           </label>
           <label class="direction-check direction-grade-direction">
@@ -1004,12 +1008,10 @@ useLiveRefresh(refreshDirection, {
             <h3>{{ grade.name }}</h3>
             <code>{{ grade.color.toUpperCase() }}</code
             ><span
-              v-if="grade.is_service_chief"
+              v-if="grade.is_direction"
               class="direction-grade__badge direction-grade__badge--chief"
-              title="Grade le plus élevé : une seule personne peut l’avoir, et elle est super-admin."
-              ><Icon name="lucide:crown" size="11" /> Chef de service</span
-            ><span v-if="grade.is_direction" class="direction-grade__badge"
-              ><Icon name="lucide:radio-tower" size="11" /> Direction</span
+              title="Fait partie de la Direction : super-admin par son grade, peut recevoir une radio Direction."
+              ><Icon name="lucide:crown" size="11" /> Direction</span
             ><span v-if="grade.is_training" class="direction-grade__badge"
               ><Icon name="lucide:graduation-cap" size="11" /> En
               formation</span
@@ -1268,13 +1270,15 @@ useLiveRefresh(refreshDirection, {
         <div>
           <h2>Super-admins</h2>
           <p>
-            Le chef de service<template v-if="superAdmins.chief_grade_name">
-              (grade « {{ superAdmins.chief_grade_name }} », en tête des
-              grades)</template
+            La Direction<template
+              v-if="superAdmins.direction_grade_names.length"
+            >
+              (grade{{ superAdmins.direction_grade_names.length > 1 ? "s" : "" }}
+              « {{ superAdmins.direction_grade_names.join(" », « ") }} »)</template
             >
             est super-admin par son grade. Un compte coché garde le statut
-            quel que soit son grade, chef de service compris. Votre propre
-            statut ne se change pas ici.
+            quel que soit son grade, même s’il quitte la Direction. Votre
+            propre statut ne se change pas ici.
           </p>
         </div>
         <label class="direction-search">
@@ -1289,21 +1293,17 @@ useLiveRefresh(refreshDirection, {
       </div>
 
       <p
-        v-if="superAdmins.chief_count > 1"
-        class="direction-warning"
-        role="alert"
-      >
-        <Icon name="lucide:triangle-alert" size="15" />
-        {{ superAdmins.chief_count }} employés ont le grade «
-        {{ superAdmins.chief_grade_name }} », qui ne doit aller qu’à une
-        personne : changez le grade des autres dans Ressources humaines.
-      </p>
-      <p
-        v-else-if="superAdmins.chief_grade_name && !superAdmins.chief_count"
+        v-if="!superAdmins.direction_grade_names.length"
         class="direction-muted direction-chief-note"
       >
-        Personne n’a le grade « {{ superAdmins.chief_grade_name }} » : il n’y a
-        pas de chef de service pour l’instant.
+        Aucun grade ne fait partie de la Direction : cochez « Fait partie de la
+        Direction » sur un grade, dans l’onglet Grades.
+      </p>
+      <p
+        v-else-if="!superAdmins.chief_count"
+        class="direction-muted direction-chief-note"
+      >
+        Personne n’a un grade de la Direction pour l’instant.
       </p>
 
       <div
@@ -1338,8 +1338,8 @@ useLiveRefresh(refreshDirection, {
           <span
             v-if="account.is_service_chief"
             class="direction-grade__badge direction-grade__badge--chief"
-            title="Chef de service : super-admin par son grade, même sans le statut du compte."
-            ><Icon name="lucide:crown" size="11" /> Chef de service</span
+            title="Direction : super-admin par son grade, même sans le statut du compte."
+            ><Icon name="lucide:crown" size="11" /> Direction</span
           >
           <span
             v-if="account.is_dev"
@@ -1361,7 +1361,7 @@ useLiveRefresh(refreshDirection, {
             class="direction-check"
             :title="
               account.is_service_chief
-                ? 'Statut du compte : il le garde s’il quitte le grade de chef de service.'
+                ? 'Statut du compte : il le garde s’il quitte la Direction.'
                 : undefined
             "
           >

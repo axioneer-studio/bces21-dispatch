@@ -48,6 +48,9 @@ class UserResponse(BaseModel):
     status: str | None = "active"
     competencies: list[str]
     rp_name_deadline: datetime | None
+    # Nom et prénom RP manquants : l'application renvoie vers /complete-profile
+    # (sauf Staff 21, dispensé).
+    needs_rp_name: bool = False
     created_at: datetime
     role_names: list[str] = Field(default_factory=list)
     # Droits super-admin actifs : faux quand le super-admin les a désactivés.
@@ -55,7 +58,7 @@ class UserResponse(BaseModel):
     # Statut super-admin, actif ou non : affiche le bouton « Superadmin ».
     super_admin_available: bool = False
     super_admin_enabled: bool = True
-    # Chef de service (grade le plus élevé) : super-admin par son grade.
+    # Direction (grade « Fait partie de la Direction ») : super-admin par son grade.
     is_service_chief: bool = False
     # Une tuile active est liée au compte : son titulaire peut en changer le nom.
     has_tile: bool = False
@@ -362,7 +365,8 @@ class GradeOut(BaseModel):
     is_trial: bool
     is_training: bool
     employees_count: int
-    # Grade le plus élevé : celui du chef de service (services/service_chief).
+    # Grade de la Direction (= is_direction) : super-admin par son grade
+    # (services/service_chief).
     is_service_chief: bool = False
 
 
@@ -434,7 +438,7 @@ class SuperAdminAccountOut(BaseModel):
     grade_color: str | None
     # Statut du compte, donné ou retiré dans l'onglet.
     is_super_admin: bool
-    # Chef de service : super-admin par son grade, même sans le statut.
+    # Direction : super-admin par son grade, même sans le statut.
     is_service_chief: bool
     # Le compte connecté : son propre statut ne se change pas.
     is_self: bool
@@ -445,8 +449,8 @@ class SuperAdminAccountOut(BaseModel):
 
 class DirectionSuperAdminsOut(BaseModel):
     accounts: list[SuperAdminAccountOut]
-    # Grade du chef de service et nombre d'employés actifs qui l'ont (un seul attendu).
-    chief_grade_name: str | None
+    # Grades de la Direction et nombre d'employés actifs qui en ont un.
+    direction_grade_names: list[str] = Field(default_factory=list)
     chief_count: int
 
 
@@ -569,7 +573,7 @@ class AdminUserOut(BaseModel):
     role_names: list[str]
     is_super_admin: bool
     super_admin_enabled: bool = True
-    # Chef de service (grade le plus élevé) : super-admin par son grade.
+    # Direction (grade « Fait partie de la Direction ») : super-admin par son grade.
     is_service_chief: bool = False
     # Rôles Discord spéciaux : super-admin automatique via le .env.
     is_dev: bool = False

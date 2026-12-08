@@ -1,5 +1,5 @@
 """Contrôleur Direction : grades, radios, fréquences et statut super-admin des
-comptes (onglet du chef de service, voir services/service_chief)."""
+comptes (onglet de la Direction, voir services/service_chief)."""
 
 import asyncio
 import json
@@ -32,7 +32,7 @@ from app.schemas import (
     SuperAdminAccountOut,
     SuperAdminUpdateRequest,
 )
-from app.services.service_chief import chief_employees, chief_grade, ensure_single_chief
+from app.services.service_chief import chief_employees, direction_grade_names
 from app.services.frequency_settings import (
     FREQUENCY_KINDS,
     current_frequency,
@@ -62,9 +62,8 @@ async def _grade_out(db: AsyncSession, grade: Grade) -> GradeOut:
     count = await db.scalar(
         select(func.count(Employee.id)).where(Employee.grade_id == grade.id)
     )
-    chief = await chief_grade(db)
     return GradeOut(
-        is_service_chief=chief is not None and chief.id == grade.id,
+        is_service_chief=grade.is_direction,
         id=grade.id,
         name=grade.name,
         level=grade.level,
@@ -159,12 +158,10 @@ async def update_grade(
         and data["name"] != grade.name
         and grade.google_sheets_info_enabled
     )
-    previous_chief = await chief_grade(db)
     for key, value in data.items():
         setattr(grade, key, value)
     try:
         _check_training_flags(grade)
-        await ensure_single_chief(db, previous_chief.id if previous_chief else None)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -188,9 +185,7 @@ async def delete_grade(grade_id: int, db: AsyncSession) -> MessageResponse:
             status_code=409,
             detail="Réattribuez d’abord ce grade aux employés concernés.",
         )
-    previous_chief = await chief_grade(db)
     await db.delete(grade)
-    await ensure_single_chief(db, previous_chief.id if previous_chief else None)
     await db.commit()
     return MessageResponse(message="Grade supprimé.")
 
@@ -333,7 +328,7 @@ async def update_frequency(
     return await _frequency_setting_out(db, state, kind)
 
 
-# --- Super-admins (chef de service et super-admins) ---
+# --- Super-admins (Direction et super-admins) ---
 
 
 def _account_name(user: User) -> str:
@@ -342,8 +337,7 @@ def _account_name(user: User) -> str:
 
 async def list_super_admins(current_user: User, db: AsyncSession) -> DirectionSuperAdminsOut:
     """Comptes validés, avec leur tuile et leur statut super-admin."""
-    grade = await chief_grade(db)
-    chiefs = await chief_employees(db, grade)
+    chiefs = await chief_employees(db)
     chief_user_ids = {employee.account_user_id for employee in chiefs if employee.account_user_id is not None}
     users = (await db.execute(select(User).where(User.status == "active"))).scalars().all()
     employees = {
@@ -380,7 +374,7 @@ async def list_super_admins(current_user: User, db: AsyncSession) -> DirectionSu
     accounts.sort(key=lambda account: (account.name.casefold(), account.id))
     return DirectionSuperAdminsOut(
         accounts=accounts,
-        chief_grade_name=grade.name if grade else None,
+        direction_grade_names=await direction_grade_names(db),
         chief_count=len(chiefs),
     )
 
@@ -388,8 +382,8 @@ async def list_super_admins(current_user: User, db: AsyncSession) -> DirectionSu
 async def update_super_admin_status(
     user_id: int, payload: SuperAdminUpdateRequest, current_user: User, db: AsyncSession
 ) -> DirectionSuperAdminsOut:
-    """Donne ou retire le statut super-admin d'un autre compte. Le chef de
-    service garde ses droits par son grade : son statut ne compte que s'il en
+    """Donne ou retire le statut super-admin d'un autre compte. La Direction
+    garde ses droits par son grade : son statut ne compte que si elle en
     change."""
     if user_id == current_user.id:
         raise HTTPException(

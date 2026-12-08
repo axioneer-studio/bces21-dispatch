@@ -15,6 +15,7 @@ type Me = {
   prenom_rp: string | null;
   nom_rp: string | null;
   rp_name_deadline: string | null;
+  needs_rp_name?: boolean;
   created_at: string;
 };
 
@@ -47,7 +48,11 @@ if (!meData.value) {
   await navigateTo("/");
 }
 
-if (meData.value?.prenom_rp && meData.value?.nom_rp) {
+// Profil complet, ou Staff 21 (dispensé du nom RP).
+if (
+  (meData.value?.prenom_rp && meData.value?.nom_rp) ||
+  meData.value?.needs_rp_name === false
+) {
   await navigateTo("/dispatch");
 }
 

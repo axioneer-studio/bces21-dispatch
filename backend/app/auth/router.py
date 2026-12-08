@@ -278,7 +278,8 @@ async def discord_exchange(
             discord_id=discord_id,
             discord_username=me.get("username") or "Discord",
             discord_avatar=me.get("avatar"),
-            rp_name_deadline=deadline,
+            # Staff 21 : dispensé du nom RP, donc jamais purgé faute de l'avoir.
+            rp_name_deadline=None if discord_id in discord_staff_21_ids else deadline,
             status="active",
             is_super_admin=is_super_admin,
         )
@@ -324,7 +325,7 @@ async def discord_exchange(
 def _status_redirect_target_path(user: User) -> str:
     if user.status == "pending":
         return "/attente"
-    if user.prenom_rp and user.nom_rp:
+    if not get_settings().requires_rp_name(user.discord_id, user.prenom_rp, user.nom_rp):
         return "/dispatch"
     deadline_iso = user.rp_name_deadline.isoformat() if user.rp_name_deadline else None
     if deadline_iso:
@@ -428,7 +429,8 @@ async def _handle_callback(
             discord_id=discord_id,
             discord_username=me.get("username") or "Discord",
             discord_avatar=me.get("avatar"),
-            rp_name_deadline=deadline,
+            # Staff 21 : dispensé du nom RP, donc jamais purgé faute de l'avoir.
+            rp_name_deadline=None if discord_id in discord_staff_21_ids else deadline,
             status="active",
             is_super_admin=is_super_admin,
         )
@@ -460,7 +462,7 @@ async def _handle_callback(
 def _status_redirect_target(user: User) -> str:
     if user.status == "pending":
         return _frontend_redirect("/attente")
-    if user.prenom_rp and user.nom_rp:
+    if not get_settings().requires_rp_name(user.discord_id, user.prenom_rp, user.nom_rp):
         return _frontend_redirect("/dispatch")
     deadline_iso = user.rp_name_deadline.isoformat() if user.rp_name_deadline else None
     return _frontend_redirect("/complete-profile", deadline=deadline_iso)

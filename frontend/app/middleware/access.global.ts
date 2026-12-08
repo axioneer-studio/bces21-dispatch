@@ -29,6 +29,8 @@ const publicPages = new Set([
 const TRAINER_PERMISSION = "training.validate";
 
 interface AccessUser {
+  /** Nom et prénom RP manquants (Staff 21 dispensé, Dev compris). */
+  needs_rp_name?: boolean;
   is_super_admin: boolean;
   page_access: string[];
   training_permissions: string[];
@@ -60,6 +62,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     if (page) return navigateTo("/");
     return;
   }
+
+  // Pas d'application sans nom et prénom RP, même avec une session déjà ouverte.
+  if (user.needs_rp_name) return navigateTo("/complete-profile", { replace: true });
 
   if (!page) return navigateTo("/dispatch", { replace: true });
 
