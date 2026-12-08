@@ -9,7 +9,9 @@ function allowedPattern(input: HTMLInputElement) {
   const step = input.step === "" || input.step === "any" ? "any" : Number(input.step);
   const decimals = step === "any" || !Number.isInteger(step);
   const negative = input.min === "" || Number(input.min) < 0;
-  return new RegExp(`^[0-9${decimals ? ".," : ""}${negative ? "\-" : ""}]*$`);
+  // Le « - » se met en dernier dans la classe : il y reste un caractère simple.
+  const allowed = `0-9${decimals ? ".," : ""}${negative ? "-" : ""}`;
+  return new RegExp(`^[${allowed}]*$`);
 }
 
 export default defineNuxtPlugin(() => {
