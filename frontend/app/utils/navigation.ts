@@ -26,6 +26,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: "lucide:calendar-days",
     page: "agenda",
   },
+  {
+    to: "/documents",
+    label: "Documents",
+    icon: "lucide:folder-open",
+    page: "documents",
+  },
   { to: "/stock", label: "Stock", icon: "lucide:boxes", page: "stock" },
   {
     to: "/poles-specialites",

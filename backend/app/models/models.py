@@ -1012,3 +1012,60 @@ class StockOrder(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False, index=True
     )
+
+
+class DocumentFolder(Base):
+    """Dossier de la page Documents. `parent_id` vide : à la racine."""
+
+    __tablename__ = "document_folders"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("document_folders.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Document(Base):
+    """Fichier de la page Documents, de n'importe quel format, stocké sur le S3
+    (dossier privé `documents/`). `search_text` : nom et contenu extrait,
+    normalisés (minuscules, sans accents), pour la recherche."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    folder_id: Mapped[int | None] = mapped_column(
+        ForeignKey("document_folders.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    object_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(
+        String(120), default="application/octet-stream", nullable=False
+    )
+    size: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    search_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # Même texte, tel qu'écrit (accents, majuscules) : extraits des résultats.
+    content_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # Faux : format dont le contenu n'est pas lu (image, archive…), nom seul.
+    content_indexed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

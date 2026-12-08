@@ -4,6 +4,7 @@ const protectedPages: Record<string, string> = {
   "/hopital": "hospital",
   "/stock": "stock",
   "/agenda": "agenda",
+  "/documents": "documents",
   "/poles-specialites": "training",
   "/formation": "trainer",
   "/ressources-humaines": "human-resources",
@@ -21,6 +22,7 @@ const publicPages = new Set([
   "crisis",
   "hospital",
   "agenda",
+  "documents",
   "stock",
   "training",
 ]);

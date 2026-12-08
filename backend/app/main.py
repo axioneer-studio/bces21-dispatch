@@ -11,6 +11,7 @@ from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.controllers import agenda as agenda_controller
 from app.controllers import avatars as avatars_controller
+from app.controllers import documents as documents_controller
 from app.controllers import human_resources as human_resources_controller
 from app.controllers.dispatch import manager as ws_manager
 from app.database import SessionLocal, get_db, init_db
@@ -23,6 +24,7 @@ from app.routes.agents import router as agents_router
 from app.routes.branding import router as branding_router
 from app.routes.crisis import router as crisis_router
 from app.routes.direction import router as direction_router
+from app.routes.documents import router as documents_router
 from app.routes.dispatch import router as dispatch_router
 from app.routes.fleet import router as fleet_router
 from app.routes.formation import router as formation_router
@@ -73,6 +75,10 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(storm_loop(stop_event), name="storm"),
         asyncio.create_task(
             blood_sheet.blood_sheet_loop(stop_event), name="blood-sheet"
+        ),
+        # Images et PDF scannés envoyés avant l'OCR : lus en arrière-plan.
+        asyncio.create_task(
+            documents_controller.index_pending_documents(), name="documents-ocr"
         ),
     ]
     logger.info(
@@ -285,6 +291,7 @@ app.include_router(branding_router)
 app.include_router(direction_router)
 app.include_router(agents_router)
 app.include_router(agenda_router)
+app.include_router(documents_router)
 app.include_router(dispatch_router)
 app.include_router(fleet_router)
 app.include_router(frequencies_router)
