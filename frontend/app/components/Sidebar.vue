@@ -232,12 +232,39 @@ async function toggleSuperAdmin() {
     togglingSuperAdmin.value = false;
     return;
   }
-  // Rechargement complet : menus, pages et accès sont tous recalculés, et
-  // la page actuelle redirige si le rôle seul n'y donne pas accès.
-  // `force` : sans lui, un second clic dans les 10 s est ignoré (anti-boucle).
-  await refreshNuxtData(["sidebar-current-user", "me-dispatch"]);
+  // Le changement de droits recharge tout (cf. watch sur rightsSignature).
   togglingSuperAdmin.value = false;
 }
+
+/**
+ * Mes droits ont changé (bouton Superadmin, rôle modifié par un admin…) :
+ * chaque page calcule ses boutons à partir de ses propres données
+ * (`can_manage`…) et n'écoute que ses propres changements. On recharge donc
+ * TOUT, et on revérifie l'accès à la page actuelle (redirection si le rôle
+ * seul n'y donne plus accès).
+ */
+const router = useRouter();
+const liveRevision = useState<number>("realtime-data-revision", () => 0);
+const rightsSignature = computed(() => {
+  const user = currentUser.value;
+  if (!user) return "";
+  return JSON.stringify([
+    user.is_super_admin,
+    [...user.page_access].sort(),
+    [...user.training_permissions].sort(),
+  ]);
+});
+watch(rightsSignature, (next, previous) => {
+  if (!import.meta.client || !previous || !next || next === previous) return;
+  liveRevision.value += 1;
+  void refreshNuxtData();
+  void router.replace({
+    path: route.path,
+    query: route.query,
+    hash: route.hash,
+    force: true,
+  });
+});
 
 const { logout, loggingOut } = useLogout();
 

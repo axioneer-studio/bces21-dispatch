@@ -1652,15 +1652,23 @@ onBeforeUnmount(() => {
             Aucune question.
           </p>
           <ol class="fiche-questions" :class="{ 'is-archived': archived }">
-            <li v-for="question in page.questions" :key="question.id">
+            <li
+              v-for="question in page.questions"
+              :key="question.id"
+              :class="{ 'is-correct': current.answers.includes(question.id) }"
+            >
               <label>
                 <input
                   type="checkbox"
+                  class="fiche-question__input"
                   :checked="current.answers.includes(question.id)"
                   :disabled="busy || archived"
                   @change="setAnswer(question, $event)"
                 />
-                <span>
+                <span class="fiche-question__box" aria-hidden="true">
+                  <Icon name="lucide:check" size="13" />
+                </span>
+                <span class="fiche-question__text">
                   <strong>{{ question.question }}</strong>
                   <small v-if="question.answer">{{ question.answer }}</small>
                 </span>
@@ -2368,9 +2376,6 @@ onBeforeUnmount(() => {
 .fiche-questions.is-archived label {
   cursor: default;
 }
-.fiche-questions.is-archived input:disabled {
-  opacity: 1;
-}
 .fiche-title {
   margin: 4px 0 0;
   color: var(--dp-text);
@@ -2738,35 +2743,106 @@ onBeforeUnmount(() => {
   color: var(--dp-danger);
   background: var(--dp-danger-soft);
 }
+/*
+ * Questionnaire : chaque question est une ligne cliquable en entier (pas
+ * seulement la petite case), numérotée, qui passe en vert une fois cochée.
+ */
 .fiche-questions {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
-  padding-left: 22px;
+  padding: 0;
+  list-style: none;
+  counter-reset: fiche-question;
   font-size: 11px;
 }
 .fiche-questions li {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 6px;
+  padding-right: 6px;
+  border: 1px solid var(--dp-line);
+  border-radius: 8px;
+  background: var(--dp-bg);
+  counter-increment: fiche-question;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.fiche-questions li:not(.is-correct):hover {
+  border-color: var(--dp-line-strong);
+  background: var(--dp-panel);
+}
+.fiche-questions li.is-correct {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
+}
+.fiche-questions li:has(.fiche-question__input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 1px;
 }
 .fiche-questions label {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
+  padding: 8px 4px 8px 10px;
   cursor: pointer;
 }
-.fiche-questions input {
-  flex-shrink: 0;
-  width: 15px;
-  height: 15px;
-  margin: 1px 0 0;
-  accent-color: var(--dp-accent);
+.fiche-questions label::before {
+  content: counter(fiche-question);
+  min-width: 16px;
+  padding-top: 2px;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
-.fiche-questions label span {
+/* La vraie case reste pour le clavier et les lecteurs d'écran, invisible. */
+.fiche-question__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.fiche-question__box {
   display: grid;
-  gap: 2px;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1.5px solid var(--dp-line-strong);
+  border-radius: 5px;
+  color: transparent;
+  background: var(--dp-panel);
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+.fiche-questions li:not(.is-correct) label:hover .fiche-question__box {
+  border-color: var(--dp-accent);
+}
+.fiche-questions li.is-correct .fiche-question__box {
+  border-color: var(--dp-accent);
+  color: var(--dp-on-accent);
+  background: var(--dp-accent);
+}
+.fiche-question__input:disabled + .fiche-question__box {
+  cursor: default;
+}
+.fiche-questions:not(.is-archived) .fiche-question__input:disabled ~ * {
+  cursor: progress;
+}
+.fiche-question__text {
+  display: grid;
+  gap: 3px;
+}
+.fiche-questions .fiche-actions {
+  padding-top: 6px;
 }
 .fiche-questions strong {
   color: var(--dp-text);

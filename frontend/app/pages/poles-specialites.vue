@@ -45,6 +45,8 @@ interface TrainingEmployee {
   grade_name: string | null;
   grade_level: number | null;
   grade_color: string | null;
+  /** AAAA-MM-JJ : ancienneté, à grade égal. */
+  arrival_date: string | null;
   /** Grade « Période d'essai » ou « En formation » : ne rejoint ni pôle ni spécialité. */
   in_formation: boolean;
   competencies: string[];
@@ -194,7 +196,33 @@ function memberStatus(
   return hasTraining(employee, training) ? "validated" : null;
 }
 
-/** Équipe d'une formation : Responsables, Seconds, Validés puis En cours. */
+/**
+ * Équipe d'une formation : Responsables, Seconds, Validés puis En cours ; puis
+ * du plus haut grade au plus bas (niveau 1 = le plus haut) ; puis le plus
+ * ancien d'abord (date d'arrivée) ; puis par ordre alphabétique. Sans grade ou
+ * sans date d'arrivée : en dernier.
+ */
+function compareRosterRows(
+  a: { employee: TrainingEmployee; status: MemberStatus },
+  b: { employee: TrainingEmployee; status: MemberStatus },
+) {
+  return (
+    STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+    compareEmployees(a.employee, b.employee)
+  );
+}
+
+/** Grade (le plus haut d'abord), ancienneté, puis ordre alphabétique. */
+function compareEmployees(a: TrainingEmployee, b: TrainingEmployee) {
+  const gradeA = a.grade_level ?? Number.POSITIVE_INFINITY;
+  const gradeB = b.grade_level ?? Number.POSITIVE_INFINITY;
+  if (gradeA !== gradeB) return gradeA < gradeB ? -1 : 1;
+  const arrivalA = a.arrival_date ?? "9999-12-31";
+  const arrivalB = b.arrival_date ?? "9999-12-31";
+  if (arrivalA !== arrivalB) return arrivalA < arrivalB ? -1 : 1;
+  return a.name.localeCompare(b.name, "fr", { sensitivity: "base" });
+}
+
 function rosterFor(training: Training) {
   return employees.value
     .map((employee) => ({ employee, status: memberStatus(training, employee) }))
@@ -202,7 +230,7 @@ function rosterFor(training: Training) {
       (row): row is { employee: TrainingEmployee; status: MemberStatus } =>
         row.status !== null,
     )
-    .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
+    .sort(compareRosterRows);
 }
 
 /** Employés qui ont validé la formation (l'emoji), quel que soit leur rôle. */
@@ -237,10 +265,12 @@ const sections = computed(() => [
 
 /** Employés à ajouter : ni déjà dans l'équipe, ni en période d'essai ou en formation. */
 function candidatesFor(training: Training) {
-  return employees.value.filter(
-    (employee) =>
-      !employee.in_formation && memberStatus(training, employee) === null,
-  );
+  return employees.value
+    .filter(
+      (employee) =>
+        !employee.in_formation && memberStatus(training, employee) === null,
+    )
+    .sort(compareEmployees);
 }
 
 /** Rôle donné à un employé ajouté à une formation. */

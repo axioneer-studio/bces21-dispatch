@@ -869,3 +869,17 @@ button {
   color: var(--bces-text);
   font-weight: 600;
 }
+
+/*
+ * Champs numériques : sans flèches (Firefox les affiche en permanence). Seuls
+ * les chiffres passent à la saisie : cf. plugins/numeric-inputs.client.ts.
+ */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}

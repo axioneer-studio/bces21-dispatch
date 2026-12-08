@@ -213,6 +213,7 @@ def employee_out(
         grade_name=employee.grade.name if employee.grade else None,
         grade_level=employee.grade.level if employee.grade else None,
         grade_color=employee.grade.color if employee.grade else None,
+        arrival_date=employee.arrival_date,
         in_formation=in_formation(employee),
         competencies=pole_competencies(employee, module_emojis),
     )
