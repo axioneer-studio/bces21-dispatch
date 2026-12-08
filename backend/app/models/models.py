@@ -1057,6 +1057,9 @@ class Document(Base):
     content_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
     # Faux : format dont le contenu n'est pas lu (image, archive…), nom seul.
     content_indexed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Vrai : image ou PDF scanné pas encore lu par OCR (fait en arrière-plan,
+    # une seule fois ; reste vrai tant que Tesseract manque).
+    ocr_pending: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

@@ -158,6 +158,23 @@ async def _run_document_migrations(conn) -> None:
                 await conn.execute(text(stmt))
         except Exception:
             pass  # colonne déjà là
+    try:
+        async with conn.begin_nested():
+            await conn.execute(
+                text("ALTER TABLE documents ADD COLUMN ocr_pending BOOLEAN DEFAULT false NOT NULL")
+            )
+            # Une seule fois, à l'ajout de la colonne : fichiers envoyés avant
+            # l'OCR en arrière-plan qui peuvent être des images ou des scans.
+            await conn.execute(
+                text(
+                    "UPDATE documents SET ocr_pending = true "
+                    "WHERE content_type = 'application/pdf' "
+                    "OR content_type LIKE 'image/%' "
+                    "OR (content_indexed = false AND content_type = 'application/octet-stream')"
+                )
+            )
+    except Exception:
+        pass  # colonne déjà là
 
 
 async def _run_agenda_migrations(conn) -> None:

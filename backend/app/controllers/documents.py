@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import SessionLocal
@@ -44,6 +44,7 @@ from app.schemas.documents import (
     DocumentUpdate,
 )
 from app.services import document_search as search
+from app.services import realtime
 from app.services.hospital_access import user_can_manage_hospital
 from app.services.s3_service import S3ServiceError, s3_service
 
@@ -72,6 +73,8 @@ _PREVIEWABLE = {
     "video/webm",
 }
 _INVALID_NAME = re.compile(r"[\x00-\x1f/\\]")
+# Extension reprise du fichier envoyé (« Remplacer ») : courte et simple.
+_EXTENSION = re.compile(r"[a-z0-9]{1,10}")
 
 
 # --- Outils ---
@@ -161,6 +164,7 @@ def _document_out(document: Document, names: dict[int, str]) -> DocumentOut:
         content_type=document.content_type,
         size=document.size,
         content_indexed=document.content_indexed,
+        ocr_pending=document.ocr_pending,
         previewable=_previewable(document.content_type),
         created_by=names.get(document.created_by_user_id) if document.created_by_user_id else None,
         updated_by=names.get(document.updated_by_user_id) if document.updated_by_user_id else None,
@@ -291,6 +295,13 @@ async def _delete_tree(
         await db.delete(by_id[folder_id])
         await db.flush()
     return keys
+
+
+def _read_text(name: str, data: bytes) -> tuple[str, str, bool, bool]:
+    """Texte lu tout de suite (sans OCR, trop lent pour la requête), et s'il
+    reste une lecture OCR à faire en arrière-plan."""
+    original, text, indexed = search.extract_text(name, data, ocr=False)
+    return original, text, indexed, search.needs_ocr(name, data, original)
 
 
 # --- Lecture ---
@@ -499,7 +510,7 @@ async def upload(
             taken.append(name)
             data = await _read_upload(file)
             content_type = _content_type(name, file.content_type, data)
-            original, text, indexed = await asyncio.to_thread(search.extract_text, name, data)
+            original, text, indexed, pending = await asyncio.to_thread(_read_text, name, data)
             key = await _store(data, content_type)
             stored_keys.append(key)
             document = Document(
@@ -511,6 +522,7 @@ async def upload(
                 search_text=text,
                 content_text=original,
                 content_indexed=indexed,
+                ocr_pending=pending,
                 created_by_user_id=user.id,
                 updated_by_user_id=user.id,
             )
@@ -523,6 +535,7 @@ async def upload(
         raise
     for document in created:
         await db.refresh(document)
+    _schedule_ocr([document.id for document in created if document.ocr_pending])
     names = await _user_names(db, {user.id})
     return [_document_out(document, names) for document in created]
 
@@ -536,11 +549,15 @@ async def replace_content(db: AsyncSession, user: User, document_id: int, file: 
     data = await _read_upload(file)
     name = document.name
     new_ext = search.extension_of(file.filename or "")
-    if new_ext and new_ext != search.extension_of(name):
+    # Extension inhabituelle (« / », très longue…) : le nom reste tel quel.
+    if _EXTENSION.fullmatch(new_ext) and new_ext != search.extension_of(name):
         stem = name.rsplit(".", 1)[0] if "." in name else name
-        name = _free_name(f"{stem}.{new_ext}", await _document_names(db, document.folder_id, exclude_id=document.id))
+        name = _free_name(
+            _clean_name(f"{stem}.{new_ext}", 200),
+            await _document_names(db, document.folder_id, exclude_id=document.id),
+        )
     content_type = _content_type(name, file.content_type, data)
-    original, text, indexed = await asyncio.to_thread(search.extract_text, name, data)
+    original, text, indexed, pending = await asyncio.to_thread(_read_text, name, data)
     key = await _store(data, content_type)
     old_key = document.object_key
     document.name = name
@@ -550,6 +567,7 @@ async def replace_content(db: AsyncSession, user: User, document_id: int, file: 
     document.search_text = text
     document.content_text = original
     document.content_indexed = indexed
+    document.ocr_pending = pending
     document.updated_by_user_id = user.id
     document.updated_at = utcnow()
     try:
@@ -560,6 +578,8 @@ async def replace_content(db: AsyncSession, user: User, document_id: int, file: 
         raise
     await db.refresh(document)
     await _drop_objects([old_key])
+    if document.ocr_pending:
+        _schedule_ocr([document.id])
     names = await _user_names(db, {document.created_by_user_id, document.updated_by_user_id})
     return _document_out(document, names)
 
@@ -729,9 +749,13 @@ async def bulk_delete(db: AsyncSession, user: User, payload: DocumentSelection) 
     return MessageResponse(message=f"{count} élément{'s' if count > 1 else ''} supprimé{'s' if count > 1 else ''}{detail}.")
 
 
-async def archive(db: AsyncSession, folder_ids: list[int], document_ids: list[int]) -> StreamingResponse:
+async def archive(
+    db: AsyncSession, folder_ids: list[int], document_ids: list[int], check: bool = False
+) -> Response:
     """Fichiers et dossiers choisis dans un ZIP (arborescence gardée). Ouvert à
-    tous les comptes qui lisent les documents."""
+    tous les comptes qui lisent les documents. `check` : vérifie seulement la
+    sélection (existe, pas trop lourde), sans construire le ZIP : la page
+    affiche l'erreur au lieu d'ouvrir une page d'erreur."""
     _ensure_storage()
     folders, chosen_folders, documents = await _selection(db, folder_ids, document_ids)
     by_id = {folder.id: folder for folder in folders}
@@ -791,6 +815,8 @@ async def archive(db: AsyncSession, folder_ids: list[int], document_ids: list[in
             status_code=413,
             detail=f"Sélection trop lourde pour un ZIP : {MAX_ARCHIVE_BYTES // (1024 * 1024)} Mo au plus.",
         )
+    if check:
+        return Response(status_code=204)
 
     def build():
         buffer = tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024)
@@ -835,59 +861,71 @@ async def archive(db: AsyncSession, folder_ids: list[int], document_ids: list[in
     )
 
 
-# --- Indexation des fichiers déjà envoyés ---
+# --- OCR en arrière-plan ---
+
+_ocr_lock: asyncio.Lock | None = None
 
 
-async def index_pending_documents() -> int:
-    """Tâche de démarrage : une erreur est journalisée, jamais remontée."""
+def _schedule_ocr(document_ids: list[int]) -> None:
+    """Après l'envoi : OCR des images et PDF scannés, sans faire attendre."""
+    if document_ids:
+        realtime.run_in_background(index_pending_documents(document_ids))
+
+
+async def index_pending_documents(document_ids: list[int] | None = None) -> int:
+    """Tâche de fond : une erreur est journalisée, jamais remontée."""
+    global _ocr_lock
+    if _ocr_lock is None:
+        _ocr_lock = asyncio.Lock()
     try:
-        return await _index_pending_documents()
+        # Un OCR à la fois : Tesseract occupe déjà un cœur.
+        async with _ocr_lock:
+            return await _index_pending_documents(document_ids)
     except Exception:
-        logger.exception("OCR des documents existants interrompu.")
+        logger.exception("OCR des documents interrompu.")
         return 0
 
 
-async def _index_pending_documents() -> int:
-    """Au démarrage : lit par OCR les images et PDF scannés envoyés avant
-    l'arrivée de l'OCR (ou quand Tesseract manquait). Sans Tesseract ni S3,
-    rien n'est fait. Renvoie le nombre de fichiers indexés."""
+async def _index_pending_documents(document_ids: list[int] | None) -> int:
+    """Lit par OCR les fichiers en attente (`ocr_pending`) : ceux qu'on vient
+    d'envoyer (document_ids) ou, au démarrage, tous. Chaque fichier n'est lu
+    qu'une fois. Sans Tesseract ni S3, rien n'est fait : ils restent en
+    attente pour le prochain démarrage. Renvoie le nombre de fichiers lus."""
     if not s3_service.configured or not await asyncio.to_thread(search.ocr_available):
         return 0
+    statement = select(
+        Document.id, Document.name, Document.object_key, Document.content_type
+    ).where(Document.ocr_pending.is_(True))
+    if document_ids is not None:
+        statement = statement.where(Document.id.in_(document_ids))
     async with SessionLocal() as db:
-        rows = (
-            await db.execute(
-                select(Document.id, Document.name, Document.object_key).where(
-                    or_(
-                        Document.content_indexed.is_(False),
-                        # PDF scanné : lu, mais presque sans texte.
-                        (Document.content_type == "application/pdf")
-                        & (func.length(func.coalesce(Document.search_text, "")) < 20),
-                    )
-                )
-            )
-        ).all()
+        rows = (await db.execute(statement)).all()
     indexed_count = 0
-    for document_id, name, key in rows:
+    for document_id, name, key, content_type in rows:
         try:
             data = await asyncio.to_thread(s3_service.get_bytes, key)
         except S3ServiceError:
-            logger.warning("Document %s illisible sur le S3 : non indexé.", document_id)
+            logger.warning("Document %s illisible sur le S3 : OCR au prochain démarrage.", document_id)
             continue
-        if not data or not (search.image_type(data) or data.startswith(b"%PDF-")):
-            continue
-        original, text, indexed = await asyncio.to_thread(search.extract_text, name, data)
-        if not indexed:
-            continue
+        values: dict = {"ocr_pending": False}
+        if data and search.needs_ocr(name, data, ""):
+            original, text, indexed = await asyncio.to_thread(search.extract_text, name, data)
+            values["content_type"] = _content_type(name, content_type, data)
+            if indexed:
+                values.update(search_text=text, content_text=original, content_indexed=True)
+                indexed_count += 1
         async with SessionLocal() as db:
-            document = await db.get(Document, document_id)
-            if document is None or document.object_key != key:
-                continue  # Supprimé ou remplacé entre-temps.
-            document.search_text = text
-            document.content_text = original
-            document.content_indexed = True
-            document.content_type = _content_type(document.name, document.content_type, data)
+            # Même clé : ni supprimé ni remplacé entre-temps. La date de
+            # modification reste celle du fichier : l'OCR n'est pas une
+            # modification (sinon `onupdate` la mettrait à maintenant).
+            await db.execute(
+                update(Document)
+                .where(Document.id == document_id, Document.object_key == key)
+                .values(**values, updated_at=Document.updated_at)
+            )
             await db.commit()
-        indexed_count += 1
+    if rows:
+        await realtime.notify_data_changed("/api/documents")
     if indexed_count:
         logger.info("OCR : %s document(s) indexé(s).", indexed_count)
     return indexed_count

@@ -24,6 +24,8 @@ class DocumentOut(BaseModel):
     size: int
     # Contenu lu pour la recherche (PDF, Word…) ; sinon, nom seul.
     content_indexed: bool
+    # Image ou PDF scanné en attente de lecture par OCR.
+    ocr_pending: bool
     # Ouvrable dans le navigateur (PDF, image, texte…) ; sinon, téléchargé.
     previewable: bool
     created_by: str | None

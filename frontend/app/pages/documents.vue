@@ -32,6 +32,8 @@ interface DocFile {
   content_type: string;
   size: number;
   content_indexed: boolean;
+  /** Image ou PDF scanné pas encore lu par OCR (en arrière-plan). */
+  ocr_pending: boolean;
   previewable: boolean;
   created_by: string | null;
   updated_by: string | null;
@@ -1464,7 +1466,7 @@ function selectionIds(items: Item[]) {
 }
 
 /** Un fichier : tel quel ; plusieurs éléments ou un dossier : un ZIP. */
-function downloadItems(items: Item[]) {
+async function downloadItems(items: Item[]) {
   if (items.length === 1 && items[0]!.kind === "file") {
     downloadFile(items[0]!.file);
     return;
@@ -1473,8 +1475,17 @@ function downloadItems(items: Item[]) {
   const query = new URLSearchParams();
   for (const id of folderIds) query.append("folders", String(id));
   for (const id of files) query.append("files", String(id));
+  // Vérifié d'abord (trop lourd, élément supprimé entre-temps…) : une erreur
+  // s'affiche ici au lieu de remplacer la page par celle de l'API.
+  try {
+    await $fetch(`/api/documents/archive?${query}&check=true`, { credentials: "include" });
+  } catch (cause) {
+    toast.error(messageFromError(cause, "Téléchargement impossible."));
+    return;
+  }
   const link = document.createElement("a");
   link.href = `/api/documents/archive?${query}`;
+  link.download = "";
   document.body.append(link);
   link.click();
   link.remove();
@@ -2093,7 +2104,13 @@ onBeforeUnmount(onLassoUp);
                 <small v-else>
                   {{ item.file.updated_by ?? item.file.created_by ?? "" }}
                   <span
-                    v-if="!item.file.content_indexed"
+                    v-if="item.file.ocr_pending"
+                    class="documents-tag"
+                    title="Texte de l'image ou du scan en attente de lecture (OCR) : trouvé par son nom en attendant."
+                    >lecture…</span
+                  >
+                  <span
+                    v-else-if="!item.file.content_indexed"
                     class="documents-tag"
                     title="Contenu non lu par la recherche (image, archive, fichier protégé…) : trouvé par son nom seulement."
                     >nom seul</span
@@ -2296,7 +2313,15 @@ onBeforeUnmount(onLassoUp);
                 >
               </dd>
               <dt>Recherche</dt>
-              <dd>{{ selectedFile.content_indexed ? "Nom et contenu" : "Nom seul" }}</dd>
+              <dd>
+                {{
+                  selectedFile.ocr_pending
+                    ? "Nom seul pour l'instant (lecture OCR en attente)"
+                    : selectedFile.content_indexed
+                      ? "Nom et contenu"
+                      : "Nom seul"
+                }}
+              </dd>
             </dl>
             <div class="documents-detail__actions">
               <button

@@ -48,6 +48,9 @@ _OOXML = {
     "xlsx": ("xl/sharedStrings.xml", "xl/worksheets/sheet"),
 }
 _OPENDOCUMENT = {"odt", "ods", "odp"}
+# Formats lus par leur extension : jamais pris pour une image, même si leurs
+# premiers octets en imitent une (un CSV qui commence par « BM… »).
+_READABLE_EXTENSIONS = _TEXT_EXTENSIONS | set(_OOXML) | _OPENDOCUMENT | {"pdf"}
 
 _WORD = re.compile(r"[a-z0-9]+")
 _SPACES = re.compile(r"\s+")
@@ -220,7 +223,33 @@ def _zip_text(data: bytes, prefixes: tuple[str, ...]) -> str:
     return " ".join(parts)
 
 
-def _pdf_text(data: bytes) -> str:
+def _is_pdf(name: str, data: bytes) -> bool:
+    return extension_of(name) == "pdf" or data.startswith(b"%PDF-")
+
+
+def _is_image(name: str, data: bytes) -> bool:
+    return bool(image_type(data)) and extension_of(name) not in _READABLE_EXTENSIONS
+
+
+def _scanned(text: str, pages: int) -> bool:
+    """Presque pas de texte pour ce nombre de pages : PDF scanné."""
+    return len(collapse(text)) < 20 * max(1, pages)
+
+
+def needs_ocr(name: str, data: bytes, original: str) -> bool:
+    """Image, ou PDF presque sans texte : à lire par OCR (en arrière-plan)."""
+    if _is_pdf(name, data):
+        from pypdf import PdfReader
+
+        try:
+            pages = len(PdfReader(io.BytesIO(data)).pages)
+        except Exception:  # PDF illisible : l'OCR n'y fera rien.
+            return False
+        return _scanned(original, pages)
+    return _is_image(name, data)
+
+
+def _pdf_text(data: bytes, ocr: bool) -> str:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
@@ -234,7 +263,7 @@ def _pdf_text(data: bytes) -> str:
             break
     text = " ".join(parts)
     # Presque pas de texte : PDF scanné, on lit ses images.
-    if len(collapse(text)) < 20 * max(1, len(reader.pages)) and ocr_available():
+    if ocr and _scanned(text, len(reader.pages)) and ocr_available():
         scanned = _pdf_images_text(reader)
         if scanned:
             text = f"{text} {scanned}"
@@ -262,15 +291,16 @@ def _pdf_images_text(reader) -> str:
     return " ".join(parts)
 
 
-def extract_text(name: str, data: bytes) -> tuple[str, str, bool]:
+def extract_text(name: str, data: bytes, ocr: bool = True) -> tuple[str, str, bool]:
     """(texte d'origine, texte normalisé, contenu lu ?). Jamais d'exception :
-    un fichier illisible reste trouvable par son nom."""
+    un fichier illisible reste trouvable par son nom. `ocr` faux : images et
+    PDF scannés ne sont pas lus (OCR fait plus tard, cf. needs_ocr)."""
     ext = extension_of(name)
     try:
-        if ext == "pdf" or data.startswith(b"%PDF-"):
-            text = _pdf_text(data)
-        elif image_type(data):
-            if not ocr_available():
+        if _is_pdf(name, data):
+            text = _pdf_text(data, ocr)
+        elif _is_image(name, data):
+            if not ocr or not ocr_available():
                 return "", "", False
             text = _image_text(data)
         elif ext in _OOXML:

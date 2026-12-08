@@ -57,10 +57,12 @@ async def download_document(
 async def download_archive(
     folders: list[int] = Query(default=[], max_length=500),
     files: list[int] = Query(default=[], max_length=500),
+    check: bool = False,
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Sélection multiple : fichiers et dossiers dans un ZIP."""
-    return await cdoc.archive(db, folders, files)
+    """Sélection multiple : fichiers et dossiers dans un ZIP. `check=true` :
+    vérifie seulement la sélection (204), avant de lancer le téléchargement."""
+    return await cdoc.archive(db, folders, files, check)
 
 
 @router.post("/bulk/move", response_model=DocumentBulkMoveOut)
