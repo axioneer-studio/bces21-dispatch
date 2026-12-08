@@ -9,12 +9,15 @@ from app.deps import get_current_user, get_db, require_page_access
 from app.models import User
 from app.schemas import MessageResponse
 from app.schemas.documents import (
+    DocumentBulkMove,
+    DocumentBulkMoveOut,
     DocumentFolderCreate,
     DocumentFolderOut,
     DocumentFolderUpdate,
     DocumentOut,
     DocumentsPageOut,
     DocumentSearchOut,
+    DocumentSelection,
     DocumentUpdate,
 )
 
@@ -48,6 +51,34 @@ async def download_document(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     return await cdoc.download(db, document_id, inline)
+
+
+@router.get("/archive")
+async def download_archive(
+    folders: list[int] = Query(default=[], max_length=500),
+    files: list[int] = Query(default=[], max_length=500),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Sélection multiple : fichiers et dossiers dans un ZIP."""
+    return await cdoc.archive(db, folders, files)
+
+
+@router.post("/bulk/move", response_model=DocumentBulkMoveOut)
+async def bulk_move(
+    payload: DocumentBulkMove,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentBulkMoveOut:
+    return await cdoc.bulk_move(db, user, payload)
+
+
+@router.post("/bulk/delete", response_model=MessageResponse)
+async def bulk_delete(
+    payload: DocumentSelection,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    return await cdoc.bulk_delete(db, user, payload)
 
 
 @router.post("/folders", response_model=DocumentFolderOut, status_code=status.HTTP_201_CREATED)

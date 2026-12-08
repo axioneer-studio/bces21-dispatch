@@ -293,13 +293,24 @@ function isImage(file: DocFile) {
 
 // --- Menu contextuel : clic droit, ou bouton « … » ---
 
-const menu = ref<{ x: number; y: number; item: Item | null; folderId: number | null } | null>(
-  null,
-);
+const menu = ref<{
+  x: number;
+  y: number;
+  item: Item | null;
+  folderId: number | null;
+  /** Clic droit sur un élément sélectionné : actions sur toute la sélection. */
+  group: Item[] | null;
+} | null>(null);
 const menuElement = ref<HTMLElement | null>(null);
 
-function placeMenu(x: number, y: number, item: Item | null, folderId: number | null) {
-  menu.value = { x, y, item, folderId };
+function placeMenu(
+  x: number,
+  y: number,
+  item: Item | null,
+  folderId: number | null,
+  group: Item[] | null = null,
+) {
+  menu.value = { x, y, item, folderId, group };
   nextTick(() => {
     const element = menuElement.value;
     if (!element || !menu.value) return;
@@ -311,16 +322,25 @@ function placeMenu(x: number, y: number, item: Item | null, folderId: number | n
   });
 }
 
+/** Élément dans une sélection de plusieurs : menu de groupe ; sinon la
+ * sélection est abandonnée pour cet élément seul. */
+function menuGroup(item: Item) {
+  if (isSelected(item) && selectionCount.value > 1) return selectedItems.value;
+  if (selectionCount.value) clearSelection();
+  return null;
+}
+
 function openMenu(event: MouseEvent, item: Item) {
   event.preventDefault();
   event.stopPropagation();
-  if (item.kind === "file" && viewMode.value === "columns") selectedFileId.value = item.file.id;
-  placeMenu(event.clientX, event.clientY, item, null);
+  const group = menuGroup(item);
+  if (!group && item.kind === "file" && viewMode.value === "columns") selectedFileId.value = item.file.id;
+  placeMenu(event.clientX, event.clientY, item, null, group);
 }
 
 function openMenuFromButton(event: MouseEvent, item: Item) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  placeMenu(rect.right - 200, rect.bottom + 4, item, null);
+  placeMenu(rect.right - 200, rect.bottom + 4, item, null, menuGroup(item));
 }
 
 /** Clic droit sur le fond : nouveau dossier, ajout de fichiers (gestionnaires). */
@@ -959,7 +979,8 @@ async function saveName() {
 // --- Déplacer ---
 
 const moveDialog = ref<HTMLDialogElement | null>(null);
-const moveTarget = ref<Item | null>(null);
+/** Éléments à déplacer : un seul, ou la sélection. */
+const moveTargets = ref<Item[]>([]);
 const moveDestination = ref<number | null>(null);
 const moveError = ref("");
 const moving = ref(false);
@@ -977,10 +998,12 @@ function descendantIds(folderId: number): Set<number> {
   return found;
 }
 
-/** Destinations possibles : tous les dossiers, sauf le dossier déplacé et ses sous-dossiers. */
+/** Destinations possibles : tous les dossiers, sauf les dossiers déplacés et leurs sous-dossiers. */
 const moveOptions = computed(() => {
-  const target = moveTarget.value;
-  const excluded = target?.kind === "folder" ? descendantIds(target.folder.id) : new Set<number>();
+  const excluded = new Set<number>();
+  for (const target of moveTargets.value) {
+    if (target.kind === "folder") for (const id of descendantIds(target.folder.id)) excluded.add(id);
+  }
   const options: { id: number | null; label: string; depth: number }[] = [
     { id: null, label: "Documents (racine)", depth: 0 },
   ];
@@ -995,12 +1018,20 @@ const moveOptions = computed(() => {
   return options;
 });
 
-function openMove(item: Item) {
-  moveTarget.value = item;
-  moveDestination.value = item.kind === "folder" ? item.folder.parent_id : item.file.folder_id;
+function openMove(target: Item | Item[]) {
+  const items = Array.isArray(target) ? target : [target];
+  if (!items.length) return;
+  moveTargets.value = items;
+  const parents = new Set(items.map(parentOf));
+  moveDestination.value = parents.size === 1 ? parentOf(items[0]!) : null;
   moveError.value = "";
   moveDialog.value?.showModal();
 }
+
+const moveTitle = computed(() => {
+  const items = moveTargets.value;
+  return items.length === 1 ? `Déplacer « ${itemName(items[0]!)} »` : `Déplacer ${items.length} éléments`;
+});
 
 function closeMoveDialog() {
   if (moving.value) return;
@@ -1027,15 +1058,48 @@ async function moveItem(target: Item, destination: number | null) {
   if (searchActive.value) void runSearch();
 }
 
+/** Plusieurs éléments d'un coup (tout ou rien côté serveur). */
+async function moveItems(items: Item[], destination: number | null) {
+  if (items.length === 1) {
+    await moveItem(items[0]!, destination);
+    return;
+  }
+  const result = await $fetch<{ folders: DocFolder[]; documents: DocFile[] }>(
+    "/api/documents/bulk/move",
+    {
+      method: "POST",
+      body: {
+        folder_ids: items.flatMap((item) => (item.kind === "folder" ? [item.folder.id] : [])),
+        document_ids: items.flatMap((item) => (item.kind === "file" ? [item.file.id] : [])),
+        destination_id: destination,
+      },
+      credentials: "include",
+    },
+  );
+  const movedFolders = new Map(result.folders.map((folder) => [folder.id, folder]));
+  const movedFiles = new Map(result.documents.map((file) => [file.id, file]));
+  folders.value = folders.value.map((folder) => movedFolders.get(folder.id) ?? folder);
+  documents.value = documents.value.map((file) => movedFiles.get(file.id) ?? file);
+  if (searchActive.value) void runSearch();
+}
+
+function movedMessage(items: Item[], destination: number | null) {
+  const place = destination === null ? "Documents" : folderById.value.get(destination)?.name;
+  return items.length === 1
+    ? `« ${itemName(items[0]!)} » déplacé dans « ${place} ».`
+    : `${items.length} éléments déplacés dans « ${place} ».`;
+}
+
 async function saveMove() {
-  const target = moveTarget.value;
-  if (!target) return;
+  const targets = moveTargets.value;
+  if (!targets.length) return;
   moving.value = true;
   moveError.value = "";
   try {
-    await moveItem(target, moveDestination.value);
+    await moveItems(targets, moveDestination.value);
     moveDialog.value?.close();
-    toast.success("Déplacé.");
+    toast.success(movedMessage(targets, moveDestination.value));
+    if (targets.length > 1) clearSelection();
   } catch (cause) {
     moveError.value = messageFromError(cause, "Déplacement impossible.");
   } finally {
@@ -1049,7 +1113,8 @@ async function saveMove() {
 // l'ordinateur, lâchés sur un dossier, y sont envoyés.
 
 const DRAG_TYPE = "application/x-bces-document";
-const dragItem = ref<Item | null>(null);
+/** Éléments glissés : celui saisi, ou toute la sélection s'il en fait partie. */
+const dragItems = ref<Item[]>([]);
 /** Dossier survolé qui accepte le dépôt (null : racine ; undefined : aucun). */
 const dropTargetId = ref<number | null | undefined>(undefined);
 let springTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1059,8 +1124,28 @@ function parentOf(item: Item) {
 }
 
 function isDragged(item: Item) {
-  const dragged = dragItem.value;
-  return Boolean(dragged && itemKey(dragged) === itemKey(item));
+  const key = itemKey(item);
+  return dragItems.value.some((dragged) => itemKey(dragged) === key);
+}
+
+/** Étiquette « 3 éléments » sous le pointeur pendant un glissé groupé. */
+function setGroupDragImage(event: DragEvent, count: number) {
+  const badge = document.createElement("div");
+  badge.textContent = `${count} éléments`;
+  Object.assign(badge.style, {
+    position: "fixed",
+    top: "-100px",
+    left: "-100px",
+    padding: "6px 12px",
+    borderRadius: "999px",
+    background: "#16a34a",
+    color: "#fff",
+    font: "600 12px system-ui, sans-serif",
+    whiteSpace: "nowrap",
+  });
+  document.body.append(badge);
+  event.dataTransfer?.setDragImage(badge, -12, -12);
+  setTimeout(() => badge.remove(), 0);
 }
 
 function onItemDragStart(event: DragEvent, item: Item) {
@@ -1069,14 +1154,18 @@ function onItemDragStart(event: DragEvent, item: Item) {
     return;
   }
   closeMenu();
-  dragItem.value = item;
+  const group = isSelected(item) && selectionCount.value > 1;
+  if (!group && selectionCount.value && !isSelected(item)) clearSelection();
+  const items = group ? selectedItems.value : [item];
+  dragItems.value = items;
   event.dataTransfer.effectAllowed = "move";
-  event.dataTransfer.setData(DRAG_TYPE, itemKey(item));
-  event.dataTransfer.setData("text/plain", itemName(item));
+  event.dataTransfer.setData(DRAG_TYPE, items.map(itemKey).join(","));
+  event.dataTransfer.setData("text/plain", items.map(itemName).join("\n"));
+  if (group) setGroupDragImage(event, items.length);
 }
 
 function onItemDragEnd() {
-  dragItem.value = null;
+  dragItems.value = [];
   clearDropTarget();
 }
 
@@ -1089,13 +1178,14 @@ function clearDropTarget() {
 /** « move » : élément de la page ; « upload » : fichiers de l'ordinateur. */
 function dropKind(event: DragEvent, folderId: number | null): "move" | "upload" | null {
   if (!canManage.value) return null;
-  const item = dragItem.value;
-  if (item) {
-    if (parentOf(item) === folderId) return null; // Déjà rangé là.
-    if (item.kind === "folder" && folderId !== null && descendantIds(item.folder.id).has(folderId)) {
-      return null; // Un dossier ne va pas dans lui-même.
-    }
-    return "move";
+  const items = dragItems.value;
+  if (items.length) {
+    if (items.every((item) => parentOf(item) === folderId)) return null; // Déjà rangés là.
+    const intoItself = items.some(
+      (item) =>
+        item.kind === "folder" && folderId !== null && descendantIds(item.folder.id).has(folderId),
+    );
+    return intoItself ? null : "move"; // Un dossier ne va pas dans lui-même.
   }
   return hasFiles(event) ? "upload" : null;
 }
@@ -1134,13 +1224,13 @@ async function onTargetDrop(event: DragEvent, folderId: number | null) {
     await uploadFiles([...(event.dataTransfer?.files ?? [])], folderId);
     return;
   }
-  const item = dragItem.value;
-  dragItem.value = null;
-  if (!item) return;
-  const destination = folderId === null ? "Documents" : folderById.value.get(folderId)?.name;
+  const items = dragItems.value;
+  dragItems.value = [];
+  if (!items.length) return;
   try {
-    await moveItem(item, folderId);
-    toast.success(`« ${itemName(item)} » déplacé dans « ${destination} ».`);
+    await moveItems(items, folderId);
+    toast.success(movedMessage(items, folderId));
+    if (items.length > 1) clearSelection();
   } catch (cause) {
     toast.error(messageFromError(cause, "Déplacement impossible."));
   }
@@ -1149,10 +1239,14 @@ async function onTargetDrop(event: DragEvent, folderId: number | null) {
 // --- Supprimer ---
 
 const deleteVisible = ref(false);
-const deleteTarget = ref<Item | null>(null);
+/** Éléments à supprimer : un seul, ou la sélection. */
+const deleteTargets = ref<Item[]>([]);
+const deleteTarget = computed(() => (deleteTargets.value.length === 1 ? deleteTargets.value[0]! : null));
 const deleteBusy = ref(false);
 
 const deleteTitle = computed(() => {
+  const count = deleteTargets.value.length;
+  if (count > 1) return `Supprimer ${count} éléments ?`;
   const target = deleteTarget.value;
   if (!target) return "Supprimer ?";
   return target.kind === "folder"
@@ -1160,7 +1254,28 @@ const deleteTitle = computed(() => {
     : `Supprimer « ${target.file.name} » ?`;
 });
 
+/** Contenu total : fichiers (sous-dossiers compris) et dossiers. */
+function deleteSummary(items: Item[]) {
+  let files = 0;
+  let subfolders = 0;
+  for (const item of items) {
+    if (item.kind === "file") files += 1;
+    else {
+      files += deepFileCount(item.folder.id);
+      subfolders += descendantIds(item.folder.id).size;
+    }
+  }
+  return { files, subfolders };
+}
+
 const deleteMessage = computed(() => {
+  if (deleteTargets.value.length > 1) {
+    const { files, subfolders } = deleteSummary(deleteTargets.value);
+    const parts = [];
+    if (files) parts.push(`${files} fichier${files > 1 ? "s" : ""}`);
+    if (subfolders) parts.push(`${subfolders} dossier${subfolders > 1 ? "s" : ""}`);
+    return `Tout est supprimé définitivement : ${parts.join(" et ")}, contenu des dossiers compris.`;
+  }
   const target = deleteTarget.value;
   if (!target) return "";
   if (target.kind === "file") return "Le fichier est supprimé définitivement.";
@@ -1176,17 +1291,40 @@ const deleteMessage = computed(() => {
     : "Le dossier est vide.";
 });
 
-function askDelete(item: Item) {
-  deleteTarget.value = item;
+function askDelete(target: Item | Item[]) {
+  const items = Array.isArray(target) ? target : [target];
+  if (!items.length) return;
+  deleteTargets.value = items;
   deleteVisible.value = true;
 }
 
 async function confirmDelete() {
+  const targets = deleteTargets.value;
   const target = deleteTarget.value;
-  if (!target) return;
+  if (!targets.length) return;
   deleteBusy.value = true;
   try {
-    if (target.kind === "folder") {
+    if (targets.length > 1) {
+      // Dossier ouvert supprimé avec la sélection : on remonte à leur parent.
+      const removed = new Set(
+        targets.flatMap((item) => (item.kind === "folder" ? [...descendantIds(item.folder.id)] : [])),
+      );
+      const result = await $fetch<{ message: string }>("/api/documents/bulk/delete", {
+        method: "POST",
+        body: {
+          folder_ids: targets.flatMap((item) => (item.kind === "folder" ? [item.folder.id] : [])),
+          document_ids: targets.flatMap((item) => (item.kind === "file" ? [item.file.id] : [])),
+        },
+        credentials: "include",
+      });
+      toast.success(result.message);
+      clearSelection();
+      if (currentFolderId.value !== null && removed.has(currentFolderId.value)) {
+        openFolder(parentOf(targets[0]!));
+      }
+    } else if (!target) {
+      return;
+    } else if (target.kind === "folder") {
       const result = await $fetch<{ message: string }>(`/api/documents/folders/${target.folder.id}`, {
         method: "DELETE",
         credentials: "include",
@@ -1217,6 +1355,155 @@ async function confirmDelete() {
 function itemKey(item: Item) {
   return item.kind === "folder" ? `folder-${item.folder.id}` : `file-${item.file.id}`;
 }
+
+// --- Sélection multiple ---
+// Ctrl (⌘ sur Mac) + clic ajoute ou retire, Maj + clic prend une plage, les
+// cases à cocher font de même. Tant qu'une sélection existe (Liste, Icônes),
+// un simple clic ajoute ou retire. Ctrl+A : tout le dossier ; Échap : vider ;
+// Suppr : supprimer. La sélection reste dans un seul dossier à la fois.
+
+const selectedKeys = ref(new Set<string>());
+const selectionFolderId = ref<number | null>(null);
+const selectionAnchor = ref<string | null>(null);
+
+const itemByKey = computed(() => {
+  const map = new Map<string, Item>();
+  for (const folder of folders.value) map.set(`folder-${folder.id}`, { kind: "folder", folder });
+  for (const file of documents.value) map.set(`file-${file.id}`, { kind: "file", file });
+  return map;
+});
+
+/** Éléments sélectionnés encore présents (un autre a pu en supprimer). */
+const selectedItems = computed<Item[]>(() =>
+  [...selectedKeys.value]
+    .flatMap((key) => {
+      const item = itemByKey.value.get(key);
+      return item && parentOf(item) === selectionFolderId.value ? [item] : [];
+    })
+    .sort(compareItems),
+);
+const selectionCount = computed(() => selectedItems.value.length);
+const allSelected = computed(
+  () =>
+    selectionCount.value > 0 &&
+    selectionCount.value === itemsIn(selectionFolderId.value).length,
+);
+
+function isSelected(item: Item) {
+  return selectedKeys.value.has(itemKey(item)) && parentOf(item) === selectionFolderId.value;
+}
+
+function clearSelection() {
+  selectedKeys.value = new Set();
+  selectionAnchor.value = null;
+}
+
+function toggleSelected(item: Item) {
+  const folderId = parentOf(item);
+  const next = selectionFolderId.value === folderId ? new Set(selectedKeys.value) : new Set<string>();
+  const key = itemKey(item);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  selectedKeys.value = next;
+  selectionFolderId.value = folderId;
+  selectionAnchor.value = key;
+}
+
+/** Maj + clic : de l'élément de départ jusqu'à celui-ci, dans l'ordre affiché. */
+function selectRange(item: Item) {
+  const folderId = parentOf(item);
+  const list = itemsIn(folderId);
+  const keys = list.map(itemKey);
+  const end = keys.indexOf(itemKey(item));
+  const anchor =
+    selectionFolderId.value === folderId && selectionAnchor.value
+      ? keys.indexOf(selectionAnchor.value)
+      : -1;
+  const start = anchor >= 0 ? anchor : end;
+  const [from, to] = start <= end ? [start, end] : [end, start];
+  selectedKeys.value = new Set(keys.slice(from, to + 1));
+  selectionFolderId.value = folderId;
+  if (anchor < 0) selectionAnchor.value = itemKey(item);
+}
+
+function selectAll(folderId: number | null = currentFolderId.value) {
+  selectedKeys.value = new Set(itemsIn(folderId).map(itemKey));
+  selectionFolderId.value = folderId;
+  selectionAnchor.value = null;
+}
+
+/** Clic sur un élément (Liste, Icônes) : sélection, sinon ouverture. */
+function onItemClick(event: MouseEvent | KeyboardEvent, item: Item) {
+  if (event.shiftKey) selectRange(item);
+  else if (event.ctrlKey || event.metaKey || selectionCount.value > 0) toggleSelected(item);
+  else activate(item);
+}
+
+/** Clic en vue Colonnes : simple clic = naviguer, Ctrl et Maj = sélection. */
+function onColumnClick(event: MouseEvent, columnId: number | null, item: Item) {
+  if (event.shiftKey) selectRange(item);
+  else if (event.ctrlKey || event.metaKey) toggleSelected(item);
+  else {
+    clearSelection();
+    selectInColumn(columnId, item);
+  }
+}
+
+watch(currentFolderId, () => {
+  // Liste et Icônes : la sélection appartient au dossier quitté.
+  if (viewMode.value !== "columns") clearSelection();
+});
+watch(searchActive, clearSelection);
+watch(viewMode, clearSelection);
+
+function selectionIds(items: Item[]) {
+  return {
+    folders: items.flatMap((item) => (item.kind === "folder" ? [item.folder.id] : [])),
+    files: items.flatMap((item) => (item.kind === "file" ? [item.file.id] : [])),
+  };
+}
+
+/** Un fichier : tel quel ; plusieurs éléments ou un dossier : un ZIP. */
+function downloadItems(items: Item[]) {
+  if (items.length === 1 && items[0]!.kind === "file") {
+    downloadFile(items[0]!.file);
+    return;
+  }
+  const { folders: folderIds, files } = selectionIds(items);
+  const query = new URLSearchParams();
+  for (const id of folderIds) query.append("folders", String(id));
+  for (const id of files) query.append("files", String(id));
+  const link = document.createElement("a");
+  link.href = `/api/documents/archive?${query}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  toast.success("Préparation du ZIP… le téléchargement démarre dans un instant.");
+}
+
+function anyDialogOpen() {
+  return Boolean(document.querySelector("dialog[open]")) || deleteVisible.value;
+}
+
+function onSelectionKeys(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null;
+  const typing =
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target?.isContentEditable;
+  if (typing || anyDialogOpen() || searchActive.value) return;
+  if (event.key.toLowerCase() === "a" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    selectAll(viewMode.value === "columns" ? (selectionFolderId.value ?? currentFolderId.value) : currentFolderId.value);
+  } else if (event.key === "Escape" && selectionCount.value && !menu.value) {
+    clearSelection();
+  } else if ((event.key === "Delete" || event.key === "Backspace") && selectionCount.value && canManage.value) {
+    event.preventDefault();
+    askDelete(selectedItems.value);
+  }
+}
+onMounted(() => window.addEventListener("keydown", onSelectionKeys));
+onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
 </script>
 
 <template>
@@ -1496,6 +1783,56 @@ function itemKey(item: Item) {
           </div>
         </header>
 
+        <!-- Sélection multiple : actions groupées -->
+        <div
+          v-if="selectionCount"
+          class="documents-selection"
+          role="toolbar"
+          aria-label="Actions sur la sélection"
+        >
+          <button
+            type="button"
+            class="documents-selection__clear"
+            title="Désélectionner (Échap)"
+            aria-label="Désélectionner"
+            @click="clearSelection"
+          >
+            <Icon name="lucide:x" size="14" />
+          </button>
+          <strong>
+            {{ selectionCount }} sélectionné{{ selectionCount > 1 ? "s" : "" }}
+          </strong>
+          <button
+            v-if="!allSelected"
+            type="button"
+            class="documents-selection__link"
+            @click="selectAll(selectionFolderId)"
+          >
+            Tout sélectionner
+          </button>
+          <span class="documents-selection__spacer"></span>
+          <button type="button" class="documents-button" @click="downloadItems(selectedItems)">
+            <Icon name="lucide:download" size="14" />
+            {{
+              selectionCount === 1 && selectedItems[0]?.kind === "file"
+                ? "Télécharger"
+                : "Télécharger (ZIP)"
+            }}
+          </button>
+          <template v-if="canManage">
+            <button type="button" class="documents-button" @click="openMove(selectedItems)">
+              <Icon name="lucide:folder-input" size="14" /> Déplacer
+            </button>
+            <button
+              type="button"
+              class="documents-button documents-button--danger"
+              @click="askDelete(selectedItems)"
+            >
+              <Icon name="lucide:trash-2" size="14" /> Supprimer
+            </button>
+          </template>
+        </div>
+
         <div v-if="!loaded" class="documents-empty">
           <Icon name="lucide:loader-circle" size="24" class="documents-spin" />
           Chargement…
@@ -1519,6 +1856,8 @@ function itemKey(item: Item) {
           class="documents-table"
           role="table"
           aria-label="Contenu du dossier"
+          :class="{ 'has-selection': selectionCount > 0 }"
+          @click.self="clearSelection"
           @contextmenu.self="openBackgroundMenu"
         >
           <div class="documents-table__head" role="row">
@@ -1548,7 +1887,9 @@ function itemKey(item: Item) {
             :key="itemKey(item)"
             class="documents-row"
             role="row"
+            :aria-selected="isSelected(item)"
             :class="{
+              'is-checked': isSelected(item),
               'is-dragging': isDragged(item),
               'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
             }"
@@ -1566,10 +1907,18 @@ function itemKey(item: Item) {
               role="cell"
               tabindex="0"
               :title="itemTitle(item)"
-              @click="activate(item)"
+              @click="onItemClick($event, item)"
               @keydown.enter.prevent="activate(item)"
-              @keydown.space.prevent="activate(item)"
+              @keydown.space.prevent="toggleSelected(item)"
             >
+              <input
+                type="checkbox"
+                class="documents-check"
+                :checked="isSelected(item)"
+                :aria-label="`Sélectionner ${itemName(item)}`"
+                tabindex="-1"
+                @click.stop="$event.shiftKey ? selectRange(item) : toggleSelected(item)"
+              />
               <span class="documents-icon" :data-tone="itemTone(item)">
                 <Icon :name="itemIcon(item)" size="18" />
               </span>
@@ -1621,6 +1970,8 @@ function itemKey(item: Item) {
           class="documents-grid"
           role="list"
           aria-label="Contenu du dossier"
+          :class="{ 'has-selection': selectionCount > 0 }"
+          @click.self="clearSelection"
           @contextmenu.self="openBackgroundMenu"
         >
           <div
@@ -1628,7 +1979,9 @@ function itemKey(item: Item) {
             :key="itemKey(item)"
             class="documents-tile"
             role="listitem"
+            :aria-selected="isSelected(item)"
             :class="{
+              'is-checked': isSelected(item),
               'is-dragging': isDragged(item),
               'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
             }"
@@ -1640,14 +1993,22 @@ function itemKey(item: Item) {
             @drop="item.kind === 'folder' && onTargetDrop($event, item.folder.id)"
             @contextmenu="openMenu($event, item)"
           >
+            <input
+              type="checkbox"
+              class="documents-check documents-tile__check"
+              :checked="isSelected(item)"
+              :aria-label="`Sélectionner ${itemName(item)}`"
+              tabindex="-1"
+              @click.stop="$event.shiftKey ? selectRange(item) : toggleSelected(item)"
+            />
             <div
               class="documents-tile__open"
               role="button"
               tabindex="0"
               :title="itemTitle(item)"
-              @click="activate(item)"
+              @click="onItemClick($event, item)"
               @keydown.enter.prevent="activate(item)"
-              @keydown.space.prevent="activate(item)"
+              @keydown.space.prevent="toggleSelected(item)"
             >
               <span class="documents-tile__preview" :data-tone="itemTone(item)">
                 <img
@@ -1703,6 +2064,7 @@ function itemKey(item: Item) {
               :class="{
                 'is-open': item.kind === 'folder' && column.openId === item.folder.id,
                 'is-selected': item.kind === 'file' && selectedFileId === item.file.id,
+                'is-checked': isSelected(item),
                 'is-dragging': isDragged(item),
                 'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
               }"
@@ -1717,7 +2079,7 @@ function itemKey(item: Item) {
                 (item.kind === 'file' && selectedFileId === item.file.id)
               "
               :title="itemName(item)"
-              @click="selectInColumn(column.id, item)"
+              @click="onColumnClick($event, column.id, item)"
               @dblclick="item.kind === 'file' && openFile(item.file)"
               @keydown.enter.prevent="item.kind === 'file' ? openFile(item.file) : selectInColumn(column.id, item)"
               @keydown.space.prevent="selectInColumn(column.id, item)"
@@ -1803,7 +2165,31 @@ function itemKey(item: Item) {
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
         @keydown.esc="closeMenu"
       >
-        <template v-if="menu.item">
+        <template v-if="menu.group">
+          <p class="documents-menu__title">{{ menu.group.length }} éléments sélectionnés</p>
+          <button type="button" role="menuitem" @click="runMenu((m) => downloadItems(m.group!))">
+            <Icon name="lucide:download" size="14" /> Télécharger (ZIP)
+          </button>
+          <template v-if="canManage">
+            <button type="button" role="menuitem" @click="runMenu((m) => openMove(m.group!))">
+              <Icon name="lucide:folder-input" size="14" /> Déplacer
+            </button>
+            <hr />
+            <button
+              type="button"
+              role="menuitem"
+              class="is-danger"
+              @click="runMenu((m) => askDelete(m.group!))"
+            >
+              <Icon name="lucide:trash-2" size="14" /> Supprimer
+            </button>
+          </template>
+          <hr />
+          <button type="button" role="menuitem" @click="runMenu(() => clearSelection())">
+            <Icon name="lucide:square-dashed" size="14" /> Désélectionner
+          </button>
+        </template>
+        <template v-else-if="menu.item">
           <p class="documents-menu__title">{{ itemName(menu.item) }}</p>
           <button type="button" role="menuitem" @click="runMenu((m) => activate(m.item!))">
             <Icon
@@ -1827,6 +2213,22 @@ function itemKey(item: Item) {
             @click="runMenu((m) => m.item!.kind === 'file' && downloadFile(m.item!.file))"
           >
             <Icon name="lucide:download" size="14" /> Télécharger
+          </button>
+          <button
+            v-if="menu.item.kind === 'folder'"
+            type="button"
+            role="menuitem"
+            @click="runMenu((m) => downloadItems([m.item!]))"
+          >
+            <Icon name="lucide:download" size="14" /> Télécharger (ZIP)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="runMenu((m) => toggleSelected(m.item!))"
+          >
+            <Icon name="lucide:square-check" size="14" />
+            {{ isSelected(menu.item) ? "Désélectionner" : "Sélectionner" }}
           </button>
           <template v-if="canManage">
             <hr />
@@ -1861,6 +2263,14 @@ function itemKey(item: Item) {
           </button>
           <button type="button" role="menuitem" @click="runMenu((m) => pickFiles(m.folderId))">
             <Icon name="lucide:upload" size="14" /> Ajouter des fichiers
+          </button>
+          <button
+            v-if="itemsIn(menu.folderId).length"
+            type="button"
+            role="menuitem"
+            @click="runMenu((m) => selectAll(m.folderId))"
+          >
+            <Icon name="lucide:list-checks" size="14" /> Tout sélectionner
           </button>
         </template>
       </div>
@@ -1934,17 +2344,7 @@ function itemKey(item: Item) {
     >
       <form @submit.prevent="saveMove">
         <header class="documents-dialog__head">
-          <h2 id="documents-move-title">
-            Déplacer «
-            {{
-              moveTarget?.kind === "folder"
-                ? moveTarget.folder.name
-                : moveTarget?.kind === "file"
-                  ? moveTarget.file.name
-                  : ""
-            }}
-            »
-          </h2>
+          <h2 id="documents-move-title">{{ moveTitle }}</h2>
           <button type="button" aria-label="Fermer" @click="closeMoveDialog">
             <Icon name="lucide:x" size="16" />
           </button>
@@ -2217,6 +2617,13 @@ function itemKey(item: Item) {
 .documents-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
 }
+.documents-button--danger {
+  color: var(--dp-danger);
+}
+.documents-button--danger:hover:not(:disabled) {
+  border-color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
 .documents-spin {
   animation: documents-spin 0.9s linear infinite;
 }
@@ -2410,6 +2817,85 @@ function itemKey(item: Item) {
 .documents-panel.is-drop {
   border-color: var(--dp-accent);
 }
+/* Sélection multiple. */
+.documents-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--dp-line);
+  background: color-mix(in srgb, var(--dp-accent) 10%, transparent);
+  font-size: 12px;
+}
+.documents-selection__clear,
+.documents-selection__link {
+  border: 0;
+  color: var(--dp-text-2);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.documents-selection__clear {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.documents-selection__clear:hover {
+  background: color-mix(in srgb, var(--dp-text) 10%, transparent);
+}
+.documents-selection__link {
+  padding: 0;
+  color: var(--dp-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.documents-selection__spacer {
+  flex: 1;
+}
+.documents-selection .documents-button {
+  padding-block: 5px;
+  font-size: 12px;
+}
+.documents-check {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--dp-accent);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.documents-row:hover .documents-check,
+.documents-tile:hover .documents-check,
+.has-selection .documents-check,
+.documents-check:checked,
+.documents-check:focus-visible {
+  opacity: 1;
+}
+.documents-tile__check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+}
+.documents-row,
+.documents-tile,
+.documents-column__item {
+  user-select: none;
+}
+.documents-row.is-checked,
+.documents-column__item.is-checked {
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+.documents-tile.is-checked .documents-tile__open {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
+}
+
 /* Glisser-déposer : élément déplacé, dossier qui le recevra. */
 .is-dragging {
   opacity: 0.45;

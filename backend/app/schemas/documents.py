@@ -78,3 +78,20 @@ class DocumentSearchOut(BaseModel):
     query: str
     results: list[DocumentSearchResult]
     total: int
+
+
+class DocumentSelection(BaseModel):
+    """Plusieurs fichiers et dossiers (sélection multiple)."""
+
+    folder_ids: list[int] = Field(default_factory=list, max_length=500)
+    document_ids: list[int] = Field(default_factory=list, max_length=500)
+
+
+class DocumentBulkMove(DocumentSelection):
+    # null : à la racine.
+    destination_id: int | None = None
+
+
+class DocumentBulkMoveOut(BaseModel):
+    folders: list[DocumentFolderOut]
+    documents: list[DocumentOut]

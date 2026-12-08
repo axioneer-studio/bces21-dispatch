@@ -17,11 +17,13 @@ import asyncio
 import logging
 import mimetypes
 import re
+import tempfile
 import uuid
+import zipfile
 from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile, status
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +31,8 @@ from app.database import SessionLocal
 from app.models import Document, DocumentFolder, User, utcnow
 from app.schemas import MessageResponse
 from app.schemas.documents import (
+    DocumentBulkMove,
+    DocumentBulkMoveOut,
     DocumentFolderCreate,
     DocumentFolderOut,
     DocumentFolderUpdate,
@@ -36,6 +40,7 @@ from app.schemas.documents import (
     DocumentsPageOut,
     DocumentSearchOut,
     DocumentSearchResult,
+    DocumentSelection,
     DocumentUpdate,
 )
 from app.services import document_search as search
@@ -265,6 +270,29 @@ def _descendant_ids(folders: list[DocumentFolder], root_id: int) -> set[int]:
     return found
 
 
+async def _delete_tree(
+    db: AsyncSession, folders: list[DocumentFolder], ids: set[int], documents: list[Document]
+) -> list[str]:
+    """Supprime ces fichiers puis ces dossiers (sans valider). Renvoie les clés
+    S3 à effacer après validation."""
+    keys = [document.object_key for document in documents]
+    for document in documents:
+        await db.delete(document)
+    await db.flush()
+    # Les plus profonds d'abord : aucune contrainte de clé étrangère ne bloque.
+    by_id = {item.id: item for item in folders}
+    depth: dict[int, int] = {}
+    for folder_id in ids:
+        level, current = 0, by_id[folder_id].parent_id
+        while current is not None and current in by_id and level < 1000:
+            level, current = level + 1, by_id[current].parent_id
+        depth[folder_id] = level
+    for folder_id in sorted(ids, key=lambda item: -depth[item]):
+        await db.delete(by_id[folder_id])
+        await db.flush()
+    return keys
+
+
 # --- Lecture ---
 
 
@@ -440,20 +468,7 @@ async def delete_folder(db: AsyncSession, user: User, folder_id: int) -> Message
     folders = (await db.execute(select(DocumentFolder))).scalars().all()
     ids = _descendant_ids(folders, folder.id)
     documents = (await db.execute(select(Document).where(Document.folder_id.in_(ids)))).scalars().all()
-    keys = [document.object_key for document in documents]
-    for document in documents:
-        await db.delete(document)
-    # Les plus profonds d'abord : aucune contrainte de clé étrangère ne bloque.
-    depth: dict[int, int] = {}
-    by_id = {item.id: item for item in folders}
-    for folder_id_ in ids:
-        level, current = 0, by_id[folder_id_].parent_id
-        while current is not None and current in by_id and level < 1000:
-            level, current = level + 1, by_id[current].parent_id
-        depth[folder_id_] = level
-    for folder_id_ in sorted(ids, key=lambda item: -depth[item]):
-        await db.delete(by_id[folder_id_])
-        await db.flush()
+    keys = await _delete_tree(db, folders, ids, documents)
     await db.commit()
     await _drop_objects(keys)
     count = len(documents)
@@ -584,6 +599,240 @@ async def delete_document(db: AsyncSession, user: User, document_id: int) -> Mes
     await db.commit()
     await _drop_objects([key])
     return MessageResponse(message="Document supprimé.")
+
+
+# --- Actions groupées (sélection multiple) ---
+
+MAX_ARCHIVE_BYTES = 500 * 1024 * 1024
+# Déjà compressés : rangés tels quels dans le ZIP (plus rapide, pas plus lourd).
+_STORED_EXTENSIONS = {
+    "jpg", "jpeg", "png", "gif", "webp", "zip", "7z", "rar", "gz", "mp3", "mp4",
+    "webm", "ogg", "docx", "xlsx", "pptx", "odt", "ods", "odp", "pdf",
+}
+
+
+def _quoted_list(names: list[str], limit: int = 4) -> str:
+    shown = ", ".join(f"« {name} »" for name in names[:limit])
+    return shown + (f" et {len(names) - limit} autre(s)" if len(names) > limit else "")
+
+
+async def _selection(
+    db: AsyncSession, folder_ids: list[int], document_ids: list[int]
+) -> tuple[list[DocumentFolder], list[DocumentFolder], list[Document]]:
+    """(tous les dossiers, dossiers choisis, fichiers choisis) ; 404 si l'un
+    d'eux n'existe plus."""
+    if not folder_ids and not document_ids:
+        raise HTTPException(status_code=422, detail="Aucun élément sélectionné.")
+    folders = list((await db.execute(select(DocumentFolder))).scalars().all())
+    by_id = {folder.id: folder for folder in folders}
+    chosen_folders = [by_id[folder_id] for folder_id in dict.fromkeys(folder_ids) if folder_id in by_id]
+    documents = (
+        list((await db.execute(select(Document).where(Document.id.in_(set(document_ids))))).scalars().all())
+        if document_ids
+        else []
+    )
+    if len(chosen_folders) != len(set(folder_ids)) or len(documents) != len(set(document_ids)):
+        raise HTTPException(
+            status_code=404,
+            detail="Un des éléments sélectionnés n'existe plus : rechargez la page.",
+        )
+    return folders, chosen_folders, documents
+
+
+async def bulk_move(db: AsyncSession, user: User, payload: DocumentBulkMove) -> DocumentBulkMoveOut:
+    """Déplace plusieurs fichiers et dossiers d'un coup : tout ou rien."""
+    await _require_manage(db, user)
+    destination = payload.destination_id
+    await _folder(db, destination)
+    folders, chosen_folders, documents = await _selection(db, payload.folder_ids, payload.document_ids)
+    for folder in chosen_folders:
+        if destination is not None and destination in _descendant_ids(folders, folder.id):
+            raise HTTPException(
+                status_code=422,
+                detail=f"« {folder.name} » ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.",
+            )
+    moving_folder_ids = {folder.id for folder in chosen_folders}
+    moving_document_ids = {document.id for document in documents}
+
+    # Noms déjà pris dans la destination (hors éléments déplacés), puis ceux
+    # des éléments qui y arrivent.
+    conflicts: list[str] = []
+    taken = {
+        folder.name.casefold()
+        for folder in folders
+        if folder.parent_id == destination and folder.id not in moving_folder_ids
+    }
+    for folder in chosen_folders:
+        if folder.name.casefold() in taken:
+            conflicts.append(folder.name)
+        taken.add(folder.name.casefold())
+    condition = Document.folder_id.is_(None) if destination is None else Document.folder_id == destination
+    taken_files = {
+        name.casefold()
+        for document_id, name in (await db.execute(select(Document.id, Document.name).where(condition))).all()
+        if document_id not in moving_document_ids
+    }
+    for document in documents:
+        if document.name.casefold() in taken_files:
+            conflicts.append(document.name)
+        taken_files.add(document.name.casefold())
+    if conflicts:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Même nom déjà présent dans la destination : {_quoted_list(conflicts)}. Renommez avant de déplacer.",
+        )
+
+    now = utcnow()
+    for folder in chosen_folders:
+        if folder.parent_id != destination:
+            folder.parent_id = destination
+            folder.updated_at = now
+    for document in documents:
+        if document.folder_id != destination:
+            document.folder_id = destination
+            document.updated_by_user_id = user.id
+            document.updated_at = now
+    await db.commit()
+    for item in [*chosen_folders, *documents]:
+        await db.refresh(item)
+    names = await _user_names(
+        db,
+        {folder.created_by_user_id for folder in chosen_folders}
+        | {document.created_by_user_id for document in documents}
+        | {document.updated_by_user_id for document in documents},
+    )
+    return DocumentBulkMoveOut(
+        folders=[_folder_out(folder, names) for folder in chosen_folders],
+        documents=[_document_out(document, names) for document in documents],
+    )
+
+
+async def bulk_delete(db: AsyncSession, user: User, payload: DocumentSelection) -> MessageResponse:
+    """Supprime plusieurs fichiers et dossiers (contenu compris) : tout ou rien."""
+    await _require_manage(db, user)
+    folders, chosen_folders, documents = await _selection(db, payload.folder_ids, payload.document_ids)
+    ids: set[int] = set()
+    for folder in chosen_folders:
+        ids |= _descendant_ids(folders, folder.id)
+    inside = (
+        list((await db.execute(select(Document).where(Document.folder_id.in_(ids)))).scalars().all())
+        if ids
+        else []
+    )
+    all_documents = {document.id: document for document in [*inside, *documents]}
+    keys = await _delete_tree(db, folders, ids, list(all_documents.values()))
+    await db.commit()
+    await _drop_objects(keys)
+    count = len(chosen_folders) + len(documents)
+    files = len(all_documents)
+    detail = f" ({files} fichier{'s' if files > 1 else ''} au total)" if chosen_folders else ""
+    return MessageResponse(message=f"{count} élément{'s' if count > 1 else ''} supprimé{'s' if count > 1 else ''}{detail}.")
+
+
+async def archive(db: AsyncSession, folder_ids: list[int], document_ids: list[int]) -> StreamingResponse:
+    """Fichiers et dossiers choisis dans un ZIP (arborescence gardée). Ouvert à
+    tous les comptes qui lisent les documents."""
+    _ensure_storage()
+    folders, chosen_folders, documents = await _selection(db, folder_ids, document_ids)
+    by_id = {folder.id: folder for folder in folders}
+    chosen_ids = {folder.id for folder in chosen_folders}
+
+    def has_chosen_ancestor(folder_id: int | None) -> bool:
+        seen: set[int] = set()
+        while folder_id is not None and folder_id in by_id and folder_id not in seen:
+            if folder_id in chosen_ids:
+                return True
+            seen.add(folder_id)
+            folder_id = by_id[folder_id].parent_id
+        return False
+
+    used: set[str] = set()
+
+    def unique(path: str) -> str:
+        directory, _, name = path.rpartition("/")
+        siblings = [existing.rpartition("/")[2] for existing in used if existing.rpartition("/")[0] == directory]
+        name = _free_name(name, siblings)
+        final = f"{directory}/{name}" if directory else name
+        used.add(final)
+        return final
+
+    entries: list[tuple[str, str, int]] = []  # (chemin dans le ZIP, clé S3, taille)
+    directories: list[str] = []
+    tops = [folder for folder in chosen_folders if not has_chosen_ancestor(folder.parent_id)]
+    for top in tops:
+        top_path = unique(top.name)
+        paths = {top.id: top_path}
+        tree = _descendant_ids(folders, top.id)
+        # Parents avant enfants : chemins construits de proche en proche.
+        pending = [folder_id for folder_id in tree if folder_id != top.id]
+        while pending:
+            progressed = False
+            for folder_id in list(pending):
+                parent_id = by_id[folder_id].parent_id
+                if parent_id in paths:
+                    paths[folder_id] = unique(f"{paths[parent_id]}/{by_id[folder_id].name}")
+                    pending.remove(folder_id)
+                    progressed = True
+            if not progressed:
+                break
+        inside = (await db.execute(select(Document).where(Document.folder_id.in_(tree)))).scalars().all()
+        filled = set()
+        for document in inside:
+            entries.append((unique(f"{paths[document.folder_id]}/{document.name}"), document.object_key, document.size))
+            filled.add(document.folder_id)
+        directories.extend(path for folder_id, path in paths.items() if folder_id not in filled)
+    for document in documents:
+        if has_chosen_ancestor(document.folder_id):
+            continue  # Déjà dans un dossier choisi.
+        entries.append((unique(document.name), document.object_key, document.size))
+    total = sum(size for _, _, size in entries)
+    if total > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Sélection trop lourde pour un ZIP : {MAX_ARCHIVE_BYTES // (1024 * 1024)} Mo au plus.",
+        )
+
+    def build():
+        buffer = tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024)
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive_file:
+            for path, key, _ in entries:
+                data = s3_service.get_bytes(key)
+                if data is None:
+                    continue
+                stored = search.extension_of(path) in _STORED_EXTENSIONS
+                archive_file.writestr(
+                    path, data, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+                )
+            for directory in directories:
+                archive_file.writestr(f"{directory}/", b"")
+        size = buffer.tell()
+        buffer.seek(0)
+        return buffer, size
+
+    try:
+        buffer, size = await asyncio.to_thread(build)
+    except S3ServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    def chunks():
+        try:
+            while chunk := buffer.read(_CHUNK):
+                yield chunk
+        finally:
+            buffer.close()
+
+    name = f"{tops[0].name}.zip" if len(tops) == 1 and not documents else "Documents.zip"
+    ascii_name = name.encode("ascii", "replace").decode().replace('"', "'")
+    return StreamingResponse(
+        chunks(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
+            "Content-Length": str(size),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 # --- Indexation des fichiers déjà envoyés ---
