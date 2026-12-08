@@ -48,6 +48,9 @@ class UserResponse(BaseModel):
     status: str | None = "active"
     competencies: list[str]
     rp_name_deadline: datetime | None
+    # Nom et prénom RP manquants : l'application renvoie vers /complete-profile
+    # (sauf Staff 21, dispensé).
+    needs_rp_name: bool = False
     created_at: datetime
     role_names: list[str] = Field(default_factory=list)
     # Droits super-admin actifs : faux quand le super-admin les a désactivés.

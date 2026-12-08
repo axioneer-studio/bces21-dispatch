@@ -17,6 +17,8 @@ logger = logging.getLogger("bces.cleanup")
 
 async def purge_uncompleted_accounts() -> int:
     now = datetime.now(UTC)
+    # Staff 21 : dispensé du nom RP, jamais purgé pour ça.
+    staff_21_ids = get_settings().discord_staff_21_user_id_list
     async with SessionLocal() as session:
         result = await session.execute(
             delete(User).where(
@@ -24,6 +26,7 @@ async def purge_uncompleted_accounts() -> int:
                 User.nom_rp.is_(None),
                 User.rp_name_deadline.is_not(None),
                 User.rp_name_deadline <= now,
+                User.discord_id.not_in(staff_21_ids),
             )
         )
         await session.commit()

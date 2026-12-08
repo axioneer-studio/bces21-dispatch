@@ -261,6 +261,9 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
     return response.model_copy(
         update={
             "role_names": [role.name for role in user.roles],
+            "needs_rp_name": get_settings().requires_rp_name(
+                user.discord_id, user.prenom_rp, user.nom_rp
+            ),
             "is_super_admin": user.has_super_admin_rights,
             "super_admin_available": user.is_super_admin or user.is_service_chief,
             "is_service_chief": user.is_service_chief,

@@ -104,6 +104,13 @@ class Settings(BaseSettings):
             if uid.strip()
         ]
 
+    def requires_rp_name(self, discord_id: str | None, prenom_rp, nom_rp) -> bool:
+        """Nom et prénom RP à remplir avant d'utiliser l'application. Tout le
+        monde, Dev compris, sauf Staff 21 (staff du serveur, sans personnage)."""
+        if prenom_rp and nom_rp:
+            return False
+        return str(discord_id) not in self.discord_staff_21_user_id_list
+
 
 @lru_cache
 def get_settings() -> Settings:
