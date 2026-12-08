@@ -151,21 +151,25 @@ async def ensure_locations(db: AsyncSession) -> list[StockLocation]:
     return [locations[key] for key in DEFAULT_LOCATIONS]
 
 
-BLOOD_ITEM_NAME = "Poche de sang"
+BLOOD_ITEM_NAME = "Perfusion sanguine"
+# Ancien nom de l'article, renommé au prochain chargement de la page.
+BLOOD_ITEM_OLD_NAMES = ("poche de sang",)
 BLOOD_DESTRUCTION_LINE = "Destruction poches de sang périmées"
 BLOOD_ITEM_IMAGE = "https://s3.21jumpclick.fr/21depot/fivem/items/perfusion.png"
 BLOOD_ITEM_EMOJI = "🩸"
 
 
 async def ensure_blood_item(db: AsyncSession) -> StockItem:
-    """L'article « Poche de sang » existe toujours, dans les Placards, et son
+    """L'article « Perfusion sanguine » existe toujours, dans les Placards, et son
     stock actuel est le total des lots de poches (périmées comprises : elles
     restent dans le placard jusqu'à leur destruction). Son prix unitaire est
     le prix par poche de l'entreprise de destruction (onglet Poches de sang)."""
     item = await db.scalar(select(StockItem).where(StockItem.is_blood.is_(True)))
     if item is None:
         item = await db.scalar(
-            select(StockItem).where(func.lower(StockItem.name) == BLOOD_ITEM_NAME.lower())
+            select(StockItem).where(
+                func.lower(StockItem.name).in_((BLOOD_ITEM_NAME.lower(), *BLOOD_ITEM_OLD_NAMES))
+            )
         )
         if item is None:
             item = StockItem(
@@ -180,6 +184,8 @@ async def ensure_blood_item(db: AsyncSession) -> StockItem:
             item.companies = [bces] if bces else []
             db.add(item)
         item.is_blood = True
+    if item.name.strip().lower() in BLOOD_ITEM_OLD_NAMES:
+        item.name = BLOOD_ITEM_NAME
     if not item.emoji:
         item.emoji = BLOOD_ITEM_EMOJI
     item.location = "placard"
@@ -441,7 +447,7 @@ async def _insert_alphabetically(
 async def _get_item(
     db: AsyncSession, item_id: int, *, allow_blood: bool = False
 ) -> StockItem:
-    """Article modifiable : l'article « Poche de sang » est en lecture seule
+    """Article modifiable : l'article « Perfusion sanguine » est en lecture seule
     (sauf `allow_blood` : emoji, image, poids et stock de base restent modifiables)."""
     item = await db.get(StockItem, item_id)
     if not item:
@@ -449,7 +455,7 @@ async def _get_item(
     if item.is_blood and not allow_blood:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="« Poche de sang » est en lecture seule : son stock se met à jour depuis la liste des poches de sang.",
+            detail="« Perfusion sanguine » est en lecture seule : son stock se met à jour depuis la liste des poches de sang.",
         )
     return item
 
@@ -478,7 +484,9 @@ async def create_item(
     item.companies = await _companies_by_ids(db, payload.company_ids)
     db.add(item)
     await _insert_alphabetically(db, item, payload.location)
-    await _touch_location(db, user, payload.location)
+    if item.current_stock:
+        # Un article arrive avec du stock : l'inventaire de l'emplacement change.
+        await _touch_location(db, user, payload.location)
     await db.commit()
     await db.refresh(item)
     return _item_out(item)
@@ -497,11 +505,12 @@ async def update_item(
         item.unit_weight = payload.unit_weight
         item.base_stock = payload.base_stock
         item.companies = await _companies_by_ids(db, payload.company_ids)
-        await _touch_location(db, user, item.location)
+        # Rien ne touche au stock actuel : la date de mise à jour ne bouge pas.
         await db.commit()
         await db.refresh(item)
         return _item_out(item)
     previous_location = item.location
+    previous_stock = item.current_stock
     await _check_price_group(db, payload.price_group_id)
     _apply_item(item, payload)
     item.companies = await _companies_by_ids(db, payload.company_ids)
@@ -512,8 +521,9 @@ async def update_item(
         _renumber(
             [other for other in await _location_items(db, previous_location) if other.id != item.id]
         )
-        await _touch_location(db, user, previous_location)
-    await _touch_location(db, user, payload.location)
+    # La date de mise à jour ne suit que le stock actuel (pas le nom, le prix…).
+    if item.current_stock != previous_stock:
+        await _touch_location(db, user, payload.location)
     await db.commit()
     await db.refresh(item)
     return _item_out(item)
@@ -694,7 +704,7 @@ async def set_blood_window(
             )
     settings = await _blood_settings(db)
     settings.window_start = payload.start
-    await _touch_location(db, user, "sang")
+    # Recaler la liste ne change pas le stock : la date de mise à jour ne bouge pas.
     await db.commit()
     return _blood_settings_out(settings)
 
@@ -709,7 +719,7 @@ async def set_blood_destroyer(
     settings = await _blood_settings(db)
     settings.destroyer_company_id = payload.company_id
     settings.price_per_bag = payload.price_per_bag
-    # Le prix de l'article « Poche de sang » suit le prix par poche.
+    # Le prix de l'article « Perfusion sanguine » suit le prix par poche.
     await ensure_blood_item(db)
     await db.commit()
     return _blood_settings_out(settings)

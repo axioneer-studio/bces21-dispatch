@@ -55,7 +55,7 @@ class StockItemOut(BaseModel):
     base_stock: int
     current_stock: int
     out_of_stock: bool
-    # Article système « Poche de sang » : lecture seule, stock calculé.
+    # Article système « Perfusion sanguine » : lecture seule, stock calculé.
     is_blood: bool
     price_group_id: int | None
     bulk_price: float

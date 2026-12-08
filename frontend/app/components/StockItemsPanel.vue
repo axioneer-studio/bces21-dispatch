@@ -251,7 +251,7 @@ function onStockKey(item: StockItem, event: KeyboardEvent) {
 }
 
 /* ---------- Ordre (glisser-déposer) ---------- */
-/** « Poche de sang » reste épinglée en haut : hors tri et hors glisser-déposer. */
+/** « Perfusion sanguine » reste épinglée en haut : hors tri et hors glisser-déposer. */
 const sortableIds = computed(() =>
   props.items.filter((item) => !item.is_blood).map((item) => item.id),
 );
@@ -383,7 +383,7 @@ async function saveCapacity() {
 
 /* ---------- Ajout / modification d'un article ---------- */
 const itemDialogVisible = ref(false);
-/** « Poche de sang » : seuls le poids et le stock de base se modifient. */
+/** « Perfusion sanguine » : seuls le poids et le stock de base se modifient. */
 const editingBlood = computed(
   () =>
     editingId.value !== null &&
@@ -585,6 +585,7 @@ function markBroken(id: number) {
         <small>
           sur {{ formatWeight(capacity) }}
           <button
+            v-if="props.canManage"
             type="button"
             class="stk-link"
             @click="openCapacity"
@@ -909,7 +910,7 @@ function markBroken(id: number) {
               <button
                 type="button"
                 class="stk-icon-button"
-                aria-label="Modifier Poche de sang"
+                aria-label="Modifier Perfusion sanguine"
                 title="Modifier l’emoji, l’image, le poids et le stock de base"
                 @click="openItemDialog(item)"
               >
@@ -969,7 +970,7 @@ function markBroken(id: number) {
         editingId === null
           ? 'Ajouter un article'
           : editingBlood
-            ? 'Modifier Poche de sang'
+            ? 'Modifier Perfusion sanguine'
             : 'Modifier l’article'
       "
       :error="itemError"

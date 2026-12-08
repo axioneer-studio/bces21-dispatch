@@ -915,7 +915,7 @@ class StockItem(Base):
     current_stock: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # « Rupture de stock » chez le fournisseur : rien à commander.
     out_of_stock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # Article système « Poche de sang » : toujours dans les Placards, épinglé en
+    # Article système « Perfusion sanguine » : toujours dans les Placards, épinglé en
     # haut, hors du tri ; son stock actuel est le total des lots de poches.
     is_blood: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Prix de gros, appliqué quand son groupe dépasse le seuil.
