@@ -11,3 +11,4 @@ __pycache__/
 dist/
 build/
 bces21.db
+*.db

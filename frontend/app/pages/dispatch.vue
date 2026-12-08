@@ -98,6 +98,7 @@ const dispatchStore = useDispatchStore();
 const {
   slots,
   interventions,
+  interventionNumbers,
   centrale,
   hopital,
   snapshot,
@@ -385,12 +386,12 @@ async function finishNoteEdit() {
           </header>
           <div class="z__rail">
             <InterventionCard
-              v-for="(slot, i) in interventions"
+              v-for="slot in interventions"
               :key="slot.id"
               :slot="slot"
               :agents="agents"
               :hospital-slot-id="hopital?.id"
-              :label="`Int. ${i + 1}`"
+              :number="interventionNumbers.get(slot.id)"
               @employee-drop="onEmployeeDrop"
               @employee-remove="onEmployeeDrop"
             />

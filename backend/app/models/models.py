@@ -556,7 +556,8 @@ class InterventionStatus(Base):
     # Couleur « #rrggbb » de l'intervention ; aucune par défaut.
     color: Mapped[str | None] = mapped_column(String(7), nullable=True)
     is_primo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # « status » (Patrouille, Inter…), « place » (BCES, Zombie…) ou
+    # « status » (Patrouille, Inter…), « appointment » (Rendez-vous),
+    # « training » (Formation), « place » (BCES, Zombie…) ou
     # « consultation » : proposés dans cet ordre ; `order` range chaque type.
     # Une intervention en consultation remplace son ZIP par une salle.
     kind: Mapped[str] = mapped_column(String(16), default="status", nullable=False)
@@ -567,12 +568,15 @@ class InterventionStatus(Base):
 
 
 def intervention_status_order():
-    """Tri des statuts d'intervention : les statuts, les consultations, puis les lieux,
+    """Tri des statuts d'intervention : les statuts, les rendez-vous, les formations,
+    les consultations, puis les lieux,
     chacun dans son ordre."""
     return (
         case(
-            (InterventionStatus.kind == "consultation", 1),
-            (InterventionStatus.kind == "place", 2),
+            (InterventionStatus.kind == "appointment", 1),
+            (InterventionStatus.kind == "training", 2),
+            (InterventionStatus.kind == "consultation", 3),
+            (InterventionStatus.kind == "place", 4),
             else_=0,
         ),
         InterventionStatus.order,

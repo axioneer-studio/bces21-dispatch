@@ -52,6 +52,7 @@ from app.services import crisis_link as cl
 from app.services.astreinte_alert_settings import read_astreinte_alert_delays
 from app.services.frequency_settings import read_all_bounds
 from app.services.hospital_places import consultation_rooms, hospital_places
+from app.services.intervention_card_order import read_card_order
 from app.services.google_sheets_service import (
     GoogleSheetsError,
     GoogleSheetsService,
@@ -413,6 +414,7 @@ async def build_snapshot(db: AsyncSession) -> dict[str, Any]:
         "vehicles": [VehicleOut.model_validate(v).model_dump(mode="json") for v in vehicles],
         "parking_spots": [ParkingSpotOut.model_validate(p).model_dump(mode="json") for p in parking_spots],
         "statuses": statuses,
+        "card_order": await read_card_order(db),
         "consultation_rooms": [room.model_dump(mode="json") for room in await consultation_rooms(db)],
         "frequency_bounds": {
             kind: bounds.model_dump(mode="json") for kind, bounds in (await read_all_bounds(db)).items()
