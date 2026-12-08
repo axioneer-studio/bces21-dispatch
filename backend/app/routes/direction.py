@@ -119,7 +119,7 @@ async def update_frequency(
     return await cd.update_frequency(kind, payload, db)
 
 
-# --- Super-admins : chef de service et super-admins ---
+# --- Super-admins : Direction et super-admins ---
 
 
 @router.get("/super-admins", response_model=cd.DirectionSuperAdminsOut)

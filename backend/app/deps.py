@@ -108,13 +108,13 @@ async def require_super_admin(user: User = Depends(get_current_user)) -> User:
 
 
 async def require_super_admin_manager(user: User = Depends(get_current_user)) -> User:
-    """Donner et retirer le statut super-admin (page Direction) : le chef de
-    service, même s'il a désactivé ses droits super-admin, et les super-admins."""
+    """Donner et retirer le statut super-admin (page Direction) : la Direction,
+    même si elle a désactivé ses droits super-admin, et les super-admins."""
     if user.is_service_chief or user.has_super_admin_rights:
         return user
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="Réservé au chef de service et aux super-admins.",
+        detail="Réservé à la Direction et aux super-admins.",
     )
 
 

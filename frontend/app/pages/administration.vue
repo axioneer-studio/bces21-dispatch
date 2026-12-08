@@ -44,7 +44,7 @@ interface AppUser {
   role_names: string[];
   is_super_admin: boolean;
   super_admin_enabled: boolean;
-  /** Chef de service (grade le plus élevé) : super-admin par son grade. */
+  /** Direction (grade « Fait partie de la Direction ») : super-admin par son grade. */
   is_service_chief: boolean;
   /** Rôles Discord spéciaux : super-admin automatique via le .env. */
   is_dev: boolean;
@@ -2467,8 +2467,8 @@ useLiveRefresh(refreshAdministration, {
           <span
             v-if="user.is_service_chief"
             class="admin-chip admin-chip--chief"
-            title="Chef de service : super-admin par son grade, même sans le statut du compte."
-            ><Icon name="lucide:crown" size="10" /> Chef de service</span
+            title="Direction : super-admin par son grade, même sans le statut du compte."
+            ><Icon name="lucide:crown" size="10" /> Direction</span
           >
           <span
             v-if="user.is_dev"
