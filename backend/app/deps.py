@@ -10,7 +10,7 @@ from app.services.service_chief import is_service_chief
 
 # Pages ouvertes à tout compte validé par un admin, même sans rôle.
 OPEN_PAGES = frozenset(
-    {"dispatch", "crisis", "hospital", "agenda", "stock", "training"}
+    {"dispatch", "crisis", "hospital", "agenda", "documents", "stock", "training"}
 )
 # Pages à cocher dans un rôle (« Pages accessibles »). Ressources humaines n'en
 # fait pas partie : elle est réservée aux droits RH et à la Direction (voir

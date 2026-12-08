@@ -146,6 +146,20 @@ _AGENDA_ALTER_STATEMENTS = [
 ]
 
 
+_DOCUMENT_ALTER_STATEMENTS = [
+    "ALTER TABLE documents ADD COLUMN content_text TEXT DEFAULT '' NOT NULL",
+]
+
+
+async def _run_document_migrations(conn) -> None:
+    for stmt in _DOCUMENT_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass  # colonne déjà là
+
+
 async def _run_agenda_migrations(conn) -> None:
     for stmt in _AGENDA_ALTER_STATEMENTS:
         try:
@@ -665,6 +679,7 @@ async def init_db() -> None:
         await _run_access_migrations(conn)
         await _run_dispatch_migrations(conn)
         await _run_agenda_migrations(conn)
+        await _run_document_migrations(conn)
         await _seed_intervention_statuses(conn)
         await _seed_intern_defaults(conn)
 

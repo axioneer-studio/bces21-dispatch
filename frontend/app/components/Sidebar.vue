@@ -93,6 +93,7 @@ const PUBLIC_PAGES = new Set([
   "crisis",
   "hospital",
   "agenda",
+  "documents",
   "stock",
   "training",
 ]);
