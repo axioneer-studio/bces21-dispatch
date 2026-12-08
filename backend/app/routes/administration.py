@@ -12,6 +12,8 @@ from app.schemas import (
     AdminUserStatusUpdateRequest,
     ApplicationSettingsOut,
     ApplicationSettingsUpdateRequest,
+    BloodSheetConfigOut,
+    BloodSheetConfigUpdateRequest,
     GoogleSheetsConfigOut,
     GoogleSheetsConfigUpdateRequest,
     GoogleSheetsTestResponse,
@@ -208,6 +210,31 @@ async def test_google_sheets_connection(
     _: User = Depends(require_admin),
 ) -> GoogleSheetsTestResponse:
     return await cad.test_google_sheets_connection(db)
+
+
+@router.get("/settings/blood-sheet", response_model=BloodSheetConfigOut)
+async def get_blood_sheet_config(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> BloodSheetConfigOut:
+    return await cad.get_blood_sheet_config(db)
+
+
+@router.put("/settings/blood-sheet", response_model=BloodSheetConfigOut)
+async def update_blood_sheet_config(
+    payload: BloodSheetConfigUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> BloodSheetConfigOut:
+    return await cad.update_blood_sheet_config(payload, db)
+
+
+@router.post("/settings/blood-sheet/sync", response_model=BloodSheetConfigOut)
+async def sync_blood_sheet(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> BloodSheetConfigOut:
+    return await cad.sync_blood_sheet(db)
 
 
 @router.get("/settings/google-sheets/status", response_model=GoogleSheetsConfigOut)

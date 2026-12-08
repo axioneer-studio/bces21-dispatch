@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, time
 
 from fastapi import HTTPException, UploadFile, status
@@ -22,6 +23,8 @@ from app.controllers.dispatch import (
 from app.deps import PAGE_KEYS, user_has_page_access
 from app.models import ApplicationSetting, Employee, Role, User, UserAvatar, user_roles
 from app.schemas import (
+    BloodSheetConfigOut,
+    BloodSheetConfigUpdateRequest,
     AdminUserOut,
     AdminUserRolesUpdateRequest,
     AdminUserStatusUpdateRequest,
@@ -38,7 +41,7 @@ from app.schemas import (
     StormSettingsUpdateRequest,
     SuperAdminUpdateRequest,
 )
-from app.services import storm
+from app.services import blood_sheet, storm
 from app.services.astreinte_alert_settings import (
     read_astreinte_alert_delays,
     write_astreinte_alert_delays,
@@ -741,6 +744,85 @@ async def update_google_sheets_config(
         asyncio.create_task(sync_google_sheets_now())
 
     return await get_google_sheets_config(db)
+
+
+async def _blood_sheet_out(db: AsyncSession) -> BloodSheetConfigOut:
+    config = await blood_sheet.read_config(db)
+    return BloodSheetConfigOut(
+        enabled=config.enabled,
+        spreadsheet_id=config.spreadsheet_id,
+        sheet_name=config.sheet_name,
+        updated_cell=config.updated_cell,
+        usable_cell=config.usable_cell,
+        list_range=config.list_range,
+        updated_label_cell=config.updated_label_cell,
+        usable_label_cell=config.usable_label_cell,
+        title_cell=config.title_cell,
+        header_range=config.header_range,
+        last_synced_at=blood_sheet.state.last_synced_at,
+        last_error=blood_sheet.state.last_error if config.enabled else None,
+        truncated=blood_sheet.state.truncated if config.enabled else 0,
+    )
+
+
+async def get_blood_sheet_config(db: AsyncSession) -> BloodSheetConfigOut:
+    return await _blood_sheet_out(db)
+
+
+async def update_blood_sheet_config(
+    payload: BloodSheetConfigUpdateRequest, db: AsyncSession
+) -> BloodSheetConfigOut:
+    try:
+        config = blood_sheet.BloodSheetConfig(
+            enabled=payload.enabled,
+            spreadsheet_id=_spreadsheet_id(payload.spreadsheet_id),
+            sheet_name=payload.sheet_name.strip(),
+            updated_cell=blood_sheet.normalize_cell(payload.updated_cell),
+            usable_cell=blood_sheet.normalize_cell(payload.usable_cell),
+            list_range=blood_sheet.normalize_range(payload.list_range),
+            updated_label_cell=blood_sheet.normalize_optional_cell(
+                payload.updated_label_cell
+            ),
+            usable_label_cell=blood_sheet.normalize_optional_cell(
+                payload.usable_label_cell
+            ),
+            title_cell=blood_sheet.normalize_optional_cell(payload.title_cell),
+            header_range=blood_sheet.normalize_header_range(payload.header_range),
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    if config.enabled and (not config.spreadsheet_id or not config.sheet_name):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Renseignez le Spreadsheet ID et le nom de l'onglet.",
+        )
+    await blood_sheet.write_config(db, config)
+    blood_sheet.forget_last_write()
+    blood_sheet.state.last_error = None
+    if config.enabled:
+        await blood_sheet.sync_now(force=True)
+    return await _blood_sheet_out(db)
+
+
+async def sync_blood_sheet(db: AsyncSession) -> BloodSheetConfigOut:
+    """« Envoyer maintenant » : réécrit la feuille, même sans changement."""
+    config = await blood_sheet.read_config(db)
+    if not config.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Activez d'abord l'envoi des poches de sang.",
+        )
+    await blood_sheet.sync_now(force=True)
+    return await _blood_sheet_out(db)
+
+
+def _spreadsheet_id(value: str) -> str:
+    """Accepte l'ID ou le lien complet du Google Sheets."""
+    text = value.strip()
+    match = re.search(r"/spreadsheets/d/([a-zA-Z0-9_-]+)", text)
+    return match.group(1) if match else text
 
 
 async def upload_google_service_account(

@@ -78,6 +78,12 @@ class GoogleSheetsService:
         self._timeout_seconds = max(1, int(timeout_seconds or 15))
         self._s3_key = s3_key or DEFAULT_S3_KEY
 
+    def _a1(self, range_name: str) -> str:
+        """Plage complète, nom d'onglet entre apostrophes : accepte les espaces
+        et les émojis (« LE SANG 🔴 »)."""
+        quoted = self._sheet_name.replace("'", "''")
+        return f"'{quoted}'!{range_name}"
+
     @property
     def configured(self) -> bool:
         """True si le spreadsheet, l'onglet et les credentials S3 sont présents."""
@@ -226,7 +232,7 @@ class GoogleSheetsService:
                     .values()
                     .get(
                         spreadsheetId=self._spreadsheet_id,
-                        range=f"{self._sheet_name}!{cell_ref}",
+                        range=self._a1(cell_ref),
                     )
                 ),
                 timeout=GOOGLE_SHEETS_TIMEOUT,
@@ -276,7 +282,7 @@ class GoogleSheetsService:
                     .values()
                     .update(
                         spreadsheetId=self._spreadsheet_id,
-                        range=f"{self._sheet_name}!{range_name}",
+                        range=self._a1(range_name),
                         valueInputOption=value_input_option,
                         body=body,
                     )
@@ -323,7 +329,7 @@ class GoogleSheetsService:
             "valueInputOption": value_input_option,
             "data": [
                 {
-                    "range": f"{self._sheet_name}!{range_name}",
+                    "range": self._a1(range_name),
                     "values": values,
                 }
                 for range_name, values in ranges
@@ -378,7 +384,7 @@ class GoogleSheetsService:
                     .values()
                     .append(
                         spreadsheetId=self._spreadsheet_id,
-                        range=f"{self._sheet_name}!{range_name}",
+                        range=self._a1(range_name),
                         valueInputOption=value_input_option,
                         insertDataOption="INSERT_ROWS",
                         body=body,
