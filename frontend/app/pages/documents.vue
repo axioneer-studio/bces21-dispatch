@@ -1504,6 +1504,168 @@ function onSelectionKeys(event: KeyboardEvent) {
 }
 onMounted(() => window.addEventListener("keydown", onSelectionKeys));
 onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
+
+/** Un seul élément sélectionné (clic sur le fond d'une ligne). */
+function selectOnly(item: Item) {
+  selectedKeys.value = new Set([itemKey(item)]);
+  selectionFolderId.value = parentOf(item);
+  selectionAnchor.value = itemKey(item);
+}
+
+// --- Sélection au lasso (Liste, Icônes, Colonnes) ---
+// Clic maintenu sur le fond (hors nom de fichier, vignette ou bouton) puis
+// glisser : un rectangle sélectionne ce qu'il touche, comme sur Mac et
+// Windows. Ctrl, ⌘ ou Maj : ajoute à la sélection en cours. Le panneau (ou
+// la colonne) défile tout seul quand le pointeur approche du bord. En vue
+// Colonnes, le rectangle reste dans la colonne où il commence.
+
+const LASSO_IGNORE =
+  ".documents-row__name, .documents-tile, .documents-column__item, .documents-table__head, button, input, a, [role='button']";
+const LASSO_EDGE = 36;
+
+const lassoBox = ref<{ left: number; top: number; width: number; height: number } | null>(null);
+let lasso: {
+  container: HTMLElement;
+  scroller: HTMLElement;
+  startX: number;
+  startY: number;
+  scrollTop: number;
+  scrollLeft: number;
+  x: number;
+  y: number;
+  base: Set<string>;
+  /** Dossier dont on sélectionne les éléments. */
+  folderId: number | null;
+  active: boolean;
+  row: Item | null;
+  additive: boolean;
+  toggle: boolean;
+} | null = null;
+let lassoFrame = 0;
+/** Clic qui suit un lasso : ne vide pas la sélection qu'il vient de faire. */
+let suppressBackgroundClick = false;
+
+function onLassoDown(event: PointerEvent, folderId: number | null = currentFolderId.value) {
+  if (event.button !== 0 || event.pointerType === "touch") return;
+  const target = event.target as HTMLElement;
+  if (target.closest(LASSO_IGNORE)) return;
+  const container = event.currentTarget as HTMLElement;
+  // Une colonne défile seule ; la Liste et les Icônes défilent avec le panneau.
+  const scroller = container.classList.contains("documents-column")
+    ? container
+    : ((container.closest(".documents-panel") as HTMLElement | null) ?? container);
+  const rowElement = target.closest<HTMLElement>("[data-item-key]");
+  const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+  lasso = {
+    container,
+    scroller,
+    startX: event.clientX,
+    startY: event.clientY,
+    scrollTop: scroller.scrollTop,
+    scrollLeft: scroller.scrollLeft,
+    x: event.clientX,
+    y: event.clientY,
+    base:
+      additive && selectionFolderId.value === folderId ? new Set(selectedKeys.value) : new Set(),
+    folderId,
+    active: false,
+    row: rowElement ? (itemByKey.value.get(rowElement.dataset.itemKey ?? "") ?? null) : null,
+    additive,
+    toggle: event.ctrlKey || event.metaKey,
+  };
+  closeMenu();
+  event.preventDefault(); // Pas de sélection de texte pendant le glissé.
+  window.addEventListener("pointermove", onLassoMove);
+  window.addEventListener("pointerup", onLassoUp);
+  window.addEventListener("pointercancel", onLassoUp);
+}
+
+function onLassoMove(event: PointerEvent) {
+  if (!lasso) return;
+  lasso.x = event.clientX;
+  lasso.y = event.clientY;
+  if (!lasso.active) {
+    if (Math.hypot(lasso.x - lasso.startX, lasso.y - lasso.startY) < 5) return;
+    lasso.active = true;
+    lassoFrame = requestAnimationFrame(lassoTick);
+  }
+  updateLasso();
+}
+
+/** Défilement automatique près des bords, puis mise à jour du rectangle. */
+function lassoTick() {
+  if (!lasso?.active) return;
+  const box = lasso.scroller.getBoundingClientRect();
+  let step = 0;
+  if (lasso.y > box.bottom - LASSO_EDGE) step = Math.min(24, (lasso.y - (box.bottom - LASSO_EDGE)) / 2);
+  else if (lasso.y < box.top + LASSO_EDGE) step = -Math.min(24, (box.top + LASSO_EDGE - lasso.y) / 2);
+  if (step) {
+    lasso.scroller.scrollTop += step;
+    updateLasso();
+  }
+  lassoFrame = requestAnimationFrame(lassoTick);
+}
+
+function updateLasso() {
+  if (!lasso?.active) return;
+  const box = lasso.scroller.getBoundingClientRect();
+  // Point de départ suivi pendant le défilement.
+  const startX = lasso.startX - (lasso.scroller.scrollLeft - lasso.scrollLeft);
+  const startY = lasso.startY - (lasso.scroller.scrollTop - lasso.scrollTop);
+  const x = Math.min(Math.max(lasso.x, box.left), box.right);
+  const y = Math.min(Math.max(lasso.y, box.top), box.bottom);
+  const left = Math.min(startX, x);
+  const right = Math.max(startX, x);
+  const top = Math.min(startY, y);
+  const bottom = Math.max(startY, y);
+  const shownTop = Math.max(top, box.top);
+  const shownBottom = Math.min(bottom, box.bottom);
+  lassoBox.value = {
+    left,
+    top: shownTop,
+    width: right - left,
+    height: Math.max(0, shownBottom - shownTop),
+  };
+  const next = new Set(lasso.base);
+  for (const element of lasso.container.querySelectorAll<HTMLElement>("[data-item-key]")) {
+    const rect = element.getBoundingClientRect();
+    const hit = rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top;
+    const key = element.dataset.itemKey!;
+    // Ctrl / ⌘ : inverse ce que le rectangle touche ; sinon ajoute.
+    if (hit) {
+      if (lasso.toggle && lasso.base.has(key)) next.delete(key);
+      else next.add(key);
+    }
+  }
+  selectedKeys.value = next;
+  selectionFolderId.value = lasso.folderId;
+}
+
+function onLassoUp() {
+  window.removeEventListener("pointermove", onLassoMove);
+  window.removeEventListener("pointerup", onLassoUp);
+  window.removeEventListener("pointercancel", onLassoUp);
+  cancelAnimationFrame(lassoFrame);
+  const state = lasso;
+  lasso = null;
+  lassoBox.value = null;
+  if (!state) return;
+  if (state.active) {
+    suppressBackgroundClick = true;
+    setTimeout(() => (suppressBackgroundClick = false), 0);
+  } else if (state.row) {
+    // Simple clic sur le fond d'une ligne : la sélectionne (comme l'Explorateur).
+    if (state.additive && !state.toggle) selectRange(state.row);
+    else if (state.toggle) toggleSelected(state.row);
+    else selectOnly(state.row);
+  }
+}
+
+function onBackgroundClick() {
+  if (!suppressBackgroundClick) clearSelection();
+}
+
+onBeforeUnmount(onLassoUp);
 </script>
 
 <template>
@@ -1781,57 +1943,57 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
               <Icon :name="option.icon" size="15" />
             </button>
           </div>
-        </header>
-
-        <!-- Sélection multiple : actions groupées -->
-        <div
-          v-if="selectionCount"
-          class="documents-selection"
-          role="toolbar"
-          aria-label="Actions sur la sélection"
-        >
-          <button
-            type="button"
-            class="documents-selection__clear"
-            title="Désélectionner (Échap)"
-            aria-label="Désélectionner"
-            @click="clearSelection"
+          <!-- Sélection multiple : actions groupées, par-dessus l'en-tête
+               (rien ne bouge pendant un lasso) -->
+          <div
+            v-if="selectionCount"
+            class="documents-selection"
+            role="toolbar"
+            aria-label="Actions sur la sélection"
           >
-            <Icon name="lucide:x" size="14" />
-          </button>
-          <strong>
-            {{ selectionCount }} sélectionné{{ selectionCount > 1 ? "s" : "" }}
-          </strong>
-          <button
-            v-if="!allSelected"
-            type="button"
-            class="documents-selection__link"
-            @click="selectAll(selectionFolderId)"
-          >
-            Tout sélectionner
-          </button>
-          <span class="documents-selection__spacer"></span>
-          <button type="button" class="documents-button" @click="downloadItems(selectedItems)">
-            <Icon name="lucide:download" size="14" />
-            {{
-              selectionCount === 1 && selectedItems[0]?.kind === "file"
-                ? "Télécharger"
-                : "Télécharger (ZIP)"
-            }}
-          </button>
-          <template v-if="canManage">
-            <button type="button" class="documents-button" @click="openMove(selectedItems)">
-              <Icon name="lucide:folder-input" size="14" /> Déplacer
-            </button>
             <button
               type="button"
-              class="documents-button documents-button--danger"
-              @click="askDelete(selectedItems)"
+              class="documents-selection__clear"
+              title="Désélectionner (Échap)"
+              aria-label="Désélectionner"
+              @click="clearSelection"
             >
-              <Icon name="lucide:trash-2" size="14" /> Supprimer
+              <Icon name="lucide:x" size="14" />
             </button>
-          </template>
-        </div>
+            <strong>
+              {{ selectionCount }} sélectionné{{ selectionCount > 1 ? "s" : "" }}
+            </strong>
+            <button
+              v-if="!allSelected"
+              type="button"
+              class="documents-selection__link"
+              @click="selectAll(selectionFolderId)"
+            >
+              Tout sélectionner
+            </button>
+            <span class="documents-selection__spacer"></span>
+            <button type="button" class="documents-button" @click="downloadItems(selectedItems)">
+              <Icon name="lucide:download" size="14" />
+              {{
+                selectionCount === 1 && selectedItems[0]?.kind === "file"
+                  ? "Télécharger"
+                  : "Télécharger (ZIP)"
+              }}
+            </button>
+            <template v-if="canManage">
+              <button type="button" class="documents-button" @click="openMove(selectedItems)">
+                <Icon name="lucide:folder-input" size="14" /> Déplacer
+              </button>
+              <button
+                type="button"
+                class="documents-button documents-button--danger"
+                @click="askDelete(selectedItems)"
+              >
+                <Icon name="lucide:trash-2" size="14" /> Supprimer
+              </button>
+            </template>
+          </div>
+        </header>
 
         <div v-if="!loaded" class="documents-empty">
           <Icon name="lucide:loader-circle" size="24" class="documents-spin" />
@@ -1857,7 +2019,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
           role="table"
           aria-label="Contenu du dossier"
           :class="{ 'has-selection': selectionCount > 0 }"
-          @click.self="clearSelection"
+          @pointerdown="onLassoDown"
+          @click.self="onBackgroundClick"
           @contextmenu.self="openBackgroundMenu"
         >
           <div class="documents-table__head" role="row">
@@ -1893,7 +2056,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
               'is-dragging': isDragged(item),
               'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
             }"
-            :draggable="canManage"
+            :data-item-key="itemKey(item)"
             @dragstart="onItemDragStart($event, item)"
             @dragend="onItemDragEnd"
             @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
@@ -1901,11 +2064,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
             @drop="item.kind === 'folder' && onTargetDrop($event, item.folder.id)"
             @contextmenu="openMenu($event, item)"
           >
-            <!-- div et non button : Firefox ne glisse pas un bouton. -->
+            <!-- div et non button : Firefox ne glisse pas un bouton. Seul le
+                 nom se glisse : le reste de la ligne lance le lasso. -->
             <div
               class="documents-row__name"
               role="cell"
               tabindex="0"
+              :draggable="canManage"
               :title="itemTitle(item)"
               @click="onItemClick($event, item)"
               @keydown.enter.prevent="activate(item)"
@@ -1971,7 +2136,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
           role="list"
           aria-label="Contenu du dossier"
           :class="{ 'has-selection': selectionCount > 0 }"
-          @click.self="clearSelection"
+          @pointerdown="onLassoDown"
+          @click.self="onBackgroundClick"
           @contextmenu.self="openBackgroundMenu"
         >
           <div
@@ -1979,6 +2145,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
             :key="itemKey(item)"
             class="documents-tile"
             role="listitem"
+            :data-item-key="itemKey(item)"
             :aria-selected="isSelected(item)"
             :class="{
               'is-checked': isSelected(item),
@@ -2052,6 +2219,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
             @dragover="onTargetOver($event, column.id)"
             @dragleave="onTargetLeave($event, column.id)"
             @drop="onTargetDrop($event, column.id)"
+            @pointerdown="onLassoDown($event, column.id)"
+            @click.self="onBackgroundClick"
             @contextmenu.self="openBackgroundMenu($event, column.id)"
           >
             <p v-if="!column.items.length" class="documents-column__empty">Vide</p>
@@ -2061,6 +2230,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
               role="option"
               tabindex="0"
               class="documents-column__item"
+              :data-item-key="itemKey(item)"
               :class="{
                 'is-open': item.kind === 'folder' && column.openId === item.folder.id,
                 'is-selected': item.kind === 'file' && selectedFileId === item.file.id,
@@ -2154,6 +2324,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
         </div>
       </section>
     </div>
+
+    <!-- Rectangle de sélection (lasso) -->
+    <Teleport to="body">
+      <div
+        v-if="lassoBox"
+        class="documents-lasso"
+        aria-hidden="true"
+        :style="{
+          left: `${lassoBox.left}px`,
+          top: `${lassoBox.top}px`,
+          width: `${lassoBox.width}px`,
+          height: `${lassoBox.height}px`,
+        }"
+      ></div>
+    </Teleport>
 
     <!-- Menu contextuel (clic droit ou « … ») -->
     <Teleport to="body">
@@ -2817,16 +3002,42 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
 .documents-panel.is-drop {
   border-color: var(--dp-accent);
 }
+/* Lasso : le tableau et la grille occupent le panneau, pour avoir du fond
+   où commencer le rectangle. */
+.documents-table {
+  flex: 1;
+  padding-bottom: 28px;
+}
+.documents-lasso {
+  position: fixed;
+  z-index: 60;
+  border: 1px solid var(--dp-accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
+  pointer-events: none;
+}
+
 /* Sélection multiple. */
+.documents-panel__head {
+  position: relative;
+}
 .documents-selection {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--dp-line);
-  background: color-mix(in srgb, var(--dp-accent) 10%, transparent);
+  padding: 0 14px;
+  overflow: hidden;
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--dp-accent) 12%, transparent),
+      color-mix(in srgb, var(--dp-accent) 12%, transparent)
+    ),
+    var(--dp-panel);
   font-size: 12px;
+  white-space: nowrap;
 }
 .documents-selection__clear,
 .documents-selection__link {
@@ -2910,7 +3121,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
   outline-offset: -2px;
   background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
 }
-.documents-row[draggable="true"],
+.documents-row__name[draggable="true"],
 .documents-tile[draggable="true"],
 .documents-column__item[draggable="true"] {
   -webkit-user-drag: element;
@@ -3490,7 +3701,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onSelectionKeys));
   gap: 1px;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 6px 6px 28px;
   border-right: 1px solid var(--dp-line);
 }
 .documents-column__empty {
