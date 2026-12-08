@@ -14,7 +14,6 @@ import {
   stockApi,
   stockName,
   hasDayPrice,
-  todayIso,
   unitPrices,
   weekdayNames,
   type BloodBagBatch,
@@ -62,10 +61,11 @@ const prices = computed(() => unitPrices(props.items, props.priceGroups));
 const priceOf = (item: StockItem) => prices.value.get(item.id) ?? item.unit_price;
 
 /** Poches périmées que l'entreprise de destruction peut emporter. */
+const today = useToday();
 const expiredBags = computed(() => {
-  const today = todayIso();
+  const todayValue = today.value;
   return props.bloodBatches
-    .filter((batch) => batch.expires_on < today)
+    .filter((batch) => batch.expires_on < todayValue)
     .reduce((sum, batch) => sum + batch.quantity, 0);
 });
 /** Image de l'article « Poche de sang », reprise pour la ligne de destruction. */

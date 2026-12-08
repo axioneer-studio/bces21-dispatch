@@ -16,6 +16,8 @@ const props = defineProps<{
 
 const toast = useAppToast();
 const { agendaEvents, agendaLoaded } = useRealtimeData();
+/** Change à minuit : la fenêtre des 7 jours avance toute seule. */
+const today = useToday();
 const selectedAgendaEvent = ref<RealtimeAgendaEvent | null>(null);
 const agendaTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
   hour: "2-digit",
@@ -91,8 +93,8 @@ function agendaEventDateRange(event: RealtimeAgendaEvent) {
 }
 
 const agendaDays = computed(() => {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+  const [year, month, day] = today.value.split("-").map(Number);
+  const start = new Date(year!, month! - 1, day!);
   const end = new Date(start);
   end.setDate(end.getDate() + 7);
 

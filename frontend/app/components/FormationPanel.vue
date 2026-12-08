@@ -998,8 +998,10 @@ function refresh() {
   void load();
 }
 
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
-watch(realtimeRevision, refresh);
+useLiveRefresh(refresh, {
+  onFocus: false,
+  paths: ["/api/formation", "/api/trainings", "/api/employee", "/api/direction", "/api/admin/users"],
+});
 onMounted(() => {
   try {
     const saved = localStorage.getItem(TAB_KEY);

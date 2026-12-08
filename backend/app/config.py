@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "BCES Dispatch API"
-    app_version: str = "1.4.4"
+    app_version: str = "1.5.0"
     debug: bool = False
 
     app_timezone: str = "Europe/Paris"
@@ -55,6 +55,12 @@ class Settings(BaseSettings):
     google_sa_encryption_key: str = ""
 
     cors_allow_origins: str = "http://localhost:3000"
+
+    # --- Temps réel ---
+    # Vide : tout reste en mémoire dans le processus (dev). En prod, par ex.
+    # redis://redis:6379/0 : cache de l'état du Dispatch et diffusion entre
+    # processus (cf. services/realtime.py).
+    redis_url: str = ""
 
     @property
     def cors_origins(self) -> list[str]:

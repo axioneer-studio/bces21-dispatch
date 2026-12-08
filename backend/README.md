@@ -45,6 +45,7 @@ Les paramètres sont lus depuis l’environnement ou le fichier `.env`. Principa
 | `FRONTEND_BASE_URL`, `CORS_ALLOW_ORIGINS` | URL du frontend et origines autorisées |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Stockage S3 compatible pour images et identifiants Google chiffrés |
 | `GOOGLE_SA_ENCRYPTION_KEY` | Clé Fernet pour chiffrer les identifiants Google stockés sur S3 |
+| `REDIS_URL` | Optionnel. Redis pour le temps réel : cache de l'état du Dispatch et diffusion WebSocket entre processus. Vide : tout reste en mémoire |
 
 Les valeurs et options supplémentaires sont documentées dans [`.env.example`](.env.example). En production, activez les cookies sécurisés derrière HTTPS et limitez CORS aux origines du frontend.
 

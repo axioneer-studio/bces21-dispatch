@@ -225,8 +225,11 @@ function refresh() {
   void load();
 }
 
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
-watch(realtimeRevision, refresh);
+useLiveRefresh(refresh, {
+  onFocus: false,
+  // Les victimes occupent des lits ; l'équipe de crise vient du Dispatch.
+  paths: ["/api/crisis", "/api/hospital", "/api/dispatch", "/api/admin/groups", "/api/employee", "/api/direction", "/api/admin/users"],
+});
 onMounted(() => {
   window.addEventListener("focus", refresh);
   void load();

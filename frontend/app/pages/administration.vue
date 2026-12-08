@@ -265,7 +265,6 @@ function ownRolesLocked(user: AppUser) {
   );
 }
 const registrations = ref<Registration[]>(initialRequests.value?.users ?? []);
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 async function refreshRegistrations() {
   try {
     const result = await $fetch<{ users: Registration[]; count: number }>(
@@ -279,7 +278,6 @@ async function refreshRegistrations() {
     // Une erreur temporaire ne doit pas effacer les demandes déjà affichées.
   }
 }
-watch(realtimeRevision, () => void refreshRegistrations());
 const settings = reactive<AppSettings>(
   initialSettings.value ?? {
     registration_open: true,
@@ -665,7 +663,7 @@ async function refreshRoles() {
     $fetch<AppRole[]>("/api/admin/roles", { credentials: "include" }),
     refreshRoleLocks(),
   ]);
-  roles.value = nextRoles;
+  rolesLive.apply(nextRoles);
 }
 
 /*
@@ -787,9 +785,9 @@ async function toggleUserRole(user: AppUser, roleId: number, event: Event) {
 }
 
 async function refreshUsers() {
-  users.value = await $fetch<AppUser[]>("/api/admin/users", {
-    credentials: "include",
-  });
+  usersLive.apply(
+    await $fetch<AppUser[]>("/api/admin/users", { credentials: "include" }),
+  );
 }
 
 async function setActivation(user: AppUser) {
@@ -1677,12 +1675,15 @@ async function deleteGroup(group: AffiliationGroup) {
   });
 }
 
-async function loadGoogleSheetsConfig(preserveUnsaved = false) {
+/** `quiet` : mise à jour en direct, sans indicateur de chargement ni message d'erreur. */
+async function loadGoogleSheetsConfig(preserveUnsaved = false, quiet = false) {
   const valuesBeforeLoad = googleSheetsConfigSnapshot();
   const preserveWrite = preserveUnsaved && googleSheetsWriteDirty.value;
   const preserveRead = preserveUnsaved && googleSheetsReadDirty.value;
-  googleSheetsLoading.value = true;
-  googleSheetsError.value = "";
+  if (!quiet) {
+    googleSheetsLoading.value = true;
+    googleSheetsError.value = "";
+  }
   try {
     const config = await $fetch<GoogleSheetsConfig>(
       "/api/admin/settings/google-sheets",
@@ -1730,12 +1731,13 @@ async function loadGoogleSheetsConfig(preserveUnsaved = false) {
     }
     savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(config);
   } catch (cause) {
-    googleSheetsError.value = messageFromError(
-      cause,
-      "Impossible de charger la configuration Google Sheets.",
-    );
+    if (!quiet)
+      googleSheetsError.value = messageFromError(
+        cause,
+        "Impossible de charger la configuration Google Sheets.",
+      );
   } finally {
-    googleSheetsLoading.value = false;
+    if (!quiet) googleSheetsLoading.value = false;
   }
 }
 
@@ -1988,6 +1990,61 @@ function statusLabel(status: string) {
   if (status === "rejected") return "Refusé";
   return "Actif";
 }
+/*
+ * Tout se met à jour en direct (cf. useLiveRefresh) : chaque liste garde les
+ * lignes modifiées et pas encore enregistrées, et les réglages en cours de
+ * modification ne sont pas écrasés.
+ */
+const usersLive = useLiveList(users);
+const rolesLive = useLiveList(roles);
+const vehiclesLive = useLiveList(vehicles);
+const parkingSpotsLive = useLiveList(parkingSpots);
+const statusesLive = useLiveList(interventionStatuses);
+const groupsLive = useLiveList(groups);
+
+function fetchAdmin<T>(path: string) {
+  return $fetch<T>(path, { credentials: "include" });
+}
+
+async function refreshSettings() {
+  const fresh = await fetchAdmin<AppSettings>("/api/admin/settings");
+  if (settingsDirty.value) return;
+  Object.assign(settings, fresh);
+  persistedSettings.value = { ...fresh };
+}
+
+async function refreshStorm() {
+  const fresh = await fetchAdmin<StormSettings>("/api/admin/settings/storm");
+  storm.next_storm_at = fresh.next_storm_at;
+  storm.timezone = fresh.timezone;
+  if (stormDirty.value) return;
+  storm.enabled = fresh.enabled;
+  storm.time = fresh.time;
+  savedStorm.value = { enabled: fresh.enabled, time: fresh.time };
+}
+
+async function refreshAdministration() {
+  await Promise.allSettled([
+    refreshUsers(),
+    refreshRoles(),
+    refreshRegistrations(),
+    refreshSettings(),
+    refreshStorm(),
+    fetchAdmin<FleetVehicle[]>("/api/admin/vehicles").then(vehiclesLive.apply),
+    fetchAdmin<ParkingSpot[]>("/api/admin/parking-spots").then(parkingSpotsLive.apply),
+    fetchAdmin<AdminInterventionStatus[]>("/api/admin/intervention-statuses").then(
+      statusesLive.apply,
+    ),
+    fetchAdmin<AffiliationGroup[]>("/api/admin/groups").then(groupsLive.apply),
+    loadGoogleSheetsConfig(true, true),
+  ]);
+}
+
+useLiveRefresh(refreshAdministration, {
+  paths: ["/api/admin", "/api/auth", "/api/me"],
+  // Pas pendant un glisser-déposer de statut.
+  isBusy: () => statusDragId.value !== null,
+});
 </script>
 
 <template>

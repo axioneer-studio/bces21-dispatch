@@ -9,6 +9,7 @@ from sqlalchemy.engine import CursorResult
 from app.config import get_settings
 from app.controllers.avatars import delete_stored_object
 from app.database import SessionLocal
+from app.services import realtime
 from app.models import RevokedSession, User, UserAvatar
 
 logger = logging.getLogger("bces.cleanup")
@@ -71,9 +72,12 @@ async def cleanup_loop(stop_event: asyncio.Event) -> None:
     )
     while not stop_event.is_set():
         try:
-            await purge_uncompleted_accounts()
+            purged = await purge_uncompleted_accounts()
             await purge_expired_revoked_sessions()
             await purge_orphan_avatars()
+            if purged:
+                # Inscriptions et comptes supprimés : Administration, compteurs.
+                await realtime.notify_data_changed()
         except Exception:
             logger.exception("Cleanup iteration failed.")
         try:

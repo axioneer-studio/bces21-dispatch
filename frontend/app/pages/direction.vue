@@ -583,6 +583,51 @@ function onFrequencyFocusOut(kind: FrequencyKind, event: FocusEvent) {
     return;
   saveFrequency(kind);
 }
+/*
+ * Tout se met à jour en direct (cf. useLiveRefresh). Les grades et les radios
+ * se modifient dans des fenêtres à part : on remplace simplement les listes.
+ * Une fréquence en cours de saisie garde ce qui a été tapé.
+ */
+function fetchDirection<T>(path: string) {
+  return $fetch<T>(path, { credentials: "include" });
+}
+
+function applyFrequencies(fresh: FrequencySetting[]) {
+  const previous = new Map(frequencySettings.value.map((item) => [item.kind, item]));
+  for (const setting of fresh) {
+    const form = frequencyForms[setting.kind];
+    const before = previous.get(setting.kind);
+    const untouched =
+      !form ||
+      !before ||
+      JSON.stringify(form) === JSON.stringify(formFromSetting(before));
+    if (untouched && editingFrequency.value !== setting.kind)
+      frequencyForms[setting.kind] = formFromSetting(setting);
+  }
+  frequencySettings.value = fresh;
+}
+
+async function refreshDirection() {
+  await Promise.allSettled([
+    fetchDirection<Grade[]>("/api/direction/grades").then((fresh) => {
+      grades.value = fresh;
+    }),
+    fetchDirection<GradePermission[]>("/api/direction/permissions").then((fresh) => {
+      permissionOptions.value = fresh;
+    }),
+    refreshRadios(),
+    fetchDirection<FrequencySetting[]>("/api/direction/frequencies").then(applyFrequencies),
+    superAdmins.value !== null
+      ? fetchDirection<DirectionSuperAdmins>("/api/direction/super-admins").then((fresh) => {
+          superAdmins.value = fresh;
+        })
+      : Promise.resolve(),
+  ]);
+}
+
+useLiveRefresh(refreshDirection, {
+  paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/me", "/api/dispatch/radios"],
+});
 </script>
 
 <template>

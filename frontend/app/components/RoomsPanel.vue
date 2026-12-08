@@ -328,8 +328,10 @@ function refresh() {
   void load();
 }
 
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
-watch(realtimeRevision, refresh);
+useLiveRefresh(refresh, {
+  onFocus: false,
+  paths: ["/api/hospital", "/api/crisis", "/api/employee", "/api/direction", "/api/admin/users"],
+});
 onMounted(() => {
   window.addEventListener("focus", refresh);
   refresh();
@@ -976,6 +978,11 @@ function deleteReason(reason: BedReason) {
                 <span v-if="!employees.length" class="doctor-picker__empty">
                   Aucun médecin disponible.
                 </span>
+                <!-- Patient amené par le LSES : toujours proposé, en dernier. -->
+                <label class="doctor-picker__option doctor-picker__option--extra">
+                  <input v-model="selectedDoctors" type="checkbox" value="LSES" />
+                  <span>LSES</span>
+                </label>
               </div>
             </details>
           </div>
@@ -2006,6 +2013,12 @@ function deleteReason(reason: BedReason) {
 .doctor-picker__option:hover {
   color: var(--dp-text);
   background: var(--dp-panel-3);
+}
+/* LSES : séparé des médecins par un trait. */
+.doctor-picker__option--extra {
+  margin-top: 4px;
+  border-top: 1px solid var(--dp-line);
+  border-radius: 0 0 6px 6px;
 }
 .doctor-picker__option input {
   width: 16px;

@@ -42,7 +42,6 @@ const views: { value: View; label: string; icon: string }[] = [
 
 const dayNames = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 const cursor = ref(new Date());
-const realtimeRevision = useState<number>("realtime-data-revision", () => 0);
 const view = ref<View>("month");
 const events = ref<EventItem[]>([]);
 const loading = ref(true);
@@ -90,7 +89,17 @@ const shortDateFormatter = new Intl.DateTimeFormat("fr-FR", {
   month: "short",
 });
 const monthLabel = computed(() => monthFormatter.format(cursor.value));
-const todayKey = computed(() => dateKey(new Date()));
+/** Change à minuit (useToday) : « aujourd'hui » se déplace sans F5. */
+const today = useToday();
+const todayKey = computed(() => {
+  void today.value;
+  return dateKey(new Date());
+});
+// La vue affichait aujourd'hui : elle suit le nouveau jour.
+watch(today, (_value, previous) => {
+  if (previous && dateKey(cursor.value) === previous)
+    cursor.value = new Date();
+});
 const periodLabel = computed(() => {
   if (view.value === "year") return String(cursor.value.getFullYear());
   if (view.value === "day") return dateFormatter.format(cursor.value);
@@ -372,7 +381,7 @@ watch(
   () => cursor.value.getFullYear(),
   () => void loadEvents(),
 );
-watch(realtimeRevision, () => void loadEvents());
+useLiveRefresh(() => loadEvents(), { paths: ["/api/agenda", "/api/employee"] });
 
 function toggleAllDay() {
   if (form.all_day) {
