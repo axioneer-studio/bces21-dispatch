@@ -88,8 +88,16 @@ def _original_index(original: str, normalized_position: int) -> int:
     return len(original)
 
 
+# Extension : courte, sans espace, avec au moins une lettre. « M. Dupont »
+# ou « Version 1.2 » n'en ont pas ; « rapport.pdf », « son.mp3 », « a.7z » oui.
+_EXTENSION = re.compile(r"(?=[a-z0-9]*[a-z])[a-z0-9]{1,10}")
+
+
 def extension_of(name: str) -> str:
-    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if "." not in name:
+        return ""
+    ext = name.rsplit(".", 1)[-1].lower()
+    return ext if _EXTENSION.fullmatch(ext) else ""
 
 
 _IMAGE_SIGNATURES = (

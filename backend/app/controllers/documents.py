@@ -14,10 +14,10 @@ contient, sous-dossiers compris (base puis S3).
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import mimetypes
 import re
-import tempfile
 import uuid
 import zipfile
 from urllib.parse import quote
@@ -25,6 +25,7 @@ from urllib.parse import quote
 from fastapi import HTTPException, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import SessionLocal
@@ -73,8 +74,6 @@ _PREVIEWABLE = {
     "video/webm",
 }
 _INVALID_NAME = re.compile(r"[\x00-\x1f/\\]")
-# Extension reprise du fichier envoyé (« Remplacer ») : courte et simple.
-_EXTENSION = re.compile(r"[a-z0-9]{1,10}")
 
 
 # --- Outils ---
@@ -217,8 +216,9 @@ def _free_name(name: str, taken: list[str]) -> str:
     lowered = {existing.casefold() for existing in taken}
     if name.casefold() not in lowered:
         return name
-    stem, dot, ext = name.rpartition(".")
-    if not dot or not stem:
+    ext = search.extension_of(name)
+    stem = name[: -len(ext) - 1] if ext else name
+    if not stem:  # « .env » : pas d'extension, c'est le nom.
         stem, ext = name, ""
     suffix = f".{ext}" if ext else ""
     counter = 2
@@ -302,6 +302,19 @@ def _read_text(name: str, data: bytes) -> tuple[str, str, bool, bool]:
     reste une lecture OCR à faire en arrière-plan."""
     original, text, indexed = search.extract_text(name, data, ocr=False)
     return original, text, indexed, search.needs_ocr(name, data, original)
+
+
+async def _commit(db: AsyncSession) -> None:
+    """Valide ; un nom déjà pris entre le contrôle et l'écriture (deux
+    personnes en même temps) est refusé par la base : 409, pas 500."""
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Un élément du même nom vient d'être ajouté ici : rechargez la page.",
+        ) from exc
 
 
 # --- Lecture ---
@@ -445,7 +458,7 @@ async def create_folder(db: AsyncSession, user: User, payload: DocumentFolderCre
     await _ensure_folder_name_free(db, payload.parent_id, name)
     folder = DocumentFolder(name=name, parent_id=payload.parent_id, created_by_user_id=user.id)
     db.add(folder)
-    await db.commit()
+    await _commit(db)
     await db.refresh(folder)
     return _folder_out(folder, await _user_names(db, {user.id}))
 
@@ -467,7 +480,7 @@ async def update_folder(
     folder.name = name
     folder.parent_id = parent_id
     folder.updated_at = utcnow()
-    await db.commit()
+    await _commit(db)
     await db.refresh(folder)
     return _folder_out(folder, await _user_names(db, {folder.created_by_user_id}))
 
@@ -528,7 +541,7 @@ async def upload(
             )
             db.add(document)
             created.append(document)
-        await db.commit()
+        await _commit(db)
     except BaseException:
         await db.rollback()
         await _drop_objects(stored_keys)
@@ -549,8 +562,9 @@ async def replace_content(db: AsyncSession, user: User, document_id: int, file: 
     data = await _read_upload(file)
     name = document.name
     new_ext = search.extension_of(file.filename or "")
-    # Extension inhabituelle (« / », très longue…) : le nom reste tel quel.
-    if _EXTENSION.fullmatch(new_ext) and new_ext != search.extension_of(name):
+    # Extension inhabituelle (« / », très longue…) : extension_of n'en voit
+    # pas, le nom reste tel quel.
+    if new_ext and new_ext != search.extension_of(name):
         stem = name.rsplit(".", 1)[0] if "." in name else name
         name = _free_name(
             _clean_name(f"{stem}.{new_ext}", 200),
@@ -571,7 +585,7 @@ async def replace_content(db: AsyncSession, user: User, document_id: int, file: 
     document.updated_by_user_id = user.id
     document.updated_at = utcnow()
     try:
-        await db.commit()
+        await _commit(db)
     except BaseException:
         await db.rollback()
         await _drop_objects([key])
@@ -605,7 +619,7 @@ async def update_document(
     document.folder_id = folder_id
     document.updated_by_user_id = user.id
     document.updated_at = utcnow()
-    await db.commit()
+    await _commit(db)
     await db.refresh(document)
     names = await _user_names(db, {document.created_by_user_id, document.updated_by_user_id})
     return _document_out(document, names)
@@ -712,7 +726,7 @@ async def bulk_move(db: AsyncSession, user: User, payload: DocumentBulkMove) -> 
             document.folder_id = destination
             document.updated_by_user_id = user.id
             document.updated_at = now
-    await db.commit()
+    await _commit(db)
     for item in [*chosen_folders, *documents]:
         await db.refresh(item)
     names = await _user_names(
@@ -818,34 +832,31 @@ async def archive(
     if check:
         return Response(status_code=204)
 
-    def build():
-        buffer = tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024)
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive_file:
-            for path, key, _ in entries:
-                data = s3_service.get_bytes(key)
-                if data is None:
-                    continue
-                stored = search.extension_of(path) in _STORED_EXTENSIONS
-                archive_file.writestr(
-                    path, data, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
-                )
-            for directory in directories:
-                archive_file.writestr(f"{directory}/", b"")
-        size = buffer.tell()
-        buffer.seek(0)
-        return buffer, size
-
-    try:
-        buffer, size = await asyncio.to_thread(build)
-    except S3ServiceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
     def chunks():
+        """ZIP produit au fil de l'eau : chaque fichier part dès qu'il est
+        lu sur le S3 (rien à attendre, rien sur le disque). Itérateur
+        synchrone : Starlette le fait tourner hors de la boucle."""
+        sink = _ZipSink()
         try:
-            while chunk := buffer.read(_CHUNK):
-                yield chunk
-        finally:
-            buffer.close()
+            with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive_file:
+                for path, key, _ in entries:
+                    data = s3_service.get_bytes(key)
+                    if data is None:
+                        continue
+                    stored = search.extension_of(path) in _STORED_EXTENSIONS
+                    archive_file.writestr(
+                        path, data, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+                    )
+                    del data
+                    yield sink.take()
+                for directory in directories:
+                    archive_file.writestr(f"{directory}/", b"")
+            yield sink.take()
+        except S3ServiceError:
+            # En-têtes déjà partis : le téléchargement s'arrête (fichier
+            # incomplet, signalé par le navigateur).
+            logger.exception("ZIP interrompu : fichier illisible sur le S3.")
+            raise
 
     name = f"{tops[0].name}.zip" if len(tops) == 1 and not documents else "Documents.zip"
     ascii_name = name.encode("ascii", "replace").decode().replace('"', "'")
@@ -854,11 +865,31 @@ async def archive(
         media_type="application/zip",
         headers={
             "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
-            "Content-Length": str(size),
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+class _ZipSink(io.RawIOBase):
+    """Flux d'écriture sans retour en arrière : zipfile y écrit, on reprend
+    les octets au fur et à mesure pour les envoyer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: list[bytes] = []
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:
+        self._parts.append(bytes(data))
+        return len(data)
+
+    def take(self) -> bytes:
+        data = b"".join(self._parts)
+        self._parts.clear()
+        return data
 
 
 # --- OCR en arrière-plan ---

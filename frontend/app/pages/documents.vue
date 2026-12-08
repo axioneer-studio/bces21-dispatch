@@ -859,7 +859,92 @@ async function onDrop(event: DragEvent) {
   event.preventDefault();
   dragDepth.value = 0;
   if (!canManage.value || searchActive.value) return;
-  await uploadFiles([...(event.dataTransfer?.files ?? [])]);
+  await uploadDropped(event, currentFolderId.value);
+}
+
+// --- Dossiers glissés depuis le bureau ---
+// Un dossier déposé arrive dans dataTransfer.files comme un faux fichier
+// illisible, qui ferait échouer tout l'envoi. On passe par les entrées du
+// glisser-déposer : chaque dossier est recréé ici, avec son contenu.
+
+/** Fichiers et dossiers déposés. À lire avant tout `await` : le navigateur
+ *  vide dataTransfer dès que l'événement est fini. */
+function droppedEntries(event: DragEvent) {
+  const files: File[] = [];
+  const directories: FileSystemDirectoryEntry[] = [];
+  const items = [...(event.dataTransfer?.items ?? [])].filter((item) => item.kind === "file");
+  const entries = items.map((item) => item.webkitGetAsEntry?.() ?? null);
+  if (!entries.some((entry) => entry?.isDirectory)) {
+    // Pas de dossier (ou navigateur sans entrées) : les fichiers tels quels.
+    files.push(...(event.dataTransfer?.files ?? []));
+    return { files, directories };
+  }
+  entries.forEach((entry, index) => {
+    if (entry?.isDirectory) directories.push(entry as FileSystemDirectoryEntry);
+    else {
+      const file = items[index]!.getAsFile();
+      if (file) files.push(file);
+    }
+  });
+  return { files, directories };
+}
+
+function readDirectory(directory: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> {
+  const reader = directory.createReader();
+  const all: FileSystemEntry[] = [];
+  // readEntries rend les entrées par paquets (100 dans Chrome) : jusqu'au vide.
+  return new Promise((resolve, reject) => {
+    const next = () =>
+      reader.readEntries((batch) => {
+        if (!batch.length) return resolve(all);
+        all.push(...batch);
+        next();
+      }, reject);
+    next();
+  });
+}
+
+function entryFile(entry: FileSystemFileEntry): Promise<File> {
+  return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+
+/** Dossier du même nom déjà là (on le complète), sinon créé. */
+async function folderFor(name: string, parentId: number | null): Promise<DocFolder> {
+  const existing = folders.value.find(
+    (folder) => folder.parent_id === parentId && folder.name.toLowerCase() === name.toLowerCase(),
+  );
+  if (existing) return existing;
+  const folder = await $fetch<DocFolder>("/api/documents/folders", {
+    method: "POST",
+    body: { name, parent_id: parentId },
+    credentials: "include",
+  });
+  folders.value = [...folders.value, folder];
+  return folder;
+}
+
+async function uploadDirectory(directory: FileSystemDirectoryEntry, parentId: number | null) {
+  const folder = await folderFor(directory.name, parentId);
+  const entries = await readDirectory(directory);
+  const files = await Promise.all(
+    entries.filter((entry) => entry.isFile).map((entry) => entryFile(entry as FileSystemFileEntry)),
+  );
+  await uploadFiles(files, folder.id);
+  for (const entry of entries) {
+    if (entry.isDirectory) await uploadDirectory(entry as FileSystemDirectoryEntry, folder.id);
+  }
+}
+
+async function uploadDropped(event: DragEvent, folderId: number | null) {
+  const { files, directories } = droppedEntries(event);
+  await uploadFiles(files, folderId);
+  for (const directory of directories) {
+    try {
+      await uploadDirectory(directory, folderId);
+    } catch (cause) {
+      toast.error(messageFromError(cause, `Dossier « ${directory.name} » non envoyé.`));
+    }
+  }
 }
 
 const replacing = ref<DocFile | null>(null);
@@ -925,9 +1010,10 @@ function openRename(item: Item) {
     const input = nameInput.value;
     if (!input) return;
     input.focus();
-    // Fichier : le nom sélectionné sans l'extension.
-    const dot = item.kind === "file" ? input.value.lastIndexOf(".") : -1;
-    input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+    // Fichier : le nom sélectionné sans l'extension (« M. Dupont » n'en a pas).
+    const ext = item.kind === "file" ? item.file.extension : "";
+    const end = ext ? input.value.length - ext.length - 1 : input.value.length;
+    input.setSelectionRange(0, end > 0 ? end : input.value.length);
   });
 }
 
@@ -1223,7 +1309,7 @@ async function onTargetDrop(event: DragEvent, folderId: number | null) {
   clearDropTarget();
   dragDepth.value = 0;
   if (kind === "upload") {
-    await uploadFiles([...(event.dataTransfer?.files ?? [])], folderId);
+    await uploadDropped(event, folderId);
     return;
   }
   const items = dragItems.value;
