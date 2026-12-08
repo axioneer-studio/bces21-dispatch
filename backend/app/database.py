@@ -183,6 +183,13 @@ async def _run_document_migrations(conn) -> None:
             )
     except Exception:
         pass  # colonne déjà là
+    try:
+        async with conn.begin_nested():
+            await conn.execute(
+                text("ALTER TABLE document_folders ADD COLUMN grade_ids TEXT DEFAULT '[]' NOT NULL")
+            )
+    except Exception:
+        pass  # colonne déjà là
     # Un seul élément d'un nom donné par dossier (majuscules ignorées), même
     # si deux personnes ajoutent le même nom au même moment.
     for stmt in _DOCUMENT_UNIQUE_NAMES:

@@ -19,6 +19,8 @@ interface DocFolder {
   id: number;
   name: string;
   parent_id: number | null;
+  /** Grades autorisés ; vide : ouvert à tous (sous-dossiers et fichiers compris). */
+  grade_ids: number[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -46,6 +48,13 @@ interface DocumentsPage {
   documents: DocFile[];
   can_manage: boolean;
   max_upload_bytes: number;
+  grades: DocGrade[];
+}
+
+interface DocGrade {
+  id: number;
+  name: string;
+  color: string;
 }
 
 interface SearchResult {
@@ -104,6 +113,7 @@ async function load() {
     documents.value = data.documents;
     canManage.value = data.can_manage;
     maxUploadBytes.value = data.max_upload_bytes;
+    grades.value = data.grades;
     loadError.value = "";
     if (currentFolderId.value !== null && !folderById.value.has(currentFolderId.value)) {
       openFolder(null);
@@ -184,10 +194,11 @@ const breadcrumb = computed(() => ancestors(currentFolderId.value));
 
 // --- Vues (comme le Finder) : Liste, Icônes, Colonnes ---
 
-type ViewMode = "list" | "icons" | "columns";
+type ViewMode = "list" | "icons" | "large" | "columns";
 const VIEW_OPTIONS: { value: ViewMode; label: string; icon: string }[] = [
   { value: "list", label: "Liste", icon: "lucide:list" },
   { value: "icons", label: "Icônes", icon: "lucide:layout-grid" },
+  { value: "large", label: "Grandes icônes", icon: "lucide:layout-dashboard" },
   { value: "columns", label: "Colonnes", icon: "lucide:columns-3" },
 ];
 const VIEW_STORAGE_KEY = "bces:documents-view";
@@ -291,6 +302,11 @@ function folderSummary(folder: DocFolder) {
 }
 function isImage(file: DocFile) {
   return file.previewable && file.content_type.startsWith("image/");
+}
+
+/** Grandes icônes : la première page des PDF s'affiche en aperçu. */
+function isPdfPreview(file: DocFile) {
+  return viewMode.value === "large" && file.previewable && file.content_type === "application/pdf";
 }
 
 // --- Menu contextuel : clic droit, ou bouton « … » ---
@@ -1061,6 +1077,121 @@ async function saveName() {
     nameError.value = messageFromError(cause, "Enregistrement impossible.");
   } finally {
     savingName.value = false;
+  }
+}
+
+// --- Accès par grade (dossiers) ---
+
+const grades = ref<DocGrade[]>([]);
+const accessDialog = ref<HTMLDialogElement | null>(null);
+const accessFolder = ref<DocFolder | null>(null);
+const accessGradeIds = ref<number[]>([]);
+const accessError = ref("");
+const savingAccess = ref(false);
+
+/** Dossier réservé à certains grades (lui-même ou un de ses parents). */
+function restrictedBy(folderId: number | null): DocFolder | null {
+  const seen = new Set<number>();
+  let current = folderId === null ? undefined : folderById.value.get(folderId);
+  while (current && !seen.has(current.id)) {
+    if (current.grade_ids?.length) return current;
+    seen.add(current.id);
+    current = current.parent_id === null ? undefined : folderById.value.get(current.parent_id);
+  }
+  return null;
+}
+
+function gradeNames(ids: number[]) {
+  return ids
+    .map((id) => grades.value.find((grade) => grade.id === id)?.name)
+    .filter(Boolean)
+    .join(", ");
+}
+
+function lockTitle(folder: DocFolder) {
+  const source = restrictedBy(folder.id);
+  if (!source) return "";
+  const names = gradeNames(source.grade_ids) || "certains grades";
+  return source.id === folder.id
+    ? `Réservé à : ${names}`
+    : `Réservé à : ${names} (hérité de « ${source.name} »)`;
+}
+
+const gradeSelect = ref<HTMLElement | null>(null);
+const gradeSearchInput = ref<HTMLInputElement | null>(null);
+const gradeSelectOpen = ref(false);
+const gradeSearch = ref("");
+const selectedGrades = computed(() =>
+  grades.value.filter((grade) => accessGradeIds.value.includes(grade.id)),
+);
+const filteredGrades = computed(() => {
+  const query = gradeSearch.value.trim().toLocaleLowerCase("fr");
+  return query
+    ? grades.value.filter((grade) => grade.name.toLocaleLowerCase("fr").includes(query))
+    : grades.value;
+});
+
+function openGradeSelect() {
+  gradeSelectOpen.value = true;
+  gradeSearch.value = "";
+  nextTick(() => gradeSearchInput.value?.focus());
+}
+
+function toggleGradeSelect() {
+  if (gradeSelectOpen.value) gradeSelectOpen.value = false;
+  else openGradeSelect();
+}
+
+function toggleGrade(id: number) {
+  accessGradeIds.value = accessGradeIds.value.includes(id)
+    ? accessGradeIds.value.filter((item) => item !== id)
+    : [...accessGradeIds.value, id];
+}
+
+/** Clic hors de la liste : elle se referme. */
+function onGradeSelectOutside(event: PointerEvent) {
+  if (gradeSelectOpen.value && !gradeSelect.value?.contains(event.target as Node)) {
+    gradeSelectOpen.value = false;
+  }
+}
+onMounted(() => document.addEventListener("pointerdown", onGradeSelectOutside, true));
+onBeforeUnmount(() => document.removeEventListener("pointerdown", onGradeSelectOutside, true));
+
+function openAccess(folder: DocFolder) {
+  accessFolder.value = folder;
+  accessGradeIds.value = [...(folder.grade_ids ?? [])];
+  accessError.value = "";
+  gradeSelectOpen.value = false;
+  accessDialog.value?.showModal();
+}
+
+function closeAccessDialog() {
+  if (savingAccess.value) return;
+  accessDialog.value?.close();
+}
+
+async function saveAccess() {
+  const folder = accessFolder.value;
+  if (!folder) return;
+  savingAccess.value = true;
+  accessError.value = "";
+  try {
+    const saved = await $fetch<DocFolder>(`/api/documents/folders/${folder.id}`, {
+      method: "PATCH",
+      body: { grade_ids: accessGradeIds.value },
+      credentials: "include",
+    });
+    folders.value = folders.value.map((item) => (item.id === saved.id ? saved : item));
+    toast.success(
+      saved.grade_ids.length
+        ? `« ${saved.name} » est réservé à : ${gradeNames(saved.grade_ids)}.`
+        : `« ${saved.name} » est ouvert à tous.`,
+    );
+    accessDialog.value?.close();
+  } catch (cause) {
+    accessError.value = messageFromError(cause, "Enregistrement impossible.");
+  } finally {
+    savingAccess.value = false;
   }
 }
 
@@ -1909,6 +2040,13 @@ onBeforeUnmount(onLassoUp);
               size="14"
             />
             <span>{{ row.folder.name }}</span>
+            <Icon
+              v-if="row.folder.grade_ids?.length"
+              name="lucide:lock"
+              size="11"
+              class="documents-lock"
+              :title="lockTitle(row.folder)"
+            />
             <small>{{ deepFileCount(row.folder.id) }}</small>
           </button>
         </div>
@@ -2185,7 +2323,15 @@ onBeforeUnmount(onLassoUp);
                 <Icon :name="itemIcon(item)" size="18" />
               </span>
               <span class="documents-row__label">
-                <strong>{{ itemName(item) }}</strong>
+                <strong
+                  >{{ itemName(item)
+                  }}<Icon
+                    v-if="item.kind === 'folder' && restrictedBy(item.folder.id)"
+                    name="lucide:lock"
+                    size="11"
+                    class="documents-lock"
+                    :title="lockTitle(item.folder)"
+                /></strong>
                 <small v-if="item.kind === 'folder'">{{ folderSummary(item.folder) }}</small>
                 <small v-else>
                   {{ item.file.updated_by ?? item.file.created_by ?? "" }}
@@ -2234,11 +2380,11 @@ onBeforeUnmount(onLassoUp);
 
         <!-- Icônes -->
         <div
-          v-else-if="viewMode === 'icons'"
+          v-else-if="viewMode === 'icons' || viewMode === 'large'"
           class="documents-grid"
           role="list"
           aria-label="Contenu du dossier"
-          :class="{ 'has-selection': selectionCount > 0 }"
+          :class="{ 'has-selection': selectionCount > 0, 'is-large': viewMode === 'large' }"
           @pointerdown="onLassoDown"
           @click.self="onBackgroundClick"
           @contextmenu.self="openBackgroundMenu"
@@ -2288,12 +2434,28 @@ onBeforeUnmount(onLassoUp);
                   loading="lazy"
                   draggable="false"
                 />
-                <Icon v-else :name="itemIcon(item)" size="38" />
+                <iframe
+                  v-else-if="item.kind === 'file' && isPdfPreview(item.file)"
+                  class="documents-tile__pdf"
+                  :src="`${fileUrl(item.file, true)}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`"
+                  :title="`Aperçu de ${item.file.name}`"
+                  loading="lazy"
+                  tabindex="-1"
+                ></iframe>
+                <Icon v-else :name="itemIcon(item)" :size="viewMode === 'large' ? 64 : 38" />
                 <span v-if="item.kind === 'file'" class="documents-tile__ext">{{
                   item.file.extension || "fichier"
                 }}</span>
               </span>
-              <strong>{{ itemName(item) }}</strong>
+              <strong
+                >{{ itemName(item)
+                }}<Icon
+                  v-if="item.kind === 'folder' && restrictedBy(item.folder.id)"
+                  name="lucide:lock"
+                  size="11"
+                  class="documents-lock"
+                  :title="lockTitle(item.folder)"
+              /></strong>
               <small>{{
                 item.kind === "folder" ? folderSummary(item.folder) : formatSize(item.file.size)
               }}</small>
@@ -2360,6 +2522,13 @@ onBeforeUnmount(onLassoUp);
             >
               <Icon :name="itemIcon(item)" size="15" :data-tone="itemTone(item)" class="documents-column__icon" />
               <span>{{ itemName(item) }}</span>
+              <Icon
+                v-if="item.kind === 'folder' && restrictedBy(item.folder.id)"
+                name="lucide:lock"
+                size="11"
+                class="documents-lock"
+                :title="lockTitle(item.folder)"
+              />
               <Icon
                 v-if="item.kind === 'folder'"
                 name="lucide:chevron-right"
@@ -2542,6 +2711,14 @@ onBeforeUnmount(onLassoUp);
             <button type="button" role="menuitem" @click="runMenu((m) => openMove(m.item!))">
               <Icon name="lucide:folder-input" size="14" /> Déplacer
             </button>
+            <button
+              v-if="menu.item.kind === 'folder'"
+              type="button"
+              role="menuitem"
+              @click="runMenu((m) => m.item!.kind === 'folder' && openAccess(m.item!.folder))"
+            >
+              <Icon name="lucide:lock" size="14" /> Accès par grade
+            </button>
             <hr />
             <button
               type="button"
@@ -2626,6 +2803,137 @@ onBeforeUnmount(onLassoUp);
             :disabled="savingName"
           >
             {{ nameTarget ? "Renommer" : "Créer" }}
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <!-- Accès par grade -->
+    <dialog
+      ref="accessDialog"
+      class="documents-dialog"
+      aria-labelledby="documents-access-title"
+      @cancel.prevent="closeAccessDialog"
+    >
+      <form @submit.prevent="saveAccess">
+        <header class="documents-dialog__head">
+          <h2 id="documents-access-title">Accès à « {{ accessFolder?.name }} »</h2>
+          <button type="button" aria-label="Fermer" @click="closeAccessDialog">
+            <Icon name="lucide:x" size="16" />
+          </button>
+        </header>
+        <div class="documents-dialog__body">
+          <p class="documents-muted">
+            Cochez un ou plusieurs grades qui voient ce dossier, ses sous-dossiers et ses fichiers. Rien de coché :
+            ouvert à tous. Les gestionnaires des documents voient toujours tout.
+          </p>
+          <p
+            v-if="accessFolder && accessFolder.parent_id !== null && restrictedBy(accessFolder.parent_id)"
+            class="documents-access__inherited"
+          >
+            <Icon name="lucide:info" size="13" />
+            Déjà limité par « {{ restrictedBy(accessFolder.parent_id)!.name }} » :
+            {{ gradeNames(restrictedBy(accessFolder.parent_id)!.grade_ids) }}. Il faut passer les deux.
+          </p>
+          <p v-if="!grades.length" class="documents-muted">
+            Aucun grade défini : créez-les dans
+            <NuxtLink to="/direction#grades">Direction › Grades</NuxtLink>.
+          </p>
+          <div v-else ref="gradeSelect" class="documents-multiselect" :class="{ 'is-open': gradeSelectOpen }">
+            <span class="documents-field__label">Grades autorisés</span>
+            <div
+              class="documents-multiselect__control"
+              role="combobox"
+              tabindex="0"
+              aria-haspopup="listbox"
+              :aria-expanded="gradeSelectOpen"
+              @click="toggleGradeSelect"
+              @keydown.enter.prevent="toggleGradeSelect"
+              @keydown.space.prevent="toggleGradeSelect"
+              @keydown.down.prevent="openGradeSelect"
+            >
+              <span v-if="!accessGradeIds.length" class="documents-multiselect__placeholder">
+                Tous les grades (ouvert à tous)
+              </span>
+              <span
+                v-for="grade in selectedGrades"
+                :key="grade.id"
+                class="documents-multiselect__chip"
+                :style="{ '--chip': grade.color }"
+              >
+                {{ grade.name }}
+                <button
+                  type="button"
+                  :aria-label="`Retirer ${grade.name}`"
+                  @click.stop="toggleGrade(grade.id)"
+                >
+                  <Icon name="lucide:x" size="11" />
+                </button>
+              </span>
+              <Icon name="lucide:chevron-down" size="15" class="documents-multiselect__chevron" />
+            </div>
+            <div v-if="gradeSelectOpen" class="documents-multiselect__panel">
+              <input
+                ref="gradeSearchInput"
+                v-model="gradeSearch"
+                type="search"
+                class="documents-multiselect__search"
+                placeholder="Rechercher un grade…"
+                aria-label="Rechercher un grade"
+                @keydown.escape.stop.prevent="gradeSelectOpen = false"
+              />
+              <ul role="listbox" aria-multiselectable="true">
+                <li
+                  v-for="grade in filteredGrades"
+                  :key="grade.id"
+                  role="option"
+                  :aria-selected="accessGradeIds.includes(grade.id)"
+                  :class="{ 'is-selected': accessGradeIds.includes(grade.id) }"
+                  @click="toggleGrade(grade.id)"
+                >
+                  <span class="documents-access__dot" :style="{ background: grade.color }"></span>
+                  <span>{{ grade.name }}</span>
+                  <Icon
+                    v-if="accessGradeIds.includes(grade.id)"
+                    name="lucide:check"
+                    size="14"
+                    class="documents-multiselect__check"
+                  />
+                </li>
+                <li v-if="!filteredGrades.length" class="documents-multiselect__empty">
+                  Aucun grade trouvé.
+                </li>
+              </ul>
+            </div>
+          </div>
+          <p class="documents-access__summary">
+            <Icon :name="accessGradeIds.length ? 'lucide:lock' : 'lucide:lock-open'" size="13" />
+            {{
+              accessGradeIds.length
+                ? `Réservé à ${accessGradeIds.length} grade${accessGradeIds.length > 1 ? "s" : ""}.`
+                : "Ouvert à tous."
+            }}
+          </p>
+          <p v-if="accessError" class="documents-error" role="alert">{{ accessError }}</p>
+        </div>
+        <footer class="documents-dialog__foot">
+          <button
+            v-if="accessGradeIds.length"
+            type="button"
+            class="documents-button documents-access__clear"
+            @click="accessGradeIds = []"
+          >
+            Ouvrir à tous
+          </button>
+          <button type="button" class="documents-button" @click="closeAccessDialog">
+            Annuler
+          </button>
+          <button
+            type="submit"
+            class="documents-button documents-button--primary"
+            :disabled="savingAccess"
+          >
+            Enregistrer
           </button>
         </footer>
       </form>
@@ -3569,6 +3877,165 @@ onBeforeUnmount(onLassoUp);
   padding: 12px 16px;
   border-top: 1px solid var(--dp-line);
 }
+.documents-lock {
+  flex: 0 0 auto;
+  margin-left: 5px;
+  color: var(--dp-warn);
+  vertical-align: -1px;
+}
+.documents-multiselect {
+  position: relative;
+  display: grid;
+  gap: 6px;
+}
+.documents-field__label {
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.documents-multiselect__control {
+  display: flex;
+  min-height: 38px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 34px 5px 8px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 8px;
+  background: var(--dp-bg);
+  cursor: pointer;
+  position: relative;
+}
+.documents-multiselect__control:focus-visible,
+.documents-multiselect.is-open .documents-multiselect__control {
+  border-color: var(--dp-accent);
+  outline: none;
+}
+.documents-multiselect__placeholder {
+  padding-left: 2px;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+}
+.documents-multiselect__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--chip) 55%, transparent);
+  border-radius: 999px;
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--chip) 18%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.documents-multiselect__chip button {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.documents-multiselect__chip button:hover {
+  background: color-mix(in srgb, var(--chip) 35%, transparent);
+}
+.documents-multiselect__chevron {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  color: var(--dp-text-dim);
+  transform: translateY(-50%);
+  transition: transform 0.15s ease;
+}
+.documents-multiselect.is-open .documents-multiselect__chevron {
+  transform: translateY(-50%) rotate(180deg);
+}
+/* Dans le flux de la fenêtre (qui défile) : la liste n'est jamais coupée. */
+.documents-multiselect__panel {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 10px;
+  background: var(--dp-panel);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.35);
+}
+.documents-multiselect__search {
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--dp-line);
+  border-radius: 7px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font: inherit;
+  font-size: 12px;
+}
+.documents-multiselect__search:focus {
+  border-color: var(--dp-accent);
+  outline: none;
+}
+.documents-multiselect__panel ul {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.documents-multiselect__panel li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  color: var(--dp-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.documents-multiselect__panel li:hover {
+  background: var(--dp-bg);
+}
+.documents-multiselect__panel li.is-selected {
+  background: var(--dp-accent-soft);
+}
+.documents-multiselect__check {
+  margin-left: auto;
+  color: var(--dp-accent);
+}
+.documents-multiselect__panel li.documents-multiselect__empty {
+  color: var(--dp-text-dim);
+  cursor: default;
+}
+.documents-access__dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+.documents-access__summary,
+.documents-access__inherited {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--dp-text-2);
+  font-size: 12px;
+}
+.documents-access__inherited {
+  padding: 8px 10px;
+  border: 1px solid var(--dp-warn-line);
+  border-radius: 8px;
+  color: var(--dp-warn);
+  background: var(--dp-warn-soft);
+}
+.documents-access__clear {
+  margin-right: auto;
+}
 .documents-field {
   display: grid;
   gap: 6px;
@@ -3724,6 +4191,32 @@ onBeforeUnmount(onLassoUp);
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* Grandes icônes : vignettes larges pour mieux voir les aperçus. */
+.documents-grid.is-large {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.documents-grid.is-large .documents-tile__open {
+  padding: 10px;
+}
+.documents-grid.is-large .documents-tile__preview {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  margin-bottom: 6px;
+  border: 1px solid var(--dp-line);
+}
+.documents-grid.is-large .documents-tile__open strong {
+  font-size: 13px;
+}
+.documents-tile__pdf {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  /* Aperçu seulement : le clic ouvre le fichier comme sur les autres vignettes. */
+  pointer-events: none;
 }
 .documents-tile__preview[data-tone="folder"] {
   color: var(--dp-warn);

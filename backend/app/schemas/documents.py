@@ -10,6 +10,8 @@ class DocumentFolderOut(BaseModel):
     id: int
     name: str
     parent_id: int | None
+    # Grades autorisés ; vide : ouvert à tous (sous-dossiers et fichiers compris).
+    grade_ids: list[int] = Field(default_factory=list)
     created_by: str | None
     created_at: datetime
     updated_at: datetime
@@ -34,6 +36,12 @@ class DocumentOut(BaseModel):
     updated_at: datetime
 
 
+class DocumentGradeOut(BaseModel):
+    id: int
+    name: str
+    color: str
+
+
 class DocumentsPageOut(BaseModel):
     folders: list[DocumentFolderOut]
     documents: list[DocumentOut]
@@ -41,6 +49,8 @@ class DocumentsPageOut(BaseModel):
     # renommer, déplacer, remplacer, supprimer.
     can_manage: bool
     max_upload_bytes: int
+    # Grades proposés pour l'accès aux dossiers (gestionnaires seulement).
+    grades: list[DocumentGradeOut] = Field(default_factory=list)
 
 
 class DocumentFolderCreate(BaseModel):
@@ -53,6 +63,8 @@ class DocumentFolderUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=120)
     parent_id: int | None = None
+    # Grades autorisés ; liste vide : ouvert à tous.
+    grade_ids: list[int] | None = Field(default=None, max_length=100)
 
 
 class DocumentUpdate(BaseModel):

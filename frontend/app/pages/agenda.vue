@@ -550,11 +550,64 @@ function onKeyDown(event: KeyboardEvent) {
   if (editorOpen.value) closeEditor();
 }
 
+// --- Vue Mois : autant d'événements que la case en contient, puis « + x autres » ---
+
+const monthDaysEl = ref<HTMLElement | null>(null);
+/** Place des événements dans une case : hauteur dispo, d'un événement, écart, ligne « + x ». */
+const monthFit = ref({ available: 0, event: 22, gap: 3, more: 13 });
+
+function measureMonth() {
+  const day = monthDaysEl.value?.querySelector<HTMLElement>(".month-day");
+  if (!day) return;
+  const style = getComputedStyle(day);
+  const number = day.querySelector<HTMLElement>(".month-day__number");
+  const events = day.querySelector<HTMLElement>(".month-day__events");
+  const sample = monthDaysEl.value?.querySelector<HTMLElement>(".month-event");
+  const more = monthDaysEl.value?.querySelector<HTMLElement>(".month-day__more");
+  const eventsStyle = events ? getComputedStyle(events) : null;
+  monthFit.value = {
+    available:
+      day.clientHeight -
+      parseFloat(style.paddingTop) -
+      parseFloat(style.paddingBottom) -
+      (number?.offsetHeight ?? 25) -
+      (eventsStyle ? parseFloat(eventsStyle.marginTop) : 3),
+    event: sample?.offsetHeight || monthFit.value.event,
+    gap: eventsStyle ? parseFloat(eventsStyle.rowGap) || 0 : 3,
+    more: more?.offsetHeight || monthFit.value.more,
+  };
+}
+
+/** Nombre d'événements affichés dans une case de `total` événements. */
+function monthVisibleCount(total: number) {
+  const { available, event, gap, more } = monthFit.value;
+  if (available <= 0) return Math.min(total, 3);
+  const all = Math.floor((available + gap) / (event + gap));
+  if (total <= all) return total;
+  // Il faut aussi la ligne « + x autres ».
+  return Math.max(0, Math.floor((available - more) / (event + gap)));
+}
+
+let monthObserver: ResizeObserver | null = null;
+watch(monthDaysEl, (element, previous) => {
+  if (previous) monthObserver?.unobserve(previous);
+  if (element) {
+    monthObserver ??= new ResizeObserver(() => measureMonth());
+    monthObserver.observe(element);
+    nextTick(measureMonth);
+  }
+});
+// Une case avec des événements donne leur vraie hauteur (police, écran).
+watch([monthDays, view], () => nextTick(measureMonth));
+
 onMounted(() => {
   window.addEventListener("keydown", onKeyDown);
   loadEvents();
 });
-onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeyDown);
+  monthObserver?.disconnect();
+});
 </script>
 
 <template>
@@ -793,6 +846,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
             <span v-for="name in dayNames" :key="name">{{ name }}</span>
           </div>
           <div
+            ref="monthDaysEl"
             class="month-calendar__days"
             :style="{ '--week-count': monthDays.length / 7 }"
           >
@@ -819,7 +873,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
               >
               <div class="month-day__events">
                 <button
-                  v-for="event in eventsFor(date).slice(0, 3)"
+                  v-for="event in eventsFor(date).slice(
+                    0,
+                    monthVisibleCount(eventsFor(date).length),
+                  )"
                   :key="event.id"
                   type="button"
                   class="month-event"
@@ -830,9 +887,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeyDown));
                   <span>{{ event.title }}</span>
                   <time v-if="!event.all_day">{{ eventTime(event, date) }}</time>
                 </button>
-                <span v-if="eventsFor(date).length > 3" class="month-day__more">
-                  + {{ eventsFor(date).length - 3 }} autre{{
-                    eventsFor(date).length > 4 ? "s" : ""
+                <span
+                  v-if="
+                    eventsFor(date).length >
+                    monthVisibleCount(eventsFor(date).length)
+                  "
+                  class="month-day__more"
+                >
+                  + {{
+                    eventsFor(date).length -
+                    monthVisibleCount(eventsFor(date).length)
+                  }}
+                  autre{{
+                    eventsFor(date).length -
+                      monthVisibleCount(eventsFor(date).length) >
+                    1
+                      ? "s"
+                      : ""
                   }}
                 </span>
               </div>

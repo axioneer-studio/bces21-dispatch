@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import logging
 import mimetypes
 import re
@@ -29,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import SessionLocal
-from app.models import Document, DocumentFolder, User, utcnow
+from app.models import Document, DocumentFolder, Employee, Grade, User, utcnow
 from app.schemas import MessageResponse
 from app.schemas.documents import (
     DocumentBulkMove,
@@ -37,6 +38,7 @@ from app.schemas.documents import (
     DocumentFolderCreate,
     DocumentFolderOut,
     DocumentFolderUpdate,
+    DocumentGradeOut,
     DocumentOut,
     DocumentsPageOut,
     DocumentSearchOut,
@@ -89,6 +91,48 @@ async def _require_manage(db: AsyncSession, user: User) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Seuls les super-admins et les rôles « Gérer l’hôpital » peuvent modifier les documents.",
         )
+
+
+def _grade_ids(folder: DocumentFolder) -> list[int]:
+    try:
+        value = json.loads(folder.grade_ids or "[]")
+    except ValueError:
+        return []
+    return [int(item) for item in value if isinstance(item, int)] if isinstance(value, list) else []
+
+
+async def _hidden_folder_ids(
+    db: AsyncSession, user: User, folders: list[DocumentFolder] | None = None
+) -> set[int]:
+    """Dossiers que ce compte ne voit pas : réservés à d'autres grades, eux ou un
+    de leurs parents. Les gestionnaires (et super-admins) voient tout."""
+    if await can_manage(db, user):
+        return set()
+    if folders is None:
+        folders = list((await db.execute(select(DocumentFolder))).scalars().all())
+    grade_id = await db.scalar(
+        select(Employee.grade_id).where(Employee.account_user_id == user.id).limit(1)
+    )
+    by_id = {folder.id: folder for folder in folders}
+    hidden: dict[int, bool] = {}
+
+    def is_hidden(folder_id: int, seen: frozenset[int] = frozenset()) -> bool:
+        if folder_id in hidden:
+            return hidden[folder_id]
+        folder = by_id[folder_id]
+        allowed = _grade_ids(folder)
+        result = bool(allowed) and grade_id not in allowed
+        if not result and folder.parent_id in by_id and folder.parent_id not in seen:
+            result = is_hidden(folder.parent_id, seen | {folder_id})
+        hidden[folder_id] = result
+        return result
+
+    return {folder_id for folder_id in by_id if is_hidden(folder_id)}
+
+
+def _not_found_if_hidden(hidden: set[int], folder_id: int | None, what: str) -> None:
+    if folder_id is not None and folder_id in hidden:
+        raise HTTPException(status_code=404, detail=f"{what} introuvable.")
 
 
 def _ensure_storage() -> None:
@@ -148,6 +192,7 @@ def _folder_out(folder: DocumentFolder, names: dict[int, str]) -> DocumentFolder
         id=folder.id,
         name=folder.name,
         parent_id=folder.parent_id,
+        grade_ids=_grade_ids(folder),
         created_by=names.get(folder.created_by_user_id) if folder.created_by_user_id else None,
         created_at=folder.created_at,
         updated_at=folder.updated_at,
@@ -321,8 +366,20 @@ async def _commit(db: AsyncSession) -> None:
 
 
 async def get_page(db: AsyncSession, user: User) -> DocumentsPageOut:
-    folders = (await db.execute(select(DocumentFolder))).scalars().all()
-    documents = (await db.execute(select(Document))).scalars().all()
+    folders = list((await db.execute(select(DocumentFolder))).scalars().all())
+    hidden = await _hidden_folder_ids(db, user, folders)
+    folders = [folder for folder in folders if folder.id not in hidden]
+    documents = [
+        document
+        for document in (await db.execute(select(Document))).scalars().all()
+        if document.folder_id not in hidden
+    ]
+    manager = await can_manage(db, user)
+    grades = (
+        (await db.execute(select(Grade).order_by(Grade.level.desc(), Grade.name))).scalars().all()
+        if manager
+        else []
+    )
     names = await _user_names(
         db,
         {folder.created_by_user_id for folder in folders}
@@ -338,14 +395,16 @@ async def get_page(db: AsyncSession, user: User) -> DocumentsPageOut:
             (_document_out(document, names) for document in documents),
             key=lambda document: document.name.casefold(),
         ),
-        can_manage=await can_manage(db, user),
+        can_manage=manager,
         max_upload_bytes=MAX_UPLOAD_BYTES,
+        grades=[DocumentGradeOut(id=grade.id, name=grade.name, color=grade.color) for grade in grades],
     )
 
 
-async def download(db: AsyncSession, document_id: int, inline: bool) -> Response:
+async def download(db: AsyncSession, user: User, document_id: int, inline: bool) -> Response:
     _ensure_storage()
     document = await _document(db, document_id)
+    _not_found_if_hidden(await _hidden_folder_ids(db, user), document.folder_id, "Document")
     try:
         data = await asyncio.to_thread(s3_service.get_bytes, document.object_key)
     except S3ServiceError as exc:
@@ -372,11 +431,13 @@ async def download(db: AsyncSession, document_id: int, inline: bool) -> Response
     return Response(content=data, media_type=media_type, headers=headers)
 
 
-async def search_documents(db: AsyncSession, raw_query: str) -> DocumentSearchOut:
+async def search_documents(db: AsyncSession, user: User, raw_query: str) -> DocumentSearchOut:
     query = search.parse_query(raw_query)
     if query.empty:
         return DocumentSearchOut(query=raw_query, results=[], total=0)
-    folders = (await db.execute(select(DocumentFolder))).scalars().all()
+    all_folders = list((await db.execute(select(DocumentFolder))).scalars().all())
+    hidden = await _hidden_folder_ids(db, user, all_folders)
+    folders = [folder for folder in all_folders if folder.id not in hidden]
     by_id = {folder.id: folder for folder in folders}
 
     def path_of(folder_id: int | None) -> list[str]:
@@ -412,6 +473,8 @@ async def search_documents(db: AsyncSession, raw_query: str) -> DocumentSearchOu
     documents = (await db.execute(select(Document))).scalars().all()
     matched_documents: list[tuple[Document, search.Match, list[str]]] = []
     for document in documents:
+        if document.folder_id in hidden:
+            continue
         parents = path_of(document.folder_id)
         match = search.score(
             search.Candidate(
@@ -477,6 +540,11 @@ async def update_folder(
         if parent_id is not None and parent_id in _descendant_ids(folders, folder.id):
             raise HTTPException(status_code=422, detail="Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.")
     await _ensure_folder_name_free(db, parent_id, name, exclude_id=folder.id)
+    if payload.grade_ids is not None:
+        known = set(
+            (await db.execute(select(Grade.id).where(Grade.id.in_(set(payload.grade_ids))))).scalars()
+        )
+        folder.grade_ids = json.dumps(sorted(known))
     folder.name = name
     folder.parent_id = parent_id
     folder.updated_at = utcnow()
@@ -764,7 +832,7 @@ async def bulk_delete(db: AsyncSession, user: User, payload: DocumentSelection) 
 
 
 async def archive(
-    db: AsyncSession, folder_ids: list[int], document_ids: list[int], check: bool = False
+    db: AsyncSession, user: User, folder_ids: list[int], document_ids: list[int], check: bool = False
 ) -> Response:
     """Fichiers et dossiers choisis dans un ZIP (arborescence gardée). Ouvert à
     tous les comptes qui lisent les documents. `check` : vérifie seulement la
@@ -772,6 +840,16 @@ async def archive(
     affiche l'erreur au lieu d'ouvrir une page d'erreur."""
     _ensure_storage()
     folders, chosen_folders, documents = await _selection(db, folder_ids, document_ids)
+    hidden = await _hidden_folder_ids(db, user, folders)
+    if any(folder.id in hidden for folder in chosen_folders) or any(
+        document.folder_id in hidden for document in documents
+    ):
+        raise HTTPException(
+            status_code=404,
+            detail="Un des éléments sélectionnés n'existe plus : rechargez la page.",
+        )
+    # Les sous-dossiers réservés à d'autres grades restent hors du ZIP.
+    folders = [folder for folder in folders if folder.id not in hidden]
     by_id = {folder.id: folder for folder in folders}
     chosen_ids = {folder.id for folder in chosen_folders}
 

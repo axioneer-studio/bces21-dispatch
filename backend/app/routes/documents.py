@@ -39,18 +39,20 @@ async def get_documents(
 @router.get("/search", response_model=DocumentSearchOut)
 async def search_documents(
     q: str = Query(default="", max_length=200),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentSearchOut:
-    return await cdoc.search_documents(db, q)
+    return await cdoc.search_documents(db, user, q)
 
 
 @router.get("/files/{document_id}/download")
 async def download_document(
     document_id: int,
     inline: bool = False,
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    return await cdoc.download(db, document_id, inline)
+    return await cdoc.download(db, user, document_id, inline)
 
 
 @router.get("/archive")
@@ -58,11 +60,12 @@ async def download_archive(
     folders: list[int] = Query(default=[], max_length=500),
     files: list[int] = Query(default=[], max_length=500),
     check: bool = False,
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Sélection multiple : fichiers et dossiers dans un ZIP. `check=true` :
     vérifie seulement la sélection (204), avant de lancer le téléchargement."""
-    return await cdoc.archive(db, folders, files, check)
+    return await cdoc.archive(db, user, folders, files, check)
 
 
 @router.post("/bulk/move", response_model=DocumentBulkMoveOut)

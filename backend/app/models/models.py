@@ -1031,6 +1031,9 @@ class DocumentFolder(Base):
     created_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # Grades autorisés (liste JSON d'id) ; vide : ouvert à tous. S'applique aux
+    # sous-dossiers et aux fichiers qu'il contient.
+    grade_ids: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
