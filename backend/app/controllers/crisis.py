@@ -162,7 +162,7 @@ async def get_crisis(db: AsyncSession, user: User) -> CrisisOut:
         (
             await db.execute(
                 select(Employee)
-                .where(Employee.is_active.is_(True))
+                .where(Employee.is_active.is_(True), Employee.is_temporary.is_(False))
                 .order_by(Employee.first_name, Employee.last_name)
             )
         )

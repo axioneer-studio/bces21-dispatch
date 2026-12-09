@@ -16,6 +16,8 @@ export interface Agent {
   helicopter_license_date: string | null;
   competencies: string[];
   is_active: boolean;
+  /** Tuile temporaire (renfort LSES…) créée depuis le Dispatch. */
+  is_temporary?: boolean;
   account_user_id: number | null;
   account_username: string | null;
   grade_id: number | null;

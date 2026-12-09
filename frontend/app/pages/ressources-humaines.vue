@@ -84,7 +84,9 @@ const { data: accounts, refresh: refreshAccounts } = await useAsyncData("hr-acco
     : Promise.resolve([]),
 );
 
-const employees = ref<Agent[]>(initialEmployees.value ?? []);
+/** Tuiles temporaires du Dispatch (renfort LSES…) : pas de fiche RH. */
+const withoutTemporary = (list: Agent[]) => list.filter((agent) => !agent.is_temporary);
+const employees = ref<Agent[]>(withoutTemporary(initialEmployees.value ?? []));
 // Calculés : ils suivent les mises à jour en direct (cf. refreshHumanResources).
 const accountOptions = computed(() => accounts.value ?? []);
 const grades = computed(() => initialGrades.value ?? []);
@@ -565,7 +567,7 @@ async function refreshHumanResources() {
   await Promise.allSettled([
     refreshCurrentUser(),
     $fetch<Agent[]>("/api/employees", { credentials: "include" }).then((fresh) => {
-      employees.value = fresh;
+      employees.value = withoutTemporary(fresh);
     }),
     $fetch<GradeOption[]>("/api/employee-grades", { credentials: "include" }).then(
       (fresh) => {

@@ -63,6 +63,13 @@ const { data: agentsData, pending: agentsPending } = await useAsyncData<
 
 const agents = computed<Agent[]>(() => agentsData.value ?? []);
 const toast = useAppToast();
+const canManageAssignments = computed(() =>
+  Boolean(
+    meData.value?.is_super_admin ||
+      meData.value?.grade_permissions.includes("dispatch.manage_assignments"),
+  ),
+);
+const temporaryTile = useTemporaryTile();
 const canManageSlots = computed(() =>
   Boolean(
     meData.value?.is_super_admin ||
@@ -181,6 +188,16 @@ const pool = computed(() => {
     activeAgents.value.filter((agent) => !taken.has(agent.id)),
   );
 });
+/** Nombre de personnes dans un poste (en-têtes des zones). */
+const headcount = (slot: { assignments: unknown[] } | null | undefined) =>
+  slot?.assignments.length ?? 0;
+const interventionCount = computed(() =>
+  interventions.value.reduce((total, slot) => total + headcount(slot), 0),
+);
+/** Hôpital compte aussi la Centrale et les interventions : tout le service actif. */
+const hopitalCount = computed(
+  () => headcount(hopital.value) + headcount(centrale.value) + interventionCount.value,
+);
 const allEmployeesOffDuty = computed(
   () =>
     !agentsPending.value &&
@@ -413,7 +430,19 @@ async function finishNoteEdit() {
         <header class="z__head z__head--hors">
           <Icon name="lucide:user-x" size="12" />
           <span>Hors service BCES</span>
-          <span class="z__count">{{ pool.length }}</span>
+          <span class="z__tail">
+            <button
+              v-if="canManageAssignments"
+              type="button"
+              class="z__plus z__plus--mini"
+              title="Ajouter une tuile temporaire (LSES…)"
+              aria-label="Ajouter une tuile temporaire"
+              @click="temporaryTile.create()"
+            >
+              <Icon name="lucide:plus" size="11" />
+            </button>
+            <span class="z__count">{{ pool.length }}</span>
+          </span>
         </header>
         <SlotPanel
           :pool="pool"
@@ -431,7 +460,7 @@ async function finishNoteEdit() {
         <header class="z__head z__head--alt">
           <Icon name="lucide:heart-pulse" size="12" />
           <span>Hôpital</span>
-          <span class="z__hint">en service, hors intervention</span>
+          <span class="z__count">{{ hopitalCount }}</span>
         </header>
         <SlotPanel
           :slot="hopital ?? undefined"
@@ -447,6 +476,7 @@ async function finishNoteEdit() {
         <section class="z z--astreinte">
           <header class="z__head">
             <Icon name="lucide:shield-alert" size="12" /><span>Astreinte</span>
+            <span class="z__count">{{ headcount(astreinte) }}</span>
           </header>
           <SlotPanel
             :slot="astreinte ?? undefined"
@@ -460,6 +490,7 @@ async function finishNoteEdit() {
         <section class="z z--conges">
           <header class="z__head">
             <Icon name="lucide:parasol" size="12" /><span>Congés</span>
+            <span class="z__count">{{ headcount(conges) }}</span>
           </header>
           <SlotPanel
             :slot="conges ?? undefined"
@@ -474,6 +505,7 @@ async function finishNoteEdit() {
           <section class="z z--ipt">
             <header class="z__head">
               <Icon name="lucide:accessibility" size="12" /><span>IPT</span>
+            <span class="z__count">{{ headcount(ipt) }}</span>
             </header>
             <SlotPanel
               :slot="ipt ?? undefined"
@@ -489,6 +521,7 @@ async function finishNoteEdit() {
               <Icon name="lucide:moon-star" size="12" /><span
                 >Astreinte fin de service</span
               >
+              <span class="z__count">{{ headcount(astreinteFin) }}</span>
             </header>
             <SlotPanel
               :slot="astreinteFin ?? undefined"
@@ -502,6 +535,7 @@ async function finishNoteEdit() {
           <section class="z z--pause">
             <header class="z__head">
               <Icon name="lucide:coffee" size="12" /><span>Pause</span>
+            <span class="z__count">{{ headcount(pause) }}</span>
             </header>
             <SlotPanel
               :slot="pause ?? undefined"
@@ -1024,24 +1058,37 @@ async function finishNoteEdit() {
   box-shadow: inset 3px 0 0 var(--dp-warn-line);
 }
 
-.z__head span:first-of-type {
+.z__head > span:first-of-type {
   color: var(--dp-text);
-}
-
-.z__hint {
-  margin-left: auto;
-  font-size: 9px;
-  font-weight: 500;
-  font-style: italic;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--dp-text-dim);
 }
 
 .z__count {
   margin-left: auto;
   color: var(--dp-text-dim);
   font-variant-numeric: tabular-nums;
+}
+
+/* « + » collé au nombre, à droite de l'en-tête (Hors service BCES). */
+.z__tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.z__tail .z__count {
+  margin-left: 0;
+}
+
+/* Même taille que le « + » de Flotte de véhicules (la règle .z__plus, plus
+   bas, l'emporterait sinon). */
+.z__tail .z__plus--mini {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  margin-left: 0;
+  padding: 0;
+  place-items: center;
 }
 
 .z__plus {
@@ -1052,7 +1099,7 @@ async function finishNoteEdit() {
   align-items: center;
   justify-content: center;
   background: var(--dp-accent);
-  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
+  color: #fff;
   border: none;
   border-radius: 3px;
   cursor: pointer;

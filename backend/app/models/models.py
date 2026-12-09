@@ -140,6 +140,11 @@ class Employee(Base):
     helicopter_license_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     competencies: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Tuile temporaire (renfort LSES…) créée depuis le Dispatch, sans passer par
+    # les Ressources humaines : ni fiche RH, ni formations.
+    is_temporary: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0", nullable=False
+    )
     account_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), unique=True, nullable=True
     )

@@ -161,6 +161,8 @@ class EmployeeOut(BaseModel):
     helicopter_license_date: date | None = None
     competencies: list[str]
     is_active: bool
+    # Tuile temporaire créée depuis le Dispatch (renfort LSES…).
+    is_temporary: bool = False
     account_user_id: int | None
     account_username: str | None = None
     grade_id: int | None = None

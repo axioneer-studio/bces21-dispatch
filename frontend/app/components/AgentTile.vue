@@ -34,6 +34,7 @@ const props = withDefaults(
 );
 
 const tileDetail = useTileDetail();
+const temporaryTile = useTemporaryTile();
 
 const now = ref(Date.now());
 let astreinteTimer: ReturnType<typeof setInterval> | undefined;
@@ -76,7 +77,10 @@ const alertAriaLabel = computed(() => {
 });
 
 function onDoubleClick() {
-  if (props.detail) tileDetail.open(props.agent.id, props.slotKind);
+  if (!props.detail) return;
+  // Tuile temporaire : pas de fiche, son formulaire (nom, téléphone, emojis).
+  if (props.agent.is_temporary) temporaryTile.edit(props.agent);
+  else tileDetail.open(props.agent.id, props.slotKind);
 }
 
 const emit = defineEmits<{
@@ -161,6 +165,7 @@ function onDragStart(e: DragEvent) {
       {
         'at--compact': compact,
         'at--graded': agent.grade_color,
+        'at--temporary': agent.is_temporary,
       },
     ]"
     :style="
@@ -172,11 +177,18 @@ function onDragStart(e: DragEvent) {
         : undefined
     "
     :draggable="draggable"
-    :title="`${detail ? 'Double-cliquez pour voir les détails' : ''}`"
+    :title="
+      !detail
+        ? ''
+        : agent.is_temporary
+          ? 'Tuile temporaire : double-cliquez pour la modifier'
+          : 'Double-cliquez pour voir les détails'
+    "
     @pointerdown="lastPointerType = $event.pointerType"
     @dragstart="onDragStart"
     @dblclick="onDoubleClick"
   >
+    <span v-if="agent.is_temporary" class="at__temp" aria-label="Tuile temporaire">LSES</span>
     <span class="at__name">{{ agentDisplayName(agent, agents) }}</span>
     <span
       v-if="alertPending"
@@ -279,6 +291,27 @@ function onDragStart(e: DragEvent) {
     var(--at-grade-color) 45%,
     var(--dp-tile-border)
   );
+}
+
+/* Tuile temporaire (renfort LSES…) : bord en pointillés et petite étiquette. */
+.at--temporary {
+  border-style: dashed;
+  border-color: var(--dp-info-line);
+  background: color-mix(in srgb, var(--dp-info) 10%, var(--dp-tile-bg));
+}
+
+.at__temp {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  padding: 0 3px;
+  border-radius: 2px;
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
 }
 
 .at__name {

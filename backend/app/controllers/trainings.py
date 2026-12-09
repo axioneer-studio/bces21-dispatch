@@ -170,7 +170,12 @@ async def _pole_holders(db: AsyncSession, emoji: str) -> Callable[[Employee], bo
 
 
 async def _all_employees(db: AsyncSession) -> list[Employee]:
-    return list((await db.execute(select(Employee))).scalars().all())
+    # Tuiles temporaires du Dispatch : pas de formation.
+    return list(
+        (await db.execute(select(Employee).where(Employee.is_temporary.is_(False))))
+        .scalars()
+        .all()
+    )
 
 
 # --- Lectures partagées ---
@@ -226,7 +231,11 @@ async def active_employees(db: AsyncSession, *filters) -> list[Employee]:
             await db.execute(
                 select(Employee)
                 .outerjoin(Grade, Employee.grade_id == Grade.id)
-                .where(Employee.is_active.is_(True), *filters)
+                .where(
+                    Employee.is_active.is_(True),
+                    Employee.is_temporary.is_(False),
+                    *filters,
+                )
                 .order_by(
                     Grade.level.is_(None),
                     Grade.level.asc(),
