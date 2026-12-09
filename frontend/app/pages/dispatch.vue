@@ -188,6 +188,10 @@ const pool = computed(() => {
     activeAgents.value.filter((agent) => !taken.has(agent.id)),
   );
 });
+/** Hors service BCES : les tuiles temporaires (LSES…) n'y sont pas comptées. */
+const poolCount = computed(
+  () => pool.value.filter((agent) => !agent.is_temporary).length,
+);
 /** Nombre de personnes dans un poste (en-têtes des zones). */
 const headcount = (slot: { assignments: unknown[] } | null | undefined) =>
   slot?.assignments.length ?? 0;
@@ -441,7 +445,7 @@ async function finishNoteEdit() {
             >
               <Icon name="lucide:plus" size="11" />
             </button>
-            <span class="z__count">{{ pool.length }}</span>
+            <span class="z__count">{{ poolCount }}</span>
           </span>
         </header>
         <SlotPanel
