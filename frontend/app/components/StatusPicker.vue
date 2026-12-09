@@ -37,6 +37,7 @@ const selected = computed(() =>
 );
 
 function choose(value: string | null) {
+  if (spectator.value) return;
   emit("update:modelValue", value);
   emit("close");
 }
@@ -61,7 +62,7 @@ function choose(value: string | null) {
           </div>
           <div>
             <h2 id="status-title">Statut de l’intervention</h2>
-            <p>Choisissez le statut à afficher sur la carte.</p>
+            <p v-if="!spectator">Choisissez le statut à afficher sur la carte.</p>
           </div>
           <button
             type="button"
@@ -89,7 +90,7 @@ function choose(value: string | null) {
             </strong>
           </div>
 
-          <div class="status-search">
+          <div v-if="!spectator" class="status-search">
             <Icon name="lucide:search" size="16" />
             <input
               v-model="search"
@@ -111,8 +112,9 @@ function choose(value: string | null) {
             type="button"
             class="status-option"
             v-if="
-              !search.trim() ||
-              'sans statut'.includes(search.trim().toLocaleLowerCase('fr'))
+              !spectator &&
+              (!search.trim() ||
+              'sans statut'.includes(search.trim().toLocaleLowerCase('fr')))
             "
             :class="{ 'is-selected': !modelValue }"
             @click="choose(null)"

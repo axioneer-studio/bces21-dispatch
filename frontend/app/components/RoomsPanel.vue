@@ -101,6 +101,8 @@ const selectedDoctors = ref<string[]>([]);
 const reasonColors = ref<Record<string, string>>({});
 /** Rôles « Gérer l'hôpital » : ajout et suppression des chambres, des lits et des raisons. */
 const canManage = ref(false);
+/** Compte spectateur : il voit les chambres sans aucune action. */
+const spectator = useSpectator();
 const loaded = ref(false);
 const loadError = ref("");
 /** Une seule action à la fois, pour éviter les doubles clics. */
@@ -753,7 +755,7 @@ function deleteReason(reason: BedReason) {
           >/ {{ bedCount }} lits occupés</span
         >
       </div>
-      <div v-if="canManage" class="rooms__manage">
+      <div v-if="canManage && !spectator" class="rooms__manage">
         <button
           type="button"
           class="rooms-button"
@@ -793,7 +795,7 @@ function deleteReason(reason: BedReason) {
             occupied(room) > 1 ? "s" : ""
           }}</span
         >
-        <div v-if="canManage" class="room__actions">
+        <div v-if="canManage && !spectator" class="room__actions">
           <button
             type="button"
             class="rooms-button"
@@ -834,7 +836,7 @@ function deleteReason(reason: BedReason) {
             <span class="bed__label">
               <Icon name="lucide:bed-single" size="13" /> {{ bed.label }}
               <button
-                v-if="canManage"
+                v-if="canManage && !spectator"
                 type="button"
                 class="bed__rename"
                 :disabled="busy"
@@ -877,6 +879,7 @@ function deleteReason(reason: BedReason) {
               <dt><Icon name="lucide:heart-pulse" size="12" /> Soins</dt>
               <dd>
                 <button
+                  v-if="!spectator"
                   type="button"
                   class="bed__badge bed__toggle"
                   :class="bed.care_done ? 'is-ok' : 'is-ko'"
@@ -895,6 +898,21 @@ function deleteReason(reason: BedReason) {
                   />
                   {{ bed.care_done ? "Faits" : "Non faits" }}
                 </button>
+                <span
+                  v-else
+                  class="bed__badge"
+                  :class="bed.care_done ? 'is-ok' : 'is-ko'"
+                >
+                  <Icon
+                    :name="
+                      bed.care_done
+                        ? 'lucide:circle-check'
+                        : 'lucide:circle-dashed'
+                    "
+                    size="12"
+                  />
+                  {{ bed.care_done ? "Faits" : "Non faits" }}
+                </span>
               </dd>
 
               <dt>
@@ -902,6 +920,7 @@ function deleteReason(reason: BedReason) {
               </dt>
               <dd>
                 <button
+                  v-if="!spectator"
                   type="button"
                   class="bed__badge bed__toggle"
                   :class="policeStatus(bed.police_status).tone"
@@ -915,10 +934,21 @@ function deleteReason(reason: BedReason) {
                   />
                   {{ policeStatus(bed.police_status).label }}
                 </button>
+                <span
+                  v-else
+                  class="bed__badge"
+                  :class="policeStatus(bed.police_status).tone"
+                >
+                  <Icon
+                    :name="policeStatus(bed.police_status).icon"
+                    size="12"
+                  />
+                  {{ policeStatus(bed.police_status).label }}
+                </span>
               </dd>
             </dl>
 
-            <footer class="bed__actions">
+            <footer v-if="!spectator" class="bed__actions">
               <button
                 type="button"
                 class="rooms-button"
@@ -940,7 +970,7 @@ function deleteReason(reason: BedReason) {
 
           <template v-else>
             <p class="bed__empty">Aucun patient</p>
-            <footer class="bed__actions">
+            <footer v-if="!spectator" class="bed__actions">
               <button
                 type="button"
                 class="rooms-button rooms-button--primary"
@@ -971,7 +1001,7 @@ function deleteReason(reason: BedReason) {
       <Icon name="lucide:bed-double" size="21" />
       <p>
         {{
-          canManage
+          canManage && !spectator
             ? "Aucune chambre. Ajoutez la première chambre ci-dessus."
             : "Aucune chambre n’est encore configurée."
         }}

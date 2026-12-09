@@ -16,6 +16,7 @@ const props = defineProps<{
 }>();
 
 const toast = useAppToast();
+const spectator = useSpectator();
 const spotsListId = useId();
 
 type TextField = "location" | "note";
@@ -141,7 +142,11 @@ async function removeEntry(entry: FleetEntry) {
           <span class="fl__sizer" aria-hidden="true">{{
             vehicleName(entry)
           }}</span>
+          <span v-if="spectator" class="fl__field fl__readonly">{{
+            vehicleName(entry)
+          }}</span>
           <select
+            v-else
             class="fl__field fl__select"
             :value="entry.vehicle_id ?? ''"
             aria-label="Véhicule"
@@ -157,6 +162,7 @@ async function removeEntry(entry: FleetEntry) {
             </option>
           </select>
           <Icon
+            v-if="!spectator"
             name="lucide:chevron-down"
             size="10"
             class="fl__chevron"
@@ -169,7 +175,11 @@ async function removeEntry(entry: FleetEntry) {
           <span class="fl__sizer" aria-hidden="true">{{
             fieldValue(entry, "location") || "Lieu"
           }}</span>
+          <span v-if="spectator" class="fl__field fl__readonly">{{
+            fieldValue(entry, "location")
+          }}</span>
           <input
+            v-else
             class="fl__field"
             type="text"
             :list="spotsListId"
@@ -185,7 +195,11 @@ async function removeEntry(entry: FleetEntry) {
           />
         </div>
 
+        <span v-if="spectator" class="fl__field fl__readonly">{{
+          fieldValue(entry, "note")
+        }}</span>
         <input
+          v-else
           class="fl__field"
           type="text"
           :value="fieldValue(entry, 'note')"
@@ -200,6 +214,7 @@ async function removeEntry(entry: FleetEntry) {
         />
 
         <button
+          v-if="!spectator"
           type="button"
           class="fl__delete"
           title="Supprimer la ligne"
@@ -211,7 +226,7 @@ async function removeEntry(entry: FleetEntry) {
       </div>
 
       <p v-if="!entries.length" class="fl__empty">
-        Aucun véhicule. Ajoutez une ligne avec +.
+        {{ spectator ? "Aucun véhicule." : "Aucun véhicule. Ajoutez une ligne avec +." }}
       </p>
     </div>
 
@@ -381,6 +396,24 @@ async function removeEntry(entry: FleetEntry) {
   background: var(--dp-panel-3);
   border-color: var(--dp-accent-line);
   color: var(--dp-text);
+}
+
+/* Spectateur : la valeur en simple texte, à la place du champ. */
+.fl__readonly {
+  display: block;
+  overflow: hidden;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.fl__readonly:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.fl__vehicle .fl__readonly {
+  position: absolute;
+  inset: 0;
 }
 
 /* Flèche dessinée par l'icône, de largeur fixe (la flèche native varie selon le navigateur). */

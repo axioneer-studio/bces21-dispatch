@@ -7,6 +7,7 @@ const emit = defineEmits<{
   "update:modelValue": [value: string | null];
 }>();
 
+const spectator = useSpectator();
 const draft = ref<string>(props.modelValue ?? "");
 const editing = ref(false);
 
@@ -42,7 +43,11 @@ function onEscape(event: KeyboardEvent) {
   <label class="zp">
     <span class="zp__label">ZIP</span>
     <span class="zp__separator" aria-hidden="true">|</span>
+    <span v-if="spectator" class="zp__input zp__input--readonly">{{
+      modelValue ?? ""
+    }}</span>
     <input
+      v-else
       v-model="draft"
       type="text"
       class="zp__input"
@@ -90,6 +95,13 @@ function onEscape(event: KeyboardEvent) {
   width: 100%;
   height: 26px;
   outline: none;
+}
+
+.zp__input--readonly {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .zp__input:focus {

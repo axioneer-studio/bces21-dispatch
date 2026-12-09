@@ -63,17 +63,21 @@ const { data: agentsData, pending: agentsPending } = await useAsyncData<
 
 const agents = computed<Agent[]>(() => agentsData.value ?? []);
 const toast = useAppToast();
+/** Spectateur : le Dispatch en lecture seule, sans aucune action. */
+const spectator = useSpectator();
 const canManageAssignments = computed(() =>
   Boolean(
-    meData.value?.is_super_admin ||
-      meData.value?.grade_permissions.includes("dispatch.manage_assignments"),
+    !spectator.value &&
+      (meData.value?.is_super_admin ||
+        meData.value?.grade_permissions.includes("dispatch.manage_assignments")),
   ),
 );
 const temporaryTile = useTemporaryTile();
 const canManageSlots = computed(() =>
   Boolean(
-    meData.value?.is_super_admin ||
-      meData.value?.grade_permissions.includes("dispatch.manage_slots"),
+    !spectator.value &&
+      (meData.value?.is_super_admin ||
+        meData.value?.grade_permissions.includes("dispatch.manage_slots")),
   ),
 );
 
@@ -210,7 +214,7 @@ const allEmployeesOffDuty = computed(
 );
 
 async function onEmployeeDrop(employeeId: number, targetSlotId: number | null) {
-  if (movingEmployees.has(employeeId)) return;
+  if (spectator.value || movingEmployees.has(employeeId)) return;
   const sourceSlot = slots.value.find((slot) =>
     slot.assignments.some(
       (assignment) => assignment.employee_id === employeeId,
@@ -304,7 +308,7 @@ async function saveNote() {
 }
 
 async function editNote() {
-  if (editingNote.value || savingNote.value) return;
+  if (spectator.value || editingNote.value || savingNote.value) return;
   if (!noteDirty.value) noteDraft.value = snapshot.value.note ?? "";
   editingNote.value = true;
   await nextTick();
@@ -324,20 +328,23 @@ async function finishNoteEdit() {
     :all-employees-off-duty="allEmployeesOffDuty"
     :can-reset-assignments="
       Boolean(
-        meData?.is_super_admin ||
-        meData?.grade_permissions.includes('dispatch.manage_assignments'),
+        !spectator &&
+        (meData?.is_super_admin ||
+          meData?.grade_permissions.includes('dispatch.manage_assignments')),
       )
     "
     :can-delete-interventions="
       Boolean(
-        meData?.is_super_admin ||
-        meData?.grade_permissions.includes('dispatch.manage_slots'),
+        !spectator &&
+        (meData?.is_super_admin ||
+          meData?.grade_permissions.includes('dispatch.manage_slots')),
       )
     "
     :can-manage-frequencies="
       Boolean(
-        meData?.is_super_admin ||
-        meData?.grade_permissions.includes('dispatch.manage_radios'),
+        !spectator &&
+        (meData?.is_super_admin ||
+          meData?.grade_permissions.includes('dispatch.manage_radios')),
       )
     "
   />
@@ -395,6 +402,7 @@ async function finishNoteEdit() {
             <Icon name="lucide:siren" size="12" />
             <span>Intervention</span>
             <button
+              v-if="!spectator"
               type="button"
               class="z__plus"
               :disabled="adding"
@@ -417,6 +425,7 @@ async function finishNoteEdit() {
               @employee-remove="onEmployeeDrop"
             />
             <button
+              v-if="!spectator"
               type="button"
               class="z__addcard"
               :disabled="adding"
@@ -558,6 +567,7 @@ async function finishNoteEdit() {
             <Icon name="lucide:ambulance" size="12" />
             <span>Flotte de véhicules</span>
             <button
+              v-if="!spectator"
               type="button"
               class="z__plus"
               :disabled="addingFleetEntry"
@@ -592,6 +602,14 @@ async function finishNoteEdit() {
             @input="noteDirty = true"
             @blur="finishNoteEdit"
           />
+          <div
+            v-else-if="spectator"
+            class="dp__note-display dp__note-display--read"
+            :class="{ 'is-empty': !snapshot.note }"
+          >
+            <span v-if="!snapshot.note">Aucune note.</span>
+            <span v-else class="dp__note-markdown" v-html="noteHtml"></span>
+          </div>
           <div
             v-else
             class="dp__note-display"
@@ -722,6 +740,10 @@ async function finishNoteEdit() {
   cursor: text;
   scrollbar-width: thin;
   scrollbar-color: var(--dp-line-strong) transparent;
+}
+
+.dp__note-display--read {
+  cursor: default;
 }
 
 .dp__note-display.is-empty {

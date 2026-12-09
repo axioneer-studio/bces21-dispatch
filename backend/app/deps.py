@@ -1,6 +1,6 @@
 import json
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.session import current_user_id
@@ -16,9 +16,13 @@ OPEN_PAGES = frozenset(
 # fait pas partie : elle est réservée aux droits RH et à la Direction (voir
 # training_rights).
 PAGE_KEYS = frozenset({"direction", "administration"})
+# Seules pages d'un compte spectateur (rôle « Spectateur »), en lecture seule.
+SPECTATOR_PAGES = frozenset({"dispatch", "hospital"})
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 async def get_current_user(
+    request: Request,
     user_id: int = Depends(current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -36,6 +40,18 @@ async def get_current_user(
         )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
     user.is_service_chief = await is_service_chief(db, user)
+    # Spectateur : aucune écriture, hormis la connexion (nom RP, déconnexion) et
+    # le bouton « Superadmin » qui rend ses droits au super-admin.
+    if (
+        user.is_spectator
+        and request.method not in _READ_METHODS
+        and not request.url.path.startswith("/api/auth/")
+        and request.url.path != "/api/me/super-admin"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Compte spectateur : consultation seule.",
+        )
     return user
 
 
@@ -57,6 +73,8 @@ def require_page_access(page: str):
 def user_has_page_access(user: User, page: str) -> bool:
     if user.has_super_admin_rights:
         return True
+    if user.is_spectator:
+        return page in SPECTATOR_PAGES
     if page in OPEN_PAGES:
         return (user.status or "active") == "active"
     return page in user_role_pages(user)

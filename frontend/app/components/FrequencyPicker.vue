@@ -17,6 +17,7 @@ const emit = defineEmits<{
 }>();
 
 const toast = useAppToast();
+const spectator = useSpectator();
 
 const manualValue = ref("");
 const randomizing = ref(false);
@@ -38,6 +39,7 @@ function onManualInput(event: Event) {
 
 /** Applique la fréquence saisie manuellement. */
 async function applyManual() {
+  if (spectator.value) return;
   const digits = manualValue.value.trim();
   if (!digits) {
     error.value = "Saisissez une fréquence.";
@@ -77,7 +79,7 @@ async function applyManual() {
 
 /** Génère une fréquence aléatoire entre les bornes. */
 async function generateRandom() {
-  if (randomizing.value) return;
+  if (randomizing.value || spectator.value) return;
   if (props.min == null || props.max == null) {
     toast.warning(
       `Réglez d’abord les bornes de la fréquence « ${props.label} » dans Direction → Fréquences.`,
@@ -128,7 +130,7 @@ async function goToFrequencySettings() {
           </div>
           <div>
             <h2 id="fp-title">Fréquence « {{ label }} »</h2>
-            <p class="fp-header__subtitle">
+            <p v-if="!spectator" class="fp-header__subtitle">
               Choisissez une fréquence manuellement ou générez-en une au hasard.
             </p>
           </div>
@@ -154,7 +156,7 @@ async function goToFrequencySettings() {
             }}</span>
           </div>
 
-          <div class="fp-section">
+          <div v-if="!spectator" class="fp-section">
             <div class="fp-section__header">
               <Icon name="lucide:pencil" size="14" />
               <span class="fp-section__title">Saisie manuelle</span>
@@ -187,7 +189,7 @@ async function goToFrequencySettings() {
             </div>
           </div>
 
-          <div class="fp-section">
+          <div v-if="!spectator" class="fp-section">
             <div class="fp-section__header">
               <Icon name="lucide:shuffle" size="14" />
               <span class="fp-section__title">Génération aléatoire</span>

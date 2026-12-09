@@ -177,6 +177,8 @@ async def user_training_permissions(db: AsyncSession, user: User) -> list[str]:
     les droits RH si sa tuile est de la Direction. Un super-admin les a tous."""
     if user.has_super_admin_rights:
         return list(TRAINING_PERMISSION_CATALOG)
+    if user.is_spectator:
+        return []
     employee = await db.scalar(
         select(Employee).where(Employee.account_user_id == user.id)
     )

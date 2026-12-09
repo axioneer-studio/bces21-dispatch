@@ -30,6 +30,7 @@ const emit = defineEmits<{
 }>();
 
 const toast = useAppToast();
+const spectator = useSpectator();
 const { snapshot } = useDispatchStore();
 /** Couleur du statut de l'intervention, choisie dans Administration (aucune par défaut). */
 const statusColor = computed(
@@ -128,6 +129,7 @@ const assigned = computed(() => {
 });
 
 function onDragOver(e: DragEvent) {
+  if (spectator.value) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
   dropOver.value = true;
@@ -140,11 +142,12 @@ function onDragLeave() {
 /* Au doigt : même dépôt que le glisser natif, voir useTouchDrag. */
 const dropRef = ref<HTMLElement | null>(null);
 useTouchDropZone(dropRef, {
-  onOver: (over) => (dropOver.value = over),
+  onOver: (over) => (dropOver.value = over && !spectator.value),
   onDrop: (employeeId) => emitDrop(employeeId),
 });
 
 function onDrop(e: DragEvent) {
+  if (spectator.value) return;
   e.preventDefault();
   e.stopPropagation();
   dropOver.value = false;
@@ -170,6 +173,7 @@ function onDrop(e: DragEvent) {
 }
 
 function emitDrop(employeeId: number) {
+  if (spectator.value) return;
   emit("employee-drop", employeeId, props.slot.id);
 }
 
@@ -207,7 +211,22 @@ function unassign(agentId: number) {
           @update:model-value="setZip"
         />
         <div class="iv__status-popup">
+          <div
+            v-if="spectator"
+            class="iv__status-trigger iv__status-trigger--readonly"
+            :class="{ 'iv__status-trigger--set': currentStatus }"
+            :style="statusColor ? { '--status-color': statusColor } : undefined"
+            :title="currentStatus ? `Statut : ${currentStatus.label}` : undefined"
+          >
+            <span class="iv__status-dot" />
+            <span class="iv__status-value">{{
+              currentStatus
+                ? `${currentStatus.emoji} ${currentStatus.label}`
+                : "Statut"
+            }}</span>
+          </div>
           <button
+            v-else
             type="button"
             class="iv__status-trigger"
             :class="{ 'iv__status-trigger--set': currentStatus }"
@@ -231,7 +250,7 @@ function unassign(agentId: number) {
         </div>
       </div>
       <button
-        v-if="!fixed"
+        v-if="!fixed && !spectator"
         type="button"
         class="iv__x"
         :disabled="removing"
@@ -244,7 +263,7 @@ function unassign(agentId: number) {
     </div>
 
     <StatusPicker
-      v-if="statusPickerOpen"
+      v-if="statusPickerOpen && !spectator"
       :model-value="slot.status ?? slot.location"
       @update:model-value="setStatus"
       @close="statusPickerOpen = false"
@@ -257,7 +276,7 @@ function unassign(agentId: number) {
         :agent="a"
         :agents="agents"
         tone="assigned"
-        draggable
+        :draggable="!spectator"
       />
       <div
         v-if="!assigned.length && !fixed"
@@ -265,7 +284,7 @@ function unassign(agentId: number) {
       >
         À PRENDRE
       </div>
-      <div v-else-if="!assigned.length" class="iv__hint">
+      <div v-else-if="!assigned.length && !spectator" class="iv__hint">
         <Icon name="lucide:mouse-pointer-click" size="11" />
         Glissez votre tuile ici
       </div>
@@ -351,6 +370,10 @@ function unassign(agentId: number) {
   font-weight: 650;
   cursor: pointer;
   list-style: none;
+}
+
+.iv__status-trigger--readonly {
+  cursor: default;
 }
 
 .iv__status-trigger::-webkit-details-marker {

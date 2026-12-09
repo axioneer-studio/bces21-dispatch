@@ -94,6 +94,14 @@ class User(Base):
         utiliser pour tout contrôle d'accès."""
         return (self.is_super_admin or self.is_service_chief) and self.super_admin_enabled
 
+    @property
+    def is_spectator(self) -> bool:
+        """Un de ses rôles est « Spectateur » : il ne voit que le Dispatch et
+        l'Hôpital, en lecture seule. Les droits super-admin passent avant."""
+        return not self.has_super_admin_rights and any(
+            role.read_only for role in self.roles
+        )
+
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -108,6 +116,9 @@ class Role(Base):
     name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     pages: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     permissions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    # Rôle « Spectateur » : lecture seule du Dispatch et de l'Hôpital, sans page
+    # ni permission. Il l'emporte sur les autres rôles du compte.
+    read_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     users: Mapped[list["User"]] = relationship(
         secondary=user_roles, back_populates="roles"
     )

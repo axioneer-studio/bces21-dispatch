@@ -11,6 +11,15 @@ const emit = defineEmits<{
 
 const { snapshot } = useDispatchStore();
 const rooms = computed(() => snapshot.value.consultation_rooms ?? []);
+const spectator = useSpectator();
+/** Lecture seule (spectateur) : ce que le menu afficherait. */
+const currentLabel = computed(() => {
+  if (!props.modelValue) return rooms.value.length ? "—" : "Aucune salle";
+  return (
+    rooms.value.find((room) => room.key === props.modelValue)?.label ??
+    props.modelValue
+  );
+});
 
 function onChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value;
@@ -22,7 +31,11 @@ function onChange(event: Event) {
   <label class="crp">
     <span class="crp__label">Salle</span>
     <span class="crp__separator" aria-hidden="true">|</span>
+    <span v-if="spectator" class="crp__select crp__select--readonly">{{
+      currentLabel
+    }}</span>
     <select
+      v-else
       class="crp__select"
       :value="props.modelValue ?? ''"
       :title="
@@ -76,6 +89,15 @@ function onChange(event: Event) {
   font-weight: 600;
   outline: none;
   cursor: pointer;
+}
+
+.crp__select--readonly {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: default;
 }
 
 .crp__select:focus {
