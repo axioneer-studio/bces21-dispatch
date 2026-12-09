@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appIconUrl } from "~/utils/appIcon";
 import { APPEARANCE_BOOT_SCRIPT } from "~/utils/appearance";
 import {
   emitRealtimeMessage,
@@ -50,6 +51,30 @@ useHead({
   link: [
     // Le logo sert aussi de favicon.
     { key: "bces-favicon", rel: "icon", href: computed(() => branding.value.logo_url) },
+    // Application ajoutée à l'écran d'accueil : nom et icône (Android via le
+    // manifeste, iOS via apple-touch-icon).
+    { key: "bces-manifest", rel: "manifest", href: "/manifest.webmanifest" },
+    {
+      key: "bces-touch-icon",
+      rel: "apple-touch-icon",
+      sizes: "180x180",
+      href: computed(() => appIconUrl(180, branding.value.logo_url)),
+    },
+  ],
+  meta: [
+    { key: "bces-app-name", name: "application-name", content: computed(() => branding.value.name) },
+    {
+      key: "bces-apple-title",
+      name: "apple-mobile-web-app-title",
+      content: computed(() => branding.value.name),
+    },
+    { key: "bces-apple-capable", name: "apple-mobile-web-app-capable", content: "yes" },
+    { key: "bces-mobile-capable", name: "mobile-web-app-capable", content: "yes" },
+    {
+      key: "bces-apple-status",
+      name: "apple-mobile-web-app-status-bar-style",
+      content: "black",
+    },
   ],
   script: [
     {

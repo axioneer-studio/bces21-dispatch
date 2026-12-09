@@ -1,10 +1,11 @@
 """Routes du nom, du logo et de l'image de fond du site."""
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Response, UploadFile
 from pydantic import BaseModel
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.controllers import app_icons
 from app.controllers import branding as cbr
 from app.controllers.branding import BrandingKind
 from app.deps import get_db, require_admin
@@ -21,6 +22,17 @@ class SiteNameUpdateRequest(BaseModel):
 @router.get("/api/branding")
 async def get_branding(db: AsyncSession = Depends(get_db)) -> dict:
     return await cbr.get_branding(db)
+
+
+# Publique : icônes de l'application installée sur l'écran d'accueil (manifeste,
+# apple-touch-icon). L'adresse porte la version du logo : cache long sans risque.
+@router.get("/api/branding/icon/{size}.png")
+async def get_app_icon(size: int, db: AsyncSession = Depends(get_db)) -> Response:
+    return Response(
+        await app_icons.app_icon(size, db),
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 class BrandingNameRequest(BaseModel):
