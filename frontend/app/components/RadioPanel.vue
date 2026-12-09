@@ -230,7 +230,13 @@ onBeforeUnmount(() => {
 });
 
 const sections = computed(() => {
-  const { direction, normal } = splitRadios(props.radios, props.agents);
+  const split = splitRadios(props.radios, props.agents);
+  const { direction } = split;
+  // Radios des employés en service (sur le Dispatch, pas « Hors service BCES »)
+  // en tête ; le reste garde son ordre. La Direction garde l'ordre des grades.
+  const normal = [...split.normal].sort(
+    (a, b) => Number(!holderOnDuty(a)) - Number(!holderOnDuty(b)),
+  );
   return [
     {
       key: "direction",
@@ -289,6 +295,9 @@ const isAssigned = (r: DispatchRadio) => r.employee_id !== null;
 const poolIds = computed(() => new Set(props.pool.map((agent) => agent.id)));
 const employeeInPool = (radio: DispatchRadio) =>
   radio.employee_id !== null && poolIds.value.has(radio.employee_id);
+/** Porteur placé sur le Dispatch (pas dans « Hors service BCES »). */
+const holderOnDuty = (radio: DispatchRadio) =>
+  radio.employee_id !== null && !poolIds.value.has(radio.employee_id);
 
 const STATUS_OPTIONS: { value: RadioStatus; label: string }[] = [
   { value: "on", label: "ON" },
@@ -366,6 +375,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           v-for="r in section.radios"
           :key="r.id"
           class="rp__row"
+          :class="{ 'is-free': !isAssigned(r) }"
           :data-status="radioStatus(r)"
         >
           <span class="rp__serial">{{ r.serial || "—" }}</span>
@@ -384,9 +394,16 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
               type="button"
               class="rp__power"
               :data-status="radioStatus(r)"
-              :title="`État : ${statusLabel(r)}`"
+              :title="
+                employeeInPool(r)
+                  ? 'Hors service BCES : radio éteinte'
+                  : !isAssigned(r)
+                    ? 'Radio non attribuée'
+                    : `État : ${statusLabel(r)}`
+              "
               :aria-label="`État de la radio : ${statusLabel(r)}`"
               :aria-expanded="isMenuOpen(r, 'status')"
+              :disabled="employeeInPool(r) || !isAssigned(r)"
               @click="toggleMenu(r, 'status', $event)"
             >
               <Icon
@@ -930,8 +947,15 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   font-size: 10px;
 }
 
-.rp__power:hover {
+.rp__power:hover:not(:disabled) {
   border-color: var(--dp-line-strong);
+}
+
+/* Porteur « Hors service BCES » ou radio non attribuée : la radio reste
+   éteinte, rien à choisir. */
+.rp__power:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .rp__power[data-status="on"] {
@@ -956,6 +980,13 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Radio non attribuée : numéro et tiret en retrait. */
+.rp__row.is-free .rp__serial,
+.rp__row.is-free .rp__doctor-name {
+  color: var(--dp-text-dim);
+  opacity: 0.6;
 }
 
 .rp__status {
