@@ -100,9 +100,13 @@ function clearSocket() {
 async function connect() {
   if (!import.meta.client || !alive || socket || connecting) return;
   connecting = true;
-  // Avoid connecting on the login screen; the WS authenticates from the session cookie.
+  // Pas de session (écran de connexion) : pas de WebSocket. Le ticket, valable
+  // une minute, évite de mettre le jeton de session dans l'URL du WebSocket.
+  let ticket: string;
   try {
-    await $fetch("/api/me", { credentials: "include" });
+    ({ ticket } = await $fetch<{ ticket: string }>("/api/auth/ws-ticket", {
+      credentials: "include",
+    }));
   } catch {
     connecting = false;
     return;
@@ -114,9 +118,7 @@ async function connect() {
   apiUrl.protocol = apiUrl.protocol === "https:" ? "wss:" : "ws:";
   apiUrl.pathname = "/ws/dispatch";
   apiUrl.search = "";
-  const routeToken =
-    typeof route.query.token === "string" ? route.query.token : "";
-  if (routeToken) apiUrl.searchParams.set("token", routeToken);
+  apiUrl.searchParams.set("ticket", ticket);
   try {
     socket = new WebSocket(apiUrl.toString());
   } catch {

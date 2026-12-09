@@ -20,6 +20,7 @@ from app.auth.session import (
     current_user_id,
     get_session_cookie_name,
     issue_token,
+    issue_ws_ticket,
     revoke_token,
 )
 from app.config import get_settings
@@ -302,7 +303,7 @@ async def discord_exchange(
     await db.commit()
     await db.refresh(user)
 
-    token, expires = issue_token(user.id)
+    token, expires = issue_token(user)
     _set_session_cookie(response, token, expires)
 
     response.delete_cookie(
@@ -453,7 +454,7 @@ async def _handle_callback(
     await db.commit()
     await db.refresh(user)
 
-    token, expires = issue_token(user.id)
+    token, expires = issue_token(user)
     response = RedirectResponse(_status_redirect_target(user), status_code=302)
     _set_session_cookie(response, token, expires)
     return response
@@ -564,6 +565,17 @@ async def list_pending(
         users=[PendingUserItem.model_validate(u) for u in rows],
         count=len(rows),
     )
+
+
+class WsTicket(BaseModel):
+    ticket: str
+
+
+@router.get("/ws-ticket", response_model=WsTicket)
+async def ws_ticket(user: User = Depends(get_current_user)) -> WsTicket:
+    """Ticket d'une minute pour ouvrir le WebSocket (autre domaine que le site) :
+    le jeton de session reste dans son cookie HttpOnly, jamais dans une URL."""
+    return WsTicket(ticket=issue_ws_ticket(user))
 
 
 @router.get("/account-status")

@@ -8,8 +8,10 @@ from sqlalchemy.engine import CursorResult
 
 from app.config import get_settings
 from app.controllers.avatars import delete_stored_object
+from app.controllers.dispatch import push_employees_changed
 from app.database import SessionLocal
 from app.services import realtime
+from app.services.account_cleanup import detach_accounts
 from app.models import RevokedSession, User, UserAvatar
 
 logger = logging.getLogger("bces.cleanup")
@@ -20,17 +22,33 @@ async def purge_uncompleted_accounts() -> int:
     # Staff 21 : dispensé du nom RP, jamais purgé pour ça.
     staff_21_ids = get_settings().discord_staff_21_user_id_list
     async with SessionLocal() as session:
-        result = await session.execute(
-            delete(User).where(
-                User.prenom_rp.is_(None),
-                User.nom_rp.is_(None),
-                User.rp_name_deadline.is_not(None),
-                User.rp_name_deadline <= now,
-                User.discord_id.not_in(staff_21_ids),
-            )
+        ids = list(
+            (
+                await session.execute(
+                    select(User.id).where(
+                        User.prenom_rp.is_(None),
+                        User.nom_rp.is_(None),
+                        User.rp_name_deadline.is_not(None),
+                        User.rp_name_deadline <= now,
+                        User.discord_id.not_in(staff_21_ids),
+                    )
+                )
+            ).scalars()
         )
+        if not ids:
+            return 0
+        # Rôles, tuile, image… : rien ne doit passer au prochain compte qui
+        # recevrait le même identifiant (cf. account_cleanup).
+        avatar_keys, tile_unlinked = await detach_accounts(session, ids)
+        result = await session.execute(delete(User).where(User.id.in_(ids)))
         await session.commit()
         count = cast(CursorResult, result).rowcount or 0
+    for key in avatar_keys:
+        await delete_stored_object(key)
+    for user_id in ids:
+        await realtime.manager.revoke_user(user_id)
+    if tile_unlinked:
+        await push_employees_changed()
     if count:
         logger.info("Purged %s uncompleted account(s).", count)
     return count

@@ -74,17 +74,17 @@ export default defineEventHandler(async (event) => {
   const domainAttr = isLocalhost
     ? "; Domain=localhost"
     : "; Domain=.axioneer.com";
+  // Réponse propre à ce navigateur : jamais mise en cache par un proxy.
+  event.node.res.setHeader("Cache-Control", "private, no-store");
   if (data?.token) {
-    // Transmet aussi le token en paramètre d'URL pour que le frontend
-    // puisse l'utiliser pour l'authentification WebSocket (cross-origin).
-    const redirectWithToken = `${redirectUrl}${
-      redirectUrl.includes("?") ? "&" : "?"
-    }token=${encodeURIComponent(data.token)}`;
+    // Le jeton reste dans le cookie HttpOnly : jamais dans l'URL (il partirait
+    // avec un lien copié, l'historique ou le Referer). Le WebSocket demande un
+    // ticket d'une minute à /api/auth/ws-ticket.
     const sessionCookie =
       `bces_session=${data.token}; Path=/; HttpOnly; ` +
       `SameSite=${sameSite}${secure}${domainAttr}; Max-Age=${14 * 24 * 60 * 60}`;
     event.node.res.writeHead(302, {
-      Location: redirectWithToken,
+      Location: redirectUrl,
       "Set-Cookie": sessionCookie,
     });
     event.node.res.end();
