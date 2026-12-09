@@ -713,6 +713,7 @@ useLiveRefresh(refreshDirection, {
           v-if="activeSection === 'grades'"
           type="button"
           class="direction-button direction-button--primary direction-add"
+          data-tour="direction-add-grade"
           @click="openGradeDialog()"
         >
           <Icon name="lucide:plus" size="17" /> Ajouter un grade
@@ -722,6 +723,7 @@ useLiveRefresh(refreshDirection, {
 
     <nav
       class="direction-nav"
+      data-tour="direction-tabs"
       role="tablist"
       aria-label="Sections de la Direction"
       @keydown.left.prevent="moveSectionTab(-1)"
@@ -769,6 +771,7 @@ useLiveRefresh(refreshDirection, {
       <button
         v-if="canManageSuperAdmins"
         id="direction-tab-super-admins"
+        data-tour="direction-tab-super-admins"
         type="button"
         role="tab"
         :aria-selected="activeSection === 'super-admins'"
@@ -992,6 +995,7 @@ useLiveRefresh(refreshDirection, {
         v-for="grade in visibleGrades"
         :key="grade.id"
         class="direction-grade"
+        data-tour="direction-grade"
       >
         <div
           class="direction-grade__level"
@@ -1024,7 +1028,7 @@ useLiveRefresh(refreshDirection, {
               }}</span
             >
           </div>
-          <div class="direction-permissions">
+          <div class="direction-permissions" data-tour="direction-grade-permissions">
             <span v-for="key in grade.permissions" :key="key">
               {{
                 permissionOptions?.find((permission) => permission.key === key)
@@ -1036,7 +1040,7 @@ useLiveRefresh(refreshDirection, {
             >
           </div>
         </div>
-        <div class="direction-actions">
+        <div class="direction-actions" data-tour="direction-grade-actions">
           <button
             type="button"
             class="direction-button"
@@ -1104,7 +1108,7 @@ useLiveRefresh(refreshDirection, {
         </div>
       </div>
 
-      <form class="direction-radio-create" @submit.prevent="createRadio">
+      <form class="direction-radio-create" data-tour="direction-radio-create" @submit.prevent="createRadio">
         <label>
           <span>Numéro de série</span>
           <input
@@ -1134,7 +1138,7 @@ useLiveRefresh(refreshDirection, {
         <span>Numéro de série</span><span>Porteur</span><span>État</span
         ><span />
       </div>
-      <article v-for="radio in radios" :key="radio.id" class="direction-radio">
+      <article v-for="radio in radios" :key="radio.id" class="direction-radio" data-tour="direction-radio">
         <input
           class="direction-radio__serial"
           :value="serialDrafts[radio.id] ?? radio.serial"
@@ -1161,6 +1165,7 @@ useLiveRefresh(refreshDirection, {
         </span>
         <span
           class="direction-radio__status"
+          data-tour="direction-radio-status"
           :data-status="radioStatusKey(radio)"
           >{{ radioStatusLabel(radio) }}</span
         >
@@ -1169,6 +1174,7 @@ useLiveRefresh(refreshDirection, {
           class="direction-button direction-button--danger"
           :disabled="busyRadioId !== null"
           :aria-label="`Supprimer la radio ${radio.serial}`"
+          data-tour="direction-radio-delete"
           @click="deleteRadio(radio)"
         >
           <Icon name="lucide:trash-2" size="14" />
@@ -1201,6 +1207,7 @@ useLiveRefresh(refreshDirection, {
         v-for="setting in frequencySettings"
         :key="setting.kind"
         class="direction-frequency"
+        data-tour="direction-frequency"
         @focusin="editingFrequency = setting.kind"
         @focusout="onFrequencyFocusOut(setting.kind, $event)"
       >
@@ -1317,6 +1324,7 @@ useLiveRefresh(refreshDirection, {
         v-for="account in visibleAccounts"
         :key="account.id"
         class="direction-account"
+        data-tour="direction-account"
       >
         <div class="direction-account__name">
           <strong>{{ account.name }}</strong>
@@ -1359,6 +1367,7 @@ useLiveRefresh(refreshDirection, {
           <label
             v-else
             class="direction-check"
+            data-tour="direction-account-toggle"
             :title="
               account.is_service_chief
                 ? 'Statut du compte : il le garde s’il quitte la Direction.'

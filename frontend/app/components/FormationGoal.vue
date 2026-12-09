@@ -42,6 +42,7 @@ async function commit(event: Event) {
 <template>
   <span
     class="formation-goal"
+    data-tour="trainer-threshold"
     :title="
       shown
         ? `Seuil requis pour le passage (${label}), commun à toutes les fiches`

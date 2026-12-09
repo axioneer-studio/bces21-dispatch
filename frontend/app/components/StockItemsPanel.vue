@@ -569,7 +569,7 @@ function markBroken(id: number) {
 
 <template>
   <div class="stk-panel">
-    <div class="stk-meters">
+    <div class="stk-meters" data-tour="stock-meters">
       <div class="stk-meter">
         <span>Poids stocké</span>
         <strong>{{ formatWeight(totalWeight) }}</strong>
@@ -624,7 +624,7 @@ function markBroken(id: number) {
     </div>
 
     <div class="stk-toolbar">
-      <label class="stk-search">
+      <label class="stk-search" data-tour="stock-search">
         <Icon name="lucide:search" size="15" />
         <input
           v-model="search"
@@ -660,6 +660,7 @@ function markBroken(id: number) {
         v-if="props.canManage"
         type="button"
         class="stk-button"
+        data-tour="stock-companies"
         @click="companiesVisible = true"
       >
         <Icon name="lucide:building-2" size="15" /> Entreprises
@@ -668,6 +669,7 @@ function markBroken(id: number) {
         v-if="props.canManage"
         type="button"
         class="stk-button"
+        data-tour="stock-price-groups"
         @click="groupsVisible = true"
       >
         <Icon name="lucide:badge-percent" size="15" /> Prix de gros
@@ -676,6 +678,7 @@ function markBroken(id: number) {
         type="button"
         class="stk-button"
         title="Note l’heure du dernier inventaire de cet emplacement"
+        data-tour="stock-mark-updated"
         @click="markUpdated"
       >
         <Icon name="lucide:clipboard-check" size="15" /> Inventaire fait
@@ -686,6 +689,7 @@ function markBroken(id: number) {
           class="stk-button"
           :disabled="sortableIds.length < 2"
           title="Remet les articles dans l’ordre alphabétique"
+          data-tour="stock-sort"
           @click="sortConfirmVisible = true"
         >
           <Icon name="lucide:arrow-down-a-z" size="15" /> Trier A → Z
@@ -693,6 +697,7 @@ function markBroken(id: number) {
         <button
           type="button"
           class="stk-button stk-button--primary"
+          data-tour="stock-add-item"
           @click="openItemDialog()"
         >
           <Icon name="lucide:plus" size="15" /> Ajouter un article
@@ -719,7 +724,7 @@ function markBroken(id: number) {
             <th>Prix unité</th>
             <th>Poids unité</th>
             <th>Poids total</th>
-            <th>À commander</th>
+            <th data-tour="stock-order-column">À commander</th>
             <th>Prix commande</th>
             <th>Poids commande</th>
             <th v-if="props.canManage" aria-label="Actions"></th>
@@ -809,7 +814,7 @@ function markBroken(id: number) {
                 <span class="stk-article__copy">
                   <strong>{{ item.name }}</strong>
                   <span class="stk-chips">
-                    <span v-if="item.is_blood" class="stk-chip stk-chip--locked">
+                    <span v-if="item.is_blood" class="stk-chip stk-chip--locked" data-tour="stock-blood-item">
                       <Icon name="lucide:lock" size="11" /> Lecture seule
                     </span>
                     <span v-if="item.out_of_stock" class="stk-chip stk-chip--danger"
@@ -851,6 +856,7 @@ function markBroken(id: number) {
             <td v-else>
               <span
                 class="stk-stock"
+                data-tour="stock-current"
                 :class="{
                   'is-dirty': isDirty(item),
                   'is-low': item.current_stock < item.base_stock,
@@ -919,7 +925,7 @@ function markBroken(id: number) {
                 <Icon name="lucide:pencil" size="14" />
               </button>
             </td>
-            <td v-else-if="props.canManage">
+            <td v-else-if="props.canManage" data-tour="stock-item-actions">
               <button
                 type="button"
                 class="stk-icon-button"

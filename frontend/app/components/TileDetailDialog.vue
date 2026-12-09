@@ -177,6 +177,7 @@ watch(employeeId, async (id) => {
     >
       <section
         class="td-card"
+        data-tour="tile-detail"
         role="dialog"
         aria-modal="true"
         aria-labelledby="td-name"
@@ -234,6 +235,7 @@ watch(employeeId, async (id) => {
               <p
                 v-if="profile.competencies.length"
                 class="td-badges"
+                data-tour="tile-detail-competencies"
                 aria-label="Compétences"
               >
                 <span
@@ -244,7 +246,11 @@ watch(employeeId, async (id) => {
               </p>
             </header>
 
-            <section class="td-section" aria-labelledby="td-info-title">
+            <section
+              class="td-section"
+              data-tour="tile-detail-info"
+              aria-labelledby="td-info-title"
+            >
               <h3 id="td-info-title">Informations</h3>
               <dl class="td-info">
                 <div>
@@ -275,6 +281,7 @@ watch(employeeId, async (id) => {
 
             <section
               class="td-section td-section--trainings"
+              data-tour="tile-detail-trainings"
               aria-labelledby="td-training-title"
             >
               <h3 id="td-training-title">Formations</h3>

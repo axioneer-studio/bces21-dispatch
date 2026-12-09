@@ -12,6 +12,11 @@ import { useDispatchSocket } from "~/composables/useDispatchSocket";
 import { touchDragging } from "~/composables/useTouchDrag";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
+import {
+  demoIntervention,
+  demoTemporaryAgent,
+  useTutorialDemo,
+} from "~/utils/tutorials/demo";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import MarkdownIt from "markdown-it";
 
@@ -61,7 +66,14 @@ const { data: agentsData, pending: agentsPending } = await useAsyncData<
   }
 });
 
-const agents = computed<Agent[]>(() => agentsData.value ?? []);
+/** Visite guidée : exemples affichés dans ce navigateur seulement, jamais enregistrés. */
+const tutorialDemo = useTutorialDemo();
+const agents = computed<Agent[]>(() => {
+  const list = agentsData.value ?? [];
+  return tutorialDemo.value && !list.some((agent) => agent.is_temporary && agent.is_active)
+    ? [...list, demoTemporaryAgent()]
+    : list;
+});
 const toast = useAppToast();
 /** Spectateur : le Dispatch en lecture seule, sans aucune action. */
 const spectator = useSpectator();
@@ -181,6 +193,13 @@ const hasCentraleInfo = computed(() =>
       centrale.value?.zip_code ||
       centrale.value?.consultation_room,
   ),
+);
+
+/** Pendant une visite, une intervention d'exemple s'il n'y en a aucune. */
+const shownInterventions = computed(() =>
+  tutorialDemo.value && !interventions.value.length
+    ? [demoIntervention(snapshot.value.statuses)]
+    : interventions.value,
 );
 
 // Agents pas encore assignés → pool "Hors service BCES"
@@ -351,7 +370,7 @@ async function finishNoteEdit() {
   <ConfirmDialog
     v-model:visible="clearCentraleVisible"
     title="Vider l'intervention de Centrale"
-    message="Le statut, le lieu et le code postal seront effacés."
+    message="Le statut, le lieu et le ZIP seront effacés."
     icon="lucide:eraser"
     confirm-label="Vider"
     cancel-label="Annuler"
@@ -366,7 +385,7 @@ async function finishNoteEdit() {
       <!-- Centrale prend la hauteur de ses agents (jusqu'à 70 % de la
            colonne), Intervention le reste. -->
       <div class="dp__left">
-        <section class="z z--centrale">
+        <section class="z z--centrale" data-tour="dispatch-centrale">
           <header class="z__head">
             <Icon name="lucide:phone" size="12" />
             <span>Centrale</span>
@@ -397,7 +416,7 @@ async function finishNoteEdit() {
           </div>
         </section>
 
-        <section class="z z--inter">
+        <section class="z z--inter" data-tour="dispatch-interventions">
           <header class="z__head">
             <Icon name="lucide:siren" size="12" />
             <span>Intervention</span>
@@ -405,6 +424,7 @@ async function finishNoteEdit() {
               v-if="!spectator"
               type="button"
               class="z__plus"
+              data-tour="dispatch-create-intervention"
               :disabled="adding"
               title="Créer une intervention"
               aria-label="Créer une intervention"
@@ -415,7 +435,7 @@ async function finishNoteEdit() {
           </header>
           <div class="z__rail">
             <InterventionCard
-              v-for="slot in interventions"
+              v-for="slot in shownInterventions"
               :key="slot.id"
               :slot="slot"
               :agents="agents"
@@ -439,7 +459,7 @@ async function finishNoteEdit() {
         </section>
       </div>
 
-      <section class="z z--hors">
+      <section class="z z--hors" data-tour="dispatch-pool">
         <header class="z__head z__head--hors">
           <Icon name="lucide:user-x" size="12" />
           <span>Hors service BCES</span>
@@ -450,6 +470,7 @@ async function finishNoteEdit() {
               class="z__plus z__plus--mini"
               title="Ajouter une tuile temporaire (LSES…)"
               aria-label="Ajouter une tuile temporaire"
+              data-tour="dispatch-temporary-add"
               @click="temporaryTile.create()"
             >
               <Icon name="lucide:plus" size="11" />
@@ -469,7 +490,7 @@ async function finishNoteEdit() {
         <RadioPanel :radios="snapshot.radios" :agents="agents" :pool="pool" />
       </aside>
 
-      <section class="z z--hopital">
+      <section class="z z--hopital" data-tour="dispatch-hospital">
         <header class="z__head z__head--alt">
           <Icon name="lucide:heart-pulse" size="12" />
           <span>Hôpital</span>
@@ -485,8 +506,8 @@ async function finishNoteEdit() {
         />
       </section>
 
-      <div class="dp__lower">
-        <section class="z z--astreinte">
+      <div class="dp__lower" data-tour="dispatch-lower">
+        <section class="z z--astreinte" data-tour="dispatch-astreinte">
           <header class="z__head">
             <Icon name="lucide:shield-alert" size="12" /><span>Astreinte</span>
             <span class="z__count">{{ headcount(astreinte) }}</span>

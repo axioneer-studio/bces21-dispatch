@@ -339,7 +339,11 @@ const safdClass = computed(() => {
       </span>
     </div>
 
-    <div v-if="props.canResetAssignments && !spectator" class="dh__group dh__reset">
+    <div
+      v-if="props.canResetAssignments && !spectator"
+      class="dh__group dh__reset"
+      data-tour="dispatch-storm"
+    >
       <button
         type="button"
         class="dh__reset-button"

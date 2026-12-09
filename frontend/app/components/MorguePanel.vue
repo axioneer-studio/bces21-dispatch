@@ -437,7 +437,11 @@ async function remove(entry: MorgueEntry) {
 <template>
   <div class="morgue">
     <div class="morgue__toolbar">
-      <div class="morgue__counts" aria-label="Résumé de la morgue">
+      <div
+        class="morgue__counts"
+        data-tour="hospital-morgue-counts"
+        aria-label="Résumé de la morgue"
+      >
         <span class="morgue__count"
           ><Icon
             name="lucide:snowflake"
@@ -471,6 +475,7 @@ async function remove(entry: MorgueEntry) {
         v-if="!spectator"
         type="button"
         class="morgue-button morgue-button--primary"
+        data-tour="hospital-morgue-add"
         @click="openDialog()"
       >
         <Icon name="lucide:plus" size="16" /> Ajouter un défunt
@@ -482,6 +487,7 @@ async function remove(entry: MorgueEntry) {
         v-for="entry in sortedEntries"
         :key="entry.id"
         class="morgue-case"
+        data-tour="hospital-morgue-case"
         :class="`morgue-case--${entryState(entry)}`"
         :aria-busy="busyId === entry.id"
       >
@@ -539,7 +545,7 @@ async function remove(entry: MorgueEntry) {
           </dd>
 
           <dt><Icon name="lucide:microscope" size="12" /> Autopsie</dt>
-          <dd>
+          <dd data-tour="hospital-morgue-autopsy">
             <button
               v-if="canManageAutopsy && !spectator && entryState(entry) === 'body'"
               type="button"
@@ -578,7 +584,7 @@ async function remove(entry: MorgueEntry) {
           </dd>
 
           <dt><Icon name="lucide:stethoscope" size="12" /> Légiste</dt>
-          <dd>
+          <dd data-tour="hospital-morgue-examiner">
             <select
               v-if="canManageAutopsy && !spectator && entryState(entry) === 'body'"
               class="morgue-case__select"
@@ -609,6 +615,7 @@ async function remove(entry: MorgueEntry) {
           v-if="!spectator"
           type="button"
           class="morgue-case__recovery"
+          data-tour="hospital-morgue-recovery"
           :class="entry.recoverable ? 'is-ok' : 'is-ko'"
           :aria-pressed="entry.recoverable"
           :disabled="busyId !== null"
@@ -642,7 +649,11 @@ async function remove(entry: MorgueEntry) {
         </span>
 
         <template v-if="isForensic && !spectator && entryState(entry) === 'body'">
-          <div v-if="entry.autopsy_done" class="morgue-case__actions">
+          <div
+            v-if="entry.autopsy_done"
+            class="morgue-case__actions"
+            data-tour="hospital-morgue-finalize"
+          >
             <button
               type="button"
               class="morgue-button morgue-button--warn"
@@ -660,13 +671,21 @@ async function remove(entry: MorgueEntry) {
               <Icon name="lucide:cross" size="13" /> Cercueil
             </button>
           </div>
-          <p v-else class="morgue-case__hint">
+          <p
+            v-else
+            class="morgue-case__hint"
+            data-tour="hospital-morgue-finalize"
+          >
             <Icon name="lucide:info" size="12" /> Autopsie requise avant
             l’incinération ou la mise en cercueil.
           </p>
         </template>
 
-        <footer v-if="!spectator" class="morgue-case__actions">
+        <footer
+          v-if="!spectator"
+          class="morgue-case__actions"
+          data-tour="hospital-morgue-actions"
+        >
           <button
             type="button"
             class="morgue-button"

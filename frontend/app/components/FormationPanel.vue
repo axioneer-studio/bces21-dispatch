@@ -1029,6 +1029,7 @@ onBeforeUnmount(() => {
   <div ref="root" class="formation">
     <nav
       class="formation-tabs"
+      data-tour="trainer-stages"
       role="tablist"
       aria-label="Étapes de la formation"
     >
@@ -1055,6 +1056,7 @@ onBeforeUnmount(() => {
     <div v-else class="formation-body">
       <aside
         class="formation-list"
+        data-tour="trainer-list"
         :aria-label="stage === 'trial' ? trialLabel : trainingLabel"
       >
         <p v-if="!fiches.length" class="formation-muted">
@@ -1102,6 +1104,7 @@ onBeforeUnmount(() => {
         <div
           v-if="stage === 'training' && page.completed.length"
           class="formation-completed"
+          data-tour="trainer-completed"
         >
           <button
             type="button"
@@ -1162,6 +1165,7 @@ onBeforeUnmount(() => {
             <span
               v-if="page.can_force && !canPass"
               class="fiche-force"
+              data-tour="trainer-force"
               :title="forceHint"
             >
               <label :class="{ 'is-disabled': !canForce }">
@@ -1174,7 +1178,7 @@ onBeforeUnmount(() => {
               </label>
             </span>
             <!-- Ce qui manque pour le passage, en info-bulle : sur le conteneur, car un bouton désactivé ne reçoit pas le survol. -->
-            <span class="fiche-pass__hint" :title="blockers.join('\n')">
+            <span class="fiche-pass__hint" data-tour="trainer-pass" :title="blockers.join('\n')">
               <button
                 type="button"
                 class="formation-button formation-button--primary"
@@ -1202,7 +1206,7 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <nav class="fiche-tabs" role="tablist" aria-label="Onglets de la fiche">
+        <nav class="fiche-tabs" data-tour="trainer-fiche-tabs" role="tablist" aria-label="Onglets de la fiche">
           <button
             v-for="tab in ficheTabs"
             :key="tab.key"
@@ -1229,7 +1233,7 @@ onBeforeUnmount(() => {
         </p>
 
         <div v-if="ficheView === 'fiche'" class="fiche-top">
-          <article class="fiche-box">
+          <article class="fiche-box" data-tour="trainer-info">
             <h4>Informations générales</h4>
             <dl class="fiche-info">
               <dt>Arrivée au BCES</dt>
@@ -1248,6 +1252,7 @@ onBeforeUnmount(() => {
                 <span
                   v-if="current.stage === 'trial'"
                   class="fiche-days__alert"
+                  data-tour="trainer-warning-days"
                   title="Commun à toutes les fiches : avant ce nombre de jours depuis l’arrivée, le statut reste « Progression normale »"
                 >
                   <template v-if="page.can_manage">
@@ -1270,7 +1275,7 @@ onBeforeUnmount(() => {
                 </span>
               </dd>
               <dt>Mentors</dt>
-              <dd class="fiche-mentors">
+              <dd class="fiche-mentors" data-tour="trainer-mentors">
                 <span
                   v-for="mentor in current.mentors"
                   :key="mentor.id"
@@ -1419,7 +1424,7 @@ onBeforeUnmount(() => {
             </dl>
           </article>
 
-          <article class="fiche-box fiche-notes">
+          <article class="fiche-box fiche-notes" data-tour="trainer-notes">
             <h4>Notes</h4>
             <textarea
               v-model="notesDraft"
@@ -1436,7 +1441,7 @@ onBeforeUnmount(() => {
             Validation grade
             {{ viewStage === "trial" ? trialLabel : trainingLabel }}
           </h4>
-          <p class="fiche-legend">
+          <p class="fiche-legend" data-tour="trainer-legend">
             <span v-for="level in LEVELS[viewStage]" :key="level.value"
               >{{ level.icon }} {{ level.label }}</span
             >
@@ -1465,6 +1470,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="fiche-icon"
                   :aria-label="`Ajouter à ${category.label}`"
+                  data-tour="trainer-module-add"
                   title="Ajouter"
                   @click="openModule(category.key)"
                 >
@@ -1517,6 +1523,7 @@ onBeforeUnmount(() => {
                   </span>
                   <span
                     class="fiche-level-control"
+                    data-tour="trainer-module-level"
                     :class="
                       current
                         ? `is-${toneOf(levelOf(current!, module))}`
@@ -1559,7 +1566,7 @@ onBeforeUnmount(() => {
               </ul>
             </article>
 
-            <article class="fiche-box">
+            <article class="fiche-box" data-tour="trainer-simulation">
               <h4>
                 Simulation validante
                 <span class="fiche-box__percent">{{
@@ -1626,7 +1633,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <article v-else class="fiche-box">
+        <article v-else class="fiche-box" data-tour="trainer-questionnaire">
           <h4>
             Questionnaire de passage {{ trainingLabel }}
             <span class="fiche-box__percent"
@@ -1638,6 +1645,7 @@ onBeforeUnmount(() => {
               type="button"
               class="fiche-icon"
               aria-label="Ajouter une question"
+              data-tour="trainer-question-add"
               title="Ajouter une question"
               @click="openQuestion()"
             >
@@ -1697,7 +1705,7 @@ onBeforeUnmount(() => {
         </article>
 
         <!-- Retour à la période d'essai, tout en bas de la fiche. -->
-        <footer v-if="current.stage === 'training'" class="fiche-revert">
+        <footer v-if="current.stage === 'training'" class="fiche-revert" data-tour="trainer-revert">
           <p>
             Annuler le passage {{ trainingLabel }} : {{ current.name }} reprend
             son grade {{ trialLabel

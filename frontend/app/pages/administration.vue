@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { demoRegistration, useTutorialDemo } from "~/utils/tutorials/demo";
 import { useTouchSort } from "~/composables/useTouchSort";
 import { CARD_CATEGORIES, STATUS_KINDS } from "~/utils/statuses";
 import type { CardCategory } from "~/utils/statuses";
@@ -573,10 +574,18 @@ const filteredUsers = computed(() => {
   );
 });
 
+/** Visite guidée : une demande d'exemple s'il n'y en a aucune (ce navigateur seulement). */
+const tutorialDemo = useTutorialDemo();
+const shownRegistrations = computed<Registration[]>(() =>
+  tutorialDemo.value && !registrations.value.length
+    ? [demoRegistration()]
+    : registrations.value,
+);
+
 const filteredRegistrations = computed(() => {
   const query = registrationSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return registrations.value;
-  return registrations.value.filter((registration) =>
+  if (!query) return shownRegistrations.value;
+  return shownRegistrations.value.filter((registration) =>
     [
       registration.prenom_rp,
       registration.nom_rp,
@@ -2293,6 +2302,7 @@ useLiveRefresh(refreshAdministration, {
 
     <nav
       class="admin-nav"
+      data-tour="admin-tabs"
       role="tablist"
       aria-label="Sections d’administration"
       @keydown.left.prevent="moveAdminTab(-1)"
@@ -2300,6 +2310,7 @@ useLiveRefresh(refreshAdministration, {
     >
       <button
         id="admin-tab-registrations"
+        data-tour="admin-tab-registrations"
         type="button"
         role="tab"
         :aria-selected="activeAdminSection === 'registrations'"
@@ -2432,6 +2443,7 @@ useLiveRefresh(refreshAdministration, {
         v-for="registration in filteredRegistrations"
         :key="registration.id"
         class="admin-row"
+        data-tour="admin-registration"
       >
         <div class="admin-row__identity">
           <strong>{{
@@ -2450,6 +2462,7 @@ useLiveRefresh(refreshAdministration, {
           <button
             type="button"
             class="admin-button admin-button--allow"
+            data-tour="admin-registration-approve"
             :disabled="processingRegistrationIds.includes(registration.id)"
             @click="resolveRegistration(registration, 'approve')"
           >
@@ -2463,6 +2476,7 @@ useLiveRefresh(refreshAdministration, {
           <button
             type="button"
             class="admin-button admin-button--danger"
+            data-tour="admin-registration-reject"
             :disabled="processingRegistrationIds.includes(registration.id)"
             @click="resolveRegistration(registration, 'reject')"
           >
@@ -2527,7 +2541,7 @@ useLiveRefresh(refreshAdministration, {
           />
         </label>
       </div>
-      <article v-for="user in filteredUsers" :key="user.id" class="admin-row">
+      <article v-for="user in filteredUsers" :key="user.id" class="admin-row" data-tour="admin-user">
         <div class="admin-row__identity">
           <strong
             >{{ user.first_name || user.discord_username }}
@@ -2535,7 +2549,7 @@ useLiveRefresh(refreshAdministration, {
           >
           <small>{{ user.discord_username }}</small>
         </div>
-        <div class="admin-row__badges">
+        <div class="admin-row__badges" data-tour="admin-user-badges">
           <span
             v-if="user.is_service_chief"
             class="admin-chip admin-chip--chief"
@@ -2592,6 +2606,7 @@ useLiveRefresh(refreshAdministration, {
         <div
           v-if="ownRolesLocked(user)"
           class="admin-role admin-role--fixed"
+          data-tour="admin-user-roles"
           :aria-label="`Rôles applicatifs de ${user.discord_username}`"
           title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas changer vos propres rôles."
         >
@@ -2599,7 +2614,7 @@ useLiveRefresh(refreshAdministration, {
             user.role_names.length ? user.role_names.join(", ") : "Aucun rôle"
           }}</span>
         </div>
-        <details v-else class="admin-role">
+        <details v-else class="admin-role" data-tour="admin-user-roles">
           <summary
             :aria-label="`Rôles applicatifs de ${user.discord_username}`"
           >
@@ -2642,6 +2657,7 @@ useLiveRefresh(refreshAdministration, {
               ? 'admin-button--danger'
               : 'admin-button--allow'
           "
+          data-tour="admin-user-activation"
           :disabled="workingUserIds.includes(user.id)"
           @click="setActivation(user)"
         >
@@ -2659,6 +2675,7 @@ useLiveRefresh(refreshAdministration, {
           type="button"
           class="admin-button admin-button--danger"
           :aria-label="`Supprimer le compte de ${user.discord_username}`"
+          data-tour="admin-user-delete"
           :disabled="workingUserIds.includes(user.id)"
           @click="deleteUser(user)"
         >
@@ -2710,7 +2727,7 @@ useLiveRefresh(refreshAdministration, {
           </div>
         </div>
       </div>
-      <form class="admin-role-create" @submit.prevent="createRole">
+      <form class="admin-role-create" data-tour="admin-role-create" @submit.prevent="createRole">
         <label
           ><span>Nom du rôle</span
           ><input
@@ -2719,7 +2736,10 @@ useLiveRefresh(refreshAdministration, {
             maxlength="64"
             placeholder="Ex. RH"
         /></label>
-        <fieldset v-if="editablePages.length && !roleForm.read_only">
+        <fieldset
+          v-if="editablePages.length && !roleForm.read_only"
+          data-tour="admin-role-pages"
+        >
           <legend>Pages accessibles</legend>
           <label v-for="page in editablePages" :key="page.key">
             <input
@@ -2729,7 +2749,10 @@ useLiveRefresh(refreshAdministration, {
             />{{ page.label }}
           </label>
         </fieldset>
-        <fieldset v-if="permissionsFor(roleForm.read_only).length">
+        <fieldset
+          v-if="permissionsFor(roleForm.read_only).length"
+          data-tour="admin-role-permissions"
+        >
           <legend>Permissions applicatives</legend>
           <label
             v-for="permission in permissionsFor(roleForm.read_only)"
@@ -2742,7 +2765,7 @@ useLiveRefresh(refreshAdministration, {
             />{{ permission.label }}
           </label>
         </fieldset>
-        <fieldset class="admin-role-create__type">
+        <fieldset class="admin-role-create__type" data-tour="admin-role-spectator">
           <legend>Type de rôle</legend>
           <label class="admin-role-spectator">
             <input v-model="roleForm.read_only" type="checkbox" /><span
@@ -2765,7 +2788,7 @@ useLiveRefresh(refreshAdministration, {
           {{ savingRole ? "Création…" : "Ajouter ce rôle" }}
         </button>
       </form>
-      <details v-for="role in roles" :key="role.id" class="admin-role-card">
+      <details v-for="role in roles" :key="role.id" class="admin-role-card" data-tour="admin-role-card">
         <summary class="admin-role-card__summary">
           <span class="admin-role-card__badge"
             ><Icon name="lucide:shield" size="16"
@@ -3142,7 +3165,7 @@ useLiveRefresh(refreshAdministration, {
           </div>
         </div>
       </div>
-      <details class="admin-card-order">
+      <details class="admin-card-order" data-tour="admin-card-order">
         <summary class="admin-card-order__summary">
           <span class="admin-card-order__badge"
             ><Icon name="lucide:layers" size="16"
@@ -3228,6 +3251,7 @@ useLiveRefresh(refreshAdministration, {
       </details>
       <form
         class="admin-status-row admin-status-row--create"
+        data-tour="admin-status-create"
         @submit.prevent="createStatus"
       >
         <label
@@ -3317,6 +3341,7 @@ useLiveRefresh(refreshAdministration, {
           v-for="(status, index) in group.items"
           :key="status.id"
           class="admin-row admin-status-row admin-status-row--sortable"
+          data-tour="admin-status-row"
           :style="status.color ? { '--row-color': status.color } : undefined"
           :class="[
             { 'admin-row--colored': status.color },
@@ -3390,7 +3415,7 @@ useLiveRefresh(refreshAdministration, {
             Inter</label
           >
           <div class="admin-row__actions">
-            <label class="admin-position" title="Position dans la liste">
+            <label class="admin-position" title="Position dans la liste" data-tour="admin-status-position">
               <Icon name="lucide:arrow-up-down" size="13" />
               <span class="sr-only">Position</span>
               <input
@@ -3418,6 +3443,7 @@ useLiveRefresh(refreshAdministration, {
             <button
               type="button"
               class="admin-button admin-button--danger"
+              data-tour="admin-status-delete"
               :disabled="workingStatusIds.includes(status.id)"
               @click="deleteStatus(status)"
             >
@@ -3580,7 +3606,7 @@ useLiveRefresh(refreshAdministration, {
         </div>
       </div>
 
-      <section class="admin-storm admin-storm--auto admin-branding">
+      <section class="admin-storm admin-storm--auto admin-branding" data-tour="admin-branding">
         <div class="admin-storm__head">
           <Icon name="lucide:image" size="16" />
           <h3>Nom, logo et image de fond</h3>
@@ -3781,6 +3807,7 @@ useLiveRefresh(refreshAdministration, {
 
       <form
         class="admin-storm admin-storm--astreinte"
+        data-tour="admin-astreinte"
         @submit.prevent="saveSettings"
       >
         <div class="admin-storm__head">
@@ -3903,7 +3930,11 @@ useLiveRefresh(refreshAdministration, {
         </div>
       </form>
 
-      <form class="admin-storm admin-storm--auto" @submit.prevent="saveStorm">
+      <form
+        class="admin-storm admin-storm--auto"
+        data-tour="admin-storm"
+        @submit.prevent="saveStorm"
+      >
         <div class="admin-storm__head">
           <Icon name="lucide:tornado" size="16" />
           <h3>Tempête automatique</h3>
@@ -4059,7 +4090,7 @@ useLiveRefresh(refreshAdministration, {
         </div>
 
         <!-- === SECTION 1 : COMPTE DE SERVICE === -->
-        <div class="admin-settings-section admin-settings-section--service">
+        <div class="admin-settings-section admin-settings-section--service" data-tour="admin-google-account">
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -4273,7 +4304,7 @@ useLiveRefresh(refreshAdministration, {
         </div>
 
         <!-- === SECTION 2 : CONFIGURATION DISPATCH (ÉCRITURE) === -->
-        <div class="admin-settings-section admin-settings-section--write">
+        <div class="admin-settings-section admin-settings-section--write" data-tour="admin-google-write">
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -4591,7 +4622,7 @@ useLiveRefresh(refreshAdministration, {
         </div>
 
         <!-- === SECTION 3 : CONFIGURATION DISPONIBILITÉ (LECTURE) === -->
-        <div class="admin-settings-section admin-settings-section--read">
+        <div class="admin-settings-section admin-settings-section--read" data-tour="admin-google-read">
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -4790,6 +4821,7 @@ useLiveRefresh(refreshAdministration, {
         <!-- === SECTION 4 : POCHES DE SANG (ÉCRITURE) === -->
         <div
           id="admin-blood-sheet"
+          data-tour="admin-blood-sheet"
           class="admin-settings-section admin-settings-section--read"
         >
           <div class="admin-settings-section__header">
