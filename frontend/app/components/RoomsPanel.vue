@@ -78,6 +78,10 @@ interface HospitalEmployee {
   last_name: string;
   arrival_date: string | null;
   grade_level: number | null;
+  grade_name: string | null;
+  grade_color: string | null;
+  is_active: boolean;
+  is_temporary?: boolean;
 }
 
 interface RoomsData {
@@ -225,18 +229,6 @@ function employeeFirstName(employee: HospitalEmployee) {
   return employee.first_name || employeeLabel(employee);
 }
 
-const selectedDoctorsLabel = computed(() => {
-  if (!selectedDoctors.value.length) return "Sélectionner un ou plusieurs médecins";
-  return selectedDoctors.value
-    .map((selected) => {
-      const employee = employees.value.find(
-        (candidate) => employeeLabel(candidate) === selected,
-      );
-      return employee ? employeeFirstName(employee) : selected.split(/\s+/)[0];
-    })
-    .join(", ");
-});
-
 function assignedDoctorsLabel(assignedBy: string) {
   return assignedBy
     .split(/\s*,\s*/)
@@ -250,10 +242,15 @@ function assignedDoctorsLabel(assignedBy: string) {
     .join(", ");
 }
 
+/** Médecins : grade (le plus haut d'abord, sans grade en dernier), date
+ * d'arrivée, puis ordre alphabétique. Ni employés désactivés ni tuiles
+ * temporaires (le LSES a sa propre ligne). */
 const sortedEmployees = computed(() =>
-  [...employees.value].sort((left, right) => {
-    const leftGrade = left.grade_level ?? Number.NEGATIVE_INFINITY;
-    const rightGrade = right.grade_level ?? Number.NEGATIVE_INFINITY;
+  employees.value
+    .filter((employee) => employee.is_active && !employee.is_temporary)
+    .sort((left, right) => {
+    const leftGrade = left.grade_level ?? Number.MAX_SAFE_INTEGER;
+    const rightGrade = right.grade_level ?? Number.MAX_SAFE_INTEGER;
     if (leftGrade !== rightGrade) return leftGrade - rightGrade;
 
     const leftArrival = left.arrival_date || "9999-12-31";
@@ -265,6 +262,63 @@ const sortedEmployees = computed(() =>
     });
   }),
 );
+
+// --- Liste à choix multiple des médecins (même modèle que les accès des dossiers) ---
+
+const LSES = "LSES";
+const doctorSelect = ref<HTMLElement | null>(null);
+const doctorSearchInput = ref<HTMLInputElement | null>(null);
+const doctorSelectOpen = ref(false);
+const doctorSearch = ref("");
+
+/** Médecins puis le LSES, toujours proposé en dernier. */
+const doctorOptions = computed(() => [
+  ...sortedEmployees.value.map((employee) => ({
+    value: employeeLabel(employee),
+    label: employeeLabel(employee),
+    grade: employee.grade_name,
+    color: employee.grade_color,
+  })),
+  { value: LSES, label: LSES, grade: null, color: null },
+]);
+const filteredDoctors = computed(() => {
+  const query = doctorSearch.value.trim().toLocaleLowerCase("fr");
+  if (!query) return doctorOptions.value;
+  return doctorOptions.value.filter((option) =>
+    `${option.label} ${option.grade ?? ""}`.toLocaleLowerCase("fr").includes(query),
+  );
+});
+
+function doctorChipLabel(value: string) {
+  const employee = employees.value.find((candidate) => employeeLabel(candidate) === value);
+  return employee ? employeeFirstName(employee) : value.split(/\s+/)[0];
+}
+
+function openDoctorSelect() {
+  doctorSelectOpen.value = true;
+  doctorSearch.value = "";
+  nextTick(() => doctorSearchInput.value?.focus());
+}
+
+function toggleDoctorSelect() {
+  if (doctorSelectOpen.value) doctorSelectOpen.value = false;
+  else openDoctorSelect();
+}
+
+function toggleDoctor(value: string) {
+  selectedDoctors.value = selectedDoctors.value.includes(value)
+    ? selectedDoctors.value.filter((item) => item !== value)
+    : [...selectedDoctors.value, value];
+}
+
+/** Clic hors de la liste : elle se referme. */
+function onDoctorSelectOutside(event: PointerEvent) {
+  if (doctorSelectOpen.value && !doctorSelect.value?.contains(event.target as Node)) {
+    doctorSelectOpen.value = false;
+  }
+}
+onMounted(() => document.addEventListener("pointerdown", onDoctorSelectOutside, true));
+onBeforeUnmount(() => document.removeEventListener("pointerdown", onDoctorSelectOutside, true));
 
 function reasonColor(name: string) {
   const reason = reasons.value.find((candidate) => candidate.name === name);
@@ -955,36 +1009,87 @@ function deleteReason(reason: BedReason) {
             >Date d’arrivée
             <input v-model="form.arrival_date" type="date" required />
           </label>
-          <div class="rooms-form__wide doctor-picker">
-            <span class="doctor-picker__label">Médecin ayant affecté le patient</span>
-            <details class="doctor-picker__dropdown">
-              <summary class="doctor-picker__summary">
-                <span>{{ selectedDoctorsLabel }}</span>
-                <Icon name="lucide:chevron-down" size="16" aria-hidden="true" />
-              </summary>
-              <div class="doctor-picker__menu" role="group" aria-label="Médecins">
-                <label
-                  v-for="employee in sortedEmployees"
-                  :key="employee.id"
-                  class="doctor-picker__option"
+          <div
+            ref="doctorSelect"
+            class="rooms-form__wide doctor-select"
+            :class="{ 'is-open': doctorSelectOpen }"
+          >
+            <span class="doctor-select__label">Médecin ayant affecté le patient</span>
+            <div
+              class="doctor-select__control"
+              role="combobox"
+              tabindex="0"
+              aria-haspopup="listbox"
+              :aria-expanded="doctorSelectOpen"
+              @click="toggleDoctorSelect"
+              @keydown.enter.prevent="toggleDoctorSelect"
+              @keydown.space.prevent="toggleDoctorSelect"
+              @keydown.down.prevent="openDoctorSelect"
+            >
+              <span v-if="!selectedDoctors.length" class="doctor-select__placeholder">
+                Sélectionner un ou plusieurs médecins
+              </span>
+              <span
+                v-for="value in selectedDoctors"
+                :key="value"
+                class="doctor-select__chip"
+                :style="{
+                  '--chip':
+                    doctorOptions.find((option) => option.value === value)?.color ??
+                    undefined,
+                }"
+              >
+                {{ doctorChipLabel(value) }}
+                <button
+                  type="button"
+                  :aria-label="`Retirer ${value}`"
+                  @click.stop="toggleDoctor(value)"
                 >
-                  <input
-                    v-model="selectedDoctors"
-                    type="checkbox"
-                    :value="employeeLabel(employee)"
+                  <Icon name="lucide:x" size="11" />
+                </button>
+              </span>
+              <Icon name="lucide:chevron-down" size="15" class="doctor-select__chevron" />
+            </div>
+            <div v-if="doctorSelectOpen" class="doctor-select__panel">
+              <input
+                ref="doctorSearchInput"
+                v-model="doctorSearch"
+                type="search"
+                class="doctor-select__search"
+                placeholder="Rechercher un médecin…"
+                aria-label="Rechercher un médecin"
+                @keydown.escape.stop.prevent="doctorSelectOpen = false"
+              />
+              <ul role="listbox" aria-multiselectable="true">
+                <li
+                  v-for="option in filteredDoctors"
+                  :key="option.value"
+                  role="option"
+                  :aria-selected="selectedDoctors.includes(option.value)"
+                  :class="{
+                    'is-selected': selectedDoctors.includes(option.value),
+                    'is-extra': option.value === LSES,
+                  }"
+                  @click="toggleDoctor(option.value)"
+                >
+                  <span
+                    class="doctor-select__dot"
+                    :style="{ background: option.color ?? 'var(--dp-text-dim)' }"
+                  ></span>
+                  <span>{{ option.label }}</span>
+                  <small v-if="option.grade" class="doctor-select__grade">{{ option.grade }}</small>
+                  <Icon
+                    v-if="selectedDoctors.includes(option.value)"
+                    name="lucide:check"
+                    size="14"
+                    class="doctor-select__check"
                   />
-                  <span>{{ employeeFirstName(employee) }}</span>
-                </label>
-                <span v-if="!employees.length" class="doctor-picker__empty">
-                  Aucun médecin disponible.
-                </span>
-                <!-- Patient amené par le LSES : toujours proposé, en dernier. -->
-                <label class="doctor-picker__option doctor-picker__option--extra">
-                  <input v-model="selectedDoctors" type="checkbox" value="LSES" />
-                  <span>LSES</span>
-                </label>
-              </div>
-            </details>
+                </li>
+                <li v-if="!filteredDoctors.length" class="doctor-select__empty">
+                  Aucun médecin trouvé.
+                </li>
+              </ul>
+            </div>
           </div>
           <label class="rooms-form__wide"
             >Accident
@@ -1942,95 +2047,158 @@ function deleteReason(reason: BedReason) {
 .rooms-form select {
   cursor: pointer;
 }
-.doctor-picker__label {
-  color: var(--dp-text-2);
-}
-.doctor-picker {
+.doctor-select {
+  position: relative;
   display: grid;
-  align-content: start;
   gap: 6px;
+}
+.doctor-select__label {
   color: var(--dp-text-2);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
-.doctor-picker__dropdown {
+.doctor-select__control {
+  display: flex;
+  min-height: 38px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 34px 5px 8px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 8px;
+  background: var(--dp-bg);
+  cursor: pointer;
   position: relative;
 }
-.doctor-picker__summary {
-  display: flex;
+.doctor-select__control:focus-visible,
+.doctor-select.is-open .doctor-select__control {
+  border-color: var(--dp-accent);
+  outline: none;
+}
+.doctor-select__placeholder {
+  padding-left: 2px;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+}
+.doctor-select__chip {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 40px;
-  padding: 0 11px;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--chip) 55%, transparent);
+  border-radius: 999px;
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--chip) 18%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.doctor-select__chip button {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.doctor-select__chip button:hover {
+  background: color-mix(in srgb, var(--chip) 35%, transparent);
+}
+.doctor-select__chevron {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  color: var(--dp-text-dim);
+  transform: translateY(-50%);
+  transition: transform 0.15s ease;
+}
+.doctor-select.is-open .doctor-select__chevron {
+  transform: translateY(-50%) rotate(180deg);
+}
+/* Dans le flux de la fenêtre (qui défile) : la liste n'est jamais coupée. */
+/* Par-dessus les champs suivants le temps de choisir, au lieu de les pousser. */
+.doctor-select__panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 10px;
+  background: var(--dp-panel);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.35);
+}
+.doctor-select__search {
+  height: 32px;
+  padding: 0 9px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 7px;
   color: var(--dp-text);
   background: var(--dp-bg);
   font: inherit;
   font-size: 12px;
-  cursor: pointer;
+}
+.doctor-select__search:focus {
+  border-color: var(--dp-accent);
+  outline: none;
+}
+.doctor-select__panel ul {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
-.doctor-picker__summary::-webkit-details-marker {
-  display: none;
-}
-.doctor-picker__summary::after {
-  display: none;
-}
-.doctor-picker__dropdown[open] .doctor-picker__summary {
-  border-color: var(--dp-accent);
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.doctor-picker__menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% - 1px);
-  right: 0;
-  left: 0;
-  display: grid;
-  max-height: 220px;
-  gap: 2px;
-  overflow-y: auto;
-  padding: 7px;
-  border: 1px solid var(--dp-accent);
-  border-top: 0;
-  border-radius: 0 0 9px 9px;
-  background: var(--dp-bg);
-  box-shadow: 0 12px 24px rgb(0 0 0 / 24%);
-}
-.doctor-picker__option {
+.doctor-select__panel li {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 34px;
-  padding: 5px 8px;
+  gap: 8px;
+  padding: 7px 8px;
   border-radius: 6px;
-  color: var(--dp-text-2);
+  color: var(--dp-text);
   font-size: 12px;
   cursor: pointer;
 }
-.doctor-picker__option:hover {
-  color: var(--dp-text);
-  background: var(--dp-panel-3);
+.doctor-select__panel li:hover {
+  background: var(--dp-bg);
 }
-/* LSES : séparé des médecins par un trait. */
-.doctor-picker__option--extra {
+.doctor-select__panel li.is-selected {
+  background: var(--dp-accent-soft);
+}
+.doctor-select__check {
+  margin-left: auto;
+  color: var(--dp-accent);
+}
+.doctor-select__panel li.doctor-select__empty {
+  color: var(--dp-text-dim);
+  cursor: default;
+}
+.doctor-select__dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+/* Grade à droite du nom ; LSES séparé des médecins par un trait. */
+.doctor-select__grade {
+  margin-left: auto;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+}
+.doctor-select__grade + .doctor-select__check {
+  margin-left: 6px;
+}
+.doctor-select__panel li.is-extra {
   margin-top: 4px;
   border-top: 1px solid var(--dp-line);
-  border-radius: 0 0 6px 6px;
-}
-.doctor-picker__option input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--dp-accent);
-  cursor: pointer;
-}
-.doctor-picker__empty {
-  padding: 8px;
-  color: var(--dp-text-dim);
-  font-size: 11px;
 }
 /* Case à cocher sur une ligne : « Lieu d'intervention », « Lieu de consultation ». */
 .rooms-form > label.rooms-check {

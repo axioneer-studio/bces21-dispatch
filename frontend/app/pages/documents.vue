@@ -3955,7 +3955,19 @@ onBeforeUnmount(onLassoUp);
   transform: translateY(-50%) rotate(180deg);
 }
 /* Dans le flux de la fenêtre (qui défile) : la liste n'est jamais coupée. */
+/* La fenêtre des accès laisse déborder la liste des grades (sinon elle serait
+   coupée et ferait défiler la fenêtre). */
+.documents-dialog:has(.documents-multiselect),
+.documents-dialog:has(.documents-multiselect) .documents-dialog__body {
+  overflow: visible;
+}
+/* Par-dessus les champs suivants le temps de choisir, au lieu de les pousser. */
 .documents-multiselect__panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
   display: grid;
   gap: 6px;
   padding: 6px;

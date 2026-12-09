@@ -376,7 +376,7 @@ async def get_page(db: AsyncSession, user: User) -> DocumentsPageOut:
     ]
     manager = await can_manage(db, user)
     grades = (
-        (await db.execute(select(Grade).order_by(Grade.level.desc(), Grade.name))).scalars().all()
+        (await db.execute(select(Grade).order_by(Grade.level, Grade.name))).scalars().all()
         if manager
         else []
     )
