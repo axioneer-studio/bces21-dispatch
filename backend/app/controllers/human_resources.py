@@ -73,6 +73,7 @@ def _employee_out(
         ),
         competencies=competencies if isinstance(competencies, list) else [],
         is_active=employee.is_active,
+        is_temporary=employee.is_temporary,
         account_user_id=employee.account_user_id,
         account_username=(
             employee.account_user.discord_username if employee.account_user else None

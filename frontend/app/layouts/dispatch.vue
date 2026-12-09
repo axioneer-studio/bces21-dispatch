@@ -30,6 +30,7 @@ onBeforeUnmount(() => {
       <slot />
     </div>
     <TileDetailDialog />
+    <TemporaryTileDialog />
   </div>
 </template>
 

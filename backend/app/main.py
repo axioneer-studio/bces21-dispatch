@@ -27,6 +27,7 @@ from app.routes.crisis import router as crisis_router
 from app.routes.direction import router as direction_router
 from app.routes.documents import router as documents_router
 from app.routes.dispatch import router as dispatch_router
+from app.routes.temporary_tiles import router as temporary_tiles_router
 from app.routes.fleet import router as fleet_router
 from app.routes.formation import router as formation_router
 from app.routes.frequencies import router as frequencies_router
@@ -306,6 +307,7 @@ app.include_router(direction_router)
 app.include_router(agents_router)
 app.include_router(agenda_router)
 app.include_router(documents_router)
+app.include_router(temporary_tiles_router)
 app.include_router(dispatch_router)
 app.include_router(fleet_router)
 app.include_router(frequencies_router)

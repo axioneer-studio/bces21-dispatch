@@ -2,7 +2,7 @@
   "name": "frontend",
   "type": "module",
   "private": false,
-  "version": "1.7.2",
+  "version": "1.7.3",
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
