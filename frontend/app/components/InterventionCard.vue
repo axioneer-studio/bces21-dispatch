@@ -186,6 +186,7 @@ function unassign(agentId: number) {
   <div
     ref="dropRef"
     class="iv"
+    :data-tour="fixed ? 'centrale-card' : 'intervention-card'"
     :class="{
       'iv--compact': compact || !fixed,
       'iv--colored': statusColor,
@@ -199,7 +200,7 @@ function unassign(agentId: number) {
   >
     <div class="iv__bar">
       <span class="iv__label">{{ title }}</span>
-      <div class="iv__controls">
+      <div class="iv__controls" :data-tour="fixed ? undefined : 'intervention-place'">
         <ConsultationRoomPicker
           v-if="isConsultation"
           :model-value="slot.consultation_room"
@@ -229,6 +230,7 @@ function unassign(agentId: number) {
             v-else
             type="button"
             class="iv__status-trigger"
+            :data-tour="fixed ? undefined : 'intervention-status'"
             :class="{ 'iv__status-trigger--set': currentStatus }"
             :style="statusColor ? { '--status-color': statusColor } : undefined"
             :title="
@@ -253,6 +255,7 @@ function unassign(agentId: number) {
         v-if="!fixed && !spectator"
         type="button"
         class="iv__x"
+        data-tour="intervention-delete"
         :disabled="removing"
         aria-label="Supprimer"
         title="Supprimer"
@@ -269,7 +272,7 @@ function unassign(agentId: number) {
       @close="statusPickerOpen = false"
     />
 
-    <div class="iv__drop">
+    <div class="iv__drop" :data-tour="fixed ? undefined : 'intervention-drop'">
       <AgentTile
         v-for="a in assigned"
         :key="a.id"

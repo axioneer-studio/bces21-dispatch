@@ -69,7 +69,7 @@ type VictimPatch = Partial<
 
 const toast = useAppToast();
 
-/** Code postal de la crise : celui de l'intervention « Primo » du Dispatch quand elle existe. */
+/** ZIP de la crise : celui de l'intervention « Primo » du Dispatch quand elle existe. */
 const zipCode = ref<string | null>(null);
 const zipDraft = ref("");
 const zipInput = ref<HTMLInputElement | null>(null);
@@ -299,7 +299,7 @@ async function saveZip() {
         credentials: "include",
         body: { zip_code: value },
       }),
-    "Impossible d’enregistrer le code postal.",
+    "Impossible d’enregistrer le ZIP.",
   );
   if (done === undefined) {
     zipCode.value = previous;
@@ -447,7 +447,7 @@ async function resetCrisis() {
     <!-- Spectateur : champs du haut (ZIP, équipe) désactivés d'un coup. -->
     <fieldset class="crisis-lock" :disabled="spectator">
     <section class="crisis-bar">
-      <div class="crisis-bar__title">
+      <div class="crisis-bar__title" data-tour="crisis-summary">
         <span class="crisis-bar__icon"
           ><Icon name="lucide:siren" size="18"
         /></span>
@@ -471,7 +471,7 @@ async function resetCrisis() {
       </div>
 
       <div class="crisis-team">
-        <label class="crisis-team__zip">
+        <label class="crisis-team__zip" data-tour="crisis-zip">
           <span>ZIP</span>
           <input
             ref="zipInput"
@@ -483,7 +483,7 @@ async function resetCrisis() {
             @keydown.enter="zipInput?.blur()"
           />
         </label>
-        <label class="crisis-team__primo">
+        <label class="crisis-team__primo" data-tour="crisis-primo">
           <span>Primo Intervenant</span>
           <select :value="primo?.id ?? ''" @change="onPrimoChange">
             <option value="">Aucun</option>
@@ -496,7 +496,7 @@ async function resetCrisis() {
             </option>
           </select>
         </label>
-        <div class="crisis-team__helpers">
+        <div class="crisis-team__helpers" data-tour="crisis-helpers">
           <span>Agents en assistance</span>
           <div class="crisis-team__chips">
             <span
@@ -539,6 +539,7 @@ async function resetCrisis() {
         v-if="!spectator"
         type="button"
         class="crisis-add"
+        data-tour="crisis-add-victim"
         :disabled="pending > 0"
         @click="addVictim"
       >
@@ -548,6 +549,7 @@ async function resetCrisis() {
         v-if="!spectator"
         type="button"
         class="crisis-reset"
+        data-tour="crisis-storm"
         :disabled="resetting"
         @click="resetVisible = true"
       >
@@ -595,6 +597,7 @@ async function resetCrisis() {
               <tr
                 v-for="victim in sortedVictims"
                 :key="victim.id"
+                data-tour="crisis-victim"
                 :class="[
                   rowState(victim),
                   {
@@ -608,7 +611,7 @@ async function resetCrisis() {
                     : undefined
                 "
               >
-                <td class="is-check">
+                <td class="is-check" data-tour="crisis-victim-channel">
                   <input
                     type="checkbox"
                     :checked="victim.channel_added"
@@ -622,7 +625,7 @@ async function resetCrisis() {
                     @change="toggleFlag(victim, 'channel_added')"
                   />
                 </td>
-                <td class="is-bed">
+                <td class="is-bed" data-tour="crisis-victim-bed">
                   <select
                     :value="victim.bed_id ?? ''"
                     aria-label="Chambre"
@@ -730,7 +733,7 @@ async function resetCrisis() {
                     "
                   />
                 </td>
-                <td class="is-check">
+                <td class="is-check" data-tour="crisis-victim-arrived">
                   <input
                     type="checkbox"
                     :checked="Boolean(victim.arrived_at)"
@@ -742,7 +745,7 @@ async function resetCrisis() {
                 <td class="is-time">
                   {{ victim.arrived_at ? formatTime(victim.arrived_at) : "" }}
                 </td>
-                <td class="is-check">
+                <td class="is-check" data-tour="crisis-victim-cared">
                   <input
                     type="checkbox"
                     :checked="victim.care_done"
@@ -756,6 +759,7 @@ async function resetCrisis() {
                     v-if="!spectator"
                     type="button"
                     class="crisis-delete"
+                    data-tour="crisis-victim-delete"
                     :aria-label="`Retirer ${victim.full_name || 'ce blessé'} de la liste`"
                     @click="victimToDelete = victim"
                   >

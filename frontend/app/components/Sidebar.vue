@@ -88,35 +88,8 @@ const expanded = computed(
   () => mode.value === "expanded" || (mode.value === "hover" && hovering.value),
 );
 
-/** Pages ouvertes à tout compte validé, même sans rôle : elles n'ont pas de case à cocher dans les rôles. */
-const PUBLIC_PAGES = new Set([
-  "dispatch",
-  "crisis",
-  "hospital",
-  "agenda",
-  "documents",
-  "stock",
-  "training",
-]);
-
-/** Formation : réservée aux formateurs (droit donné par une formation de Pôles & Spé). */
-const TRAINER_PERMISSION = "training.validate";
-
 const visibleItems = computed<NavItem[]>(() =>
-  NAV_ITEMS.filter((item) => {
-    if (currentUser.value?.is_spectator) return SPECTATOR_PAGES.has(item.page);
-    if (PUBLIC_PAGES.has(item.page)) return Boolean(currentUser.value);
-    if (item.page === "trainer") {
-      return (
-        currentUser.value?.is_super_admin ||
-        currentUser.value?.training_permissions.includes(TRAINER_PERMISSION)
-      );
-    }
-    return (
-      currentUser.value?.is_super_admin ||
-      currentUser.value?.page_access.includes(item.page)
-    );
-  }),
+  NAV_ITEMS.filter((item) => canSeePage(currentUser.value, item.page)),
 );
 
 function setMode(next: SidebarMode) {

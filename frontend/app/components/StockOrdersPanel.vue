@@ -359,6 +359,7 @@ onBeforeUnmount(() => emit("editing", false));
         v-if="props.canOrder"
         type="button"
         class="stk-button stk-button--primary"
+        data-tour="stock-new-order"
         @click="openOrder()"
       >
         <Icon name="lucide:shopping-cart" size="15" /> Nouvelle commande
@@ -382,6 +383,7 @@ onBeforeUnmount(() => emit("editing", false));
         v-for="summary in companySummaries"
         :key="summary.company.id"
         class="stk-company-card"
+        data-tour="stock-company-card"
         :class="{ 'has-order': summary.toOrderCount > 0 }"
       >
         <header>
@@ -482,7 +484,7 @@ onBeforeUnmount(() => emit("editing", false));
         :key="order.id"
         :class="{ 'is-open': expandedId === order.id }"
       >
-        <div class="stk-order-row">
+        <div class="stk-order-row" data-tour="stock-order-row">
           <button
             type="button"
             class="stk-icon-button"
@@ -511,7 +513,7 @@ onBeforeUnmount(() => emit("editing", false));
           <span class="stk-order-row__figure">
             <small>Poids</small>{{ formatWeight(order.total_weight) }}
           </span>
-          <label v-if="props.canOrder" class="stk-select stk-order-row__status">
+          <label v-if="props.canOrder" class="stk-select stk-order-row__status" data-tour="stock-order-status">
             <select
               :value="order.status"
               aria-label="Statut de la commande"
@@ -531,7 +533,7 @@ onBeforeUnmount(() => emit("editing", false));
               </option>
             </select>
           </label>
-          <span v-else class="stk-chip"
+          <span v-else class="stk-chip" data-tour="stock-order-status"
             >{{ statusOf(order.status).emoji }}
             {{ statusOf(order.status).label }}</span
           >
@@ -539,6 +541,7 @@ onBeforeUnmount(() => emit("editing", false));
             type="button"
             class="stk-icon-button"
             aria-label="Copier le récapitulatif"
+            data-tour="stock-order-copy"
             title="Copier le récapitulatif pour Discord"
             @click="copyRecap(order)"
           >

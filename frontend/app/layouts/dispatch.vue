@@ -31,6 +31,7 @@ onBeforeUnmount(() => {
     </div>
     <TileDetailDialog />
     <TemporaryTileDialog />
+    <TutorialOverlay />
   </div>
 </template>
 

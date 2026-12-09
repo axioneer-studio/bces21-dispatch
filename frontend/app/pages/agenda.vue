@@ -696,6 +696,7 @@ watch([cursor, view], closeDayPopover);
           <button
             v-if="canManageEvents"
             class="agenda-create agenda-create--header"
+            data-tour="agenda-create"
             type="button"
             @click="openEditor()"
           >
@@ -711,6 +712,7 @@ watch([cursor, view], closeDayPopover);
         <button
           v-if="canManageEvents"
           class="agenda-create agenda-create--side"
+          data-tour="agenda-create"
           type="button"
           @click="openEditor()"
         >
@@ -718,7 +720,11 @@ watch([cursor, view], closeDayPopover);
           <span>Créer un événement</span>
         </button>
 
-        <section class="mini-calendar" aria-label="Calendrier mensuel">
+        <section
+          class="mini-calendar"
+          data-tour="agenda-mini-calendar"
+          aria-label="Calendrier mensuel"
+        >
           <div class="mini-calendar__header">
             <button
               type="button"
@@ -771,7 +777,7 @@ watch([cursor, view], closeDayPopover);
           </div>
         </section>
 
-        <section class="agenda-calendars">
+        <section class="agenda-calendars" data-tour="agenda-calendars">
           <p class="agenda-sidebar__label">MES AGENDAS</p>
           <label class="agenda-calendar-toggle">
             <input v-model="calendarEnabled" type="checkbox" />
@@ -805,7 +811,10 @@ watch([cursor, view], closeDayPopover);
       <section class="agenda-main" aria-label="Calendrier partagé">
         <div class="agenda-toolbar">
           <div class="agenda-toolbar__period">
-            <div class="agenda-toolbar__navigation">
+            <div
+              class="agenda-toolbar__navigation"
+              data-tour="agenda-navigation"
+            >
               <button
                 type="button"
                 aria-label="Période précédente"
@@ -828,6 +837,7 @@ watch([cursor, view], closeDayPopover);
           </div>
           <div
             class="agenda-view-switch"
+            data-tour="agenda-views"
             role="group"
             aria-label="Choisir l’affichage"
           >
@@ -915,6 +925,7 @@ watch([cursor, view], closeDayPopover);
               <button
                 v-if="canManageEvents"
                 class="month-day__number"
+                data-tour="agenda-day-add"
                 type="button"
                 @click="openEditor(date)"
               >
@@ -933,6 +944,7 @@ watch([cursor, view], closeDayPopover);
                   :key="event.id"
                   type="button"
                   class="month-event"
+                  data-tour="agenda-event"
                   :style="{ '--event-color': event.color || '#58ad7b' }"
                   :title="event.title"
                   @click="openEventDetails(event)"
@@ -1048,6 +1060,7 @@ watch([cursor, view], closeDayPopover);
               >
                 <button
                   class="event-card__main"
+                  data-tour="agenda-event"
                   type="button"
                   @click="openEventDetails(event)"
                 >
@@ -1107,6 +1120,7 @@ watch([cursor, view], closeDayPopover);
               >
                 <button
                   class="event-card__main"
+                  data-tour="agenda-event"
                   type="button"
                   @click="openEventDetails(event)"
                 >
@@ -1210,6 +1224,7 @@ watch([cursor, view], closeDayPopover);
     >
       <section
         class="agenda-dialog agenda-dialog--detail"
+        data-tour="agenda-event-detail"
         role="dialog"
         aria-modal="true"
         aria-labelledby="agenda-detail-title"
@@ -1253,7 +1268,10 @@ watch([cursor, view], closeDayPopover);
             </p>
           </section>
         </div>
-        <footer class="agenda-dialog__footer">
+        <footer
+          class="agenda-dialog__footer"
+          data-tour="agenda-event-actions"
+        >
           <button
             v-if="canManageEvents && !viewingEvent.is_automatic"
             type="button"

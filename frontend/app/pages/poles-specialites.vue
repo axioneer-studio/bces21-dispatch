@@ -549,7 +549,7 @@ onBeforeUnmount(() => {
         class="training-section"
         :class="{ 'is-collapsed': collapsed[section.category] }"
       >
-        <header class="training-section__head">
+        <header class="training-section__head" data-tour="training-section">
           <button
             type="button"
             class="training-section__toggle"
@@ -581,6 +581,7 @@ onBeforeUnmount(() => {
             v-if="canManage"
             type="button"
             class="training-button"
+            data-tour="training-add-training"
             @click="openDialog(section.category)"
           >
             <Icon name="lucide:plus" size="14" /> Ajouter
@@ -601,6 +602,7 @@ onBeforeUnmount(() => {
               v-for="training in section.trainings"
               :key="training.id"
               class="training-card"
+              data-tour="training-card"
             >
               <header class="training-card__head">
                 <span v-if="training.emoji" class="training-card__emoji">{{
@@ -619,6 +621,7 @@ onBeforeUnmount(() => {
                       v-for="key in training.permissions"
                       :key="key"
                       class="training-right"
+                      data-tour="training-right"
                       title="Droit donné à ceux qui ont validé la formation"
                       ><Icon name="lucide:key-round" size="11" />
                       {{ permissionLabel(key) }}</span
@@ -630,7 +633,7 @@ onBeforeUnmount(() => {
                     }}
                   </p>
                 </div>
-                <span v-if="canManage" class="training-head__actions">
+                <span v-if="canManage" class="training-head__actions" data-tour="training-card-actions">
                   <button
                     type="button"
                     :aria-label="`Modifier ${training.name}`"
@@ -650,7 +653,7 @@ onBeforeUnmount(() => {
                   </button>
                 </span>
               </header>
-              <ul v-if="rosterFor(training).length" class="training-roster">
+              <ul v-if="rosterFor(training).length" class="training-roster" data-tour="training-roster">
                 <li
                   v-for="row in rosterFor(training)"
                   :key="row.employee.id"
@@ -659,6 +662,7 @@ onBeforeUnmount(() => {
                   <select
                     v-if="canEditRow(training, row.status)"
                     class="training-status"
+                    data-tour="training-member-status"
                     :class="`is-${row.status}`"
                     :value="row.status"
                     :disabled="
@@ -698,6 +702,7 @@ onBeforeUnmount(() => {
                     v-if="canEditRow(training, row.status)"
                     type="button"
                     class="training-roster__remove"
+                    data-tour="training-member-remove"
                     :disabled="
                       busy.includes(`${training.id}:${row.employee.id}`)
                     "
@@ -713,6 +718,7 @@ onBeforeUnmount(() => {
               <div
                 v-if="canEditRoster(training) && candidatesFor(training).length"
                 class="training-add"
+                data-tour="training-add-member"
               >
                 <select
                   :value="addStatus[training.id] ?? 'validated'"

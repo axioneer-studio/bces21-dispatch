@@ -744,7 +744,11 @@ function deleteReason(reason: BedReason) {
 <template>
   <div class="rooms">
     <div class="rooms__toolbar">
-      <div class="rooms__counts" aria-label="Résumé des chambres">
+      <div
+        class="rooms__counts"
+        data-tour="hospital-rooms-counts"
+        aria-label="Résumé des chambres"
+      >
         <span class="rooms__count"
           ><Icon name="lucide:door-closed" size="15" /><strong>{{
             rooms.length
@@ -762,6 +766,7 @@ function deleteReason(reason: BedReason) {
         <button
           type="button"
           class="rooms-button"
+          data-tour="hospital-reasons"
           @click="
             reasonError = '';
             reasonsDialogVisible = true;
@@ -772,6 +777,7 @@ function deleteReason(reason: BedReason) {
         <button
           type="button"
           class="rooms-button rooms-button--primary"
+          data-tour="hospital-add-room"
           @click="openRoomDialog()"
         >
           <Icon name="lucide:plus" size="15" /> Ajouter une chambre
@@ -787,6 +793,7 @@ function deleteReason(reason: BedReason) {
       v-for="room in rooms"
       :key="room.id"
       class="room"
+      data-tour="hospital-room"
       :aria-labelledby="`room-title-${room.id}`"
     >
       <header class="room__head">
@@ -798,7 +805,11 @@ function deleteReason(reason: BedReason) {
             occupied(room) > 1 ? "s" : ""
           }}</span
         >
-        <div v-if="canManage && !spectator" class="room__actions">
+        <div
+          v-if="canManage && !spectator"
+          class="room__actions"
+          data-tour="hospital-room-actions"
+        >
           <button
             type="button"
             class="rooms-button"
@@ -834,6 +845,7 @@ function deleteReason(reason: BedReason) {
           :key="bed.id"
           class="bed"
           :class="bed.patient_name ? 'bed--occupied' : 'bed--free'"
+          :data-tour="bed.patient_name ? 'hospital-bed-occupied' : undefined"
         >
           <header class="bed__head">
             <span class="bed__label">
@@ -842,6 +854,7 @@ function deleteReason(reason: BedReason) {
                 v-if="canManage && !spectator"
                 type="button"
                 class="bed__rename"
+                data-tour="hospital-bed-rename"
                 :disabled="busy"
                 :aria-label="`Modifier le ${bed.label}`"
                 title="Modifier le lit"
@@ -875,7 +888,7 @@ function deleteReason(reason: BedReason) {
               Médecin(s) : {{ assignedDoctorsLabel(bed.assigned_by) }}
             </span>
 
-            <dl class="bed__rows">
+            <dl class="bed__rows" data-tour="hospital-bed-flags">
               <dt><Icon name="lucide:siren" size="12" /> Accident</dt>
               <dd class="bed__text">{{ bed.accident || "—" }}</dd>
 
@@ -951,7 +964,11 @@ function deleteReason(reason: BedReason) {
               </dd>
             </dl>
 
-            <footer v-if="canAdmit" class="bed__actions">
+            <footer
+              v-if="canAdmit"
+              class="bed__actions"
+              data-tour="hospital-bed-actions"
+            >
               <button
                 type="button"
                 class="rooms-button"
@@ -977,6 +994,7 @@ function deleteReason(reason: BedReason) {
               <button
                 type="button"
                 class="rooms-button rooms-button--primary"
+                data-tour="hospital-bed-assign"
                 :disabled="busy"
                 @click="openPatientDialog(bed)"
               >

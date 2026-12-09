@@ -163,6 +163,7 @@ function onDragStart(e: DragEvent) {
   <div
     ref="tileRef"
     class="at"
+    :data-tour="agent.is_temporary ? undefined : 'agent-tile'"
     :class="[
       `at--${tone}`,
       {

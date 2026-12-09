@@ -46,6 +46,7 @@ function moveSectionTab(step: -1 | 1) {
   <main class="hospital-page">
     <nav
       class="hospital-nav"
+      data-tour="hospital-tabs"
       role="tablist"
       aria-label="Sections de l’hôpital"
       @keydown.left.prevent="moveSectionTab(-1)"
