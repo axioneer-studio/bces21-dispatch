@@ -13,6 +13,7 @@ const props = defineProps<{
 
 const { state, snapshot, applyResetSnapshot } = useDispatchStore();
 const toast = useAppToast();
+const spectator = useSpectator();
 
 const hospitalOpen = ref<boolean>(true);
 const hospitalMenu = ref<boolean>(false);
@@ -102,6 +103,7 @@ const editingCurrent = computed(() => {
 });
 
 function openFrequencyPicker(kind: FrequencyKind) {
+  if (spectator.value) return;
   editingFrequencyKind.value = kind;
 }
 
@@ -124,6 +126,7 @@ watch(
 );
 
 async function setHospital(s: "ouvert" | "ferme" | "nuit") {
+  if (spectator.value) return;
   if (props.allEmployeesOffDuty && s !== "ferme") return;
   try {
     await updateState({ hospital_status: s });
@@ -138,7 +141,8 @@ watch(
   (allEmployeesOffDuty) => {
     if (allEmployeesOffDuty) {
       hospitalMenu.value = false;
-      if (state.value.hospital_status !== "ferme") void setHospital("ferme");
+      if (state.value.hospital_status !== "ferme" && !spectator.value)
+        void setHospital("ferme");
     }
   },
   { immediate: true },
@@ -217,7 +221,17 @@ const safdClass = computed(() => {
 
 <template>
   <AppHeaderResources>
-    <div class="dh__group dh__freqs">
+    <div v-if="spectator" class="dh__group dh__freqs">
+      <span
+        v-for="frequency in frequencies"
+        :key="frequency.kind"
+        class="dh__chip dh__chip--freq dh__chip--readonly"
+      >
+        <Icon name="lucide:radio" size="14" />
+        {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
+      </span>
+    </div>
+    <div v-else class="dh__group dh__freqs">
       <button
         v-for="frequency in frequencies"
         :key="frequency.kind"
@@ -242,7 +256,22 @@ const safdClass = computed(() => {
     </div>
 
     <div class="dh__group">
-      <div class="dh__dropdown" @click.stop>
+      <span
+        v-if="spectator"
+        class="dh__chip dh__chip--readonly"
+        :class="`dh__chip--${effectiveHospitalStatus}`"
+      >
+        <Icon name="lucide:heart-pulse" size="14" />
+        Hôpital :
+        <strong>{{
+          effectiveHospitalStatus === "ouvert"
+            ? "Ouvert"
+            : effectiveHospitalStatus === "ferme"
+              ? "Fermé"
+              : "Nuit"
+        }}</strong>
+      </span>
+      <div v-else class="dh__dropdown" @click.stop>
         <button
           type="button"
           class="dh__chip"
@@ -310,7 +339,7 @@ const safdClass = computed(() => {
       </span>
     </div>
 
-    <div v-if="props.canResetAssignments" class="dh__group dh__reset">
+    <div v-if="props.canResetAssignments && !spectator" class="dh__group dh__reset">
       <button
         type="button"
         class="dh__reset-button"
@@ -338,7 +367,7 @@ const safdClass = computed(() => {
     />
 
     <FrequencyPicker
-      v-if="editingFrequencyKind"
+      v-if="editingFrequencyKind && !spectator"
       :kind="editingFrequencyKind"
       :label="editingFrequencyKind === 'radio' ? 'Radio' : 'Radio commune'"
       :current="editingCurrent"
@@ -479,6 +508,11 @@ const safdClass = computed(() => {
 .dh__chip--freq:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+
+.dh__chip--freq.dh__chip--readonly {
+  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
+  cursor: default;
 }
 
 .dh__chip--freq strong {

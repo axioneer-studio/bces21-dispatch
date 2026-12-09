@@ -17,12 +17,16 @@ interface AppRole {
   name: string;
   pages: string[];
   permissions: string[];
+  /** Spectateur : Dispatch et Hôpital en lecture seule, sans page ni permission. */
+  read_only: boolean;
   users_count: number;
 }
 
 interface AppPermission {
   key: string;
   label: string;
+  /** Se coche aussi sur un rôle Spectateur (« Prendre en charge les blessés »). */
+  spectator?: boolean;
 }
 
 /** Ce que le compte ne peut pas changer (`GET /api/admin/role-locks`). */
@@ -236,6 +240,12 @@ const editablePermissions = computed(() =>
     (permission) => !lockedPermissionKeys.value.has(permission.key),
   ),
 );
+/** Permissions à cocher : sur un rôle Spectateur, seulement celles qui passent ce mode. */
+function permissionsFor(readOnly: boolean) {
+  return readOnly
+    ? editablePermissions.value.filter((permission) => permission.spectator)
+    : editablePermissions.value;
+}
 const editablePages = computed(() =>
   pageOptions.filter((page) => !lockedPageKeys.value.has(page.key)),
 );
@@ -499,6 +509,7 @@ const roleForm = reactive({
   name: "",
   pages: [] as string[],
   permissions: [] as string[],
+  read_only: false,
 });
 const savingSettings = ref(false);
 const userSearch = ref("");
@@ -626,6 +637,7 @@ async function createRole() {
     roleForm.name = "";
     roleForm.pages = [];
     roleForm.permissions = [];
+    roleForm.read_only = false;
   } catch (cause) {
     adminError.value = messageFromError(cause, "Création du rôle impossible.");
   } finally {
@@ -644,6 +656,7 @@ async function saveRole(role: AppRole) {
         name: role.name,
         pages: role.pages,
         permissions: role.permissions,
+        read_only: role.read_only,
       },
       credentials: "include",
     });
@@ -2706,7 +2719,7 @@ useLiveRefresh(refreshAdministration, {
             maxlength="64"
             placeholder="Ex. RH"
         /></label>
-        <fieldset v-if="editablePages.length">
+        <fieldset v-if="editablePages.length && !roleForm.read_only">
           <legend>Pages accessibles</legend>
           <label v-for="page in editablePages" :key="page.key">
             <input
@@ -2716,10 +2729,10 @@ useLiveRefresh(refreshAdministration, {
             />{{ page.label }}
           </label>
         </fieldset>
-        <fieldset v-if="editablePermissions.length">
+        <fieldset v-if="permissionsFor(roleForm.read_only).length">
           <legend>Permissions applicatives</legend>
           <label
-            v-for="permission in editablePermissions"
+            v-for="permission in permissionsFor(roleForm.read_only)"
             :key="permission.key"
           >
             <input
@@ -2727,6 +2740,16 @@ useLiveRefresh(refreshAdministration, {
               type="checkbox"
               :value="permission.key"
             />{{ permission.label }}
+          </label>
+        </fieldset>
+        <fieldset class="admin-role-create__type">
+          <legend>Type de rôle</legend>
+          <label class="admin-role-spectator">
+            <input v-model="roleForm.read_only" type="checkbox" /><span
+              ><strong>Spectateur</strong> : voit le Dispatch, l’Hôpital et la Crise
+              sans pouvoir rien modifier. L’emporte sur les autres rôles du
+              compte.</span
+            >
           </label>
         </fieldset>
         <button
@@ -2749,8 +2772,10 @@ useLiveRefresh(refreshAdministration, {
           /></span>
           <span class="admin-role-card__summary-name">{{ role.name }}</span>
           <small
-            >{{ role.pages.length }} page{{
-              role.pages.length > 1 ? "s" : ""
+            >{{
+              role.read_only
+                ? "Spectateur"
+                : `${role.pages.length} page${role.pages.length > 1 ? "s" : ""}`
             }}
             · {{ role.users_count }} compte{{
               role.users_count > 1 ? "s" : ""
@@ -2776,7 +2801,12 @@ useLiveRefresh(refreshAdministration, {
               lié{{ role.users_count > 1 ? "s" : "" }}</span
             >
           </div>
-          <fieldset v-if="editablePages.length || lockedPagesOf(role).length">
+          <fieldset
+            v-if="
+              !role.read_only &&
+              (editablePages.length || lockedPagesOf(role).length)
+            "
+          >
             <legend>Pages accessibles</legend>
             <label v-for="page in editablePages" :key="page.key">
               <input v-model="role.pages" type="checkbox" :value="page.key" />{{
@@ -2793,12 +2823,13 @@ useLiveRefresh(refreshAdministration, {
           </fieldset>
           <fieldset
             v-if="
-              editablePermissions.length || lockedPermissionsOf(role).length
+              permissionsFor(role.read_only).length ||
+              (!role.read_only && lockedPermissionsOf(role).length)
             "
           >
             <legend>Permissions applicatives</legend>
             <label
-              v-for="permission in editablePermissions"
+              v-for="permission in permissionsFor(role.read_only)"
               :key="permission.key"
             >
               <input
@@ -2816,6 +2847,16 @@ useLiveRefresh(refreshAdministration, {
                 permission.label
               }}</span
             >
+          </fieldset>
+          <fieldset v-if="!roleHasLocks(role)">
+            <legend>Type de rôle</legend>
+            <label class="admin-role-spectator">
+              <input v-model="role.read_only" type="checkbox" /><span
+                ><strong>Spectateur</strong> : voit le Dispatch, l’Hôpital et la Crise
+                sans pouvoir rien modifier. L’emporte sur les autres rôles du
+                compte.</span
+              >
+            </label>
           </fieldset>
           <div class="admin-row__actions">
             <button
@@ -5791,6 +5832,9 @@ useLiveRefresh(refreshAdministration, {
   align-items: end;
   margin-bottom: 8px;
 }
+.admin-role-create__type {
+  grid-column: 1 / -1;
+}
 .admin-role-create > label {
   display: grid;
   gap: 5px;
@@ -5821,6 +5865,17 @@ useLiveRefresh(refreshAdministration, {
   gap: 5px;
   color: var(--dp-text-2);
   font-size: 10px;
+}
+.admin-role-create fieldset label.admin-role-spectator,
+.admin-role-card fieldset label.admin-role-spectator {
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.admin-role-spectator input {
+  margin-top: 2px;
+}
+.admin-role-spectator strong {
+  color: var(--dp-text);
 }
 .admin-role-card__locked {
   display: inline-flex;

@@ -54,7 +54,9 @@ const CATEGORY_LABELS: Record<string, string> = {
 const { employeeId, close, slotKind } = useTileDetail();
 const dispatchStore = useDispatchStore();
 
+const spectator = useSpectator();
 const astreintePending = computed(() =>
+  !spectator.value &&
   employeeId.value !== null &&
   slotKind.value === "astreinte" &&
   profile.value?.can_validate_astreinte === true,

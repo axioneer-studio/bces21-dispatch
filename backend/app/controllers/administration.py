@@ -47,7 +47,7 @@ from app.services.astreinte_alert_settings import (
     read_astreinte_alert_delays,
     write_astreinte_alert_delays,
 )
-from app.services.app_permissions import APP_PERMISSION_CATALOG
+from app.services.app_permissions import APP_PERMISSION_CATALOG, SPECTATOR_PERMISSIONS
 from app.services.service_chief import chief_employees
 from app.services.google_sheets_service import (
     GoogleSheetsError,
@@ -75,6 +75,7 @@ def _role_out(role: Role, users_count: int) -> RoleOut:
         name=role.name,
         pages=pages if isinstance(pages, list) else [],
         permissions=_parse_app_permissions(role.permissions),
+        read_only=role.read_only,
         users_count=users_count,
     )
 
@@ -234,9 +235,13 @@ async def update_user_roles(
             pages=set(_parse_pages(role.pages)),
         )
 
+    # Un rôle Spectateur l'emporte sur les autres : il retire Administration.
     removes_admin_access = _is_app_admin(target) and not (
         target.is_super_admin
-        or any("administration" in _parse_pages(role.pages) for role in next_roles)
+        or (
+            not any(role.read_only for role in next_roles)
+            and any("administration" in _parse_pages(role.pages) for role in next_roles)
+        )
     )
     if removes_admin_access:
         await _ensure_another_admin_remains(db, target)
@@ -245,6 +250,25 @@ async def update_user_roles(
     await db.commit()
     await db.refresh(target, ["roles"])
     return _admin_user_out(target)
+
+
+async def _ensure_admin_outside_role(db: AsyncSession, role_id: int) -> None:
+    """Passer un rôle en Spectateur retire Administration à ses comptes : il
+    doit rester un administrateur actif en dehors de ce rôle."""
+    users = (await db.execute(select(User))).scalars().all()
+    admins = [
+        user
+        for user in users
+        if (user.status or "active") == "active" and _is_app_admin(user)
+    ]
+    if admins and all(
+        not user.is_super_admin and any(role.id == role_id for role in user.roles)
+        for user in admins
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Impossible de retirer le dernier administrateur actif.",
+        )
 
 
 async def update_super_admin(
@@ -346,7 +370,8 @@ async def _role_users_count(db: AsyncSession, role_id: int) -> int:
 
 async def list_app_permissions() -> list[dict]:
     return [
-        {"key": key, "label": label} for key, label in APP_PERMISSION_CATALOG.items()
+        {"key": key, "label": label, "spectator": key in SPECTATOR_PERMISSIONS}
+        for key, label in APP_PERMISSION_CATALOG.items()
     ]
 
 
@@ -357,8 +382,12 @@ def role_locks(current_user: User) -> dict:
 async def create_role(
     payload: RoleCreateRequest, current_user: User, db: AsyncSession
 ) -> RoleOut:
-    pages = _validate_pages(payload.pages)
+    # Un rôle Spectateur ne donne aucune page, et seulement les permissions qui
+    # passent le mode spectateur (« Prendre en charge les blessés »).
+    pages = [] if payload.read_only else _validate_pages(payload.pages)
     permissions = _validate_app_permissions(payload.permissions)
+    if payload.read_only:
+        permissions = [p for p in permissions if p in SPECTATOR_PERMISSIONS]
     _ensure_unlocked(
         current_user,
         "donner {} à un rôle",
@@ -375,6 +404,7 @@ async def create_role(
         name=name,
         pages=json.dumps(pages),
         permissions=json.dumps(permissions),
+        read_only=payload.read_only,
     )
     db.add(role)
     try:
@@ -393,6 +423,20 @@ async def update_role(
     if role is None:
         raise HTTPException(status_code=404, detail="Rôle introuvable.")
     data = payload.model_dump(exclude_unset=True)
+    if data.get("read_only") is None:
+        data.pop("read_only", None)
+    if data.get("read_only", role.read_only):
+        # Un rôle Spectateur ne donne aucune page, et seulement les permissions
+        # qui passent le mode spectateur : on retire les autres.
+        data["pages"] = []
+        current = (
+            data["permissions"]
+            if data.get("permissions") is not None
+            else _parse_app_permissions(role.permissions)
+        )
+        data["permissions"] = [p for p in current if p in SPECTATOR_PERMISSIONS]
+    if data.get("read_only") and not role.read_only:
+        await _ensure_admin_outside_role(db, role_id)
     if "name" in data and data["name"] is not None:
         data["name"] = data["name"].strip()
         existing = await db.scalar(

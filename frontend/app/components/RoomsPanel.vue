@@ -101,6 +101,11 @@ const selectedDoctors = ref<string[]>([]);
 const reasonColors = ref<Record<string, string>>({});
 /** Rôles « Gérer l'hôpital » : ajout et suppression des chambres, des lits et des raisons. */
 const canManage = ref(false);
+/** Compte spectateur : il voit les chambres sans aucune action. */
+const spectator = useSpectator();
+/** « Prendre en charge les blessés » (toujours vrai hors spectateur) : affecter,
+ * modifier et libérer un patient, Soins et Forces de l'ordre. */
+const canAdmit = useCanAdmitPatients();
 const loaded = ref(false);
 const loadError = ref("");
 /** Une seule action à la fois, pour éviter les doubles clics. */
@@ -753,7 +758,7 @@ function deleteReason(reason: BedReason) {
           >/ {{ bedCount }} lits occupés</span
         >
       </div>
-      <div v-if="canManage" class="rooms__manage">
+      <div v-if="canManage && !spectator" class="rooms__manage">
         <button
           type="button"
           class="rooms-button"
@@ -793,7 +798,7 @@ function deleteReason(reason: BedReason) {
             occupied(room) > 1 ? "s" : ""
           }}</span
         >
-        <div v-if="canManage" class="room__actions">
+        <div v-if="canManage && !spectator" class="room__actions">
           <button
             type="button"
             class="rooms-button"
@@ -834,7 +839,7 @@ function deleteReason(reason: BedReason) {
             <span class="bed__label">
               <Icon name="lucide:bed-single" size="13" /> {{ bed.label }}
               <button
-                v-if="canManage"
+                v-if="canManage && !spectator"
                 type="button"
                 class="bed__rename"
                 :disabled="busy"
@@ -877,6 +882,7 @@ function deleteReason(reason: BedReason) {
               <dt><Icon name="lucide:heart-pulse" size="12" /> Soins</dt>
               <dd>
                 <button
+                  v-if="canAdmit"
                   type="button"
                   class="bed__badge bed__toggle"
                   :class="bed.care_done ? 'is-ok' : 'is-ko'"
@@ -895,6 +901,21 @@ function deleteReason(reason: BedReason) {
                   />
                   {{ bed.care_done ? "Faits" : "Non faits" }}
                 </button>
+                <span
+                  v-else
+                  class="bed__badge"
+                  :class="bed.care_done ? 'is-ok' : 'is-ko'"
+                >
+                  <Icon
+                    :name="
+                      bed.care_done
+                        ? 'lucide:circle-check'
+                        : 'lucide:circle-dashed'
+                    "
+                    size="12"
+                  />
+                  {{ bed.care_done ? "Faits" : "Non faits" }}
+                </span>
               </dd>
 
               <dt>
@@ -902,6 +923,7 @@ function deleteReason(reason: BedReason) {
               </dt>
               <dd>
                 <button
+                  v-if="canAdmit"
                   type="button"
                   class="bed__badge bed__toggle"
                   :class="policeStatus(bed.police_status).tone"
@@ -915,10 +937,21 @@ function deleteReason(reason: BedReason) {
                   />
                   {{ policeStatus(bed.police_status).label }}
                 </button>
+                <span
+                  v-else
+                  class="bed__badge"
+                  :class="policeStatus(bed.police_status).tone"
+                >
+                  <Icon
+                    :name="policeStatus(bed.police_status).icon"
+                    size="12"
+                  />
+                  {{ policeStatus(bed.police_status).label }}
+                </span>
               </dd>
             </dl>
 
-            <footer class="bed__actions">
+            <footer v-if="canAdmit" class="bed__actions">
               <button
                 type="button"
                 class="rooms-button"
@@ -940,7 +973,7 @@ function deleteReason(reason: BedReason) {
 
           <template v-else>
             <p class="bed__empty">Aucun patient</p>
-            <footer class="bed__actions">
+            <footer v-if="canAdmit" class="bed__actions">
               <button
                 type="button"
                 class="rooms-button rooms-button--primary"
@@ -971,7 +1004,7 @@ function deleteReason(reason: BedReason) {
       <Icon name="lucide:bed-double" size="21" />
       <p>
         {{
-          canManage
+          canManage && !spectator
             ? "Aucune chambre. Ajoutez la première chambre ci-dessus."
             : "Aucune chambre n’est encore configurée."
         }}
@@ -1033,6 +1066,7 @@ function deleteReason(reason: BedReason) {
                 v-for="value in selectedDoctors"
                 :key="value"
                 class="doctor-select__chip"
+                :class="{ 'is-lses': value === LSES }"
                 :style="{
                   '--chip':
                     doctorOptions.find((option) => option.value === value)?.color ??
@@ -1074,6 +1108,7 @@ function deleteReason(reason: BedReason) {
                 >
                   <span
                     class="doctor-select__dot"
+                    :class="{ 'is-lses': option.value === LSES }"
                     :style="{ background: option.color ?? 'var(--dp-text-dim)' }"
                   ></span>
                   <span>{{ option.label }}</span>
@@ -2091,6 +2126,17 @@ function deleteReason(reason: BedReason) {
   background: color-mix(in srgb, var(--chip) 18%, transparent);
   font-size: 11px;
   font-weight: 600;
+}
+/* LSES : bleu et pointillés, comme les tuiles temporaires du Dispatch. */
+.doctor-select__chip.is-lses {
+  border: 1px dashed var(--dp-info-line);
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.doctor-select__dot.is-lses {
+  background: var(--dp-info) !important;
 }
 .doctor-select__chip button {
   display: grid;

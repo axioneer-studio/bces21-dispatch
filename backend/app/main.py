@@ -49,7 +49,7 @@ from app.schemas import (
     SuperAdminToggleRequest,
     UserResponse,
 )
-from app.services.app_permissions import user_role_permissions
+from app.services.app_permissions import spectator_permissions, user_role_permissions
 from app.services.cleanup import cleanup_loop
 from app.services.grade_permissions import parse_grade_permissions
 from app.services.status_sync import status_sync_loop
@@ -271,6 +271,9 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
     page_access = [page for page in user_role_pages(user) if page != "human-resources"]
     if await user_has_hr_access(db, user):
         page_access.append("human-resources")
+    if user.is_spectator:
+        page_access = []
+        grade_permissions = None
     has_tile = (
         await db.scalar(
             select(Employee.id).where(
@@ -292,7 +295,10 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
             "can_moderate_profiles": await user_can_moderate_profiles(db, user),
             "super_admin_enabled": user.super_admin_enabled,
             "page_access": page_access,
-            "app_permissions": user_role_permissions(user),
+            "is_spectator": user.is_spectator,
+            "app_permissions": (
+                spectator_permissions(user) if user.is_spectator else user_role_permissions(user)
+            ),
             "grade_permissions": parse_grade_permissions(grade_permissions),
             "training_permissions": await user_training_permissions(db, user),
         }

@@ -34,6 +34,8 @@ useLiveRefresh(refreshAccount, {
 
 const { logout, loggingOut } = useLogout();
 const route = useRoute();
+/** Spectateur : pas de « Ma tuile », il ne modifie rien. */
+const spectator = useSpectator();
 const appearanceOpen = ref(false);
 const tileOpen = ref(false);
 
@@ -248,7 +250,7 @@ onBeforeUnmount(() => {
       <hr class="account-menu__separator" />
 
       <button
-        v-if="account.has_tile"
+        v-if="account.has_tile && !spectator"
         type="button"
         class="account-menu__item"
         role="menuitem"
@@ -290,7 +292,7 @@ onBeforeUnmount(() => {
 
     <AppearanceDialog v-model:visible="appearanceOpen" />
     <TileDialog
-      v-if="account.has_tile"
+      v-if="account.has_tile && !spectator"
       v-model:visible="tileOpen"
       :avatar-url="account.avatar_url"
       :profile-message="account.profile_message"

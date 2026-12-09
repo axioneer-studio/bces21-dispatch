@@ -67,6 +67,8 @@ class UserResponse(BaseModel):
     # Direction ou super-admin : peut retirer le surnom et l'image de n'importe qui (page RH).
     can_moderate_profiles: bool = False
     page_access: list[str] = Field(default_factory=list)
+    # Rôle « Spectateur » : Dispatch et Hôpital en lecture seule, rien d'autre.
+    is_spectator: bool = False
     app_permissions: list[str] = Field(default_factory=list)
     grade_permissions: list[str] = Field(default_factory=list)
     # Droits donnés par les formations (et droits RH de la Direction).
@@ -323,6 +325,8 @@ class RoleOut(BaseModel):
     name: str
     pages: list[str]
     permissions: list[str]
+    # « Spectateur » : Dispatch et Hôpital en lecture seule, sans page ni permission.
+    read_only: bool = False
     users_count: int
 
 
@@ -330,6 +334,7 @@ class RoleCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     pages: list[str] = Field(default_factory=list)
     permissions: list[str] = Field(default_factory=list)
+    read_only: bool = False
 
     @field_validator("name")
     @classmethod
@@ -344,6 +349,7 @@ class RoleUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     pages: list[str] | None = None
     permissions: list[str] | None = None
+    read_only: bool | None = None
 
     @field_validator("name")
     @classmethod

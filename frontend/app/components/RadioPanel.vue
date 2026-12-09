@@ -15,6 +15,7 @@ const props = defineProps<{
 }>();
 
 const toast = useAppToast();
+const spectator = useSpectator();
 const { agendaEvents, agendaLoaded } = useRealtimeData();
 /** Change à minuit : la fenêtre des 7 jours avance toute seule. */
 const today = useToday();
@@ -199,6 +200,7 @@ function menuStyle(row: HTMLElement): Record<string, string> {
 }
 
 function toggleMenu(radio: DispatchRadio, kind: MenuKind, event: MouseEvent) {
+  if (spectator.value) return;
   if (isMenuOpen(radio, kind)) return closeMenu();
   const row = (event.currentTarget as HTMLElement).closest<HTMLElement>(
     ".rp__row",
@@ -316,6 +318,7 @@ function apiError(error: unknown, fallback: string): string {
 
 async function setStatus(radio: DispatchRadio, status: RadioStatus) {
   closeMenu();
+  if (spectator.value) return;
   if (status === radioStatus(radio)) return;
   if (employeeInPool(radio)) {
     toast.warning("Employé hors service BCES : la radio reste éteinte.");
@@ -345,6 +348,7 @@ const doctorName = (radio: DispatchRadio) => {
 
 async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   closeMenu();
+  if (spectator.value) return;
   if (agentId === radio.employee_id) return;
   try {
     await updateRadio(radio.id, { employee_id: agentId });
@@ -380,7 +384,11 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
         >
           <span class="rp__serial">{{ r.serial || "—" }}</span>
           <div class="rp__doctor" @click.stop>
+            <span v-if="spectator" class="rp__doctor-btn rp__doctor-btn--readonly">
+              <span class="rp__doctor-name">{{ doctorName(r) }}</span>
+            </span>
             <button
+              v-else
               type="button"
               class="rp__doctor-btn"
               :aria-expanded="isMenuOpen(r, 'holder')"
@@ -390,7 +398,27 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             </button>
           </div>
           <div class="rp__status" @click.stop>
+            <span
+              v-if="spectator"
+              class="rp__power rp__power--readonly"
+              :data-status="radioStatus(r)"
+              :title="`État : ${statusLabel(r)}`"
+              :aria-label="`État de la radio : ${statusLabel(r)}`"
+            >
+              <Icon
+                v-if="radioStatus(r) === 'on'"
+                name="lucide:check"
+                size="11"
+              />
+              <Icon
+                v-else-if="radioStatus(r) === 'off'"
+                name="lucide:x"
+                size="11"
+              />
+              <Icon v-else name="lucide:hourglass" size="11" />
+            </span>
             <button
+              v-else
               type="button"
               class="rp__power"
               :data-status="radioStatus(r)"
@@ -426,7 +454,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
       </div>
     </section>
 
-    <section class="rp__agenda">
+    <section v-if="!spectator" class="rp__agenda">
       <header class="rp__head">
         <Icon name="lucide:calendar-days" size="12" />
         <NuxtLink to="/agenda" class="rp__agenda-link"
@@ -537,7 +565,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 
     <Teleport to="body">
       <div
-        v-if="openMenu && menuRadio"
+        v-if="openMenu && menuRadio && !spectator"
         ref="menuEl"
         class="rp__doctor-menu"
         :style="openMenu.style"
@@ -958,6 +986,14 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   cursor: not-allowed;
 }
 
+.rp__power--readonly {
+  cursor: default;
+}
+
+.rp__power--readonly:hover {
+  border-color: var(--dp-line);
+}
+
 .rp__power[data-status="on"] {
   background: var(--dp-accent);
   border-color: var(--dp-accent);
@@ -1039,6 +1075,16 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   background: var(--dp-panel-3);
   border-color: var(--dp-line-strong);
   color: var(--dp-text);
+}
+
+.rp__doctor-btn--readonly {
+  cursor: default;
+}
+
+.rp__doctor-btn--readonly:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dp-text-2);
 }
 
 .rp__doctor-name {

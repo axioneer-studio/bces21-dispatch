@@ -3,6 +3,11 @@ import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { groupColor, type AffiliationGroup } from "~/utils/groups";
 
 definePageMeta({ layout: "dispatch" });
+
+/** Compte spectateur : la page se consulte sans rien pouvoir modifier. */
+const spectator = useSpectator();
+/** Spectateur avec « Prendre en charge les blessés » : il modifie les lignes de blessés. */
+const canAdmit = useCanAdmitPatients();
 useHead({ title: "Crise" });
 
 interface CrisisEmployee {
@@ -438,7 +443,9 @@ async function resetCrisis() {
 </script>
 
 <template>
-  <main class="crisis-page">
+  <main class="crisis-page" :class="{ 'is-readonly': spectator }">
+    <!-- Spectateur : champs du haut (ZIP, équipe) désactivés d'un coup. -->
+    <fieldset class="crisis-lock" :disabled="spectator">
     <section class="crisis-bar">
       <div class="crisis-bar__title">
         <span class="crisis-bar__icon"
@@ -499,6 +506,7 @@ async function resetCrisis() {
             >
               {{ helper.name }}
               <button
+                v-if="!spectator"
                 type="button"
                 :aria-label="`Retirer ${helper.name} de l’équipe`"
                 @click="removeHelper(helper)"
@@ -506,8 +514,9 @@ async function resetCrisis() {
                 <Icon name="lucide:x" size="12" />
               </button>
             </span>
+            <span v-if="spectator && !helpers.length" class="crisis-team__none">Aucun</span>
             <select
-              v-if="availableHelpers.length"
+              v-if="!spectator && availableHelpers.length"
               class="crisis-team__add"
               aria-label="Ajouter un agent en assistance"
               value=""
@@ -527,6 +536,7 @@ async function resetCrisis() {
       </div>
 
       <button
+        v-if="!spectator"
         type="button"
         class="crisis-add"
         :disabled="pending > 0"
@@ -535,6 +545,7 @@ async function resetCrisis() {
         <Icon name="lucide:user-plus" size="14" /> Ajouter un blessé
       </button>
       <button
+        v-if="!spectator"
         type="button"
         class="crisis-reset"
         :disabled="resetting"
@@ -544,6 +555,7 @@ async function resetCrisis() {
         {{ resetting ? "Réinitialisation…" : "Tempête" }}
       </button>
     </section>
+    </fieldset>
 
     <section class="crisis-list">
       <p v-if="loadError" class="crisis-error">
@@ -600,7 +612,7 @@ async function resetCrisis() {
                   <input
                     type="checkbox"
                     :checked="victim.channel_added"
-                    :disabled="!victim.care_done"
+                    :disabled="!canAdmit || !victim.care_done"
                     aria-label="Ajouté au canal"
                     :title="
                       victim.care_done
@@ -614,7 +626,7 @@ async function resetCrisis() {
                   <select
                     :value="victim.bed_id ?? ''"
                     aria-label="Chambre"
-                    :disabled="victim.care_done"
+                    :disabled="!canAdmit || victim.care_done"
                     :title="
                       victim.care_done
                         ? 'Blessé soigné : il a quitté son lit'
@@ -640,6 +652,7 @@ async function resetCrisis() {
                     :value="victim.full_name"
                     placeholder="Inconnu"
                     aria-label="Nom et prénom"
+                    :disabled="!canAdmit"
                     @change="onText(victim, 'full_name', $event)"
                     @keydown.enter="($event.target as HTMLInputElement).blur()"
                   />
@@ -652,6 +665,7 @@ async function resetCrisis() {
                     :maxlength="64"
                     placeholder="Inconnue"
                     label="Appartenance"
+                    :disabled="!canAdmit"
                     @update:model-value="setText(victim, 'affiliation', $event)"
                   />
                 </td>
@@ -660,6 +674,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.coma"
                     aria-label="Coma"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'coma')"
                   />
                 </td>
@@ -668,6 +683,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.severe"
                     aria-label="Blessure grave"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'severe')"
                   />
                 </td>
@@ -676,6 +692,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.unconscious"
                     aria-label="Inconscient"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'unconscious')"
                   />
                 </td>
@@ -686,6 +703,7 @@ async function resetCrisis() {
                     :value="victim.injuries"
                     placeholder="Type de balle, localisation, allergies…"
                     aria-label="Analyse des blessures"
+                    :disabled="!canAdmit"
                     @change="onText(victim, 'injuries', $event)"
                     @keydown.enter="($event.target as HTMLInputElement).blur()"
                   />
@@ -693,8 +711,9 @@ async function resetCrisis() {
                 <td class="is-choice">
                   <ChoiceField
                     :model-value="victim.repatriating_doctor"
-                    :options="doctorOptions"
+                    :options="spectator ? [] : doctorOptions"
                     label="Médecin qui rapatrie"
+                    :disabled="!canAdmit"
                     @update:model-value="
                       setText(victim, 'repatriating_doctor', $event)
                     "
@@ -703,8 +722,9 @@ async function resetCrisis() {
                 <td class="is-choice">
                   <ChoiceField
                     :model-value="victim.treating_doctor"
-                    :options="doctorOptions"
+                    :options="spectator ? [] : doctorOptions"
                     label="Médecin soignant"
+                    :disabled="!canAdmit"
                     @update:model-value="
                       setText(victim, 'treating_doctor', $event)
                     "
@@ -715,6 +735,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="Boolean(victim.arrived_at)"
                     aria-label="Arrivé à l’hôpital"
+                    :disabled="!canAdmit"
                     @change="toggleArrived(victim)"
                   />
                 </td>
@@ -726,11 +747,13 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.care_done"
                     aria-label="Soins terminés"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'care_done')"
                   />
                 </td>
                 <td class="is-action">
                   <button
+                    v-if="!spectator"
                     type="button"
                     class="crisis-delete"
                     :aria-label="`Retirer ${victim.full_name || 'ce blessé'} de la liste`"
@@ -773,6 +796,48 @@ async function resetCrisis() {
 </template>
 
 <style scoped>
+/* Spectateur : les champs se lisent comme du texte (sans cadre, sans flèche),
+   pour qu'on ne cherche pas à les modifier. */
+.crisis-page.is-readonly .crisis-team input:disabled,
+.crisis-page.is-readonly .crisis-team select:disabled,
+.crisis-page.is-readonly .crisis-table :deep(input:not([type="checkbox"]):disabled),
+.crisis-page.is-readonly .crisis-table :deep(select:disabled) {
+  border-color: transparent;
+  background: transparent;
+  background-image: none;
+  color: var(--dp-text);
+  opacity: 1;
+  cursor: default;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-left: 0;
+  padding-right: 0;
+  box-shadow: none;
+}
+.crisis-page.is-readonly .crisis-team :disabled::placeholder {
+  color: var(--dp-text-dim);
+}
+.crisis-page.is-readonly .crisis-table input[type="checkbox"]:disabled {
+  cursor: default;
+}
+/* Même rendu que « Aucun » du Primo en lecture seule. */
+.crisis-team__none {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  color: var(--dp-text);
+  font-size: 11px;
+  font-weight: 400;
+}
+/* Ne change pas la mise en page : ne sert qu'à désactiver les champs. */
+.crisis-lock {
+  display: contents;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .crisis-page {
   display: flex;
   flex: 1;

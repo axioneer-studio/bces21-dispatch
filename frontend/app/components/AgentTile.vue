@@ -35,6 +35,7 @@ const props = withDefaults(
 
 const tileDetail = useTileDetail();
 const temporaryTile = useTemporaryTile();
+const spectator = useSpectator();
 
 const now = ref(Date.now());
 let astreinteTimer: ReturnType<typeof setInterval> | undefined;
@@ -78,9 +79,11 @@ const alertAriaLabel = computed(() => {
 
 function onDoubleClick() {
   if (!props.detail) return;
-  // Tuile temporaire : pas de fiche, son formulaire (nom, téléphone, emojis).
-  if (props.agent.is_temporary) temporaryTile.edit(props.agent);
-  else tileDetail.open(props.agent.id, props.slotKind);
+  // Tuile temporaire : pas de fiche, son formulaire (nom, téléphone, emojis),
+  // que le spectateur n'ouvre pas.
+  if (props.agent.is_temporary) {
+    if (!spectator.value) temporaryTile.edit(props.agent);
+  } else tileDetail.open(props.agent.id, props.slotKind);
 }
 
 const emit = defineEmits<{
@@ -133,7 +136,7 @@ const competencyRows = computed(() => {
 /* Au doigt : glisser tactile (appui long), voir useTouchDrag. */
 const tileRef = ref<HTMLElement | null>(null);
 useTouchDragSource(tileRef, {
-  enabled: () => props.draggable,
+  enabled: () => props.draggable && !spectator.value,
   employeeId: () => props.agent.id,
 });
 /** Le glisser natif ne sert qu'à la souris : au doigt, il entrerait en conflit. */
@@ -166,6 +169,7 @@ function onDragStart(e: DragEvent) {
         'at--compact': compact,
         'at--graded': agent.grade_color,
         'at--temporary': agent.is_temporary,
+        'at--readonly': spectator,
       },
     ]"
     :style="
@@ -176,9 +180,9 @@ function onDragStart(e: DragEvent) {
           }
         : undefined
     "
-    :draggable="draggable"
+    :draggable="draggable && !spectator"
     :title="
-      !detail
+      !detail || (agent.is_temporary && spectator)
         ? ''
         : agent.is_temporary
           ? 'Tuile temporaire : double-cliquez pour la modifier'
@@ -277,6 +281,10 @@ function onDragStart(e: DragEvent) {
 .at--pool:active,
 .at--assigned:active {
   cursor: grabbing;
+}
+
+.at.at--readonly {
+  cursor: default;
 }
 
 .at--assigned {
