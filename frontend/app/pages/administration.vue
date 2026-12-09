@@ -2738,7 +2738,7 @@ useLiveRefresh(refreshAdministration, {
           <legend>Type de rôle</legend>
           <label class="admin-role-spectator">
             <input v-model="roleForm.read_only" type="checkbox" /><span
-              ><strong>Spectateur</strong> : voit le Dispatch et l’Hôpital
+              ><strong>Spectateur</strong> : voit le Dispatch, l’Hôpital et la Crise
               sans pouvoir rien modifier. L’emporte sur les autres rôles du
               compte.</span
             >
@@ -2844,7 +2844,7 @@ useLiveRefresh(refreshAdministration, {
             <legend>Type de rôle</legend>
             <label class="admin-role-spectator">
               <input v-model="role.read_only" type="checkbox" /><span
-                ><strong>Spectateur</strong> : voit le Dispatch et l’Hôpital
+                ><strong>Spectateur</strong> : voit le Dispatch, l’Hôpital et la Crise
                 sans pouvoir rien modifier. L’emporte sur les autres rôles du
                 compte.</span
               >

@@ -3,6 +3,9 @@ import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { groupColor, type AffiliationGroup } from "~/utils/groups";
 
 definePageMeta({ layout: "dispatch" });
+
+/** Compte spectateur : la page se consulte sans rien pouvoir modifier. */
+const spectator = useSpectator();
 useHead({ title: "Crise" });
 
 interface CrisisEmployee {
@@ -438,7 +441,9 @@ async function resetCrisis() {
 </script>
 
 <template>
-  <main class="crisis-page">
+  <main class="crisis-page" :class="{ 'is-readonly': spectator }">
+    <!-- Spectateur : tous les champs de la page désactivés d'un coup. -->
+    <fieldset class="crisis-lock" :disabled="spectator">
     <section class="crisis-bar">
       <div class="crisis-bar__title">
         <span class="crisis-bar__icon"
@@ -499,6 +504,7 @@ async function resetCrisis() {
             >
               {{ helper.name }}
               <button
+                v-if="!spectator"
                 type="button"
                 :aria-label="`Retirer ${helper.name} de l’équipe`"
                 @click="removeHelper(helper)"
@@ -506,8 +512,9 @@ async function resetCrisis() {
                 <Icon name="lucide:x" size="12" />
               </button>
             </span>
+            <span v-if="spectator && !helpers.length" class="crisis-team__none">Aucun</span>
             <select
-              v-if="availableHelpers.length"
+              v-if="!spectator && availableHelpers.length"
               class="crisis-team__add"
               aria-label="Ajouter un agent en assistance"
               value=""
@@ -527,6 +534,7 @@ async function resetCrisis() {
       </div>
 
       <button
+        v-if="!spectator"
         type="button"
         class="crisis-add"
         :disabled="pending > 0"
@@ -535,6 +543,7 @@ async function resetCrisis() {
         <Icon name="lucide:user-plus" size="14" /> Ajouter un blessé
       </button>
       <button
+        v-if="!spectator"
         type="button"
         class="crisis-reset"
         :disabled="resetting"
@@ -731,6 +740,7 @@ async function resetCrisis() {
                 </td>
                 <td class="is-action">
                   <button
+                    v-if="!spectator"
                     type="button"
                     class="crisis-delete"
                     :aria-label="`Retirer ${victim.full_name || 'ce blessé'} de la liste`"
@@ -748,6 +758,7 @@ async function resetCrisis() {
         </div>
       </template>
     </section>
+    </fieldset>
 
     <Teleport to="body">
       <ConfirmDialog
@@ -773,6 +784,48 @@ async function resetCrisis() {
 </template>
 
 <style scoped>
+/* Spectateur : les champs se lisent comme du texte (sans cadre, sans flèche),
+   pour qu'on ne cherche pas à les modifier. */
+.crisis-page.is-readonly .crisis-team input:disabled,
+.crisis-page.is-readonly .crisis-team select:disabled,
+.crisis-page.is-readonly .crisis-table input:not([type="checkbox"]):disabled,
+.crisis-page.is-readonly .crisis-table select:disabled {
+  border-color: transparent;
+  background: transparent;
+  background-image: none;
+  color: var(--dp-text);
+  opacity: 1;
+  cursor: default;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-left: 0;
+  padding-right: 0;
+  box-shadow: none;
+}
+.crisis-page.is-readonly .crisis-team :disabled::placeholder {
+  color: var(--dp-text-dim);
+}
+.crisis-page.is-readonly .crisis-table input[type="checkbox"]:disabled {
+  cursor: default;
+}
+/* Même rendu que « Aucun » du Primo en lecture seule. */
+.crisis-team__none {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  color: var(--dp-text);
+  font-size: 11px;
+  font-weight: 400;
+}
+/* Ne change pas la mise en page : ne sert qu'à désactiver les champs. */
+.crisis-lock {
+  display: contents;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .crisis-page {
   display: flex;
   flex: 1;

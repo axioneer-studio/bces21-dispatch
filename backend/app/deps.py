@@ -17,7 +17,7 @@ OPEN_PAGES = frozenset(
 # training_rights).
 PAGE_KEYS = frozenset({"direction", "administration"})
 # Seules pages d'un compte spectateur (rôle « Spectateur »), en lecture seule.
-SPECTATOR_PAGES = frozenset({"dispatch", "hospital"})
+SPECTATOR_PAGES = frozenset({"dispatch", "hospital", "crisis"})
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
