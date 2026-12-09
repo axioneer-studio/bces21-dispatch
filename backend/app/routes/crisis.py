@@ -1,11 +1,12 @@
 """Routes de gestion de crise (couche transport mince)."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers import crisis as cc
 from app.deps import get_current_user, get_db, require_page_access
 from app.models import User
+from app.services.app_permissions import ADMIT_PERMISSION, user_has_app_permission
 from app.schemas import (
     CrisisTeamRequest,
     CrisisVictimCreate,
@@ -68,6 +69,13 @@ async def update_victim(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CrisisVictimOut:
+    # Spectateur : il modifie les lignes de blessés avec « Prendre en charge les
+    # blessés » (pas l'ajout, la suppression, le ZIP ni l'équipe) ; sans, rien.
+    if user.is_spectator and not user_has_app_permission(user, ADMIT_PERMISSION):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Compte spectateur : consultation seule.",
+        )
     return await cc.update_victim(victim_id, payload, user, db)
 
 

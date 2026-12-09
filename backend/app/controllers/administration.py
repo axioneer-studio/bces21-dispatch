@@ -47,7 +47,7 @@ from app.services.astreinte_alert_settings import (
     read_astreinte_alert_delays,
     write_astreinte_alert_delays,
 )
-from app.services.app_permissions import APP_PERMISSION_CATALOG
+from app.services.app_permissions import APP_PERMISSION_CATALOG, SPECTATOR_PERMISSIONS
 from app.services.service_chief import chief_employees
 from app.services.google_sheets_service import (
     GoogleSheetsError,
@@ -370,7 +370,8 @@ async def _role_users_count(db: AsyncSession, role_id: int) -> int:
 
 async def list_app_permissions() -> list[dict]:
     return [
-        {"key": key, "label": label} for key, label in APP_PERMISSION_CATALOG.items()
+        {"key": key, "label": label, "spectator": key in SPECTATOR_PERMISSIONS}
+        for key, label in APP_PERMISSION_CATALOG.items()
     ]
 
 
@@ -381,11 +382,12 @@ def role_locks(current_user: User) -> dict:
 async def create_role(
     payload: RoleCreateRequest, current_user: User, db: AsyncSession
 ) -> RoleOut:
-    # Un rôle Spectateur ne donne ni page ni permission.
+    # Un rôle Spectateur ne donne aucune page, et seulement les permissions qui
+    # passent le mode spectateur (« Prendre en charge les blessés »).
     pages = [] if payload.read_only else _validate_pages(payload.pages)
-    permissions = (
-        [] if payload.read_only else _validate_app_permissions(payload.permissions)
-    )
+    permissions = _validate_app_permissions(payload.permissions)
+    if payload.read_only:
+        permissions = [p for p in permissions if p in SPECTATOR_PERMISSIONS]
     _ensure_unlocked(
         current_user,
         "donner {} à un rôle",
@@ -424,9 +426,15 @@ async def update_role(
     if data.get("read_only") is None:
         data.pop("read_only", None)
     if data.get("read_only", role.read_only):
-        # Un rôle Spectateur ne donne ni page ni permission : on les retire.
+        # Un rôle Spectateur ne donne aucune page, et seulement les permissions
+        # qui passent le mode spectateur : on retire les autres.
         data["pages"] = []
-        data["permissions"] = []
+        current = (
+            data["permissions"]
+            if data.get("permissions") is not None
+            else _parse_app_permissions(role.permissions)
+        )
+        data["permissions"] = [p for p in current if p in SPECTATOR_PERMISSIONS]
     if data.get("read_only") and not role.read_only:
         await _ensure_admin_outside_role(db, role_id)
     if "name" in data and data["name"] is not None:

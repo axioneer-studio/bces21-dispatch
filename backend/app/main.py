@@ -49,7 +49,7 @@ from app.schemas import (
     SuperAdminToggleRequest,
     UserResponse,
 )
-from app.services.app_permissions import user_role_permissions
+from app.services.app_permissions import spectator_permissions, user_role_permissions
 from app.services.cleanup import cleanup_loop
 from app.services.grade_permissions import parse_grade_permissions
 from app.services.status_sync import status_sync_loop
@@ -296,7 +296,9 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
             "super_admin_enabled": user.super_admin_enabled,
             "page_access": page_access,
             "is_spectator": user.is_spectator,
-            "app_permissions": [] if user.is_spectator else user_role_permissions(user),
+            "app_permissions": (
+                spectator_permissions(user) if user.is_spectator else user_role_permissions(user)
+            ),
             "grade_permissions": parse_grade_permissions(grade_permissions),
             "training_permissions": await user_training_permissions(db, user),
         }

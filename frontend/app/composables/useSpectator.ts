@@ -8,3 +8,15 @@ export const SPECTATOR_PAGES = new Set(["dispatch", "hospital", "crisis", "on-du
 export function useSpectator() {
   return useState<boolean>("spectator", () => false);
 }
+
+/**
+ * « Prendre en charge les blessés » : dans la Crise, modifier les lignes de
+ * blessés ; à l'Hôpital, affecter, modifier et libérer le patient d'un lit. Seule
+ * permission qui passe le mode spectateur (les autres comptes ont ces actions
+ * de toute façon).
+ */
+export const ADMIT_PERMISSION = "patients.admit";
+
+export function useCanAdmitPatients() {
+  return useState<boolean>("can-admit-patients", () => true);
+}

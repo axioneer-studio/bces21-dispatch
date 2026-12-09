@@ -1,11 +1,12 @@
 """Routes des chambres et lits de l'hôpital (couche transport mince)."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers import hospital_rooms as chr
 from app.deps import get_current_user, get_db, require_page_access
 from app.models import User
+from app.services.app_permissions import ADMIT_PERMISSION, user_has_app_permission
 from app.schemas import (
     HospitalBedFlagsRequest,
     HospitalBedOut,
@@ -118,6 +119,16 @@ async def delete_bed(
     return await chr.delete_bed(bed_id, db)
 
 
+def _ensure_can_admit(user: User) -> None:
+    """Patient d'un lit (affecter, modifier, libérer, Soins, Forces de l'ordre) :
+    un spectateur a besoin de « Prendre en charge les blessés »."""
+    if user.is_spectator and not user_has_app_permission(user, ADMIT_PERMISSION):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Compte spectateur : consultation seule.",
+        )
+
+
 @router.put("/beds/{bed_id}/patient", response_model=HospitalBedOut)
 async def set_patient(
     bed_id: int,
@@ -125,6 +136,7 @@ async def set_patient(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> HospitalBedOut:
+    _ensure_can_admit(user)
     return await chr.set_patient(bed_id, payload, db, user)
 
 
@@ -132,18 +144,20 @@ async def set_patient(
 async def set_bed_flags(
     bed_id: int,
     payload: HospitalBedFlagsRequest,
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> HospitalBedOut:
+    _ensure_can_admit(user)
     return await chr.set_bed_flags(bed_id, payload, db)
 
 
 @router.delete("/beds/{bed_id}/patient", response_model=HospitalBedOut)
 async def release_bed(
     bed_id: int,
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> HospitalBedOut:
+    _ensure_can_admit(user)
     return await chr.release_bed(bed_id, db)
 
 

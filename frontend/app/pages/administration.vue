@@ -25,6 +25,8 @@ interface AppRole {
 interface AppPermission {
   key: string;
   label: string;
+  /** Se coche aussi sur un rôle Spectateur (« Prendre en charge les blessés »). */
+  spectator?: boolean;
 }
 
 /** Ce que le compte ne peut pas changer (`GET /api/admin/role-locks`). */
@@ -238,6 +240,12 @@ const editablePermissions = computed(() =>
     (permission) => !lockedPermissionKeys.value.has(permission.key),
   ),
 );
+/** Permissions à cocher : sur un rôle Spectateur, seulement celles qui passent ce mode. */
+function permissionsFor(readOnly: boolean) {
+  return readOnly
+    ? editablePermissions.value.filter((permission) => permission.spectator)
+    : editablePermissions.value;
+}
 const editablePages = computed(() =>
   pageOptions.filter((page) => !lockedPageKeys.value.has(page.key)),
 );
@@ -2721,10 +2729,10 @@ useLiveRefresh(refreshAdministration, {
             />{{ page.label }}
           </label>
         </fieldset>
-        <fieldset v-if="editablePermissions.length && !roleForm.read_only">
+        <fieldset v-if="permissionsFor(roleForm.read_only).length">
           <legend>Permissions applicatives</legend>
           <label
-            v-for="permission in editablePermissions"
+            v-for="permission in permissionsFor(roleForm.read_only)"
             :key="permission.key"
           >
             <input
@@ -2815,13 +2823,13 @@ useLiveRefresh(refreshAdministration, {
           </fieldset>
           <fieldset
             v-if="
-              !role.read_only &&
-              (editablePermissions.length || lockedPermissionsOf(role).length)
+              permissionsFor(role.read_only).length ||
+              (!role.read_only && lockedPermissionsOf(role).length)
             "
           >
             <legend>Permissions applicatives</legend>
             <label
-              v-for="permission in editablePermissions"
+              v-for="permission in permissionsFor(role.read_only)"
               :key="permission.key"
             >
               <input

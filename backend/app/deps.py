@@ -1,4 +1,5 @@
 import json
+import re
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,14 @@ PAGE_KEYS = frozenset({"direction", "administration"})
 # Seules pages d'un compte spectateur (rôle « Spectateur »), en lecture seule.
 SPECTATOR_PAGES = frozenset({"dispatch", "hospital", "crisis"})
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Seules écritures qui passent le mode spectateur, pour « Prendre en charge les
+# blessés » (vérifiée par chaque route) : une ligne de blessé de la Crise, et
+# le patient d'un lit (affecter, modifier, libérer, Soins et Forces de l'ordre).
+_SPECTATOR_WRITES = (
+    (frozenset({"PATCH"}), re.compile(r"^/api/crisis/victims/\d+$")),
+    (frozenset({"PUT", "DELETE"}), re.compile(r"^/api/hospital/beds/\d+/patient$")),
+    (frozenset({"PATCH"}), re.compile(r"^/api/hospital/beds/\d+/flags$")),
+)
 
 
 async def get_current_user(
@@ -47,6 +56,10 @@ async def get_current_user(
         and request.method not in _READ_METHODS
         and not request.url.path.startswith("/api/auth/")
         and request.url.path != "/api/me/super-admin"
+        and not any(
+            request.method in methods and pattern.match(request.url.path)
+            for methods, pattern in _SPECTATOR_WRITES
+        )
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

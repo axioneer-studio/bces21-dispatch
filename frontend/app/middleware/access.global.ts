@@ -37,6 +37,7 @@ interface AccessUser {
   needs_rp_name?: boolean;
   is_super_admin: boolean;
   is_spectator?: boolean;
+  app_permissions?: string[];
   page_access: string[];
   training_permissions: string[];
 }
@@ -72,6 +73,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (user.needs_rp_name) return navigateTo("/complete-profile", { replace: true });
 
   useSpectator().value = Boolean(user.is_spectator);
+  useCanAdmitPatients().value =
+    !user.is_spectator || Boolean(user.app_permissions?.includes(ADMIT_PERMISSION));
 
   // Petit écran : seule « En service » est utilisable, on l'ouvre. Elle ne sert
   // qu'aux petits écrans : en grand écran, on repart sur le Dispatch.

@@ -6,6 +6,8 @@ definePageMeta({ layout: "dispatch" });
 
 /** Compte spectateur : la page se consulte sans rien pouvoir modifier. */
 const spectator = useSpectator();
+/** Spectateur avec « Prendre en charge les blessés » : il modifie les lignes de blessés. */
+const canAdmit = useCanAdmitPatients();
 useHead({ title: "Crise" });
 
 interface CrisisEmployee {
@@ -442,7 +444,7 @@ async function resetCrisis() {
 
 <template>
   <main class="crisis-page" :class="{ 'is-readonly': spectator }">
-    <!-- Spectateur : tous les champs de la page désactivés d'un coup. -->
+    <!-- Spectateur : champs du haut (ZIP, équipe) désactivés d'un coup. -->
     <fieldset class="crisis-lock" :disabled="spectator">
     <section class="crisis-bar">
       <div class="crisis-bar__title">
@@ -553,6 +555,7 @@ async function resetCrisis() {
         {{ resetting ? "Réinitialisation…" : "Tempête" }}
       </button>
     </section>
+    </fieldset>
 
     <section class="crisis-list">
       <p v-if="loadError" class="crisis-error">
@@ -609,7 +612,7 @@ async function resetCrisis() {
                   <input
                     type="checkbox"
                     :checked="victim.channel_added"
-                    :disabled="!victim.care_done"
+                    :disabled="!canAdmit || !victim.care_done"
                     aria-label="Ajouté au canal"
                     :title="
                       victim.care_done
@@ -623,7 +626,7 @@ async function resetCrisis() {
                   <select
                     :value="victim.bed_id ?? ''"
                     aria-label="Chambre"
-                    :disabled="victim.care_done"
+                    :disabled="!canAdmit || victim.care_done"
                     :title="
                       victim.care_done
                         ? 'Blessé soigné : il a quitté son lit'
@@ -649,6 +652,7 @@ async function resetCrisis() {
                     :value="victim.full_name"
                     placeholder="Inconnu"
                     aria-label="Nom et prénom"
+                    :disabled="!canAdmit"
                     @change="onText(victim, 'full_name', $event)"
                     @keydown.enter="($event.target as HTMLInputElement).blur()"
                   />
@@ -661,6 +665,7 @@ async function resetCrisis() {
                     :maxlength="64"
                     placeholder="Inconnue"
                     label="Appartenance"
+                    :disabled="!canAdmit"
                     @update:model-value="setText(victim, 'affiliation', $event)"
                   />
                 </td>
@@ -669,6 +674,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.coma"
                     aria-label="Coma"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'coma')"
                   />
                 </td>
@@ -677,6 +683,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.severe"
                     aria-label="Blessure grave"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'severe')"
                   />
                 </td>
@@ -685,6 +692,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.unconscious"
                     aria-label="Inconscient"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'unconscious')"
                   />
                 </td>
@@ -695,6 +703,7 @@ async function resetCrisis() {
                     :value="victim.injuries"
                     placeholder="Type de balle, localisation, allergies…"
                     aria-label="Analyse des blessures"
+                    :disabled="!canAdmit"
                     @change="onText(victim, 'injuries', $event)"
                     @keydown.enter="($event.target as HTMLInputElement).blur()"
                   />
@@ -702,8 +711,9 @@ async function resetCrisis() {
                 <td class="is-choice">
                   <ChoiceField
                     :model-value="victim.repatriating_doctor"
-                    :options="doctorOptions"
+                    :options="spectator ? [] : doctorOptions"
                     label="Médecin qui rapatrie"
+                    :disabled="!canAdmit"
                     @update:model-value="
                       setText(victim, 'repatriating_doctor', $event)
                     "
@@ -712,8 +722,9 @@ async function resetCrisis() {
                 <td class="is-choice">
                   <ChoiceField
                     :model-value="victim.treating_doctor"
-                    :options="doctorOptions"
+                    :options="spectator ? [] : doctorOptions"
                     label="Médecin soignant"
+                    :disabled="!canAdmit"
                     @update:model-value="
                       setText(victim, 'treating_doctor', $event)
                     "
@@ -724,6 +735,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="Boolean(victim.arrived_at)"
                     aria-label="Arrivé à l’hôpital"
+                    :disabled="!canAdmit"
                     @change="toggleArrived(victim)"
                   />
                 </td>
@@ -735,6 +747,7 @@ async function resetCrisis() {
                     type="checkbox"
                     :checked="victim.care_done"
                     aria-label="Soins terminés"
+                    :disabled="!canAdmit"
                     @change="toggleFlag(victim, 'care_done')"
                   />
                 </td>
@@ -758,7 +771,6 @@ async function resetCrisis() {
         </div>
       </template>
     </section>
-    </fieldset>
 
     <Teleport to="body">
       <ConfirmDialog
@@ -788,8 +800,8 @@ async function resetCrisis() {
    pour qu'on ne cherche pas à les modifier. */
 .crisis-page.is-readonly .crisis-team input:disabled,
 .crisis-page.is-readonly .crisis-team select:disabled,
-.crisis-page.is-readonly .crisis-table input:not([type="checkbox"]):disabled,
-.crisis-page.is-readonly .crisis-table select:disabled {
+.crisis-page.is-readonly .crisis-table :deep(input:not([type="checkbox"]):disabled),
+.crisis-page.is-readonly .crisis-table :deep(select:disabled) {
   border-color: transparent;
   background: transparent;
   background-image: none;
