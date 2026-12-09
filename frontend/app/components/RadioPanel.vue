@@ -894,16 +894,26 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   border-color: var(--dp-line-strong);
 }
 
+/* Radio allumée : toute la ligne se teinte, on la repère d'un coup d'œil. */
 .rp__row[data-status="on"] {
-  border-left: 2px solid var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 13%, var(--dp-panel-2));
+  border-color: var(--dp-accent-line);
+  border-left: 3px solid var(--dp-accent);
+}
+
+.rp__row[data-status="on"] .rp__serial,
+.rp__row[data-status="on"] .rp__doctor-name {
+  color: var(--dp-text);
 }
 
 .rp__row[data-status="standby"] {
-  border-left: 2px solid var(--dp-warn);
+  background: color-mix(in srgb, var(--dp-warn) 9%, var(--dp-panel-2));
+  border-color: var(--dp-warn-line);
+  border-left: 3px solid var(--dp-warn);
 }
 
 .rp__row[data-status="off"] {
-  border-left: 2px solid var(--dp-line-strong);
+  border-left: 3px solid var(--dp-line-strong);
 }
 
 .rp__power {
@@ -925,9 +935,10 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 }
 
 .rp__power[data-status="on"] {
-  background: var(--dp-accent-soft);
-  border-color: var(--dp-accent-line);
-  color: var(--dp-accent);
+  background: var(--dp-accent);
+  border-color: var(--dp-accent);
+  color: var(--dp-on-accent);
+  box-shadow: 0 0 0 2px var(--dp-accent-soft);
 }
 
 .rp__power[data-status="standby"] {
