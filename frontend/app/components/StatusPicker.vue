@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { findStatus, STATUS_KINDS } from "~/utils/statuses";
+import { CARD_CATEGORIES, findStatus, STATUS_KINDS } from "~/utils/statuses";
 
 const props = defineProps<{ modelValue: string | null }>();
 const emit = defineEmits<{
@@ -9,9 +9,16 @@ const emit = defineEmits<{
 
 const { snapshot } = useDispatchStore();
 const search = ref("");
-const spectator = useSpectator();
+/** Groupes dans l'ordre des cartes réglé dans Administration ; les lieux tout en bas. */
+const orderedKinds = computed(() => {
+  const order: string[] =
+    snapshot.value.card_order ?? CARD_CATEGORIES.map((category) => category.value);
+  const rank = (kind: string) =>
+    kind === "place" ? Number.MAX_SAFE_INTEGER : order.indexOf(kind) === -1 ? order.length : order.indexOf(kind);
+  return [...STATUS_KINDS].sort((left, right) => rank(left.value) - rank(right.value));
+});
 const groups = computed(() =>
-  spectator.value ? [] : STATUS_KINDS.map((kind) => ({
+  orderedKinds.value.map((kind) => ({
     ...kind,
     items: snapshot.value.statuses.filter((status) => {
       if (status.kind !== kind.value) return false;
