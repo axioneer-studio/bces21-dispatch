@@ -365,6 +365,27 @@ async def revoke_avatar(employee_id: int, db: AsyncSession) -> MessageResponse:
     return MessageResponse(message="Image de profil retirée.")
 
 
+async def revoke_profile_message(employee_id: int, db: AsyncSession) -> MessageResponse:
+    """Direction ou super-admin : retire la description du compte lié à la tuile.
+    Son titulaire peut ensuite en écrire une autre."""
+    employee = await db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employé introuvable.")
+    account = (
+        await db.get(User, employee.account_user_id)
+        if employee.account_user_id is not None
+        else None
+    )
+    if account is None or not account.profile_message:
+        raise HTTPException(
+            status_code=404, detail="Ce compte n'a pas de description."
+        )
+    account.profile_message = None
+    await db.commit()
+    await push_employees_changed()
+    return MessageResponse(message="Description retirée.")
+
+
 async def update_my_profile_message(
     payload: ProfileMessageUpdateRequest, db: AsyncSession, user: User
 ) -> ProfileMessageOut:

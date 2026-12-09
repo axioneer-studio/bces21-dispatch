@@ -7,6 +7,8 @@ import {
 
 const config = useRuntimeConfig();
 const route = useRoute();
+/** Pages faites aussi pour le téléphone (le reste affiche « Écran trop petit »). */
+const anyScreen = computed(() => route.path === "/" || route.path === "/en-service");
 const toast = useAppToast();
 const appearance = useAppearance();
 
@@ -189,9 +191,27 @@ async function handleAccountRevoked() {
   await navigateTo("/", { replace: true });
 }
 
+/**
+ * Téléphone tourné, fenêtre redimensionnée : petit écran → « En service »,
+ * retour en grand écran → Dispatch (cf. access.global).
+ */
+let smallScreen: MediaQueryList | undefined;
+function onSmallScreen() {
+  if (!smallScreen) return;
+  if (!smallScreen.matches) {
+    if (route.path === SMALL_SCREEN_HOME) void navigateTo("/dispatch", { replace: true });
+    return;
+  }
+  // Pages de l'application seulement : connexion, attente, profil restent en place.
+  if (!anyScreen.value && route.meta.layout === "dispatch")
+    void navigateTo(SMALL_SCREEN_HOME, { replace: true });
+}
+
 onMounted(() => {
   void connect();
   void loadAppearance();
+  smallScreen = window.matchMedia(SMALL_SCREEN_QUERY);
+  smallScreen.addEventListener("change", onSmallScreen);
 });
 watch(
   () => route.fullPath,
@@ -200,6 +220,7 @@ watch(
   },
 );
 onBeforeUnmount(() => {
+  smallScreen?.removeEventListener("change", onSmallScreen);
   alive = false;
   clearSocket();
 });
@@ -208,13 +229,14 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <NuxtRouteAnnouncer />
-    <div class="app-shell">
+    <!-- Connexion et « En service » restent utilisables sur téléphone. -->
+    <div class="app-shell" :class="{ 'app-shell--any-screen': anyScreen }">
       <NuxtLayout>
         <NuxtPage />
       </NuxtLayout>
       <ToastStack />
     </div>
-    <SmallScreenNotice />
+    <SmallScreenNotice v-if="!anyScreen" />
   </div>
 </template>
 
@@ -222,7 +244,12 @@ onBeforeUnmount(() => {
 /* Téléphone, tablette à la verticale, fenêtre étroite : rien n'est
    utilisable, connexion comprise (cf. SmallScreenNotice). */
 @media (max-width: 1023px), (orientation: portrait) and (pointer: coarse) {
-  .app-shell {
+  .app-shell:not(.app-shell--any-screen) {
+    display: none;
+  }
+  /* « En service » sur téléphone : pas de barre latérale, les autres pages
+     n'y sont pas utilisables. */
+  .app-shell.app-shell--any-screen .sidebar {
     display: none;
   }
 }

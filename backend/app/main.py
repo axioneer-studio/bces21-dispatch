@@ -22,6 +22,7 @@ from app.routes.affiliation_groups import router as affiliation_groups_router
 from app.routes.agenda import router as agenda_router
 from app.routes.agents import router as agents_router
 from app.routes.branding import router as branding_router
+from app.routes.on_duty import router as on_duty_router
 from app.routes.crisis import router as crisis_router
 from app.routes.direction import router as direction_router
 from app.routes.documents import router as documents_router
@@ -288,6 +289,7 @@ async def _me_response(db: AsyncSession, user: User) -> UserResponse:
 app.include_router(auth_router)
 app.include_router(administration_router)
 app.include_router(branding_router)
+app.include_router(on_duty_router)
 app.include_router(direction_router)
 app.include_router(agents_router)
 app.include_router(agenda_router)

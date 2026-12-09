@@ -539,6 +539,10 @@ function openMonth(month: number) {
 
 function onKeyDown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
+  if (dayPopover.value) {
+    closeDayPopover();
+    return;
+  }
   if (deleteTarget.value) {
     if (!deleting.value) deleteTarget.value = null;
     return;
@@ -588,6 +592,49 @@ function monthVisibleCount(total: number) {
   return Math.max(0, Math.floor((available - more) / (event + gap)));
 }
 
+/** « + x autres » : tous les événements du jour dans une fenêtre posée sur la case. */
+const dayPopover = ref<{ date: Date; top: number; left: number; width: number } | null>(null);
+const dayPopoverEl = ref<HTMLElement | null>(null);
+
+function openDayPopover(date: Date, event: MouseEvent) {
+  const cell = (event.currentTarget as HTMLElement).closest(".month-day") as HTMLElement | null;
+  const rect = (cell ?? (event.currentTarget as HTMLElement)).getBoundingClientRect();
+  const width = Math.max(rect.width + 24, 260);
+  dayPopover.value = {
+    date,
+    width,
+    left: Math.min(Math.max(8, rect.left - 12), window.innerWidth - width - 8),
+    top: Math.max(8, rect.top - 8),
+  };
+  nextTick(() => {
+    // Ne dépasse pas en bas de l'écran : remonte si besoin.
+    const element = dayPopoverEl.value;
+    if (!element || !dayPopover.value) return;
+    const overflow = element.getBoundingClientRect().bottom - (window.innerHeight - 8);
+    if (overflow > 0) dayPopover.value.top = Math.max(8, dayPopover.value.top - overflow);
+    element.focus();
+  });
+}
+
+function closeDayPopover() {
+  dayPopover.value = null;
+}
+
+function addFromPopover() {
+  const date = dayPopover.value?.date;
+  closeDayPopover();
+  if (date) openEditor(date);
+}
+
+function openFromPopover(event: EventItem) {
+  closeDayPopover();
+  openEventDetails(event);
+}
+
+function onPopoverOutside(event: PointerEvent) {
+  if (dayPopover.value && !dayPopoverEl.value?.contains(event.target as Node)) closeDayPopover();
+}
+
 let monthObserver: ResizeObserver | null = null;
 watch(monthDaysEl, (element, previous) => {
   if (previous) monthObserver?.unobserve(previous);
@@ -602,12 +649,18 @@ watch([monthDays, view], () => nextTick(measureMonth));
 
 onMounted(() => {
   window.addEventListener("keydown", onKeyDown);
+  document.addEventListener("pointerdown", onPopoverOutside, true);
+  window.addEventListener("resize", closeDayPopover);
   loadEvents();
 });
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeyDown);
+  document.removeEventListener("pointerdown", onPopoverOutside, true);
+  window.removeEventListener("resize", closeDayPopover);
   monthObserver?.disconnect();
 });
+// Changer de mois ou de vue referme la fenêtre du jour.
+watch([cursor, view], closeDayPopover);
 </script>
 
 <template>
@@ -887,12 +940,15 @@ onBeforeUnmount(() => {
                   <span>{{ event.title }}</span>
                   <time v-if="!event.all_day">{{ eventTime(event, date) }}</time>
                 </button>
-                <span
+                <button
                   v-if="
                     eventsFor(date).length >
                     monthVisibleCount(eventsFor(date).length)
                   "
+                  type="button"
                   class="month-day__more"
+                  :aria-label="`Voir les ${eventsFor(date).length} événements du ${formatDay(date)}`"
+                  @click.stop="openDayPopover(date, $event)"
                 >
                   + {{
                     eventsFor(date).length -
@@ -905,7 +961,7 @@ onBeforeUnmount(() => {
                       ? "s"
                       : ""
                   }}
-                </span>
+                </button>
               </div>
             </section>
           </div>
@@ -1092,6 +1148,60 @@ onBeforeUnmount(() => {
         </div>
       </section>
     </div>
+
+    <Teleport to="body">
+      <section
+        v-if="dayPopover"
+        ref="dayPopoverEl"
+        class="day-popover"
+        role="dialog"
+        aria-labelledby="day-popover-title"
+        tabindex="-1"
+        :style="{
+          top: `${dayPopover.top}px`,
+          left: `${dayPopover.left}px`,
+          width: `${dayPopover.width}px`,
+        }"
+      >
+        <header class="day-popover__head">
+          <div>
+            <h3 id="day-popover-title">{{ formatDay(dayPopover.date) }}</h3>
+            <small
+              >{{ eventsFor(dayPopover.date).length }} événement{{
+                eventsFor(dayPopover.date).length > 1 ? "s" : ""
+              }}</small
+            >
+          </div>
+          <button type="button" aria-label="Fermer" @click="closeDayPopover">
+            <Icon name="lucide:x" size="15" />
+          </button>
+        </header>
+        <div class="day-popover__list">
+          <button
+            v-for="event in eventsFor(dayPopover.date)"
+            :key="event.id"
+            type="button"
+            class="month-event"
+            :style="{ '--event-color': event.color || '#58ad7b' }"
+            :title="event.title"
+            @click="openFromPopover(event)"
+          >
+            <span>{{ event.title }}</span>
+            <time v-if="!event.all_day">{{
+              eventTime(event, dayPopover.date)
+            }}</time>
+          </button>
+        </div>
+        <button
+          v-if="canManageEvents"
+          type="button"
+          class="day-popover__add"
+          @click="addFromPopover"
+        >
+          <Icon name="lucide:plus" size="13" /> Ajouter un événement
+        </button>
+      </section>
+    </Teleport>
 
     <div
       v-if="viewingEvent"
@@ -2011,9 +2121,22 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .month-day__more {
-  padding-left: 6px;
+  justify-self: start;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
   color: var(--agenda-muted);
+  background: transparent;
+  font: inherit;
   font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.month-day__more:hover,
+.month-day__more:focus-visible {
+  color: var(--agenda-accent);
+  background: color-mix(in srgb, var(--agenda-accent) 12%, transparent);
+  outline: none;
 }
 
 .year-calendar {
@@ -3076,5 +3199,115 @@ onBeforeUnmount(() => {
 
 :root[data-scheme="light"] .agenda-button--primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--dp-accent) 88%, var(--dp-lift));
+}
+</style>
+
+<style>
+/* Fenêtre « + x autres » (hors du composant : téléportée dans <body>). */
+.day-popover {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  max-height: min(420px, calc(100vh - 16px));
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 12px;
+  color: var(--dp-text);
+  background: var(--dp-panel);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.5);
+  outline: none;
+}
+.day-popover__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+.day-popover__head h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.day-popover__head h3::first-letter {
+  text-transform: uppercase;
+}
+.day-popover__head small {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+}
+.day-popover__head button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dp-text-dim);
+  background: transparent;
+  cursor: pointer;
+}
+.day-popover__head button:hover {
+  color: var(--dp-text);
+  background: var(--dp-bg);
+}
+.day-popover__list {
+  display: grid;
+  gap: 3px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.day-popover .month-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-left: 3px solid var(--event-color);
+  border-radius: 4px;
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--event-color) 12%, var(--dp-panel-2));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.day-popover .month-event:hover {
+  background: color-mix(in srgb, var(--event-color) 22%, var(--dp-panel-2));
+}
+.day-popover .month-event span {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.day-popover .month-event time {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.day-popover__add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px;
+  border: 1px dashed var(--dp-line-strong);
+  border-radius: 7px;
+  color: var(--dp-text-dim);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.day-popover__add:hover {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
 }
 </style>

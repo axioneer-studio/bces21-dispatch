@@ -25,15 +25,17 @@ interface CurrentUser {
   is_super_admin: boolean;
   /** Droits donnés par les formations (et droits RH de la Direction). */
   training_permissions: string[];
-  /** Direction ou super-admin : peut retirer le surnom et la photo de n'importe qui. */
+  /** Direction ou super-admin : peut retirer le surnom, la photo et la description de n'importe qui. */
   can_moderate_profiles: boolean;
 }
 
-/** Surnom et photo choisis par l'employé dans Ma tuile. */
+/** Surnom, photo et description choisis par l'employé dans Ma tuile. */
 interface TileCustomization {
   display_name: string | null;
   avatar_url: string | null;
+  profile_message: string | null;
 }
+type CustomizationKind = "display_name" | "avatar" | "profile_message";
 
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
@@ -251,12 +253,12 @@ function resetEmployeeForm() {
   employeeForm.display_name = "";
 }
 
-// --- Surnom et photo de la tuile : la Direction et les super-admins peuvent les retirer ---
+// --- Surnom, photo et description de la tuile : la Direction et les super-admins peuvent les retirer ---
 
 const tileCustomization = ref<TileCustomization | null>(null);
 const revokingCustomization = ref(false);
 /** Gardé à part : ConfirmDialog signale sa fermeture avant la confirmation. */
-const pendingRevoke = ref<"display_name" | "avatar" | null>(null);
+const pendingRevoke = ref<CustomizationKind | null>(null);
 const revokeConfirmVisible = ref(false);
 
 async function loadTileCustomization(employeeId: number) {
@@ -271,6 +273,7 @@ async function loadTileCustomization(employeeId: number) {
       tileCustomization.value = {
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
+        profile_message: profile.profile_message,
       };
       employeeForm.display_name = profile.display_name ?? "";
     }
@@ -279,7 +282,7 @@ async function loadTileCustomization(employeeId: number) {
   }
 }
 
-function askRevoke(kind: "display_name" | "avatar") {
+function askRevoke(kind: CustomizationKind) {
   pendingRevoke.value = kind;
   revokeConfirmVisible.value = true;
 }
@@ -304,6 +307,13 @@ async function confirmRevoke() {
       if (tileCustomization.value) tileCustomization.value.display_name = null;
       employeeForm.display_name = "";
       toast.success("Surnom retiré : la tuile affiche de nouveau le prénom.");
+    } else if (kind === "profile_message") {
+      await $fetch(`/api/employees/${employeeId}/profile-message`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (tileCustomization.value) tileCustomization.value.profile_message = null;
+      toast.success("Description retirée.");
     } else {
       await $fetch(`/api/employees/${employeeId}/avatar`, {
         method: "DELETE",
@@ -1042,6 +1052,24 @@ useLiveRefresh(refreshHumanResources, {
                     <Icon name="lucide:trash-2" size="14" /> Retirer
                   </button>
                 </div>
+                <div class="hr-customization__row">
+                  <span class="hr-customization__label">Description</span>
+                  <span
+                    v-if="tileCustomization.profile_message"
+                    class="hr-customization__text"
+                    >{{ tileCustomization.profile_message }}</span
+                  >
+                  <span v-else class="hr-customization__empty">Aucune</span>
+                  <button
+                    v-if="tileCustomization.profile_message"
+                    type="button"
+                    class="hr-customization__revoke"
+                    :disabled="revokingCustomization"
+                    @click="askRevoke('profile_message')"
+                  >
+                    <Icon name="lucide:eraser" size="14" /> Retirer
+                  </button>
+                </div>
               </div>
             </section>
           </div>
@@ -1268,12 +1296,16 @@ useLiveRefresh(refreshHumanResources, {
       :title="
         pendingRevoke === 'avatar'
           ? 'Retirer la photo de profil ?'
-          : 'Retirer le surnom ?'
+          : pendingRevoke === 'profile_message'
+            ? 'Retirer la description ?'
+            : 'Retirer le surnom ?'
       "
       :message="
         pendingRevoke === 'avatar'
           ? 'La photo est supprimée ; le menu du compte et le détail de la tuile afficheront les initiales.'
-          : 'La tuile affichera de nouveau le prénom.'
+          : pendingRevoke === 'profile_message'
+            ? 'Elle n’apparaîtra plus dans le détail de la tuile.'
+            : 'La tuile affichera de nouveau le prénom.'
       "
       confirm-label="Retirer"
       cancel-label="Annuler"
@@ -1715,6 +1747,15 @@ useLiveRefresh(refreshHumanResources, {
   min-width: 0;
   color: var(--dp-text);
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hr-customization__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--dp-text);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 .hr-customization__empty {

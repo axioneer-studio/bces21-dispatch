@@ -83,6 +83,17 @@ async def revoke_avatar(
     return await chr_.revoke_avatar(employee_id, db)
 
 
+@router.delete(
+    "/employees/{employee_id}/profile-message",
+    response_model=MessageResponse,
+    dependencies=[Depends(require_profile_moderator)],
+)
+async def revoke_profile_message(
+    employee_id: int, db: AsyncSession = Depends(get_db)
+) -> MessageResponse:
+    return await chr_.revoke_profile_message(employee_id, db)
+
+
 @router.get(
     "/employee-accounts",
     dependencies=[Depends(require_hr_access)],

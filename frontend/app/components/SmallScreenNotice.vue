@@ -23,6 +23,10 @@ const { branding } = useBranding();
       <Icon name="lucide:tablet" size="14" />
       Sur tablette, tournez-la à l’horizontale.
     </p>
+    <NuxtLink to="/en-service" class="small-screen__link">
+      <Icon name="lucide:users" size="15" />
+      Voir qui est en service
+    </NuxtLink>
   </div>
 </template>
 
@@ -72,6 +76,21 @@ const { branding } = useBranding();
   font-size: 14px;
   line-height: 1.55;
   color: #94a3b8;
+}
+
+.small-screen__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 10px 18px;
+  border: 1px solid rgba(70, 153, 109, 0.45);
+  border-radius: 999px;
+  color: #6fc596;
+  background: rgba(70, 153, 109, 0.12);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .small-screen__hint {
