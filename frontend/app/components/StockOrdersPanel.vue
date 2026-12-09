@@ -2,6 +2,7 @@
 import ShareDialog from "~/components/ShareDialog.vue";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { useAppToast } from "~/composables/useAppToast";
+import { demoOrder, useTutorialDemo } from "~/utils/tutorials/demo";
 import {
   ORDER_STATUSES,
   STOCK_LOCATIONS,
@@ -275,8 +276,10 @@ async function submitOrder() {
 /* ---------- Historique ---------- */
 const companyFilter = ref<number | "">("");
 const statusFilter = ref<StockOrderStatus | "">("");
+/** Visite guidée : une commande d'exemple s'il n'y en a aucune (ce navigateur seulement). */
+const tutorialDemo = useTutorialDemo();
 const visibleOrders = computed(() =>
-  props.orders.filter(
+  (tutorialDemo.value && !props.orders.length ? [demoOrder()] : props.orders).filter(
     (order) =>
       (companyFilter.value === "" || order.company_id === companyFilter.value) &&
       (statusFilter.value === "" || order.status === statusFilter.value),

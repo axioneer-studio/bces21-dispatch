@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { demoRoom, useTutorialDemo } from "~/utils/tutorials/demo";
 
 interface HospitalBed {
   id: number;
@@ -106,6 +107,18 @@ const spectator = useSpectator();
 /** « Prendre en charge les blessés » (toujours vrai hors spectateur) : affecter,
  * modifier et libérer un patient, Soins et Forces de l'ordre. */
 const canAdmit = useCanAdmitPatients();
+/**
+ * Visite guidée : une chambre d'exemple (un lit occupé, un lit libre) s'il manque
+ * l'un ou l'autre, affichée dans ce navigateur seulement.
+ */
+const tutorialDemo = useTutorialDemo();
+const shownRooms = computed<HospitalRoom[]>(() => {
+  if (!tutorialDemo.value) return rooms.value;
+  const beds = rooms.value.flatMap((room) => room.beds);
+  const hasFree = beds.some((bed) => !bed.patient_name);
+  const hasOccupied = beds.some((bed) => bed.patient_name);
+  return hasFree && hasOccupied ? rooms.value : [...rooms.value, demoRoom()];
+});
 const loaded = ref(false);
 const loadError = ref("");
 /** Une seule action à la fois, pour éviter les doubles clics. */
@@ -790,7 +803,7 @@ function deleteReason(reason: BedReason) {
     </div>
 
     <section
-      v-for="room in rooms"
+      v-for="room in shownRooms"
       :key="room.id"
       class="room"
       data-tour="hospital-room"

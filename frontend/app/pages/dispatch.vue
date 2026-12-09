@@ -12,6 +12,11 @@ import { useDispatchSocket } from "~/composables/useDispatchSocket";
 import { touchDragging } from "~/composables/useTouchDrag";
 import type { Agent } from "~/utils/agent";
 import { sortAgentsByGradeAndArrival } from "~/utils/agent";
+import {
+  demoIntervention,
+  demoTemporaryAgent,
+  useTutorialDemo,
+} from "~/utils/tutorials/demo";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import MarkdownIt from "markdown-it";
 
@@ -61,7 +66,14 @@ const { data: agentsData, pending: agentsPending } = await useAsyncData<
   }
 });
 
-const agents = computed<Agent[]>(() => agentsData.value ?? []);
+/** Visite guidée : exemples affichés dans ce navigateur seulement, jamais enregistrés. */
+const tutorialDemo = useTutorialDemo();
+const agents = computed<Agent[]>(() => {
+  const list = agentsData.value ?? [];
+  return tutorialDemo.value && !list.some((agent) => agent.is_temporary && agent.is_active)
+    ? [...list, demoTemporaryAgent()]
+    : list;
+});
 const toast = useAppToast();
 /** Spectateur : le Dispatch en lecture seule, sans aucune action. */
 const spectator = useSpectator();
@@ -181,6 +193,13 @@ const hasCentraleInfo = computed(() =>
       centrale.value?.zip_code ||
       centrale.value?.consultation_room,
   ),
+);
+
+/** Pendant une visite, une intervention d'exemple s'il n'y en a aucune. */
+const shownInterventions = computed(() =>
+  tutorialDemo.value && !interventions.value.length
+    ? [demoIntervention(snapshot.value.statuses)]
+    : interventions.value,
 );
 
 // Agents pas encore assignés → pool "Hors service BCES"
@@ -416,7 +435,7 @@ async function finishNoteEdit() {
           </header>
           <div class="z__rail">
             <InterventionCard
-              v-for="slot in interventions"
+              v-for="slot in shownInterventions"
               :key="slot.id"
               :slot="slot"
               :agents="agents"
@@ -451,6 +470,7 @@ async function finishNoteEdit() {
               class="z__plus z__plus--mini"
               title="Ajouter une tuile temporaire (LSES…)"
               aria-label="Ajouter une tuile temporaire"
+              data-tour="dispatch-temporary-add"
               @click="temporaryTile.create()"
             >
               <Icon name="lucide:plus" size="11" />

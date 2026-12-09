@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { demoRegistration, useTutorialDemo } from "~/utils/tutorials/demo";
 import { useTouchSort } from "~/composables/useTouchSort";
 import { CARD_CATEGORIES, STATUS_KINDS } from "~/utils/statuses";
 import type { CardCategory } from "~/utils/statuses";
@@ -573,10 +574,18 @@ const filteredUsers = computed(() => {
   );
 });
 
+/** Visite guidée : une demande d'exemple s'il n'y en a aucune (ce navigateur seulement). */
+const tutorialDemo = useTutorialDemo();
+const shownRegistrations = computed<Registration[]>(() =>
+  tutorialDemo.value && !registrations.value.length
+    ? [demoRegistration()]
+    : registrations.value,
+);
+
 const filteredRegistrations = computed(() => {
   const query = registrationSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return registrations.value;
-  return registrations.value.filter((registration) =>
+  if (!query) return shownRegistrations.value;
+  return shownRegistrations.value.filter((registration) =>
     [
       registration.prenom_rp,
       registration.nom_rp,
@@ -2756,7 +2765,7 @@ useLiveRefresh(refreshAdministration, {
             />{{ permission.label }}
           </label>
         </fieldset>
-        <fieldset class="admin-role-create__type">
+        <fieldset class="admin-role-create__type" data-tour="admin-role-spectator">
           <legend>Type de rôle</legend>
           <label class="admin-role-spectator">
             <input v-model="roleForm.read_only" type="checkbox" /><span

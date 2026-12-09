@@ -47,7 +47,8 @@ export const HOSPITAL_TUTORIALS: Tutorial[] = [
         title: "Affecter un patient",
         text: [
           "Sur un lit libre, **Affecter un patient** ouvre sa fiche. Obligatoires : le **nom et prénom** du patient et la **date d’arrivée** (aujourd’hui par défaut).",
-          "Renseignez aussi le ou les **médecins** qui l’ont affecté, l’**accident**, la **raison de la présence** (dans la liste, ou « Autre… » pour la saisir), et si les **forces de l’ordre** sont à prévenir à son réveil.",
+          "Choisissez le ou les **médecins** qui l’ont affecté dans la liste (cherchez par nom ; rangés par grade, le plus haut en premier), ou **LSES** pour un renfort extérieur.",
+          "Renseignez aussi l’**accident**, la **raison de la présence** (dans la liste, ou « Autre… » pour la saisir), et si les **forces de l’ordre** sont à prévenir à son réveil.",
           "Tout le monde peut affecter un patient, sauf un compte spectateur qui n’a pas la permission « Prendre en charge les blessés ».",
         ],
         missing: "Aucun lit libre pour le moment.",

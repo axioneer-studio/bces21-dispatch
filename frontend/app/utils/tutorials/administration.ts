@@ -107,12 +107,22 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
       {
         route: "/administration#roles",
         target: "admin-role-permissions",
-        title: "Gérer l’hôpital",
+        title: "Les permissions",
         text: [
-          "Permet de créer, renommer et supprimer les chambres et les lits de l’Hôpital, et les formations de Pôles & Spé. La Direction l’a déjà par son grade.",
+          "**Gérer l’hôpital** : créer, renommer et supprimer les chambres et les lits de l’Hôpital, et les formations de Pôles & Spé. La Direction l’a déjà par son grade.",
+          "**Prendre en charge les blessés** : seule permission qui se coche aussi sur un rôle **Spectateur** (voir l’étape suivante).",
         ],
         missing:
           "Vous avez « Gérer l’hôpital » par un de vos rôles : cette permission ne se donne pas depuis votre compte (seul un super-admin, ou un administrateur qui ne l’a pas, le peut).",
+      },
+      {
+        route: "/administration#roles",
+        target: "admin-role-spectator",
+        title: "Un rôle Spectateur",
+        text: [
+          "Coché, le rôle devient **Spectateur** : le compte ne voit que le **Dispatch**, l’**Hôpital** et la **Crise**, sans rien pouvoir modifier. Ce type l’emporte sur les autres rôles du compte.",
+          "Pour qu’il aide aux soins, cochez en plus **Prendre en charge les blessés** : il peut alors remplir les lignes des blessés en Crise (canal, chambre, identité, blessures, médecins, Arrivé, Soigné) et affecter, modifier ou libérer un patient dans un lit de l’Hôpital. Il ne peut toujours pas ajouter ni supprimer de blessé, ni lancer la Tempête.",
+        ],
       },
       {
         route: "/administration#roles",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { demoVictims, useTutorialDemo } from "~/utils/tutorials/demo";
 import { groupColor, type AffiliationGroup } from "~/utils/groups";
 
 definePageMeta({ layout: "dispatch" });
@@ -100,8 +101,14 @@ function groupKey(victim: CrisisVictim) {
  * apparus, et dans chaque groupe les blessés dans l'ordre de saisie (le plus
  * récent en bas de son groupe). Les appartenances inconnues forment un groupe.
  */
+/** Visite guidée : des blessés d'exemple s'il n'y en a aucun (ce navigateur seulement). */
+const tutorialDemo = useTutorialDemo();
+const shownVictims = computed<CrisisVictim[]>(() =>
+  tutorialDemo.value && !victims.value.length ? demoVictims() : victims.value,
+);
+
 const sortedByCreation = computed(() =>
-  [...victims.value].sort(
+  [...shownVictims.value].sort(
     (a, b) =>
       Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id,
   ),
@@ -126,7 +133,7 @@ const sortedVictims = computed(() => {
 
 /** Arrivé à l'hôpital depuis le plus longtemps sans médecin soignant : à prendre en charge en premier. */
 const nextToTreatId = computed(() => {
-  const waiting = victims.value.filter(
+  const waiting = shownVictims.value.filter(
     (victim) =>
       victim.arrived_at && !victim.treating_doctor && !victim.care_done,
   );
@@ -143,10 +150,10 @@ const firstEntryAt = computed(
 );
 
 const counts = computed(() => ({
-  total: victims.value.length,
-  severe: victims.value.filter((victim) => victim.severe).length,
-  arrived: victims.value.filter((victim) => victim.arrived_at).length,
-  cared: victims.value.filter((victim) => victim.care_done).length,
+  total: shownVictims.value.length,
+  severe: shownVictims.value.filter((victim) => victim.severe).length,
+  arrived: shownVictims.value.filter((victim) => victim.arrived_at).length,
+  cared: shownVictims.value.filter((victim) => victim.care_done).length,
 }));
 
 /** Agents qu'on peut encore ajouter à l'équipe. */
@@ -767,7 +774,7 @@ async function resetCrisis() {
                   </button>
                 </td>
               </tr>
-              <tr v-if="!victims.length" class="crisis-table__empty">
+              <tr v-if="!shownVictims.length" class="crisis-table__empty">
                 <td colspan="14">Aucun blessé pour l’instant.</td>
               </tr>
             </tbody>

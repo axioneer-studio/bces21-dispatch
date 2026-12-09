@@ -86,6 +86,7 @@ export const DISPATCH_TUTORIALS: Tutorial[] = [
         title: "La Centrale a ses propres informations",
         text: [
           "La Centrale est une carte à part, toujours présente : elle a **son propre statut** et **son propre ZIP** (ou sa salle), par exemple quand l’opérateur part lui-même sur une intervention.",
+          "Son statut et son ZIP (ou la salle de consultation) s’affichent aussi sur la page **En service** du téléphone.",
           "La gomme vide ces informations, pour les grades qui gèrent les postes du Dispatch.",
         ],
       },
@@ -115,7 +116,30 @@ export const DISPATCH_TUTORIALS: Tutorial[] = [
         text: [
           "La colonne dit ce que fait l’employé. **Hors service BCES** : il n’est pas en service.",
           "Une fois en service, glissez votre tuile sur une intervention quand vous la prenez, ou vers Hôpital, Congés, IPT, Pause…",
+          "Le nombre en haut de la colonne compte les employés hors service, sans les tuiles temporaires (LSES).",
         ],
+      },
+      {
+        route: "/dispatch",
+        target: "dispatch-temporary-add",
+        title: "Ajouter un renfort (LSES…)",
+        text: [
+          "Le **+** de Hors service BCES crée une **tuile temporaire** pour un renfort extérieur : un nom, un téléphone et des emojis, sans fiche RH ni formation.",
+          "Elle n’existe que sur le Dispatch (et la page **En service** du téléphone) : elle se glisse sur une intervention, à l’hôpital ou sur une radio comme les autres tuiles.",
+        ],
+        missing:
+          "Le + n’apparaît qu’aux grades qui ont le droit « Affecter et retirer des employés des postes ».",
+      },
+      {
+        route: "/dispatch",
+        target: "agent-tile-temporary",
+        title: "Une tuile temporaire",
+        text: [
+          "Elle est **bleue** avec le badge **LSES** en pointillés, pour la distinguer des employés du service.",
+          "Un **double-clic** rouvre son formulaire pour changer son nom, son téléphone ou ses emojis, ou la **supprimer** quand le renfort repart.",
+        ],
+        missing:
+          "Aucune tuile temporaire pour le moment : créez-en une avec le + de Hors service BCES pour la voir ici.",
       },
       {
         route: "/dispatch",
@@ -172,6 +196,14 @@ export const DISPATCH_TUTORIALS: Tutorial[] = [
         title: "Votre propre tuile",
         text: [
           "Votre photo, votre surnom et votre description se changent dans le menu du compte, **Ma tuile** (si une tuile est liée à votre compte).",
+        ],
+      },
+      {
+        route: "/dispatch",
+        title: "Sur téléphone : la page En service",
+        text: [
+          "Sur un petit écran, le Dispatch laisse la place à la page **En service** : qui est en service et où, avec le statut et le ZIP (ou la salle) de la Centrale et des interventions, à jour en direct. Les renforts y portent le badge **LSES**.",
+          "Ajoutez-la à l’écran d’accueil pour l’ouvrir comme une application : **iPhone (Safari)**, bouton Partager puis « Sur l’écran d’accueil » ; **Android (Chrome)**, menu ⋮ puis « Ajouter à l’écran d’accueil ».",
         ],
       },
       {

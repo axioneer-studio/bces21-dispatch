@@ -12,15 +12,46 @@ const loading = ref(false);
 
 const canSee = (page: string) => canSeePage(user.value, page);
 
-const groups = computed(() =>
-  NAV_ITEMS.map((item) => ({
-    ...item,
-    tutorials: TUTORIALS.filter((tutorial) => tutorial.page === item.page),
-  })).filter((group) => group.tutorials.length && canSee(group.page)),
+const route = useRoute();
+const search = ref("");
+
+const PAGES = NAV_ITEMS;
+
+/** Page ouverte en ce moment : ses visites passent en tête. */
+const currentPage = computed(
+  () => PAGES.find((item) => route.path === item.to || route.path.startsWith(`${item.to}/`))?.page ?? null,
 );
+
+const normalize = (value: string) =>
+  value.toLocaleLowerCase("fr").normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+const groups = computed(() => {
+  const query = normalize(search.value.trim());
+  const list = PAGES.map((item) => ({
+    ...item,
+    current: item.page === currentPage.value,
+    tutorials: TUTORIALS.filter(
+      (tutorial) =>
+        tutorial.page === item.page &&
+        (!query ||
+          normalize(`${item.label} ${tutorial.title} ${tutorial.description}`).includes(query)),
+    ),
+  })).filter((group) => group.tutorials.length && canSee(group.page));
+  return [...list.filter((group) => group.current), ...list.filter((group) => !group.current)];
+});
+
+/** Visites suivies parmi celles que ce compte peut lancer. */
+const progress = computed(() => {
+  const available = TUTORIALS.filter((tutorial) => canSee(tutorial.page));
+  return {
+    done: available.filter((tutorial) => tour.done.value.includes(tutorial.id)).length,
+    total: available.length,
+  };
+});
 
 watch(visible, async (open) => {
   if (!open) return;
+  search.value = "";
   tour.loadDone();
   await nextTick();
   panel.value?.focus();
@@ -80,18 +111,38 @@ function stepCount(id: string) {
               </p>
             </div>
           </div>
+          <span v-if="user && progress.total" class="tuto-progress" :title="`${progress.done} visite(s) suivie(s) sur ${progress.total}`">
+            <strong>{{ progress.done }}</strong>/{{ progress.total }}
+            <small>vues</small>
+          </span>
           <button type="button" class="tuto-close" aria-label="Fermer" @click="close">
             <Icon name="lucide:x" size="16" />
           </button>
         </header>
 
+        <label v-if="user" class="tuto-search">
+          <Icon name="lucide:search" size="14" aria-hidden="true" />
+          <input
+            v-model="search"
+            type="search"
+            placeholder="Rechercher une visite (lit, astreinte, rôle…)"
+            aria-label="Rechercher une visite guidée"
+          />
+        </label>
+
         <div class="tuto-body">
           <p v-if="loading && !user" class="tuto-empty">Chargement…</p>
+          <p v-else-if="!groups.length && search.trim()" class="tuto-empty">
+            Aucune visite pour « {{ search.trim() }} ».
+          </p>
           <p v-else-if="!groups.length" class="tuto-empty">
             Aucune visite guidée pour les pages auxquelles vous avez accès.
           </p>
           <section v-for="group in groups" :key="group.page" class="tuto-group">
-            <h3><Icon :name="group.icon" size="14" /> {{ group.label }}</h3>
+            <h3>
+              <Icon :name="group.icon" size="14" /> {{ group.label }}
+              <span v-if="group.current" class="tuto-group__here">Cette page</span>
+            </h3>
             <ul>
               <li v-for="tutorial in group.tutorials" :key="tutorial.id">
                 <button type="button" class="tuto-card" @click="begin(tutorial.id)">
@@ -214,6 +265,70 @@ function stepCount(id: string) {
   border-color: var(--dp-line-strong);
   color: var(--dp-text);
   background: var(--dp-panel-3);
+}
+
+.tuto-progress {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuto-progress strong {
+  color: var(--dp-accent);
+  font-size: 13px;
+}
+
+.tuto-progress small {
+  margin-left: 2px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+
+.tuto-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 22px 0;
+  padding: 0 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text-dim);
+  background: var(--dp-panel-2);
+}
+
+.tuto-search:focus-within {
+  border-color: var(--dp-accent-line);
+}
+
+.tuto-search input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  outline: none;
+  color: var(--dp-text);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+
+.tuto-group__here {
+  margin-left: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--dp-accent-line);
+  border-radius: 999px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 10px;
+  letter-spacing: 0.04em;
 }
 
 .tuto-body {

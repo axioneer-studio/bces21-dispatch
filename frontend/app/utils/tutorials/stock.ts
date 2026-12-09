@@ -39,6 +39,7 @@ export const STOCK_TUTORIALS: Tutorial[] = [
         text: [
           "Dans **Stock actuel**, tapez le nombre compté, ou **+10** / **-5** pour ajouter ou retirer.",
           "**Entrée** enregistre et passe à la ligne suivante (Maj + Entrée ou ↑ pour remonter, Échap pour annuler). Tout le monde peut mettre le stock à jour.",
+          "Une ligne passe en **rouge** quand l’article est à **0** et que son stock de base est aussi à 0 : plus rien en réserve, et rien de prévu à commander.",
         ],
         missing:
           "Aucun article dans cet emplacement pour l’instant : il faut le droit Stock pour en ajouter.",
