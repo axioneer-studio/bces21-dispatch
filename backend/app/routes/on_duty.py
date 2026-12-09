@@ -1,5 +1,4 @@
-"""Personnes en service. Le nombre est public (page de connexion) ; le détail
-(qui est où) est réservé aux comptes connectés.
+"""Personnes en service et où (page « En service », comptes connectés seulement).
 
 Tout le monde placé sur le Dispatch compte, sauf « Hors service BCES » (les
 agents qui ne sont dans aucune case) : Centrale, interventions, Hôpital,
@@ -46,10 +45,6 @@ class OnDutyGroup(BaseModel):
     people: list[OnDutyPerson]
 
 
-class OnDutyCountOut(BaseModel):
-    count: int
-
-
 class OnDutyOut(BaseModel):
     count: int
     groups: list[OnDutyGroup]
@@ -69,12 +64,6 @@ def _sort_people(employees: list[Employee]) -> list[Employee]:
         employees,
         key=lambda e: (-(e.grade.level if e.grade else -1), e.first_name.casefold(), e.last_name.casefold()),
     )
-
-
-# Publique : la page de connexion la lit sans session. Le nombre seulement.
-@router.get("/api/on-duty", response_model=OnDutyCountOut)
-async def on_duty_count(db: AsyncSession = Depends(get_db)) -> OnDutyCountOut:
-    return OnDutyCountOut(count=(await _on_duty(db)).count)
 
 
 # Qui est en service et où : comptes connectés seulement.

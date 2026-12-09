@@ -65,6 +65,14 @@ logger = logging.getLogger("bces")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    # En production (cookie Secure), un secret vide ou d'exemple permettrait à
+    # n'importe qui de fabriquer une session au nom de n'importe quel compte.
+    if settings.session_cookie_secure and (
+        len(settings.session_secret) < 32 or settings.session_secret.startswith("change-me")
+    ):
+        raise RuntimeError(
+            "SESSION_SECRET absent ou trop faible : générez-en un (openssl rand -hex 32)."
+        )
     logger.info("Initialisation de la base de données…")
     await init_db()
     await realtime.start()
@@ -112,6 +120,10 @@ app = FastAPI(
 @app.middleware("http")
 async def notify_realtime_clients(request, call_next):
     response = await call_next(request)
+    if request.url.path.startswith("/api/") and "cache-control" not in response.headers:
+        # Réponses propres au compte connecté : aucun proxy ou CDN ne doit les
+        # garder pour les servir à quelqu'un d'autre.
+        response.headers["Cache-Control"] = "private, no-store"
     if (
         request.url.path.startswith("/api/")
         and request.method in {"POST", "PUT", "PATCH", "DELETE"}

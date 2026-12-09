@@ -10,7 +10,7 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.session import decode_token, get_session_cookie_name, is_token_revoked
+from app.auth.session import authenticate_token, get_session_cookie_name
 from app.controllers import agenda as ca
 from app.controllers import dispatch as cd
 from app.database import SessionLocal
@@ -41,35 +41,25 @@ router = APIRouter(tags=["dispatch"])
 @router.websocket("/ws/dispatch")
 async def dispatch_ws(
     ws: WebSocket,
-    token: str | None = Query(default=None),
+    ticket: str | None = Query(default=None),
 ) -> None:
-    # 1. Essayer le token passé en paramètre de requête (cross-origin fiable)
-    raw_cookie = None
-    if token:
-        raw_cookie = token
+    # Ticket d'une minute (POST /api/auth/ws-ticket), sinon le cookie de session.
+    if ticket:
+        raw_token, token_type = ticket, "ws"
     else:
-        # 2. Fallback : cookie de session (même origine uniquement)
-        raw_cookie = ws.cookies.get(get_session_cookie_name())
+        raw_token, token_type = ws.cookies.get(get_session_cookie_name()), "session"
 
-    if not raw_cookie:
+    if not raw_token:
         await ws.close(code=1008, reason="Non authentifié")
         return
 
-    try:
-        user_id = decode_token(raw_cookie)
-    except HTTPException:
-        await ws.close(code=1008, reason="Session invalide")
-        return
-
     async with SessionLocal() as db:
-        if await is_token_revoked(db, raw_cookie):
-            await ws.close(code=1008, reason="Session terminée")
+        try:
+            user = await authenticate_token(db, raw_token, token_type)
+        except HTTPException:
+            await ws.close(code=1008, reason="Session invalide")
             return
-        user = await db.get(User, user_id)
-        if (
-            not user
-            or (user.status or "active") != "active"
-        ):
+        if (user.status or "active") != "active":
             await ws.close(code=1008, reason="Compte non autorisé")
             return
 

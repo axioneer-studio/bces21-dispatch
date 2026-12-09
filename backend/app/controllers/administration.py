@@ -21,7 +21,8 @@ from app.controllers.dispatch import (
     sync_google_sheets_now,
 )
 from app.deps import PAGE_KEYS, user_has_page_access
-from app.models import ApplicationSetting, Employee, Role, User, UserAvatar, user_roles
+from app.services.account_cleanup import detach_accounts
+from app.models import ApplicationSetting, Employee, Role, User, user_roles
 from app.schemas import (
     BloodSheetConfigOut,
     BloodSheetConfigUpdateRequest,
@@ -308,23 +309,15 @@ async def delete_user(
         )
     await _ensure_another_admin_remains(db, target)
 
-    employee = (
-        await db.execute(select(Employee).where(Employee.account_user_id == target.id))
-    ).scalar_one_or_none()
-    if employee is not None:
-        employee.account_user = None
-
-    # SQLite n'applique pas les clés étrangères : l'image part explicitement avec le compte.
-    avatar = await db.get(UserAvatar, target.id)
-    avatar_key = avatar.object_key if avatar else None
-    if avatar is not None:
-        await db.delete(avatar)
+    # SQLite n'applique pas les clés étrangères : rôles, tuile, image… partent
+    # explicitement avec le compte (cf. account_cleanup).
+    avatar_keys, tile_unlinked = await detach_accounts(db, [target.id])
     await db.delete(target)
     await db.commit()
-    if avatar_key:
-        await delete_stored_object(avatar_key)
+    for key in avatar_keys:
+        await delete_stored_object(key)
     await ws_manager.revoke_user(user_id)
-    if employee is not None:
+    if tile_unlinked:
         await push_employees_changed()
     return MessageResponse(message="Compte utilisateur supprimé.")
 
