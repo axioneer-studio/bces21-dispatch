@@ -215,13 +215,13 @@ async def stop() -> None:
         _redis = None
 
 
-async def notify_data_changed() -> None:
+async def notify_data_changed(path: str = "*") -> None:
     """Changement fait hors requête HTTP (tâche de fond) : les pages ouvertes
-    se mettent à jour, comme après une requête (cf. main.py)."""
+    se mettent à jour, comme après une requête (cf. main.py). `path` : l'API
+    concernée ; « * » : on ne sait pas précisément quoi, tout recharge."""
     await invalidate_snapshot()
     try:
-        # « * » : on ne sait pas précisément quoi, toutes les pages rechargent.
-        await manager.broadcast({"type": "data_changed", "path": "*"})
+        await manager.broadcast({"type": "data_changed", "path": path})
     except Exception as exc:  # pylint: disable=broad-except
         logger.warning("Broadcast data_changed échoué : %s", exc)
 

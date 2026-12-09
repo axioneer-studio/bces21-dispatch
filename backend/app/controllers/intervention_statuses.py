@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.controllers.dispatch import push_snapshot
 from app.models import DispatchSlot, InterventionStatus, intervention_status_order
+from app.services.intervention_card_order import read_card_order, write_card_order
 from app.schemas import (
+    InterventionCardOrder,
     InterventionStatusOut,
     InterventionStatusRequest,
     MessageResponse,
@@ -158,3 +160,17 @@ async def delete_status(status_id: int, db: AsyncSession) -> MessageResponse:
     await db.commit()
     await push_snapshot(db)
     return MessageResponse(message="Statut supprimé.")
+
+
+async def get_card_order(db: AsyncSession) -> InterventionCardOrder:
+    return InterventionCardOrder(order=await read_card_order(db))  # type: ignore[arg-type]
+
+
+async def set_card_order(
+    payload: InterventionCardOrder, db: AsyncSession
+) -> InterventionCardOrder:
+    """Ordre des cartes du Dispatch par type de statut ; les types oubliés vont à la fin."""
+    order = await write_card_order(db, list(payload.order))
+    await db.commit()
+    await push_snapshot(db)
+    return InterventionCardOrder(order=order)  # type: ignore[arg-type]

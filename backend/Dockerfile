@@ -1,7 +1,8 @@
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    OMP_THREAD_LIMIT=1
 
 WORKDIR /app
 
@@ -9,7 +10,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade "pip>=26.2" \
     && pip install --no-cache-dir -r requirements.txt
 
+# Tesseract : OCR des images et PDF scannés de la page Documents (français, anglais).
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . .

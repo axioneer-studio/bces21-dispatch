@@ -1113,6 +1113,10 @@ class DispatchSnapshot(BaseModel):
     parking_spots: list[ParkingSpotOut] = Field(default_factory=list)
     # Statuts d'intervention proposés, gérés dans Administration.
     statuses: list["InterventionStatusOut"] = Field(default_factory=list)
+    # Ordre des cartes d'intervention par type de statut, réglé dans Administration.
+    card_order: list[str] = Field(
+        default_factory=lambda: ["status", "consultation", "appointment", "training"]
+    )
     # Salles proposées aux consultations : chambres et lits cochés « Lieu de consultation ».
     consultation_rooms: list["ConsultationRoomOut"] = Field(default_factory=list)
     # Bornes des fréquences, pour le message de confirmation du tirage aléatoire.
@@ -1419,7 +1423,9 @@ def _optional_color(value: str | None) -> str | None:
 
 
 # Statut (Patrouille, Inter…) ou lieu (BCES, Zombie…) : les statuts passent en premier.
-InterventionStatusKind = Literal["status", "place", "consultation"]
+InterventionStatusKind = Literal[
+    "status", "appointment", "training", "place", "consultation"
+]
 
 
 class InterventionStatusOut(BaseModel):
@@ -1432,6 +1438,17 @@ class InterventionStatusOut(BaseModel):
     color: str | None
     is_primo: bool
     kind: InterventionStatusKind
+
+
+InterventionCardCategory = Literal["status", "consultation", "appointment", "training"]
+
+
+class InterventionCardOrder(BaseModel):
+    """Ordre des cartes du Dispatch : « status » regroupe les Inter (statut ou lieu)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    order: list[InterventionCardCategory] = Field(min_length=1, max_length=4)
 
 
 class ConsultationRoomOut(BaseModel):

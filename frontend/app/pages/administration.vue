@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { Ref } from "vue";
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
 import { useTouchSort } from "~/composables/useTouchSort";
-import { STATUS_KINDS } from "~/utils/statuses";
+import { CARD_CATEGORIES, STATUS_KINDS } from "~/utils/statuses";
+import type { CardCategory } from "~/utils/statuses";
 import type { InterventionStatusKind } from "~/utils/statuses";
 import type { AffiliationGroup } from "~/utils/groups";
 import type { Branding } from "~/composables/useBranding";
@@ -1418,6 +1419,63 @@ async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
   ];
 }
 
+// --- Ordre des cartes d'intervention sur le Dispatch ---
+const cardOrder = ref<CardCategory[]>(
+  CARD_CATEGORIES.map((category) => category.value),
+);
+const savingCardOrder = ref(false);
+const cardOrderItems = computed(() =>
+  cardOrder.value.map(
+    (value) =>
+      CARD_CATEGORIES.find((category) => category.value === value) ?? {
+        value,
+        label: value,
+        short: value,
+        hint: "",
+      },
+  ),
+);
+
+async function loadCardOrder() {
+  try {
+    const result = await $fetch<{ order: CardCategory[] }>(
+      "/api/admin/intervention-statuses/card-order",
+      { credentials: "include" },
+    );
+    cardOrder.value = result.order;
+  } catch {
+    // Garde l'ordre par défaut : il reste modifiable.
+  }
+}
+
+/** Monte (-1) ou descend (1) une catégorie, puis enregistre le nouvel ordre. */
+async function moveCardCategory(index: number, direction: -1 | 1) {
+  const target = index + direction;
+  if (target < 0 || target >= cardOrder.value.length) return;
+  const previous = [...cardOrder.value];
+  const next = [...previous];
+  next.splice(target, 0, ...next.splice(index, 1));
+  cardOrder.value = next;
+  savingCardOrder.value = true;
+  try {
+    const result = await $fetch<{ order: CardCategory[] }>(
+      "/api/admin/intervention-statuses/card-order",
+      { method: "PUT", body: { order: next }, credentials: "include" },
+    );
+    cardOrder.value = result.order;
+  } catch (cause) {
+    cardOrder.value = previous;
+    adminError.value = messageFromError(
+      cause,
+      "Enregistrement de l'ordre des cartes impossible.",
+    );
+  } finally {
+    savingCardOrder.value = false;
+  }
+}
+
+onMounted(loadCardOrder);
+
 /** Place le statut au rang voulu (1 = en tête) dans la liste de son type. */
 async function moveStatusToPosition(
   status: AdminInterventionStatus,
@@ -2036,6 +2094,7 @@ async function refreshAdministration() {
       statusesLive.apply,
     ),
     fetchAdmin<AffiliationGroup[]>("/api/admin/groups").then(groupsLive.apply),
+    loadCardOrder(),
     loadGoogleSheetsConfig(true, true),
     loadBloodSheet(true),
   ]);
@@ -3033,8 +3092,8 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Statuts d’intervention</h2>
             <p>
-              Statuts, consultations et lieux proposés sur les interventions du
-              Dispatch, dans cet ordre. Une couleur teinte l’intervention ; «
+              Statuts, rendez-vous, formations, consultations et lieux proposés
+              sur les interventions du Dispatch, dans cet ordre. Une couleur teinte l’intervention ; «
               Primo Inter » lie l’intervention à la page Crise. Une consultation
               remplace le ZIP de l’intervention par une salle (chambres et lits
               cochés « Lieu de consultation »).
@@ -3042,6 +3101,90 @@ useLiveRefresh(refreshAdministration, {
           </div>
         </div>
       </div>
+      <details class="admin-card-order">
+        <summary class="admin-card-order__summary">
+          <span class="admin-card-order__badge"
+            ><Icon name="lucide:layers" size="16"
+          /></span>
+          <span class="admin-card-order__heading">
+            <strong>Ordre des cartes sur le Dispatch</strong>
+            <span class="admin-card-order__preview">
+              <template
+                v-for="(category, index) in cardOrderItems"
+                :key="category.value"
+              >
+                <Icon
+                  v-if="index"
+                  name="lucide:chevron-right"
+                  size="11"
+                  aria-hidden="true"
+                />
+                <span class="admin-card-order__chip">{{
+                  category.short
+                }}</span>
+              </template>
+            </span>
+          </span>
+          <Icon
+            v-if="savingCardOrder"
+            name="lucide:loader-circle"
+            size="15"
+            class="admin-spin admin-card-order__saving"
+          />
+          <Icon
+            class="admin-card-order__chevron"
+            name="lucide:chevron-down"
+            size="16"
+          />
+        </summary>
+        <div class="admin-card-order__content">
+          <p class="admin-muted">
+            Les cartes d’intervention sont rangées par catégorie, dans cet
+            ordre, et numérotées dans chacune. Le changement s’applique tout de
+            suite sur le Dispatch.
+          </p>
+          <ol class="admin-card-order__list">
+            <li
+              v-for="(category, index) in cardOrderItems"
+              :key="category.value"
+              class="admin-card-order__item"
+            >
+              <span class="admin-card-order__rank">{{ index + 1 }}</span>
+              <span class="admin-card-order__name">
+                <strong>{{ category.label }}</strong>
+                <small>{{ category.hint }}</small>
+              </span>
+              <span class="admin-card-order__sample"
+                >{{ category.short }} 1</span
+              >
+              <span class="admin-card-order__moves">
+                <button
+                  type="button"
+                  class="admin-card-order__move"
+                  :disabled="savingCardOrder || index === 0"
+                  :aria-label="`Monter ${category.label}`"
+                  title="Monter"
+                  @click="moveCardCategory(index, -1)"
+                >
+                  <Icon name="lucide:chevron-up" size="15" />
+                </button>
+                <button
+                  type="button"
+                  class="admin-card-order__move"
+                  :disabled="
+                    savingCardOrder || index === cardOrderItems.length - 1
+                  "
+                  :aria-label="`Descendre ${category.label}`"
+                  title="Descendre"
+                  @click="moveCardCategory(index, 1)"
+                >
+                  <Icon name="lucide:chevron-down" size="15" />
+                </button>
+              </span>
+            </li>
+          </ol>
+        </div>
+      </details>
       <form
         class="admin-status-row admin-status-row--create"
         @submit.prevent="createStatus"
@@ -3071,9 +3214,13 @@ useLiveRefresh(refreshAdministration, {
             :placeholder="
               statusForm.kind === 'status'
                 ? 'Ex. Patrouille'
-                : statusForm.kind === 'place'
-                  ? 'Ex. BCES'
-                  : 'Ex. Consultation'
+                : statusForm.kind === 'appointment'
+                  ? 'Ex. Rendez-vous médical'
+                  : statusForm.kind === 'training'
+                    ? 'Ex. Formation PSC1'
+                    : statusForm.kind === 'place'
+                      ? 'Ex. BCES'
+                      : 'Ex. Consultation'
             "
         /></label>
         <div class="admin-status-row__color">
@@ -3111,9 +3258,13 @@ useLiveRefresh(refreshAdministration, {
               ? "Création…"
               : statusForm.kind === "status"
                 ? "Ajouter ce statut"
-                : statusForm.kind === "place"
-                  ? "Ajouter ce lieu"
-                  : "Ajouter cette consultation"
+                : statusForm.kind === "appointment"
+                  ? "Ajouter ce rendez-vous"
+                  : statusForm.kind === "training"
+                    ? "Ajouter cette formation"
+                    : statusForm.kind === "place"
+                      ? "Ajouter ce lieu"
+                      : "Ajouter cette consultation"
           }}
         </button>
       </form>
@@ -5893,6 +6044,173 @@ useLiveRefresh(refreshAdministration, {
   color: var(--dp-text-dim);
   font-size: 10px;
   font-weight: 600;
+}
+.admin-card-order {
+  margin-bottom: 22px;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel-2);
+  overflow: hidden;
+}
+.admin-card-order__summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.admin-card-order__summary::-webkit-details-marker {
+  display: none;
+}
+.admin-card-order__summary:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: -2px;
+}
+.admin-card-order__badge {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border: 1px solid var(--dp-accent-line);
+  border-radius: 10px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.admin-card-order__heading {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+.admin-card-order__heading strong {
+  color: var(--dp-text);
+  font-size: 13px;
+}
+.admin-card-order__preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--dp-text-dim);
+}
+.admin-card-order__chip {
+  padding: 1px 7px;
+  border: 1px solid var(--dp-line);
+  border-radius: 6px;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.admin-card-order__saving {
+  color: var(--dp-accent);
+}
+.admin-card-order__chevron {
+  color: var(--dp-text-dim);
+  transition: transform 0.15s ease;
+}
+.admin-card-order[open] .admin-card-order__chevron {
+  transform: rotate(180deg);
+}
+.admin-card-order__content {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--dp-line);
+}
+.admin-card-order__content .admin-muted {
+  margin: 0;
+}
+.admin-card-order__list {
+  display: grid;
+  gap: 6px;
+  max-width: 560px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-card-order__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-bg);
+  transition: border-color 0.15s ease;
+}
+.admin-card-order__item:hover {
+  border-color: var(--dp-line-strong);
+}
+.admin-card-order__rank {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+.admin-card-order__name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.admin-card-order__name strong {
+  color: var(--dp-text);
+  font-size: 12px;
+}
+.admin-card-order__name small {
+  overflow: hidden;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-card-order__sample {
+  padding: 2px 8px;
+  border-left: 2px solid var(--dp-danger);
+  color: var(--dp-danger);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.admin-card-order__moves {
+  display: flex;
+  gap: 4px;
+}
+.admin-card-order__move {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--dp-line);
+  border-radius: 8px;
+  color: var(--dp-text);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.admin-card-order__move:hover:not(:disabled) {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.admin-card-order__move:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .admin-status-group__empty {
   margin: 0 0 8px;

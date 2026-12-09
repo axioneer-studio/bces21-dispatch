@@ -25,7 +25,7 @@ export interface StockItem {
   out_of_stock: boolean;
   company_ids: number[];
   updated_at: string;
-  /** Article système « Poche de sang » : en lecture seule, épinglé en haut des Placards. */
+  /** Article système « Perfusion sanguine » : en lecture seule, épinglé en haut des Placards. */
   is_blood: boolean;
   /** Groupe de prix de gros et prix appliqué quand le groupe dépasse son seuil. */
   price_group_id: number | null;
@@ -341,7 +341,7 @@ export function orderRecap(order: StockOrder, items: StockItem[] = []): string {
     ),
     "----------------------------------------",
     // Destruction de poches jointe à la commande : sa propre ligne, à part,
-    // avec l'emoji de l'article « Poche de sang ».
+    // avec l'emoji de l'article « Perfusion sanguine ».
     ...destructions.flatMap((line) => [
       `${bloodEmoji} ${formatCount(line.quantity)} poche${line.quantity > 1 ? "s" : ""} de sang à détruire | ${formatPrice(line.quantity * line.unit_price)}`,
       "----------------------------------------",

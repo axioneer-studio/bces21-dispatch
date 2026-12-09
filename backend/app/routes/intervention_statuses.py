@@ -20,6 +20,20 @@ async def list_statuses(
     return await cis.list_statuses(db)
 
 
+@router.get("/card-order", response_model=cis.InterventionCardOrder)
+async def get_card_order(
+    db: AsyncSession = Depends(get_db),
+) -> cis.InterventionCardOrder:
+    return await cis.get_card_order(db)
+
+
+@router.put("/card-order", response_model=cis.InterventionCardOrder)
+async def set_card_order(
+    payload: cis.InterventionCardOrder, db: AsyncSession = Depends(get_db)
+) -> cis.InterventionCardOrder:
+    return await cis.set_card_order(payload, db)
+
+
 @router.post(
     "", response_model=cis.InterventionStatusOut, status_code=status.HTTP_201_CREATED
 )

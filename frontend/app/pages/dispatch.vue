@@ -98,6 +98,7 @@ const dispatchStore = useDispatchStore();
 const {
   slots,
   interventions,
+  interventionNumbers,
   centrale,
   hopital,
   snapshot,
@@ -385,12 +386,12 @@ async function finishNoteEdit() {
           </header>
           <div class="z__rail">
             <InterventionCard
-              v-for="(slot, i) in interventions"
+              v-for="slot in interventions"
               :key="slot.id"
               :slot="slot"
               :agents="agents"
               :hospital-slot-id="hopital?.id"
-              :label="`Int. ${i + 1}`"
+              :number="interventionNumbers.get(slot.id)"
               @employee-drop="onEmployeeDrop"
               @employee-remove="onEmployeeDrop"
             />
@@ -589,9 +590,11 @@ async function finishNoteEdit() {
     minmax(0, 1.15fr)
     minmax(0, 1fr)
     minmax(220px, 260px);
+  /* Hôpital et Hors service prennent la place qui reste (ils défilent) : les
+     blocs du bas gardent toujours leur hauteur, sans passer sous la flotte. */
   grid-template-rows:
-    minmax(160px, max-content) minmax(170px, 1fr)
-    auto auto 200px;
+    minmax(90px, max-content) minmax(0, 1fr)
+    max-content max-content 200px;
   grid-template-areas:
     "left hopital hors radio"
     "left hopital hors radio"
@@ -1171,13 +1174,16 @@ async function finishNoteEdit() {
   overflow-y: auto;
 }
 
-/* Les 5 sections du bas : zone Drag & Drop min = une AgentTile (58px) */
+/* Les 5 sections du bas : zone Drag & Drop min = une AgentTile (58px). Elle
+   grandit jusqu'à deux rangées de tuiles ; au-delà seulement, elle défile. */
 .z--astreinte > :deep(.sp),
 .z--conges > :deep(.sp),
 .z--ipt > :deep(.sp),
 .z--fin > :deep(.sp),
 .z--pause > :deep(.sp) {
   min-height: 70px;
+  max-height: 134px;
+  overflow-y: auto;
 }
 
 .z__addline {

@@ -8,7 +8,7 @@ import {
   deleteSlot,
   updateSlot,
 } from "~/composables/useDispatchApi";
-import { findStatus } from "~/utils/statuses";
+import { findStatus, STATUS_KINDS } from "~/utils/statuses";
 import StatusPicker from "~/components/StatusPicker.vue";
 
 const props = defineProps<{
@@ -17,7 +17,10 @@ const props = defineProps<{
   hospitalSlotId?: number;
   fixed?: boolean;
   compact?: boolean;
+  /** Titre fixe (« Centrale ») ; sinon il suit le type du statut. */
   label?: string;
+  /** Numéro dans sa catégorie : « Inter 1 », « RDV 2 »… */
+  number?: number;
 }>();
 
 const emit = defineEmits<{
@@ -39,6 +42,14 @@ const currentStatus = computed(() =>
 const isConsultation = computed(
   () => currentStatus.value?.kind === "consultation",
 );
+/** Titre de la carte : « Inter » (statut ou lieu), « Consult », « RDV » ou « Forma », suivi de son numéro. */
+const title = computed(() => {
+  if (props.label) return props.label;
+  const kind = currentStatus.value?.kind ?? "status";
+  const name =
+    STATUS_KINDS.find((item) => item.value === kind)?.short ?? "Inter.";
+  return props.number ? `${name} ${props.number}` : name;
+});
 const statusPickerOpen = ref(false);
 const dropOver = ref<boolean>(false);
 const removing = ref<boolean>(false);
@@ -183,7 +194,7 @@ function unassign(agentId: number) {
     @drop="onDrop"
   >
     <div class="iv__bar">
-      <span class="iv__label">{{ label ?? slot.title ?? "Intervention" }}</span>
+      <span class="iv__label">{{ title }}</span>
       <div class="iv__controls">
         <ConsultationRoomPicker
           v-if="isConsultation"

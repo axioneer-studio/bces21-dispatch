@@ -68,7 +68,7 @@ const expiredBags = computed(() => {
     .filter((batch) => batch.expires_on < todayValue)
     .reduce((sum, batch) => sum + batch.quantity, 0);
 });
-/** Image de l'article « Poche de sang », reprise pour la ligne de destruction. */
+/** Image de l'article « Perfusion sanguine », reprise pour la ligne de destruction. */
 const bloodImage = computed(
   () => props.items.find((item) => item.is_blood)?.image_url ?? "",
 );

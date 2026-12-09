@@ -146,6 +146,62 @@ _AGENDA_ALTER_STATEMENTS = [
 ]
 
 
+_DOCUMENT_ALTER_STATEMENTS = [
+    "ALTER TABLE documents ADD COLUMN content_text TEXT DEFAULT '' NOT NULL",
+]
+
+
+_DOCUMENT_UNIQUE_NAMES = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_document_folders_name "
+    "ON document_folders (COALESCE(parent_id, 0), lower(name))",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_documents_name "
+    "ON documents (COALESCE(folder_id, 0), lower(name))",
+]
+
+
+async def _run_document_migrations(conn) -> None:
+    for stmt in _DOCUMENT_ALTER_STATEMENTS:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception:
+            pass  # colonne déjà là
+    try:
+        async with conn.begin_nested():
+            await conn.execute(
+                text("ALTER TABLE documents ADD COLUMN ocr_pending BOOLEAN DEFAULT false NOT NULL")
+            )
+            # Une seule fois, à l'ajout de la colonne : fichiers envoyés avant
+            # l'OCR en arrière-plan qui peuvent être des images ou des scans.
+            await conn.execute(
+                text(
+                    "UPDATE documents SET ocr_pending = true "
+                    "WHERE content_type = 'application/pdf' "
+                    "OR content_type LIKE 'image/%' "
+                    "OR (content_indexed = false AND content_type = 'application/octet-stream')"
+                )
+            )
+    except Exception:
+        pass  # colonne déjà là
+    try:
+        async with conn.begin_nested():
+            await conn.execute(
+                text("ALTER TABLE document_folders ADD COLUMN grade_ids TEXT DEFAULT '[]' NOT NULL")
+            )
+    except Exception:
+        pass  # colonne déjà là
+    # Un seul élément d'un nom donné par dossier (majuscules ignorées), même
+    # si deux personnes ajoutent le même nom au même moment.
+    for stmt in _DOCUMENT_UNIQUE_NAMES:
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(stmt))
+        except Exception as exc:
+            logger.warning(
+                "Index d'unicité des noms de Documents non créé (doublons existants ?) : %s", exc
+            )
+
+
 async def _run_agenda_migrations(conn) -> None:
     for stmt in _AGENDA_ALTER_STATEMENTS:
         try:
@@ -665,6 +721,7 @@ async def init_db() -> None:
         await _run_access_migrations(conn)
         await _run_dispatch_migrations(conn)
         await _run_agenda_migrations(conn)
+        await _run_document_migrations(conn)
         await _seed_intervention_statuses(conn)
         await _seed_intern_defaults(conn)
 

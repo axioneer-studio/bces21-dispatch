@@ -196,7 +196,7 @@ async def delete_item(
 async def update_location(
     key: StockLocationKey,
     payload: StockLocationRequest,
-    _: User = Depends(get_current_user),
+    _: User = Depends(manager),
     db: AsyncSession = Depends(get_db),
 ) -> StockLocationOut:
     return await cg.update_location(key, payload, db)

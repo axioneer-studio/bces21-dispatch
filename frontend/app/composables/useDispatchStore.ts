@@ -1,5 +1,10 @@
 import type { Ref } from "vue";
-import type { ConsultationRoom, InterventionStatus } from "~/utils/statuses";
+import type {
+  CardCategory,
+  ConsultationRoom,
+  InterventionStatus,
+} from "~/utils/statuses";
+import { CARD_CATEGORIES, cardCategory } from "~/utils/statuses";
 
 export type DispatchKind =
   | "centrale"
@@ -96,6 +101,8 @@ export interface DispatchSnapshot {
   parking_spots: ParkingSpot[];
   /** Statuts d'intervention, gérés dans Administration. */
   statuses: InterventionStatus[];
+  /** Ordre des cartes d'intervention par catégorie, réglé dans Administration. */
+  card_order?: CardCategory[];
   /** Salles des consultations : chambres et lits cochés « Lieu de consultation ». */
   consultation_rooms?: ConsultationRoom[];
   frequency_bounds: Partial<Record<FrequencyKind, FrequencyBounds>>;
@@ -339,11 +346,35 @@ export const useDispatchStore = () => {
   const hopital = computed(
     () => slots.value.find((s) => s.kind === "hopital") ?? null,
   );
+  /** Catégories des cartes dans l'ordre d'Administration (Inter, Consult, RDV, Forma par défaut). */
+  const cardOrder = computed<CardCategory[]>(
+    () =>
+      snapshot.value.card_order ??
+      CARD_CATEGORIES.map((category) => category.value),
+  );
+  const cardRank = (slot: DispatchSlot) => {
+    const rank = cardOrder.value.indexOf(cardCategory(cardKind(slot)));
+    return rank === -1 ? cardOrder.value.length : rank;
+  };
+  const cardKind = (slot: DispatchSlot) =>
+    snapshot.value.statuses.find((status) => status.key === slot.status)?.kind;
   const interventions = computed(() =>
     slots.value
       .filter((s) => s.kind === "intervention" || s.kind === "consultation")
-      .sort((a, b) => a.order - b.order),
+      .sort((a, b) => cardRank(a) - cardRank(b) || a.order - b.order),
   );
+  /** Numéro de chaque carte dans sa catégorie : Inter 1, Inter 2, Consult 1, RDV 1… */
+  const interventionNumbers = computed(() => {
+    const counts = new Map<number, number>();
+    const numbers = new Map<number, number>();
+    for (const slot of interventions.value) {
+      const rank = cardRank(slot);
+      const next = (counts.get(rank) ?? 0) + 1;
+      counts.set(rank, next);
+      numbers.set(slot.id, next);
+    }
+    return numbers;
+  });
 
   return {
     snapshot,
@@ -354,6 +385,7 @@ export const useDispatchStore = () => {
     centrale,
     hopital,
     interventions,
+    interventionNumbers,
     connected,
     applySnapshot,
     applyResetSnapshot,

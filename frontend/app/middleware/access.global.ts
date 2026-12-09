@@ -4,11 +4,13 @@ const protectedPages: Record<string, string> = {
   "/hopital": "hospital",
   "/stock": "stock",
   "/agenda": "agenda",
+  "/documents": "documents",
   "/poles-specialites": "training",
   "/formation": "trainer",
   "/ressources-humaines": "human-resources",
   "/direction": "direction",
   "/administration": "administration",
+  "/en-service": "on-duty",
 };
 
 /**
@@ -21,8 +23,10 @@ const publicPages = new Set([
   "crisis",
   "hospital",
   "agenda",
+  "documents",
   "stock",
   "training",
+  "on-duty",
 ]);
 
 /** Formation : réservée aux formateurs (droit donné par une formation de Pôles & Spé). */
@@ -65,6 +69,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // Pas d'application sans nom et prénom RP, même avec une session déjà ouverte.
   if (user.needs_rp_name) return navigateTo("/complete-profile", { replace: true });
+
+  // Petit écran : seule « En service » est utilisable, on l'ouvre. Elle ne sert
+  // qu'aux petits écrans : en grand écran, on repart sur le Dispatch.
+  if (import.meta.client && (page === "on-duty") !== isSmallScreen())
+    return navigateTo(isSmallScreen() ? SMALL_SCREEN_HOME : "/dispatch", { replace: true });
 
   if (!page) return navigateTo("/dispatch", { replace: true });
 
