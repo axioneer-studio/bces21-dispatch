@@ -36,6 +36,8 @@ async def user_has_grade_permission(
 ) -> bool:
     if user.has_super_admin_rights:
         return True
+    if user.is_spectator:
+        return False
     permissions = await db.scalar(
         select(Grade.permissions)
         .join(Employee, Employee.grade_id == Grade.id)

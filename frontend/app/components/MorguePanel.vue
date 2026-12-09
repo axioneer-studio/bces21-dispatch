@@ -73,6 +73,8 @@ const examiners = ref<MorgueExaminer[]>([]);
 const canManageAutopsy = ref(false);
 /** Médecins légistes : seuls à incinérer ou à mettre en cercueil. */
 const isForensic = ref(false);
+/** Compte spectateur : il voit la morgue sans aucune action. */
+const spectator = useSpectator();
 const loaded = ref(false);
 const loadError = ref("");
 /** Défunt en cours d'enregistrement, d'incinération, de mise en cercueil ou de retrait. */
@@ -466,6 +468,7 @@ async function remove(entry: MorgueEntry) {
         >
       </div>
       <button
+        v-if="!spectator"
         type="button"
         class="morgue-button morgue-button--primary"
         @click="openDialog()"
@@ -538,7 +541,7 @@ async function remove(entry: MorgueEntry) {
           <dt><Icon name="lucide:microscope" size="12" /> Autopsie</dt>
           <dd>
             <button
-              v-if="canManageAutopsy && entryState(entry) === 'body'"
+              v-if="canManageAutopsy && !spectator && entryState(entry) === 'body'"
               type="button"
               class="morgue-case__badge morgue-case__toggle"
               :class="entry.autopsy_done ? 'is-ok' : 'is-muted'"
@@ -577,7 +580,7 @@ async function remove(entry: MorgueEntry) {
           <dt><Icon name="lucide:stethoscope" size="12" /> Légiste</dt>
           <dd>
             <select
-              v-if="canManageAutopsy && entryState(entry) === 'body'"
+              v-if="canManageAutopsy && !spectator && entryState(entry) === 'body'"
               class="morgue-case__select"
               :value="entry.examiner_id ?? ''"
               :disabled="busyId !== null"
@@ -603,6 +606,7 @@ async function remove(entry: MorgueEntry) {
         </dl>
 
         <button
+          v-if="!spectator"
           type="button"
           class="morgue-case__recovery"
           :class="entry.recoverable ? 'is-ok' : 'is-ko'"
@@ -621,8 +625,23 @@ async function remove(entry: MorgueEntry) {
               : "Non récupérable"
           }}
         </button>
+        <span
+          v-else
+          class="morgue-case__recovery morgue-case__recovery--static"
+          :class="entry.recoverable ? 'is-ok' : 'is-ko'"
+        >
+          <Icon
+            :name="entry.recoverable ? 'lucide:hand-heart' : 'lucide:lock'"
+            size="13"
+          />
+          {{
+            entry.recoverable
+              ? "Récupérable par les proches"
+              : "Non récupérable"
+          }}
+        </span>
 
-        <template v-if="isForensic && entryState(entry) === 'body'">
+        <template v-if="isForensic && !spectator && entryState(entry) === 'body'">
           <div v-if="entry.autopsy_done" class="morgue-case__actions">
             <button
               type="button"
@@ -647,7 +666,7 @@ async function remove(entry: MorgueEntry) {
           </p>
         </template>
 
-        <footer class="morgue-case__actions">
+        <footer v-if="!spectator" class="morgue-case__actions">
           <button
             type="button"
             class="morgue-button"
@@ -1042,6 +1061,9 @@ async function remove(entry: MorgueEntry) {
   font: inherit;
   font-size: 10px;
   font-weight: 700;
+}
+.morgue-case__recovery--static {
+  cursor: default;
 }
 .morgue-case__recovery.is-ok {
   color: var(--dp-accent);

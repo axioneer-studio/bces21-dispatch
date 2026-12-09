@@ -13,6 +13,7 @@ const props = defineProps<{
 }>();
 
 const dispatchStore = useDispatchStore();
+const spectator = useSpectator();
 function alertDelayMinutes(employeeId: number) {
   if (props.slot?.kind === "astreinte-fin") {
     const assignment = assignmentByEmployee.value.get(employeeId);
@@ -98,6 +99,7 @@ const emptyMessage = computed(() => {
 const dropOver = ref<boolean>(false);
 
 function onDragOver(e: DragEvent) {
+  if (spectator.value) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
   dropOver.value = true;
@@ -110,11 +112,12 @@ function onDragLeave() {
 /* Au doigt : même dépôt que le glisser natif, voir useTouchDrag. */
 const dropRef = ref<HTMLElement | null>(null);
 useTouchDropZone(dropRef, {
-  onOver: (over) => (dropOver.value = over),
+  onOver: (over) => (dropOver.value = over && !spectator.value),
   onDrop: (employeeId) => emitDrop(employeeId),
 });
 
 function onDrop(e: DragEvent) {
+  if (spectator.value) return;
   e.preventDefault();
   e.stopPropagation();
   dropOver.value = false;
@@ -141,6 +144,7 @@ function onDrop(e: DragEvent) {
 }
 
 function emitDrop(employeeId: number) {
+  if (spectator.value) return;
   emit("employee-drop", employeeId, props.slot?.id ?? null);
 }
 
@@ -167,7 +171,7 @@ function unassign(agentId: number) {
       :agent="a"
       :agents="agents"
       tone="assigned"
-      draggable
+      :draggable="!spectator"
       :slot-kind="props.slot?.kind"
       :assignment-created-at="assignmentByEmployee.get(a.id)?.created_at"
       :alert-delay-minutes="alertDelayMinutes(a.id)"

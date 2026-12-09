@@ -28,6 +28,8 @@ def is_direction(employee: Employee | None) -> bool:
 async def user_can_manage_hospital(db: AsyncSession, user: User) -> bool:
     if user_has_app_permission(user, MANAGE_PERMISSION):
         return True
+    if user.is_spectator:
+        return False
     return is_direction(await linked_employee(db, user))
 
 

@@ -36,6 +36,7 @@ interface AccessUser {
   /** Nom et prénom RP manquants (Staff 21 dispensé, Dev compris). */
   needs_rp_name?: boolean;
   is_super_admin: boolean;
+  is_spectator?: boolean;
   page_access: string[];
   training_permissions: string[];
 }
@@ -70,6 +71,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   // Pas d'application sans nom et prénom RP, même avec une session déjà ouverte.
   if (user.needs_rp_name) return navigateTo("/complete-profile", { replace: true });
 
+  useSpectator().value = Boolean(user.is_spectator);
+
   // Petit écran : seule « En service » est utilisable, on l'ouvre. Elle ne sert
   // qu'aux petits écrans : en grand écran, on repart sur le Dispatch.
   if (import.meta.client && (page === "on-duty") !== isSmallScreen())
@@ -77,6 +80,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   if (!page) return navigateTo("/dispatch", { replace: true });
 
+  if (user.is_spectator) {
+    if (SPECTATOR_PAGES.has(page)) return;
+    return navigateTo("/dispatch");
+  }
   if (publicPages.has(page)) return;
   if (page === "trainer") {
     if (

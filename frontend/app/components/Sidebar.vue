@@ -20,6 +20,7 @@ const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
       const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
       return await requestFetch<{
         is_super_admin: boolean;
+        is_spectator?: boolean;
         super_admin_available: boolean;
         super_admin_enabled: boolean;
         page_access: string[];
@@ -103,6 +104,7 @@ const TRAINER_PERMISSION = "training.validate";
 
 const visibleItems = computed<NavItem[]>(() =>
   NAV_ITEMS.filter((item) => {
+    if (currentUser.value?.is_spectator) return SPECTATOR_PAGES.has(item.page);
     if (PUBLIC_PAGES.has(item.page)) return Boolean(currentUser.value);
     if (item.page === "trainer") {
       return (
@@ -251,6 +253,7 @@ const rightsSignature = computed(() => {
   if (!user) return "";
   return JSON.stringify([
     user.is_super_admin,
+    Boolean(user.is_spectator),
     [...user.page_access].sort(),
     [...user.training_permissions].sort(),
   ]);

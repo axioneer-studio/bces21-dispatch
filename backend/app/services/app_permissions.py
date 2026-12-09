@@ -25,6 +25,8 @@ def parse_app_permissions(value: str | None) -> list[str]:
 def user_has_app_permission(user: User, permission: str) -> bool:
     if user.has_super_admin_rights:
         return True
+    if user.is_spectator:
+        return False
     return permission in user_role_permissions(user)
 
 
