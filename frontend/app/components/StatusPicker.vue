@@ -9,6 +9,7 @@ const emit = defineEmits<{
 
 const { snapshot } = useDispatchStore();
 const search = ref("");
+const spectator = useSpectator();
 /** Groupes dans l'ordre des cartes réglé dans Administration ; les lieux tout en bas. */
 const orderedKinds = computed(() => {
   const order: string[] =
@@ -18,7 +19,7 @@ const orderedKinds = computed(() => {
   return [...STATUS_KINDS].sort((left, right) => rank(left.value) - rank(right.value));
 });
 const groups = computed(() =>
-  orderedKinds.value.map((kind) => ({
+  (spectator.value ? [] : orderedKinds.value).map((kind) => ({
     ...kind,
     items: snapshot.value.statuses.filter((status) => {
       if (status.kind !== kind.value) return false;
