@@ -10,6 +10,7 @@ interface OnDutyPerson {
   name: string;
   grade: string | null;
   grade_color: string | null;
+  is_temporary?: boolean;
 }
 interface OnDutyGroup {
   kind: string;
@@ -193,16 +194,27 @@ onBeforeUnmount(() => clearInterval(timer));
             <span class="es__group-count">{{ group.people.length }}</span>
           </header>
           <ul>
-            <li v-for="person in group.people" :key="person.name" class="es__person">
+            <li
+              v-for="person in group.people"
+              :key="person.name"
+              class="es__person"
+              :class="{ 'es__person--temporary': person.is_temporary }"
+            >
               <span
                 class="es__avatar"
-                :style="{ '--grade': person.grade_color || '#64748b' }"
+                :style="{
+                  '--grade': person.is_temporary
+                    ? 'var(--dp-info)'
+                    : person.grade_color || '#64748b',
+                }"
                 aria-hidden="true"
                 >{{ initials(person.name) }}</span
               >
               <span class="es__name">{{ person.name }}</span>
+              <!-- Tuile temporaire : même couleur que sur le Dispatch. -->
+              <span v-if="person.is_temporary" class="es__grade es__grade--temporary">LSES</span>
               <span
-                v-if="person.grade"
+                v-else-if="person.grade"
                 class="es__grade"
                 :style="{ '--grade': person.grade_color || '#64748b' }"
                 >{{ person.grade }}</span
@@ -468,6 +480,14 @@ onBeforeUnmount(() => clearInterval(timer));
   min-width: 0;
   min-height: 44px;
   padding: 6px 12px;
+}
+/* Tuile temporaire (renfort LSES…) : badge aux couleurs de la tuile du Dispatch. */
+.es__grade--temporary {
+  --grade: var(--dp-info);
+  border-style: dashed;
+  color: var(--dp-info);
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 .es__person + .es__person {
   border-top: 1px solid var(--dp-line);

@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.deps import get_current_user, get_db
 from app.models import DispatchAssignment, DispatchSlot, Employee, InterventionStatus, User
 from app.services.intervention_card_order import read_card_order
+from app.services.hospital_places import consultation_rooms
 
 router = APIRouter(tags=["on-duty"])
 
@@ -33,6 +34,8 @@ class OnDutyPerson(BaseModel):
     name: str
     grade: str | None
     grade_color: str | None
+    # Tuile temporaire du Dispatch (renfort LSES…).
+    is_temporary: bool = False
 
 
 class OnDutyGroup(BaseModel):
@@ -56,13 +59,22 @@ def _person(employee: Employee) -> OnDutyPerson:
         name=name,
         grade=employee.grade.name if employee.grade else None,
         grade_color=employee.grade.color if employee.grade else None,
+        is_temporary=employee.is_temporary,
     )
 
 
 def _sort_people(employees: list[Employee]) -> list[Employee]:
+    """Grade (le plus haut d'abord : niveau le plus petit ; sans grade en
+    dernier), date d'arrivée (la plus ancienne d'abord), puis ordre alphabétique."""
     return sorted(
         employees,
-        key=lambda e: (-(e.grade.level if e.grade else -1), e.first_name.casefold(), e.last_name.casefold()),
+        key=lambda e: (
+            e.grade.level if e.grade else float("inf"),
+            e.arrival_date is None,
+            str(e.arrival_date or ""),
+            e.first_name.casefold(),
+            e.last_name.casefold(),
+        ),
     )
 
 
@@ -88,6 +100,8 @@ async def _on_duty(db: AsyncSession) -> OnDutyOut:
         status.key: status for status in (await db.execute(select(InterventionStatus))).scalars()
     }
     card_order = await read_card_order(db)
+    # « bed:34 » → nom affiché de la salle, comme dans le choix de la carte.
+    room_labels = {room.key: room.label for room in await consultation_rooms(db)}
 
     def people(slot: DispatchSlot) -> list[Employee]:
         return [a.employee for a in sorted(slot.assignments, key=lambda a: a.order) if a.employee and a.employee.is_active]
@@ -118,16 +132,29 @@ async def _on_duty(db: AsyncSession) -> OnDutyOut:
                 )
             )
 
+    def status_detail(slot: DispatchSlot) -> str | None:
+        """Statut, puis ZIP (salle pour une consultation), comme sur la carte du
+        Dispatch : c'est le statut de la carte qui en fait une consultation."""
+        status = statuses.get(slot.status) if slot.status else None
+        parts = [f"{status.emoji} {status.label}".strip()] if status else []
+        if status is not None and status.kind == "consultation":
+            if slot.consultation_room:
+                room = room_labels.get(slot.consultation_room)
+                if room:
+                    parts.append(room)
+        elif slot.zip_code:
+            parts.append(slot.zip_code)
+        return " · ".join(parts) or None
+
     centrale = by_kind.get("centrale")
     if centrale:
-        add("centrale", "Centrale", people(centrale))
+        # Statut de la Centrale, comme pour les interventions.
+        add("centrale", "Centrale", people(centrale), status_detail(centrale))
     counts: dict[str, int] = {}
     for slot in interventions:
         cat = category(slot)
         counts[cat] = counts.get(cat, 0) + 1
-        status = statuses.get(slot.status) if slot.status else None
-        detail = f"{status.emoji} {status.label}".strip() if status else None
-        add("intervention", f"{_CARD_TITLES[cat]} {counts[cat]}", people(slot), detail)
+        add("intervention", f"{_CARD_TITLES[cat]} {counts[cat]}", people(slot), status_detail(slot))
     for kind, label in _FIXED[1:]:
         slot = by_kind.get(kind)
         if slot:
