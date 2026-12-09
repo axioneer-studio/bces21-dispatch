@@ -198,8 +198,10 @@ async function remove() {
       <form class="tt" @submit.prevent="save">
         <p class="tt__intro">
           <Icon name="lucide:user-round-plus" size="15" />
-          Renfort temporaire (LSES…) : la tuile n’apparaît que sur le Dispatch,
-          sans fiche RH ni formation.
+          <span>
+            <strong>Renfort LSES</strong> : visible sur le Dispatch
+            uniquement, sans fiche RH.
+          </span>
         </p>
 
         <div class="tt__grid">
@@ -331,6 +333,10 @@ async function remove() {
   background: var(--dp-info-soft);
   color: var(--dp-text-2);
   font-size: 12px;
+  line-height: 1.45;
+}
+.tt__intro strong {
+  color: var(--dp-text);
 }
 .tt__intro :deep(.iconify) {
   flex: 0 0 auto;
