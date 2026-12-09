@@ -403,6 +403,17 @@
   cursor: default;
   opacity: 0.3;
 }
+/* Article à 0 avec un stock de base à 0 : ligne en rouge. */
+.stk-table tbody tr.is-empty td {
+  background: var(--dp-danger-soft);
+  color: var(--dp-danger);
+}
+.stk-table tbody tr.is-empty td:first-child {
+  box-shadow: inset 3px 0 0 var(--dp-danger);
+}
+.stk-table tbody tr.is-empty .stk-article strong {
+  color: var(--dp-danger);
+}
 .stk-table tr.is-dragging td {
   opacity: 0.4;
 }

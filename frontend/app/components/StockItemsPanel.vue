@@ -731,6 +731,8 @@ function markBroken(id: number) {
             :key="item.id"
             :class="{
               'is-pinned': item.is_blood,
+              'is-empty':
+                !item.is_blood && item.current_stock === 0 && item.base_stock === 0,
               'is-dragging': dragId === item.id,
               'is-drop-target': dropId === item.id && dragId !== item.id,
             }"
