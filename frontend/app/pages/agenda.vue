@@ -1485,6 +1485,7 @@ watch([cursor, view], closeDayPopover);
 
         <div
           v-else
+          ref="timeGridEl"
           class="time-grid"
           :class="{ 'time-grid--day': view === 'day' }"
           :style="{
@@ -1492,6 +1493,7 @@ watch([cursor, view], closeDayPopover);
             '--hour': `${HOUR_HEIGHT}px`,
           }"
         >
+          <div class="time-grid__sticky">
           <div class="time-grid__head">
             <span class="time-grid__corner"></span>
             <div
@@ -1538,7 +1540,7 @@ watch([cursor, view], closeDayPopover);
               </button>
             </div>
           </div>
-          <div ref="timeGridEl" class="time-grid__scroll">
+          </div>
             <div class="time-grid__body">
               <div class="time-grid__hours" aria-hidden="true">
                 <span v-for="hour in HOURS" :key="hour">{{
@@ -1583,7 +1585,6 @@ watch([cursor, view], closeDayPopover);
                 </button>
               </div>
             </div>
-          </div>
         </div>
       </section>
     </div>
@@ -3117,7 +3118,16 @@ watch([cursor, view], closeDayPopover);
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  overflow-x: auto;
+  overflow: auto;
+}
+/* En-têtes dans le même conteneur que la grille : mêmes colonnes, même barre
+   de défilement, donc toujours alignés. */
+.time-grid__sticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex: none;
+  background: var(--agenda-surface);
 }
 .time-grid__head,
 .time-grid__banners,
@@ -3189,9 +3199,8 @@ watch([cursor, view], closeDayPopover);
   background: var(--agenda-accent);
 }
 .time-grid__banners {
-  flex: none;
   border-bottom: 1px solid var(--agenda-border);
-  background: color-mix(in srgb, var(--agenda-bg) 40%, transparent);
+  background: color-mix(in srgb, var(--agenda-bg) 40%, var(--agenda-surface));
 }
 .time-grid__banner-cell {
   display: grid;
@@ -3223,13 +3232,9 @@ watch([cursor, view], closeDayPopover);
 .time-grid__banner:hover {
   background: color-mix(in srgb, var(--event-color) 28%, var(--dp-panel-2));
 }
-.time-grid__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
 .time-grid__body {
   position: relative;
+  flex: none;
   height: calc(var(--hour) * 24);
 }
 .time-grid__hours {
