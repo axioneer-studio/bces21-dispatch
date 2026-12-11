@@ -1,5 +1,6 @@
 ﻿from app.models.models import (
     AffiliationGroup,
+    AgendaCalendar,
     AgendaEvent,
     ApplicationSetting,
     Base,
@@ -52,6 +53,7 @@
 
 __all__ = [
     "AffiliationGroup",
+    "AgendaCalendar",
     "AgendaEvent",
     "ApplicationSetting",
     "Base",

@@ -9,10 +9,13 @@ from app.deps import get_current_user
 from app.models import Employee, Grade, User
 
 GRADE_PERMISSION_CATALOG = {
-    "dispatch.manage_slots": "Créer, modifier et supprimer les postes Dispatch",
-    "dispatch.manage_assignments": "Affecter et retirer des employés des postes",
-    "dispatch.manage_radios": "Modifier les radios et leurs affectations",
-    "dispatch.manage_state": "Modifier l’état et les fréquences du service",
+    "dispatch.manage_slots": "Gérer les interventions : les créer, les supprimer, leur ZIP et leur statut",
+    "dispatch.manage_assignments": "Déplacer les tuiles (affecter et retirer les employés)",
+    "dispatch.manage_radios": "Affecter les radios",
+    "dispatch.manage_state": "Changer le statut de l’hôpital",
+    "dispatch.manage_frequencies": "Changer les fréquences radio du service",
+    "dispatch.manage_note": "Modifier la prise de note centrale",
+    "dispatch.manage_temporary": "Gérer les tuiles temporaires (LSES)",
     "agenda.manage_events": "Créer, modifier et supprimer les événements de l’agenda",
 }
 

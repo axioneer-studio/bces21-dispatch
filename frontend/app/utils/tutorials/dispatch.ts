@@ -122,7 +122,7 @@ export const DISPATCH_TUTORIALS: Tutorial[] = [
       {
         route: "/dispatch",
         target: "dispatch-temporary-add",
-        title: "Ajouter un renfort (LSES…)",
+        title: "Ajouter un renfort (LSES)",
         text: [
           "Le **+** de Hors service BCES crée une **tuile temporaire** pour un renfort extérieur : un nom, un téléphone et des emojis, sans fiche RH ni formation.",
           "Elle n’existe que sur le Dispatch (et la page **En service** du téléphone) : elle se glisse sur une intervention, à l’hôpital ou sur une radio comme les autres tuiles.",

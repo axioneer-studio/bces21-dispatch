@@ -47,7 +47,8 @@ export function demoIntervention(statuses: InterventionStatus[]): DispatchSlot {
 /** Tuile temporaire d'exemple (renfort LSES). */
 export function demoTemporaryAgent(): Agent {
   return {
-    id: DEMO_ID,
+    // -1 à -3 : employés d'exemple de demo-api.
+    id: -9,
     first_name: "Renfort",
     last_name: "Exemple",
     display_name: "Renfort",

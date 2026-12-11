@@ -8,6 +8,7 @@ import {
 
 const config = useRuntimeConfig();
 const route = useRoute();
+const tutorialEpoch = useState("tutorial-epoch", () => 0);
 /** Pages faites aussi pour le téléphone (le reste affiche « Écran trop petit »). */
 const anyScreen = computed(() => route.path === "/" || route.path === "/en-service");
 const toast = useAppToast();
@@ -259,7 +260,8 @@ onBeforeUnmount(() => {
     <!-- Connexion et « En service » restent utilisables sur téléphone. -->
     <div class="app-shell" :class="{ 'app-shell--any-screen': anyScreen }">
       <NuxtLayout>
-        <NuxtPage />
+        <!-- Visite guidée : la page se recharge au début et à la fin (exemples ajoutés puis retirés). -->
+        <NuxtPage :page-key="(page) => `${page.path}:${tutorialEpoch}`" />
       </NuxtLayout>
       <ToastStack />
     </div>

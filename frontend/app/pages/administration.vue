@@ -241,11 +241,15 @@ const editablePermissions = computed(() =>
     (permission) => !lockedPermissionKeys.value.has(permission.key),
   ),
 );
-/** Permissions à cocher : sur un rôle Spectateur, seulement celles qui passent ce mode. */
+/**
+ * Permissions à cocher : celles qui passent le mode Spectateur (Prendre en
+ * charge les blessés) ne se proposent que sur un rôle Spectateur, et lui
+ * n'a qu'elles.
+ */
 function permissionsFor(readOnly: boolean) {
-  return readOnly
-    ? editablePermissions.value.filter((permission) => permission.spectator)
-    : editablePermissions.value;
+  return editablePermissions.value.filter(
+    (permission) => Boolean(permission.spectator) === readOnly,
+  );
 }
 const editablePages = computed(() =>
   pageOptions.filter((page) => !lockedPageKeys.value.has(page.key)),
@@ -263,6 +267,18 @@ function lockedPermissionsOf(role: AppRole) {
       lockedPermissionKeys.value.has(permission.key) &&
       role.permissions.includes(permission.key),
   );
+}
+/** Aperçu d'un rôle dans sa ligne repliée : ses pages et ses permissions. */
+function roleTags(role: AppRole) {
+  return [
+    ...(role.read_only ? [{ key: "spectator", label: "Spectateur", icon: "lucide:eye" }] : []),
+    ...pageOptions
+      .filter((page) => !role.read_only && role.pages.includes(page.key))
+      .map((page) => ({ key: page.key, label: page.label, icon: "lucide:layout-panel-left" })),
+    ...(permissionOptions.value ?? [])
+      .filter((permission) => role.permissions.includes(permission.key))
+      .map((permission) => ({ key: permission.key, label: permission.label, icon: "lucide:key-round" })),
+  ];
 }
 function roleHasLocks(role: AppRole) {
   return lockedPagesOf(role).length > 0 || lockedPermissionsOf(role).length > 0;
@@ -518,7 +534,6 @@ const registrationSearch = ref("");
 const processingRegistrationIds = ref<number[]>([]);
 const workingUserIds = ref<number[]>([]);
 const savingRole = ref(false);
-const savingRoleIds = ref<number[]>([]);
 const deletingRoleIds = ref<number[]>([]);
 const adminSections = [
   "registrations",
@@ -539,7 +554,7 @@ const { active: activeAdminSection, select: selectAdminSection } = useHashTab(
 /** Par modèle (Z → A) puis par plaque (A → Z) ; sans modèle ou sans plaque en dernier (même ordre que l'API). */
 const byModelAndPlate = (a: FleetVehicle, b: FleetVehicle) =>
   Number(a.model === null) - Number(b.model === null) ||
-  (b.model ?? "").localeCompare(a.model ?? "", "fr", { sensitivity: "base" }) ||
+  (a.model ?? "").localeCompare(b.model ?? "", "fr", { sensitivity: "base" }) ||
   Number(a.plate === null) - Number(b.plate === null) ||
   (a.plate ?? "").localeCompare(b.plate ?? "", "fr", { sensitivity: "base" }) ||
   a.name.localeCompare(b.name, "fr") ||
@@ -547,8 +562,102 @@ const byModelAndPlate = (a: FleetVehicle, b: FleetVehicle) =>
 const bySpotName = (a: ParkingSpot, b: ParkingSpot) =>
   a.name.localeCompare(b.name, "fr");
 
-const vehicles = ref<FleetVehicle[]>(initialVehicles.value ?? []);
+const vehicles = ref<FleetVehicle[]>(
+  [...(initialVehicles.value ?? [])].sort(byModelAndPlate),
+);
 const parkingSpots = ref<ParkingSpot[]>(initialParkingSpots.value ?? []);
+/*
+ * Véhicules et emplacements se modifient sur place : la ligne garde sa dernière
+ * version enregistrée pour n'afficher « Enregistrer » et « Annuler » qu'après
+ * une modification. Reprise à chaque nouvelle liste (chargement, ajout,
+ * enregistrement, mise à jour en direct).
+ */
+const catalogBaseline = ref<Record<string, string>>({});
+const vehicleKey = (vehicle: FleetVehicle) =>
+  JSON.stringify([vehicle.name.trim(), vehicle.plate ?? "", vehicle.model ?? ""]);
+const spotKey = (spot: ParkingSpot) => JSON.stringify([spot.name.trim()]);
+watch(
+  vehicles,
+  (list) => {
+    const next = { ...catalogBaseline.value };
+    for (const vehicle of list) next[`v${vehicle.id}`] = vehicleKey(vehicle);
+    catalogBaseline.value = next;
+  },
+  { immediate: true },
+);
+watch(
+  parkingSpots,
+  (list) => {
+    const next = { ...catalogBaseline.value };
+    for (const spot of list) next[`s${spot.id}`] = spotKey(spot);
+    catalogBaseline.value = next;
+  },
+  { immediate: true },
+);
+const vehicleDirty = (vehicle: FleetVehicle) =>
+  catalogBaseline.value[`v${vehicle.id}`] !== vehicleKey(vehicle);
+const spotDirty = (spot: ParkingSpot) =>
+  catalogBaseline.value[`s${spot.id}`] !== spotKey(spot);
+function resetVehicle(vehicle: FleetVehicle) {
+  const saved = catalogBaseline.value[`v${vehicle.id}`];
+  if (!saved) return;
+  const [name, plate, model] = JSON.parse(saved) as [string, string, string];
+  vehicle.name = name;
+  vehicle.plate = plate || null;
+  vehicle.model = model || null;
+}
+function resetSpot(spot: ParkingSpot) {
+  const saved = catalogBaseline.value[`s${spot.id}`];
+  if (saved) spot.name = (JSON.parse(saved) as [string])[0];
+}
+const vehicleSearch = ref("");
+type VehicleSortKey = "name" | "plate" | "model";
+const vehicleSort = ref<{ key: VehicleSortKey; dir: 1 | -1 }>({ key: "model", dir: 1 });
+const VEHICLE_COLUMNS: { key: VehicleSortKey; label: string }[] = [
+  { key: "name", label: "Véhicule" },
+  { key: "plate", label: "Plaque" },
+  { key: "model", label: "Modèle" },
+];
+/** Un clic sur une colonne trie par elle (A → Z), un second inverse (Z → A). */
+function sortVehiclesBy(key: VehicleSortKey) {
+  vehicleSort.value =
+    vehicleSort.value.key === key
+      ? { key, dir: vehicleSort.value.dir === 1 ? -1 : 1 }
+      : { key, dir: 1 };
+}
+/** Texte de tri : sans les tirets, puces et emojis du début (« - 🚑 BCES… »). */
+const sortText = (value: string | null) =>
+  (value ?? "").replace(/^[^\p{L}\p{N}]+/u, "");
+const sortedVehicles = computed(() => {
+  const { key, dir } = vehicleSort.value;
+  const others = (["model", "plate", "name"] as const).filter((k) => k !== key);
+  return [...vehicles.value].sort((a, b) => {
+    // Les champs vides restent en fin de liste, dans les deux sens.
+    const empty = Number(!a[key]) - Number(!b[key]);
+    if (empty) return empty;
+    const main =
+      dir * sortText(a[key]).localeCompare(sortText(b[key]), "fr", { sensitivity: "base", numeric: true });
+    if (main) return main;
+    for (const other of others) {
+      const next = sortText(a[other]).localeCompare(sortText(b[other]), "fr", {
+        sensitivity: "base",
+        numeric: true,
+      });
+      if (next) return next;
+    }
+    return a.id - b.id;
+  });
+});
+const filteredVehicles = computed(() => {
+  const query = vehicleSearch.value.trim().toLocaleLowerCase("fr");
+  if (!query) return sortedVehicles.value;
+  return sortedVehicles.value.filter((vehicle) =>
+    [vehicle.name, vehicle.plate ?? "", vehicle.model ?? ""]
+      .join(" ")
+      .toLocaleLowerCase("fr")
+      .includes(query),
+  );
+});
 const vehicleForm = reactive({ name: "", plate: "", model: "" });
 const spotForm = reactive({ name: "" });
 const savingVehicle = ref(false);
@@ -556,10 +665,26 @@ const savingSpot = ref(false);
 const workingVehicleIds = ref<number[]>([]);
 const workingSpotIds = ref<number[]>([]);
 
+/** Ordre de la liste : Staff 21, Dev, Direction, puis les autres (par nom). */
+function userRank(user: AppUser) {
+  if (user.is_staff_21) return 0;
+  if (user.is_dev) return 1;
+  if (user.is_service_chief) return 2;
+  return 3;
+}
+function userName(user: AppUser) {
+  return [user.first_name, user.last_name].filter(Boolean).join(" ") || user.discord_username;
+}
+const sortedUsers = computed(() =>
+  [...users.value].sort(
+    (a, b) => userRank(a) - userRank(b) || userName(a).localeCompare(userName(b), "fr"),
+  ),
+);
+
 const filteredUsers = computed(() => {
   const query = userSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return users.value;
-  return users.value.filter((user) =>
+  if (!query) return sortedUsers.value;
+  return sortedUsers.value.filter((user) =>
     [
       user.first_name,
       user.last_name,
@@ -632,9 +757,90 @@ function messageFromError(cause: unknown, fallback: string) {
   return fallback;
 }
 
+const roleDialogVisible = ref(false);
+const roleDialogError = ref("");
+const editingRoleId = ref<number | null>(null);
+const editingRole = computed(
+  () => roles.value.find((role) => role.id === editingRoleId.value) ?? null,
+);
+/** Ouvre la popup du rôle : vide pour en créer un, remplie pour le modifier. */
+function openRoleDialog(role?: AppRole) {
+  editingRoleId.value = role?.id ?? null;
+  Object.assign(roleForm, {
+    name: role?.name ?? "",
+    pages: [...(role?.pages ?? [])],
+    permissions: [...(role?.permissions ?? [])],
+    read_only: role?.read_only ?? false,
+  });
+  roleDialogError.value = "";
+  roleDialogVisible.value = true;
+}
+function submitRoleDialog() {
+  return editingRole.value ? updateRoleFromDialog(editingRole.value) : createRole();
+}
+async function updateRoleFromDialog(role: AppRole) {
+  if (savingRole.value) return;
+  if (!roleForm.name.trim()) {
+    roleDialogError.value = "Donnez un nom au rôle.";
+    return;
+  }
+  roleDialogError.value = "";
+  savingRole.value = true;
+  try {
+    const updated = await $fetch<AppRole>(`/api/admin/roles/${role.id}`, {
+      method: "PATCH",
+      body: {
+        name: roleForm.name,
+        pages: roleForm.pages,
+        permissions: roleForm.permissions,
+        read_only: roleForm.read_only,
+      },
+      credentials: "include",
+    });
+    Object.assign(role, updated);
+    savingRole.value = false;
+    roleDialogVisible.value = false;
+    await refreshRoles();
+  } catch (cause) {
+    roleDialogError.value = messageFromError(cause, "Modification du rôle impossible.");
+  } finally {
+    savingRole.value = false;
+  }
+}
+/** Icône et phrase des pages et permissions d'un rôle (popup et liste). */
+const ROLE_DETAILS: Record<string, { icon: string; text: string }> = {
+  direction: {
+    icon: "lucide:landmark",
+    text: "Grades, radios, fréquences et super-admins.",
+  },
+  administration: {
+    icon: "lucide:settings",
+    text: "Comptes, rôles, véhicules, statuts et paramètres.",
+  },
+  "hospital.manage": {
+    icon: "lucide:hospital",
+    text: "Chambres et lits de l’Hôpital, formations de Pôles & Spé.",
+  },
+  "patients.admit": {
+    icon: "lucide:heart-pulse",
+    text: "Remplir les blessés en Crise et affecter les lits, même en Spectateur.",
+  },
+};
+function roleDetail(key: string) {
+  return ROLE_DETAILS[key] ?? { icon: "lucide:key-round", text: "" };
+}
+function closeRoleDialog() {
+  if (savingRole.value) return;
+  roleDialogVisible.value = false;
+}
+
 async function createRole() {
-  if (savingRole.value || !roleForm.name.trim()) return;
-  adminError.value = "";
+  if (savingRole.value) return;
+  if (!roleForm.name.trim()) {
+    roleDialogError.value = "Donnez un nom au rôle.";
+    return;
+  }
+  roleDialogError.value = "";
   savingRole.value = true;
   try {
     const role = await $fetch<AppRole>("/api/admin/roles", {
@@ -643,41 +849,12 @@ async function createRole() {
       credentials: "include",
     });
     roles.value.push(role);
-    roleForm.name = "";
-    roleForm.pages = [];
-    roleForm.permissions = [];
-    roleForm.read_only = false;
+    savingRole.value = false;
+    roleDialogVisible.value = false;
   } catch (cause) {
-    adminError.value = messageFromError(cause, "Création du rôle impossible.");
+    roleDialogError.value = messageFromError(cause, "Création du rôle impossible.");
   } finally {
     savingRole.value = false;
-  }
-}
-
-async function saveRole(role: AppRole) {
-  if (savingRoleIds.value.includes(role.id)) return;
-  adminError.value = "";
-  savingRoleIds.value.push(role.id);
-  try {
-    const updated = await $fetch<AppRole>(`/api/admin/roles/${role.id}`, {
-      method: "PATCH",
-      body: {
-        name: role.name,
-        pages: role.pages,
-        permissions: role.permissions,
-        read_only: role.read_only,
-      },
-      credentials: "include",
-    });
-    Object.assign(role, updated);
-    await refreshRoles();
-  } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Modification du rôle impossible.",
-    );
-  } finally {
-    savingRoleIds.value = savingRoleIds.value.filter((id) => id !== role.id);
   }
 }
 
@@ -1403,6 +1580,27 @@ async function createStatus() {
   }
 }
 
+const statusKey = (status: AdminInterventionStatus) =>
+  JSON.stringify([status.emoji ?? "", status.label.trim(), status.color ?? "", status.is_primo]);
+const statusBaseline = ref<Record<number, string>>({});
+watch(
+  interventionStatuses,
+  (list) => {
+    const next = { ...statusBaseline.value };
+    for (const status of list) next[status.id] = statusKey(status);
+    statusBaseline.value = next;
+  },
+  { immediate: true },
+);
+const statusDirty = (status: AdminInterventionStatus) =>
+  statusBaseline.value[status.id] !== statusKey(status);
+function resetStatus(status: AdminInterventionStatus) {
+  const saved = statusBaseline.value[status.id];
+  if (!saved) return;
+  const [emoji, label, color, isPrimo] = JSON.parse(saved) as [string, string, string, boolean];
+  Object.assign(status, { emoji, label, color: color || null, is_primo: isPrimo });
+}
+
 async function saveStatus(status: AdminInterventionStatus) {
   await withWorking(workingStatusIds, status.id, async () => {
     try {
@@ -1415,6 +1613,7 @@ async function saveStatus(status: AdminInterventionStatus) {
         },
       );
       Object.assign(status, saved);
+      statusBaseline.value = { ...statusBaseline.value, [status.id]: statusKey(status) };
     } catch (cause) {
       adminError.value = messageFromError(
         cause,
@@ -1679,6 +1878,27 @@ const groups = ref<AffiliationGroup[]>(initialGroups.value ?? []);
 const groupForm = reactive({ name: "", color: null as string | null });
 const savingGroup = ref(false);
 const workingGroupIds = ref<number[]>([]);
+
+const groupKey = (group: AffiliationGroup) =>
+  JSON.stringify([group.name.trim(), group.color ?? ""]);
+watch(
+  groups,
+  (list) => {
+    const next = { ...catalogBaseline.value };
+    for (const group of list) next[`g${group.id}`] = groupKey(group);
+    catalogBaseline.value = next;
+  },
+  { immediate: true },
+);
+const groupDirty = (group: AffiliationGroup) =>
+  catalogBaseline.value[`g${group.id}`] !== groupKey(group);
+function resetGroup(group: AffiliationGroup) {
+  const saved = catalogBaseline.value[`g${group.id}`];
+  if (!saved) return;
+  const [name, color] = JSON.parse(saved) as [string, string];
+  group.name = name;
+  group.color = color || null;
+}
 
 function groupBody(group: { name: string; color: string | null }) {
   return { name: group.name, color: group.color };
@@ -2617,10 +2837,16 @@ useLiveRefresh(refreshAdministration, {
         <details v-else class="admin-role" data-tour="admin-user-roles">
           <summary
             :aria-label="`Rôles applicatifs de ${user.discord_username}`"
+            :title="user.role_names.join(', ') || undefined"
           >
-            <span>{{
-              user.role_names.length ? user.role_names.join(", ") : "Aucun rôle"
+            <span class="admin-role__label">{{
+              user.role_names[0] ?? "Aucun rôle"
             }}</span>
+            <span
+              v-if="user.role_names.length > 1"
+              class="admin-role__more"
+              >+{{ user.role_names.length - 1 }}</span
+            >
             <Icon
               class="admin-role__chevron"
               name="lucide:chevron-down"
@@ -2726,200 +2952,261 @@ useLiveRefresh(refreshAdministration, {
             </p>
           </div>
         </div>
-      </div>
-      <form class="admin-role-create" data-tour="admin-role-create" @submit.prevent="createRole">
-        <label
-          ><span>Nom du rôle</span
-          ><input
-            v-model="roleForm.name"
-            required
-            maxlength="64"
-            placeholder="Ex. RH"
-        /></label>
-        <fieldset
-          v-if="editablePages.length && !roleForm.read_only"
-          data-tour="admin-role-pages"
-        >
-          <legend>Pages accessibles</legend>
-          <label v-for="page in editablePages" :key="page.key">
-            <input
-              v-model="roleForm.pages"
-              type="checkbox"
-              :value="page.key"
-            />{{ page.label }}
-          </label>
-        </fieldset>
-        <fieldset
-          v-if="permissionsFor(roleForm.read_only).length"
-          data-tour="admin-role-permissions"
-        >
-          <legend>Permissions applicatives</legend>
-          <label
-            v-for="permission in permissionsFor(roleForm.read_only)"
-            :key="permission.key"
-          >
-            <input
-              v-model="roleForm.permissions"
-              type="checkbox"
-              :value="permission.key"
-            />{{ permission.label }}
-          </label>
-        </fieldset>
-        <fieldset class="admin-role-create__type" data-tour="admin-role-spectator">
-          <legend>Type de rôle</legend>
-          <label class="admin-role-spectator">
-            <input v-model="roleForm.read_only" type="checkbox" /><span
-              ><strong>Spectateur</strong> : voit le Dispatch, l’Hôpital et la Crise
-              sans pouvoir rien modifier. L’emporte sur les autres rôles du
-              compte.</span
-            >
-          </label>
-        </fieldset>
         <button
+          type="button"
           class="admin-button admin-button--primary"
-          type="submit"
-          :disabled="savingRole || !roleForm.name.trim()"
+          data-tour="admin-role-create"
+          @click="openRoleDialog()"
         >
-          <Icon
-            :name="savingRole ? 'lucide:loader-circle' : 'lucide:plus'"
-            size="14"
-            :class="{ 'admin-spin': savingRole }"
-          />
-          {{ savingRole ? "Création…" : "Ajouter ce rôle" }}
+          <Icon name="lucide:plus" size="14" /> Ajouter un rôle
         </button>
-      </form>
-      <details v-for="role in roles" :key="role.id" class="admin-role-card" data-tour="admin-role-card">
-        <summary class="admin-role-card__summary">
-          <span class="admin-role-card__badge"
-            ><Icon name="lucide:shield" size="16"
-          /></span>
-          <span class="admin-role-card__summary-name">{{ role.name }}</span>
-          <small
-            >{{
-              role.read_only
-                ? "Spectateur"
-                : `${role.pages.length} page${role.pages.length > 1 ? "s" : ""}`
-            }}
-            · {{ role.users_count }} compte{{
-              role.users_count > 1 ? "s" : ""
-            }}</small
-          >
-          <Icon
-            class="admin-role-card__chevron"
-            name="lucide:chevron-down"
-            size="16"
-          />
-        </summary>
-        <div class="admin-role-card__content">
-          <div class="admin-role-card__top">
-            <label
+      </div>
+      <ShareDialog
+        :visible="roleDialogVisible"
+        :icon="editingRole ? 'lucide:shield-ellipsis' : 'lucide:shield-plus'"
+        :title="editingRole ? 'Modifier un rôle' : 'Ajouter un rôle'"
+        :error="roleDialogError"
+        :busy="savingRole"
+        :confirm-label="editingRole ? 'Enregistrer le rôle' : 'Créer le rôle'"
+        @confirm="submitRoleDialog"
+        @cancel="closeRoleDialog"
+      >
+        <template #content>
+          <form class="admin-role-create" @submit.prevent="submitRoleDialog">
+            <p class="admin-role-create__intro">
+              Les pages qu’il ouvre et ce qu’il permet. Un compte cumule ce que
+              donnent tous ses rôles.
+            </p>
+            <label class="admin-role-create__name"
               ><span>Nom du rôle</span
-              ><input v-model="role.name" maxlength="64"
+              ><input
+                v-model="roleForm.name"
+                required
+                maxlength="64"
+                autocomplete="off"
+                placeholder="Ex. RH"
             /></label>
-            <span class="admin-role-card__usage"
-              ><Icon name="lucide:users-round" size="14" />
-              {{ role.users_count }} compte{{
+            <fieldset
+              v-if="!editingRole || !roleHasLocks(editingRole)"
+              class="admin-rights"
+            >
+              <legend>Type de rôle</legend>
+              <div class="admin-rights__grid admin-rights__grid--wide">
+                <label
+                  class="admin-right admin-right--warn"
+                  :class="{ 'is-on': roleForm.read_only }"
+                >
+                  <input v-model="roleForm.read_only" type="checkbox" />
+                  <span class="admin-right__icon"
+                    ><Icon name="lucide:eye" size="16"
+                  /></span>
+                  <span class="admin-right__body">
+                    <strong>Spectateur</strong>
+                    <small
+                      >Voit le Dispatch, l’Hôpital et la Crise sans pouvoir rien
+                      modifier. L’emporte sur les autres rôles du
+                      compte.</small
+                    >
+                  </span>
+                  <Icon
+                    class="admin-right__check"
+                    :name="roleForm.read_only ? 'lucide:check' : 'lucide:plus'"
+                    size="14"
+                  />
+                </label>
+              </div>
+            </fieldset>
+            <fieldset
+              v-if="
+                !roleForm.read_only &&
+                (editablePages.length ||
+                  (editingRole && lockedPagesOf(editingRole).length))
+              "
+              class="admin-rights"
+            >
+              <legend>Pages accessibles</legend>
+              <p class="admin-rights__hint">
+                Les autres pages sont ouvertes à tout compte validé.
+              </p>
+              <div class="admin-rights__grid">
+                <label
+                  v-for="page in editablePages"
+                  :key="page.key"
+                  class="admin-right"
+                  :class="{ 'is-on': roleForm.pages.includes(page.key) }"
+                >
+                  <input
+                    v-model="roleForm.pages"
+                    type="checkbox"
+                    :value="page.key"
+                  />
+                  <span class="admin-right__icon"
+                    ><Icon :name="roleDetail(page.key).icon" size="16"
+                  /></span>
+                  <span class="admin-right__body">
+                    <strong>{{ page.label }}</strong>
+                    <small>{{ roleDetail(page.key).text }}</small>
+                  </span>
+                  <Icon
+                    class="admin-right__check"
+                    :name="
+                      roleForm.pages.includes(page.key)
+                        ? 'lucide:check'
+                        : 'lucide:plus'
+                    "
+                    size="14"
+                  />
+                </label>
+                <span
+                  v-for="page in editingRole ? lockedPagesOf(editingRole) : []"
+                  :key="page.key"
+                  class="admin-right is-on is-locked"
+                  title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette page de ce rôle."
+                >
+                  <span class="admin-right__icon"
+                    ><Icon :name="roleDetail(page.key).icon" size="16"
+                  /></span>
+                  <span class="admin-right__body">
+                    <strong>{{ page.label }}</strong>
+                    <small>Verrouillée pour votre compte.</small>
+                  </span>
+                  <Icon class="admin-right__check" name="lucide:lock" size="14" />
+                </span>
+              </div>
+            </fieldset>
+            <fieldset
+              v-if="
+                permissionsFor(roleForm.read_only).length ||
+                (editingRole &&
+                  !roleForm.read_only &&
+                  lockedPermissionsOf(editingRole).length)
+              "
+              class="admin-rights"
+            >
+              <legend>Permissions applicatives</legend>
+              <p v-if="roleForm.read_only" class="admin-rights__hint">
+                Seule cette permission passe le mode Spectateur.
+              </p>
+              <div class="admin-rights__grid">
+                <label
+                  v-for="permission in permissionsFor(roleForm.read_only)"
+                  :key="permission.key"
+                  class="admin-right"
+                  :class="{
+                    'is-on': roleForm.permissions.includes(permission.key),
+                  }"
+                >
+                  <input
+                    v-model="roleForm.permissions"
+                    type="checkbox"
+                    :value="permission.key"
+                  />
+                  <span class="admin-right__icon"
+                    ><Icon :name="roleDetail(permission.key).icon" size="16"
+                  /></span>
+                  <span class="admin-right__body">
+                    <strong>{{ permission.label }}</strong>
+                    <small>{{ roleDetail(permission.key).text }}</small>
+                  </span>
+                  <Icon
+                    class="admin-right__check"
+                    :name="
+                      roleForm.permissions.includes(permission.key)
+                        ? 'lucide:check'
+                        : 'lucide:plus'
+                    "
+                    size="14"
+                  />
+                </label>
+                <template v-if="editingRole && !roleForm.read_only">
+                  <span
+                    v-for="permission in lockedPermissionsOf(editingRole)"
+                    :key="permission.key"
+                    class="admin-right is-on is-locked"
+                    title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette permission de ce rôle."
+                  >
+                    <span class="admin-right__icon"
+                      ><Icon :name="roleDetail(permission.key).icon" size="16"
+                    /></span>
+                    <span class="admin-right__body">
+                      <strong>{{ permission.label }}</strong>
+                      <small>Verrouillée pour votre compte.</small>
+                    </span>
+                    <Icon
+                      class="admin-right__check"
+                      name="lucide:lock"
+                      size="14"
+                    />
+                  </span>
+                </template>
+              </div>
+            </fieldset>
+            <button type="submit" hidden aria-hidden="true" tabindex="-1" />
+          </form>
+        </template>
+      </ShareDialog>
+      <article
+        v-for="role in roles"
+        :key="role.id"
+        class="admin-role-item"
+        :class="{ 'is-spectator': role.read_only }"
+        data-tour="admin-role-card"
+      >
+        <span class="admin-role-item__badge" aria-hidden="true"
+          ><Icon
+            :name="role.read_only ? 'lucide:eye' : 'lucide:shield'"
+            size="20"
+        /></span>
+        <div class="admin-role-item__main">
+          <div class="admin-role-item__title">
+            <h3>{{ role.name }}</h3>
+            <span v-if="role.read_only" class="admin-role-item__type"
+              ><Icon name="lucide:eye" size="11" /> Spectateur</span
+            >
+            <span class="admin-role-item__count"
+              >{{ role.users_count }} compte{{
                 role.users_count > 1 ? "s" : ""
-              }}
-              lié{{ role.users_count > 1 ? "s" : "" }}</span
-            >
-          </div>
-          <fieldset
-            v-if="
-              !role.read_only &&
-              (editablePages.length || lockedPagesOf(role).length)
-            "
-          >
-            <legend>Pages accessibles</legend>
-            <label v-for="page in editablePages" :key="page.key">
-              <input v-model="role.pages" type="checkbox" :value="page.key" />{{
-                page.label
-              }}
-            </label>
-            <span
-              v-for="page in lockedPagesOf(role)"
-              :key="page.key"
-              class="admin-role-card__locked"
-              title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette page de ce rôle."
-              ><Icon name="lucide:check" size="12" />{{ page.label }}</span
-            >
-          </fieldset>
-          <fieldset
-            v-if="
-              permissionsFor(role.read_only).length ||
-              (!role.read_only && lockedPermissionsOf(role).length)
-            "
-          >
-            <legend>Permissions applicatives</legend>
-            <label
-              v-for="permission in permissionsFor(role.read_only)"
-              :key="permission.key"
-            >
-              <input
-                v-model="role.permissions"
-                type="checkbox"
-                :value="permission.key"
-              />{{ permission.label }}
-            </label>
-            <span
-              v-for="permission in lockedPermissionsOf(role)"
-              :key="permission.key"
-              class="admin-role-card__locked"
-              title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas retirer cette permission de ce rôle."
-              ><Icon name="lucide:check" size="12" />{{
-                permission.label
               }}</span
             >
-          </fieldset>
-          <fieldset v-if="!roleHasLocks(role)">
-            <legend>Type de rôle</legend>
-            <label class="admin-role-spectator">
-              <input v-model="role.read_only" type="checkbox" /><span
-                ><strong>Spectateur</strong> : voit le Dispatch, l’Hôpital et la Crise
-                sans pouvoir rien modifier. L’emporte sur les autres rôles du
-                compte.</span
-              >
-            </label>
-          </fieldset>
-          <div class="admin-row__actions">
-            <button
-              type="button"
-              class="admin-button admin-button--primary"
-              :disabled="savingRoleIds.includes(role.id)"
-              @click="saveRole(role)"
+          </div>
+          <div class="admin-role-item__chips">
+            <span
+              v-for="tag in roleTags(role).filter((t) => t.key !== 'spectator')"
+              :key="tag.key"
             >
-              <Icon
-                :name="
-                  savingRoleIds.includes(role.id)
-                    ? 'lucide:loader-circle'
-                    : 'lucide:save'
-                "
-                size="14"
-                :class="{ 'admin-spin': savingRoleIds.includes(role.id) }"
-              />
-              {{
-                savingRoleIds.includes(role.id)
-                  ? "Enregistrement…"
-                  : "Enregistrer les changements"
-              }}
-            </button>
-            <button
-              v-if="!roleHasLocks(role)"
-              type="button"
-              class="admin-button admin-button--danger"
-              :disabled="deletingRoleIds.includes(role.id)"
-              @click="deleteRole(role)"
+              <Icon :name="roleDetail(tag.key).icon" size="12" />
+              {{ tag.label }}
+            </span>
+            <small
+              v-if="!roleTags(role).filter((t) => t.key !== 'spectator').length"
+              >{{
+                role.read_only
+                  ? "Lecture seule, sans permission en plus"
+                  : "Aucune page ni permission"
+              }}</small
             >
-              <Icon name="lucide:trash-2" size="14" />
-              {{
-                deletingRoleIds.includes(role.id)
-                  ? "Suppression…"
-                  : "Supprimer le rôle"
-              }}
-            </button>
           </div>
         </div>
-      </details>
+        <div class="admin-role-item__actions">
+          <button
+            type="button"
+            class="admin-button"
+            @click="openRoleDialog(role)"
+          >
+            <Icon name="lucide:pencil" size="14" /> Modifier
+          </button>
+          <button
+            v-if="!roleHasLocks(role)"
+            type="button"
+            class="admin-button admin-button--danger"
+            :disabled="deletingRoleIds.includes(role.id)"
+            @click="deleteRole(role)"
+          >
+            <Icon name="lucide:trash-2" size="14" />
+            {{ deletingRoleIds.includes(role.id) ? "Suppression…" : "Supprimer" }}
+          </button>
+        </div>
+      </article>
       <div v-if="!roles.length" class="admin-empty">
         Aucun rôle applicatif créé.
       </div>
@@ -2973,6 +3260,9 @@ useLiveRefresh(refreshAdministration, {
         </button>
       </div>
       <form class="admin-catalog-create" @submit.prevent="createVehicle">
+        <p class="admin-new__title">
+          <Icon name="lucide:plus" size="13" /> Nouveau véhicule
+        </p>
         <label
           ><span>Nom du véhicule</span
           ><input
@@ -3008,20 +3298,81 @@ useLiveRefresh(refreshAdministration, {
           {{ savingVehicle ? "Création…" : "Ajouter ce véhicule" }}
         </button>
       </form>
+      <div v-if="vehicles.length" class="admin-list-toolbar">
+        <label class="admin-search admin-search--inline">
+          <Icon name="lucide:search" size="14" />
+          <input
+            v-model="vehicleSearch"
+            type="search"
+            aria-label="Rechercher un véhicule"
+            placeholder="Nom, plaque, modèle…"
+          />
+        </label>
+        <span class="admin-list-toolbar__count"
+          >{{ filteredVehicles.length }} véhicule{{
+            filteredVehicles.length > 1 ? "s" : ""
+          }}</span
+        >
+        <span class="admin-list-toolbar__hint">
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un champ pour le
+          modifier.
+        </span>
+      </div>
+      <div v-if="filteredVehicles.length" class="admin-vehicle-cols">
+        <span />
+        <button
+          v-for="column in VEHICLE_COLUMNS"
+          :key="column.key"
+          type="button"
+          class="admin-sort"
+          :class="{ 'is-active': vehicleSort.key === column.key }"
+          :aria-label="`Trier par ${column.label.toLocaleLowerCase('fr')}`"
+          :title="
+            vehicleSort.key === column.key
+              ? vehicleSort.dir === 1
+                ? 'Trié de A à Z : cliquez pour Z → A'
+                : 'Trié de Z à A : cliquez pour A → Z'
+              : `Trier par ${column.label.toLocaleLowerCase('fr')}`
+          "
+          @click="sortVehiclesBy(column.key)"
+        >
+          {{ column.label }}
+          <Icon
+            :name="
+              vehicleSort.key !== column.key
+                ? 'lucide:chevrons-up-down'
+                : vehicleSort.dir === 1
+                  ? 'lucide:arrow-down-a-z'
+                  : 'lucide:arrow-up-z-a'
+            "
+            size="12"
+          />
+        </button>
+        <span />
+      </div>
       <form
-        v-for="vehicle in vehicles"
+        v-for="vehicle in filteredVehicles"
         :key="vehicle.id"
-        class="admin-row admin-catalog-row"
+        class="admin-vehicle"
+        :class="{ 'is-dirty': vehicleDirty(vehicle) }"
         @submit.prevent="saveVehicle(vehicle)"
       >
+        <span class="admin-vehicle__icon" aria-hidden="true"
+          ><Icon name="lucide:ambulance" size="15"
+        /></span>
         <label
           ><span class="sr-only">Nom du véhicule</span
-          ><input v-model="vehicle.name" required maxlength="64"
+          ><input
+            v-model="vehicle.name"
+            class="admin-ghost"
+            required
+            maxlength="64"
         /></label>
         <label
           ><span class="sr-only">Plaque de {{ vehicle.name }}</span
           ><input
             v-model="vehicle.plate"
+            class="admin-ghost admin-plate"
             maxlength="16"
             placeholder="Sans plaque"
         /></label>
@@ -3029,29 +3380,58 @@ useLiveRefresh(refreshAdministration, {
           ><span class="sr-only">Modèle de {{ vehicle.name }}</span
           ><input
             v-model="vehicle.model"
+            class="admin-ghost"
             maxlength="64"
             placeholder="Modèle inconnu"
         /></label>
-        <div class="admin-row__actions">
-          <button
-            type="submit"
-            class="admin-button"
-            :disabled="
-              workingVehicleIds.includes(vehicle.id) || !vehicle.name.trim()
-            "
-          >
-            <Icon name="lucide:save" size="14" /> Enregistrer
-          </button>
+        <div class="admin-inline-actions">
+          <template v-if="vehicleDirty(vehicle)">
+            <button
+              type="button"
+              class="admin-icon-button"
+              title="Annuler la modification"
+              aria-label="Annuler la modification"
+              :disabled="workingVehicleIds.includes(vehicle.id)"
+              @click="resetVehicle(vehicle)"
+            >
+              <Icon name="lucide:undo-2" size="14" />
+            </button>
+            <button
+              type="submit"
+              class="admin-icon-button admin-icon-button--save"
+              title="Enregistrer"
+              aria-label="Enregistrer"
+              :disabled="
+                workingVehicleIds.includes(vehicle.id) || !vehicle.name.trim()
+              "
+            >
+              <Icon
+                :name="
+                  workingVehicleIds.includes(vehicle.id)
+                    ? 'lucide:loader-circle'
+                    : 'lucide:check'
+                "
+                size="14"
+                :class="{ 'admin-spin': workingVehicleIds.includes(vehicle.id) }"
+              />
+            </button>
+          </template>
           <button
             type="button"
-            class="admin-button admin-button--danger"
+            class="admin-icon-button admin-icon-button--danger"
+            title="Supprimer"
+            :aria-label="`Supprimer ${vehicle.name}`"
             :disabled="workingVehicleIds.includes(vehicle.id)"
             @click="deleteVehicle(vehicle)"
           >
-            <Icon name="lucide:trash-2" size="14" /> Supprimer
+            <Icon name="lucide:trash-2" size="14" />
           </button>
         </div>
       </form>
+      <div v-if="vehicles.length && !filteredVehicles.length" class="admin-empty">
+        <Icon name="lucide:search-x" size="21" />
+        <p>Aucun véhicule ne correspond à cette recherche.</p>
+      </div>
       <div v-if="!vehicles.length" class="admin-empty">
         <Icon name="lucide:car-front" size="21" />
         <p>Aucun véhicule enregistré.</p>
@@ -3084,6 +3464,9 @@ useLiveRefresh(refreshAdministration, {
         class="admin-catalog-create admin-catalog-create--single"
         @submit.prevent="createSpot"
       >
+        <p class="admin-new__title">
+          <Icon name="lucide:plus" size="13" /> Nouvel emplacement
+        </p>
         <label
           ><span>Nom de l’emplacement</span
           ><input
@@ -3105,34 +3488,79 @@ useLiveRefresh(refreshAdministration, {
           {{ savingSpot ? "Création…" : "Ajouter cet emplacement" }}
         </button>
       </form>
-      <form
-        v-for="spot in parkingSpots"
-        :key="spot.id"
-        class="admin-row admin-catalog-row admin-catalog-row--single"
-        @submit.prevent="saveSpot(spot)"
-      >
-        <label
-          ><span class="sr-only">Nom de l’emplacement</span
-          ><input v-model="spot.name" required maxlength="64"
-        /></label>
-        <div class="admin-row__actions">
-          <button
-            type="submit"
-            class="admin-button"
-            :disabled="workingSpotIds.includes(spot.id) || !spot.name.trim()"
-          >
-            <Icon name="lucide:save" size="14" /> Enregistrer
-          </button>
-          <button
-            type="button"
-            class="admin-button admin-button--danger"
-            :disabled="workingSpotIds.includes(spot.id)"
-            @click="deleteSpot(spot)"
-          >
-            <Icon name="lucide:trash-2" size="14" /> Supprimer
-          </button>
-        </div>
-      </form>
+      <div v-if="parkingSpots.length" class="admin-list-toolbar">
+        <span class="admin-list-toolbar__count"
+          >{{ parkingSpots.length }} emplacement{{
+            parkingSpots.length > 1 ? "s" : ""
+          }}</span
+        >
+        <span class="admin-list-toolbar__hint">
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un nom pour le
+          modifier.
+        </span>
+      </div>
+      <div v-if="parkingSpots.length" class="admin-spots">
+        <form
+          v-for="spot in parkingSpots"
+          :key="spot.id"
+          class="admin-spot"
+          :class="{ 'is-dirty': spotDirty(spot) }"
+          @submit.prevent="saveSpot(spot)"
+        >
+          <span class="admin-vehicle__icon" aria-hidden="true"
+            ><Icon name="lucide:map-pin" size="14"
+          /></span>
+          <label
+            ><span class="sr-only">Nom de l’emplacement</span
+            ><input
+              v-model="spot.name"
+              class="admin-ghost"
+              required
+              maxlength="64"
+          /></label>
+          <div class="admin-inline-actions">
+            <template v-if="spotDirty(spot)">
+              <button
+                type="button"
+                class="admin-icon-button"
+                title="Annuler la modification"
+                aria-label="Annuler la modification"
+                :disabled="workingSpotIds.includes(spot.id)"
+                @click="resetSpot(spot)"
+              >
+                <Icon name="lucide:undo-2" size="14" />
+              </button>
+              <button
+                type="submit"
+                class="admin-icon-button admin-icon-button--save"
+                title="Enregistrer"
+                aria-label="Enregistrer"
+                :disabled="workingSpotIds.includes(spot.id) || !spot.name.trim()"
+              >
+                <Icon
+                  :name="
+                    workingSpotIds.includes(spot.id)
+                      ? 'lucide:loader-circle'
+                      : 'lucide:check'
+                  "
+                  size="14"
+                  :class="{ 'admin-spin': workingSpotIds.includes(spot.id) }"
+                />
+              </button>
+            </template>
+            <button
+              type="button"
+              class="admin-icon-button admin-icon-button--danger"
+              title="Supprimer"
+              :aria-label="`Supprimer ${spot.name}`"
+              :disabled="workingSpotIds.includes(spot.id)"
+              @click="deleteSpot(spot)"
+            >
+              <Icon name="lucide:trash-2" size="14" />
+            </button>
+          </div>
+        </form>
+      </div>
       <div v-if="!parkingSpots.length" class="admin-empty">
         <Icon name="lucide:square-parking" size="21" />
         <p>Aucun emplacement enregistré.</p>
@@ -3144,6 +3572,7 @@ useLiveRefresh(refreshAdministration, {
       ref="statusSection"
       v-show="activeAdminSection === 'statuses'"
       class="admin-section"
+      :class="{ 'is-touring': tutorialDemo }"
       role="tabpanel"
       aria-labelledby="admin-tab-statuses"
       tabindex="0"
@@ -3254,6 +3683,9 @@ useLiveRefresh(refreshAdministration, {
         data-tour="admin-status-create"
         @submit.prevent="createStatus"
       >
+        <p class="admin-new__title">
+          <Icon name="lucide:plus" size="13" /> Nouvelle entrée
+        </p>
         <label
           ><span>Type</span>
           <select v-model="statusForm.kind">
@@ -3288,25 +3720,12 @@ useLiveRefresh(refreshAdministration, {
                       : 'Ex. Consultation'
             "
         /></label>
-        <div class="admin-status-row__color">
-          <label class="admin-status-row__check"
-            ><input
-              type="checkbox"
-              :checked="Boolean(statusForm.color)"
-              @change="toggleColor(statusForm, $event)"
-            />
-            Couleur</label
-          >
-          <input
-            v-if="statusForm.color"
-            v-model="statusForm.color"
-            type="color"
-            aria-label="Couleur du statut"
-          />
-        </div>
-        <label class="admin-status-row__check"
-          ><input v-model="statusForm.is_primo" type="checkbox" /> Primo
-          Inter</label
+        <AdminColorSwatch v-model="statusForm.color" label="Couleur du statut" />
+        <label
+          class="admin-pill-toggle"
+          title="Lie l’intervention à la page Crise"
+          ><input v-model="statusForm.is_primo" type="checkbox" />
+          <Icon name="lucide:siren" size="12" /> Primo Inter</label
         >
         <button
           class="admin-button admin-button--primary"
@@ -3340,13 +3759,10 @@ useLiveRefresh(refreshAdministration, {
         <form
           v-for="(status, index) in group.items"
           :key="status.id"
-          class="admin-row admin-status-row admin-status-row--sortable"
+          class="admin-status-item"
           data-tour="admin-status-row"
           :style="status.color ? { '--row-color': status.color } : undefined"
-          :class="[
-            { 'admin-row--colored': status.color },
-            statusDropClass(status),
-          ]"
+          :class="[{ 'is-dirty': statusDirty(status) }, statusDropClass(status)]"
           :data-sort-id="status.id"
           :draggable="statusArmedId === status.id"
           @submit.prevent="saveStatus(status)"
@@ -3370,7 +3786,30 @@ useLiveRefresh(refreshAdministration, {
           >
             <Icon name="lucide:grip-vertical" size="16" />
           </span>
+          <label class="admin-position" title="Position dans la liste" data-tour="admin-status-position">
+            <span class="sr-only">Position</span>
+            <input
+              :key="`${status.id}-${index}`"
+              type="number"
+              min="1"
+              :max="group.items.length"
+              :value="index + 1"
+              :disabled="workingStatusIds.includes(status.id)"
+              @keydown.enter.prevent="
+                ($event.target as HTMLInputElement).blur()
+              "
+              @change="moveStatusTo(status, index, $event)"
+            />
+          </label>
+          <label class="admin-status-item__emoji"
+            ><span class="sr-only">Emoji</span
+            ><input v-model="status.emoji" class="admin-ghost" maxlength="16" placeholder="—"
+          /></label>
           <label
+            ><span class="sr-only">Libellé</span
+            ><input v-model="status.label" class="admin-ghost" required maxlength="64"
+          /></label>
+          <label class="admin-status-item__kind" title="Changer le type l’enregistre tout de suite"
             ><span class="sr-only">Type</span>
             <select
               :value="status.kind"
@@ -3386,68 +3825,59 @@ useLiveRefresh(refreshAdministration, {
               </option>
             </select>
           </label>
-          <label class="admin-status-row__emoji"
-            ><span class="sr-only">Emoji</span
-            ><input v-model="status.emoji" maxlength="16"
-          /></label>
+          <AdminColorSwatch
+            v-model="status.color"
+            :label="`Couleur de ${status.label}`"
+            :disabled="workingStatusIds.includes(status.id)"
+          />
           <label
-            ><span class="sr-only">Libellé</span
-            ><input v-model="status.label" required maxlength="64"
-          /></label>
-          <div class="admin-status-row__color">
-            <label class="admin-status-row__check"
-              ><input
-                type="checkbox"
-                :checked="Boolean(status.color)"
-                @change="toggleColor(status, $event)"
-              />
-              Couleur</label
-            >
-            <input
-              v-if="status.color"
-              v-model="status.color"
-              type="color"
-              :aria-label="`Couleur du statut ${status.label}`"
-            />
-          </div>
-          <label class="admin-status-row__check"
-            ><input v-model="status.is_primo" type="checkbox" /> Primo
-            Inter</label
+            class="admin-pill-toggle"
+            title="Lie l’intervention à la page Crise"
+            ><input v-model="status.is_primo" type="checkbox" />
+            <Icon name="lucide:siren" size="12" /> Primo</label
           >
-          <div class="admin-row__actions">
-            <label class="admin-position" title="Position dans la liste" data-tour="admin-status-position">
-              <Icon name="lucide:arrow-up-down" size="13" />
-              <span class="sr-only">Position</span>
-              <input
-                :key="`${status.id}-${index}`"
-                type="number"
-                min="1"
-                :max="group.items.length"
-                :value="index + 1"
+          <div class="admin-inline-actions">
+            <template v-if="statusDirty(status)">
+              <button
+                type="button"
+                class="admin-icon-button"
+                title="Annuler la modification"
+                aria-label="Annuler la modification"
                 :disabled="workingStatusIds.includes(status.id)"
-                @keydown.enter.prevent="
-                  ($event.target as HTMLInputElement).blur()
+                @click="resetStatus(status)"
+              >
+                <Icon name="lucide:undo-2" size="14" />
+              </button>
+              <button
+                type="submit"
+                class="admin-icon-button admin-icon-button--save"
+                title="Enregistrer"
+                aria-label="Enregistrer"
+                :disabled="
+                  workingStatusIds.includes(status.id) || !status.label.trim()
                 "
-                @change="moveStatusTo(status, index, $event)"
-              />
-            </label>
-            <button
-              type="submit"
-              class="admin-button"
-              :disabled="
-                workingStatusIds.includes(status.id) || !status.label.trim()
-              "
-            >
-              <Icon name="lucide:save" size="14" /> Enregistrer
-            </button>
+              >
+                <Icon
+                  :name="
+                    workingStatusIds.includes(status.id)
+                      ? 'lucide:loader-circle'
+                      : 'lucide:check'
+                  "
+                  size="14"
+                  :class="{ 'admin-spin': workingStatusIds.includes(status.id) }"
+                />
+              </button>
+            </template>
             <button
               type="button"
-              class="admin-button admin-button--danger"
+              class="admin-icon-button admin-icon-button--danger"
               data-tour="admin-status-delete"
+              title="Supprimer"
+              :aria-label="`Supprimer ${status.label}`"
               :disabled="workingStatusIds.includes(status.id)"
               @click="deleteStatus(status)"
             >
-              <Icon name="lucide:trash-2" size="14" /> Supprimer
+              <Icon name="lucide:trash-2" size="14" />
             </button>
           </div>
         </form>
@@ -3494,6 +3924,9 @@ useLiveRefresh(refreshAdministration, {
         class="admin-catalog-create admin-catalog-create--group"
         @submit.prevent="createGroup"
       >
+        <p class="admin-new__title">
+          <Icon name="lucide:plus" size="13" /> Nouveau groupe
+        </p>
         <label
           ><span>Nom du groupe</span
           ><input
@@ -3502,22 +3935,7 @@ useLiveRefresh(refreshAdministration, {
             maxlength="64"
             placeholder="Ex. Ballas"
         /></label>
-        <div class="admin-status-row__color">
-          <label class="admin-status-row__check"
-            ><input
-              type="checkbox"
-              :checked="Boolean(groupForm.color)"
-              @change="toggleColor(groupForm, $event)"
-            />
-            Couleur</label
-          >
-          <input
-            v-if="groupForm.color"
-            v-model="groupForm.color"
-            type="color"
-            aria-label="Couleur du groupe"
-          />
-        </div>
+        <AdminColorSwatch v-model="groupForm.color" label="Couleur du groupe" />
         <button
           class="admin-button admin-button--primary"
           type="submit"
@@ -3531,52 +3949,81 @@ useLiveRefresh(refreshAdministration, {
           {{ savingGroup ? "Création…" : "Ajouter ce groupe" }}
         </button>
       </form>
-      <form
-        v-for="group in groups"
-        :key="group.id"
-        class="admin-row admin-catalog-row admin-catalog-row--group"
-        :class="{ 'admin-row--colored': group.color }"
-        :style="group.color ? { '--row-color': group.color } : undefined"
-        @submit.prevent="saveGroup(group)"
-      >
-        <label
-          ><span class="sr-only">Nom du groupe</span
-          ><input v-model="group.name" required maxlength="64"
-        /></label>
-        <div class="admin-status-row__color">
-          <label class="admin-status-row__check"
-            ><input
-              type="checkbox"
-              :checked="Boolean(group.color)"
-              @change="toggleColor(group, $event)"
-            />
-            Couleur</label
-          >
-          <input
-            v-if="group.color"
+      <div v-if="groups.length" class="admin-list-toolbar">
+        <span class="admin-list-toolbar__count"
+          >{{ groups.length }} groupe{{ groups.length > 1 ? "s" : "" }}</span
+        >
+        <span class="admin-list-toolbar__hint">
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un nom ou une
+          couleur pour le modifier.
+        </span>
+      </div>
+      <div v-if="groups.length" class="admin-spots">
+        <form
+          v-for="group in groups"
+          :key="group.id"
+          class="admin-spot admin-group"
+          :class="{ 'is-dirty': groupDirty(group) }"
+          :style="group.color ? { '--row-color': group.color } : undefined"
+          @submit.prevent="saveGroup(group)"
+        >
+          <AdminColorSwatch
             v-model="group.color"
-            type="color"
-            :aria-label="`Couleur du groupe ${group.name}`"
+            :label="`Couleur du groupe ${group.name}`"
           />
-        </div>
-        <div class="admin-row__actions">
-          <button
-            type="submit"
-            class="admin-button"
-            :disabled="workingGroupIds.includes(group.id) || !group.name.trim()"
-          >
-            <Icon name="lucide:save" size="14" /> Enregistrer
-          </button>
-          <button
-            type="button"
-            class="admin-button admin-button--danger"
-            :disabled="workingGroupIds.includes(group.id)"
-            @click="deleteGroup(group)"
-          >
-            <Icon name="lucide:trash-2" size="14" /> Supprimer
-          </button>
-        </div>
-      </form>
+          <label
+            ><span class="sr-only">Nom du groupe</span
+            ><input
+              v-model="group.name"
+              class="admin-ghost"
+              required
+              maxlength="64"
+          /></label>
+          <div class="admin-inline-actions">
+            <template v-if="groupDirty(group)">
+              <button
+                type="button"
+                class="admin-icon-button"
+                title="Annuler la modification"
+                aria-label="Annuler la modification"
+                :disabled="workingGroupIds.includes(group.id)"
+                @click="resetGroup(group)"
+              >
+                <Icon name="lucide:undo-2" size="14" />
+              </button>
+              <button
+                type="submit"
+                class="admin-icon-button admin-icon-button--save"
+                title="Enregistrer"
+                aria-label="Enregistrer"
+                :disabled="
+                  workingGroupIds.includes(group.id) || !group.name.trim()
+                "
+              >
+                <Icon
+                  :name="
+                    workingGroupIds.includes(group.id)
+                      ? 'lucide:loader-circle'
+                      : 'lucide:check'
+                  "
+                  size="14"
+                  :class="{ 'admin-spin': workingGroupIds.includes(group.id) }"
+                />
+              </button>
+            </template>
+            <button
+              type="button"
+              class="admin-icon-button admin-icon-button--danger"
+              title="Supprimer"
+              :aria-label="`Supprimer ${group.name}`"
+              :disabled="workingGroupIds.includes(group.id)"
+              @click="deleteGroup(group)"
+            >
+              <Icon name="lucide:trash-2" size="14" />
+            </button>
+          </div>
+        </form>
+      </div>
       <div v-if="!groups.length" class="admin-empty">
         <Icon name="lucide:flag" size="21" />
         <p>Aucun groupe enregistré.</p>
@@ -5498,7 +5945,10 @@ useLiveRefresh(refreshAdministration, {
 }
 .admin-role {
   position: relative;
+  flex: none;
   width: 220px;
+  /* La colonne ne s'élargit pas au texte : plusieurs rôles restent dans la case. */
+  grid-template-columns: minmax(0, 1fr);
 }
 .admin-role > summary {
   display: flex;
@@ -5514,6 +5964,22 @@ useLiveRefresh(refreshAdministration, {
   font-size: 11px;
   cursor: pointer;
   list-style: none;
+}
+.admin-role__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-role__more {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
+  font-size: 10px;
+  font-weight: 700;
 }
 .admin-role > summary::-webkit-details-marker {
   display: none;
@@ -5859,10 +6325,18 @@ useLiveRefresh(refreshAdministration, {
   border-radius: 14px;
   background: var(--dp-panel-2);
 }
+/* Formulaire de la popup « Ajouter un rôle ». */
 .admin-role-create {
-  grid-template-columns: minmax(160px, 0.7fr) minmax(0, 2fr) auto;
-  align-items: end;
-  margin-bottom: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.admin-role-create__intro {
+  margin: 0;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  line-height: 1.5;
 }
 .admin-role-create__type {
   grid-column: 1 / -1;
@@ -5872,36 +6346,6 @@ useLiveRefresh(refreshAdministration, {
   gap: 5px;
   color: var(--dp-text-2);
   font-size: 10px;
-}
-.admin-role-create fieldset,
-.admin-role-card fieldset {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px 14px;
-  min-width: 0;
-  margin: 0;
-  padding: 12px;
-  border: 1px solid var(--dp-line);
-  border-radius: 10px;
-}
-.admin-role-create legend,
-.admin-role-card legend {
-  padding: 0 5px;
-  color: var(--dp-text-dim);
-  font-size: 9px;
-}
-.admin-role-create fieldset label,
-.admin-role-card fieldset label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--dp-text-2);
-  font-size: 10px;
-}
-.admin-role-create fieldset label.admin-role-spectator,
-.admin-role-card fieldset label.admin-role-spectator {
-  align-items: flex-start;
-  line-height: 1.45;
 }
 .admin-role-spectator input {
   margin-top: 2px;
@@ -5956,8 +6400,9 @@ useLiveRefresh(refreshAdministration, {
   background: var(--dp-accent-soft);
 }
 .admin-role-card__summary-name {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 40%;
   overflow: hidden;
   color: var(--dp-text);
   font-size: 12px;
@@ -6485,6 +6930,662 @@ useLiveRefresh(refreshAdministration, {
   border-color: var(--dp-accent-line);
   outline: 0;
 }
+/* --- Formulaires « Nouveau … » (Rôles, Véhicules, Stationnement) --- */
+.admin-new__title {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 -4px;
+  color: var(--dp-accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.admin-section .admin-catalog-create,
+.admin-status-row--create {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dp-accent) 35%, var(--dp-line));
+  background: color-mix(in srgb, var(--dp-accent) 4%, var(--dp-panel-2));
+  margin-bottom: 18px;
+}
+
+/* --- Barre au-dessus des listes --- */
+.admin-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.admin-search--inline {
+  width: min(300px, 100%);
+}
+.admin-list-toolbar__count {
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+.admin-list-toolbar__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+}
+
+/* --- Champs modifiables sur place --- */
+.admin-ghost {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--dp-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.admin-ghost::placeholder {
+  color: var(--dp-text-dim);
+  font-style: italic;
+}
+.admin-ghost:hover {
+  border-color: var(--dp-line);
+  background: var(--dp-bg);
+}
+.admin-ghost:focus {
+  border-color: var(--dp-accent-line, var(--dp-accent));
+  background: var(--dp-bg);
+  outline: 0;
+}
+.admin-plate {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.admin-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.admin-icon-button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid var(--dp-line);
+  border-radius: 8px;
+  color: var(--dp-text-2);
+  background: var(--dp-bg);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s,
+    opacity 0.15s;
+}
+.admin-icon-button:hover:not(:disabled) {
+  border-color: var(--dp-line-strong);
+  color: var(--dp-text);
+}
+.admin-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.admin-icon-button--save {
+  border-color: color-mix(in srgb, var(--dp-accent) 60%, transparent);
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 14%, var(--dp-bg));
+}
+.admin-icon-button--danger {
+  opacity: 0;
+}
+.admin-icon-button--danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dp-danger) 60%, transparent);
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+.admin-vehicle:hover .admin-icon-button--danger,
+.admin-vehicle:focus-within .admin-icon-button--danger,
+.admin-spot:hover .admin-icon-button--danger,
+.admin-spot:focus-within .admin-icon-button--danger {
+  opacity: 1;
+}
+@media (hover: none) {
+  .admin-icon-button--danger {
+    opacity: 1;
+  }
+}
+
+/* --- Véhicules --- */
+.admin-vehicle-cols,
+.admin-vehicle {
+  display: grid;
+  grid-template-columns: 32px minmax(180px, 1.3fr) minmax(110px, 0.55fr) minmax(140px, 0.9fr) 104px;
+  align-items: center;
+  gap: 8px;
+}
+.admin-vehicle-cols {
+  padding: 0 12px 6px;
+  color: var(--dp-text-dim);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.admin-sort {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.admin-sort .iconify {
+  opacity: 0.5;
+}
+.admin-sort:hover {
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--dp-text) 6%, transparent);
+}
+.admin-sort.is-active {
+  color: var(--dp-accent);
+}
+.admin-sort.is-active .iconify {
+  opacity: 1;
+}
+.admin-vehicle,
+.admin-spot {
+  position: relative;
+  padding: 6px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  background: var(--dp-panel-2);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.admin-vehicle + .admin-vehicle {
+  margin-top: 5px;
+}
+.admin-vehicle:hover,
+.admin-spot:hover {
+  border-color: var(--dp-line-strong);
+}
+.admin-vehicle.is-dirty,
+.admin-spot.is-dirty {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, var(--dp-line));
+  background: color-mix(in srgb, var(--dp-accent) 6%, var(--dp-panel-2));
+}
+.admin-vehicle__icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
+}
+.admin-vehicle label,
+.admin-spot label {
+  min-width: 0;
+}
+
+/* --- Emplacements : grille de cartes --- */
+.admin-spots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.admin-spot {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .admin-vehicle-cols {
+    display: none;
+  }
+  .admin-vehicle {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .admin-vehicle > label:nth-of-type(2),
+  .admin-vehicle > label:nth-of-type(3) {
+    grid-column: 2 / -1;
+  }
+  .admin-vehicle .admin-inline-actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .admin-list-toolbar__hint {
+    margin-left: 0;
+  }
+}
+/* --- Statuts d'intervention : lignes modifiables sur place --- */
+.admin-status-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px 40px 46px minmax(160px, 1fr) 128px 30px auto 104px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid var(--dp-line);
+  border-left: 3px solid var(--row-color, var(--dp-line));
+  border-radius: 11px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--row-color, transparent) 9%, var(--dp-panel-2)),
+    var(--dp-panel-2) 45%
+  );
+  transition:
+    border-color 0.15s,
+    opacity 0.15s;
+}
+.admin-status-item + .admin-status-item {
+  margin-top: 5px;
+}
+.admin-status-item:hover {
+  border-top-color: var(--dp-line-strong);
+  border-right-color: var(--dp-line-strong);
+  border-bottom-color: var(--dp-line-strong);
+}
+.admin-status-item.is-dirty {
+  border-top-color: color-mix(in srgb, var(--dp-accent) 55%, var(--dp-line));
+  border-right-color: color-mix(in srgb, var(--dp-accent) 55%, var(--dp-line));
+  border-bottom-color: color-mix(in srgb, var(--dp-accent) 55%, var(--dp-line));
+}
+.admin-status-item label {
+  min-width: 0;
+}
+.admin-status-item .admin-position {
+  min-height: 30px;
+  padding: 0;
+}
+.admin-status-item .admin-position input {
+  width: 100%;
+  min-height: 30px;
+  text-align: center;
+}
+.admin-status-item__emoji .admin-ghost {
+  font-size: 16px;
+  text-align: center;
+}
+.admin-status-item__kind select {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: var(--dp-bg);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.admin-status-item.is-dragging {
+  opacity: 0.4;
+}
+.admin-status-item.is-drop-before::before,
+.admin-status-item.is-drop-after::after {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--dp-accent);
+  box-shadow: 0 0 10px var(--dp-accent);
+  content: "";
+  pointer-events: none;
+}
+.admin-status-item.is-drop-before::before {
+  top: -5px;
+}
+.admin-status-item.is-drop-after::after {
+  bottom: -5px;
+}
+.admin-status-item:hover .admin-icon-button--danger,
+.admin-status-item:focus-within .admin-icon-button--danger {
+  opacity: 1;
+}
+
+/* Visite guidée : la corbeille, d'habitude visible au survol, reste affichée en rouge. */
+.is-touring .admin-icon-button--danger {
+  border-color: color-mix(in srgb, var(--dp-danger) 60%, transparent);
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+  opacity: 1;
+}
+
+/* Interrupteur en pastille (Primo Inter). */
+.admin-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-dim);
+  background: var(--dp-bg);
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.admin-pill-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.admin-pill-toggle:hover {
+  border-color: var(--dp-line-strong);
+}
+.admin-pill-toggle:focus-within {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 1px;
+}
+.admin-pill-toggle:has(input:checked) {
+  border-color: color-mix(in srgb, var(--dp-danger) 55%, transparent);
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+
+/* Groupes : la couleur borde la carte. */
+.admin-group {
+  border-left: 3px solid var(--row-color, var(--dp-line));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--row-color, transparent) 10%, var(--dp-panel-2)),
+    var(--dp-panel-2) 60%
+  );
+}
+.admin-status-row--create {
+  grid-template-columns: 130px 70px minmax(150px, 1fr) auto auto auto;
+}
+.admin-catalog-create--group {
+  grid-template-columns: minmax(160px, 1fr) auto auto;
+}
+.admin-catalog-create .color-swatch,
+.admin-status-row--create .color-swatch {
+  align-self: center;
+  margin-top: 16px;
+}
+.admin-status-row--create > label.admin-pill-toggle {
+  display: inline-flex;
+  align-self: center;
+  margin-top: 16px;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+}
+.admin-status-row--create > label.admin-pill-toggle:has(input:checked) {
+  color: var(--dp-danger);
+}
+@media (max-width: 900px) {
+  .admin-status-item {
+    grid-template-columns: 22px 40px 46px minmax(0, 1fr) auto;
+  }
+  .admin-status-item__kind {
+    grid-column: 2 / 5;
+  }
+  .admin-status-item .admin-inline-actions {
+    grid-column: 5;
+    grid-row: 1;
+  }
+}
+/* --- Rôles : liste au style des grades de Direction --- */
+.admin-role-item {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel-2);
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s ease;
+}
+.admin-role-item + .admin-role-item {
+  margin-top: 10px;
+}
+.admin-role-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--dp-line-strong);
+}
+.admin-role-item__badge {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  border-radius: 14px;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
+}
+.admin-role-item.is-spectator .admin-role-item__badge {
+  border-color: var(--dp-warn-line);
+  color: var(--dp-warn);
+  background: var(--dp-warn-soft);
+}
+.admin-role-item__main {
+  min-width: 0;
+}
+.admin-role-item__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.admin-role-item__title h3 {
+  margin: 0;
+  color: var(--dp-text);
+  font-size: 15px;
+}
+.admin-role-item__type,
+.admin-role-item__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  font-size: 10px;
+}
+.admin-role-item__type {
+  border-color: var(--dp-warn-line);
+  color: var(--dp-warn);
+  background: var(--dp-warn-soft);
+  font-weight: 650;
+}
+.admin-role-item__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.admin-role-item__chips > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: color-mix(in srgb, var(--dp-lift, #fff) 2.5%, transparent);
+  font-size: 10px;
+}
+.admin-role-item__chips > span .iconify {
+  color: var(--dp-accent);
+}
+.admin-role-item__chips small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-role-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+/* --- Popup du rôle : cartes cochables comme les droits des grades --- */
+.admin-role-create .admin-role-create__name {
+  display: grid;
+  gap: 5px;
+  color: var(--dp-text-2);
+  font-size: 10px;
+}
+.admin-role-create fieldset.admin-rights {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dp-bg) 55%, transparent);
+}
+.admin-rights legend {
+  padding: 0 6px;
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.admin-rights__hint {
+  margin: -2px 0 0;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-rights__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+}
+.admin-rights__grid--wide {
+  grid-template-columns: 1fr;
+}
+.admin-role-create fieldset .admin-right,
+.admin-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel);
+  line-height: normal;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.admin-right:hover {
+  border-color: var(--dp-line-strong);
+}
+.admin-right input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.admin-right:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+.admin-right__icon {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-text) 6%, transparent);
+}
+.admin-right__body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.admin-right__body strong {
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.admin-right__body small {
+  color: var(--dp-text-dim);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.admin-right__check {
+  flex: none;
+  color: var(--dp-text-dim);
+}
+.admin-role-create fieldset .admin-right.is-on,
+.admin-right.is-on {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--dp-accent) 9%, var(--dp-panel));
+}
+.admin-right.is-on .admin-right__icon,
+.admin-right.is-on .admin-right__check {
+  color: var(--dp-accent);
+}
+.admin-right.is-on .admin-right__icon {
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+.admin-role-create fieldset .admin-right--warn.is-on {
+  border-color: var(--dp-warn-line);
+  background: color-mix(in srgb, var(--dp-warn) 9%, var(--dp-panel));
+}
+.admin-right--warn.is-on .admin-right__icon,
+.admin-right--warn.is-on .admin-right__check {
+  color: var(--dp-warn);
+}
+.admin-right--warn.is-on .admin-right__icon {
+  background: var(--dp-warn-soft);
+}
+.admin-right.is-locked {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+@media (max-width: 760px) {
+  .admin-role-item {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .admin-role-item__badge {
+    width: 44px;
+    height: 44px;
+  }
+  .admin-role-item__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
 .admin-spin {
   animation: admin-spin 1s linear infinite;
 }
@@ -6507,12 +7608,6 @@ useLiveRefresh(refreshAdministration, {
   .admin-row {
     align-items: flex-start;
     flex-wrap: wrap;
-  }
-  .admin-role-create {
-    grid-template-columns: 1fr;
-  }
-  .admin-role-create .admin-button {
-    justify-self: start;
   }
   .admin-catalog-create,
   .admin-catalog-row {

@@ -11,8 +11,8 @@ from app.services.grade_permissions import require_grade_permission
 
 router = APIRouter(prefix="/api/dispatch/temporary-tiles", tags=["dispatch"])
 
-# Créer, modifier ou supprimer une tuile temporaire : comme placer les employés.
-manager = require_grade_permission("dispatch.manage_assignments")
+# Créer, modifier ou supprimer une tuile temporaire : droit à part dans le grade.
+manager = require_grade_permission("dispatch.manage_temporary")
 
 
 @router.post("", response_model=EmployeeOut, status_code=201)

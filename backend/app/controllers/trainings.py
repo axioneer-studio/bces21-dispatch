@@ -397,11 +397,27 @@ async def create_training(payload: TrainingRequest, db: AsyncSession) -> Trainin
 async def update_training(
     training_id: int, payload: TrainingRequest, db: AsyncSession
 ) -> TrainingOut:
-    """Modifie la formation. Un nouvel emoji remplace l'ancien chez les employés
-    qui l'avaient validée (pas chez ceux qui l'ont d'un module de leur étape)."""
+    """Modifie la formation sans faire perdre la validation à personne :
+    - nouvel emoji : il remplace l'ancien chez les employés qui l'avaient validée
+      (pas chez ceux qui l'ont d'un module de leur étape) ;
+    - emoji retiré : chaque Validé reçoit une ligne « validated » dans l'équipe,
+      qui garde la validation sans emoji ;
+    - emoji ajouté : il arrive chez les Responsables, Seconds et Validés, et les
+      lignes « validated » deviennent inutiles (l'emoji les remplace)."""
     training = await get_training_of_kind(db, training_id, _GENERAL)
     await ensure_training_emoji_available(db, payload.emoji, training.id)
     emoji_changed = False
+    members = (
+        (
+            await db.execute(
+                select(TrainingMember).where(
+                    TrainingMember.training_id == training.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
     if training.emoji is not None and payload.emoji is not None:
         emoji_changed = await replace_emoji_everywhere(
             db,
@@ -410,11 +426,32 @@ async def update_training(
             only=await _pole_holders(db, training.emoji),
         )
     elif training.emoji is not None:
-        emoji_changed = await remove_emoji_everywhere(
-            db,
-            training.emoji,
-            only=await _pole_holders(db, training.emoji),
-        )
+        holds = await _pole_holders(db, training.emoji)
+        with_row = {member.employee_id for member in members}
+        for employee in await _all_employees(db):
+            if not holds(employee) or not has_emoji(employee, training.emoji):
+                continue
+            if employee.id not in with_row:
+                db.add(
+                    TrainingMember(
+                        training_id=training.id,
+                        employee_id=employee.id,
+                        status="validated",
+                    )
+                )
+            emoji_changed = remove_emoji(employee, training.emoji) or emoji_changed
+    elif payload.emoji is not None:
+        validated_ids = {
+            member.employee_id
+            for member in members
+            if member.status != "in_progress"
+        }
+        for employee in await _all_employees(db):
+            if employee.id in validated_ids:
+                emoji_changed = add_emoji(employee, payload.emoji) or emoji_changed
+        for member in members:
+            if member.status == "validated":
+                await db.delete(member)
     training.name = payload.name
     training.emoji = payload.emoji
     training.category = payload.category

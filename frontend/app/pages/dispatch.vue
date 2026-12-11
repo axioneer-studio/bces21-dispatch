@@ -31,7 +31,11 @@ interface DispatchUser {
   grade_permissions: string[];
 }
 
-const { data: meData, pending: mePending } =
+const {
+  data: meData,
+  pending: mePending,
+  refresh: refreshMe,
+} =
   await useAsyncData<DispatchUser | null>("me-dispatch", async () => {
     try {
       const headers = import.meta.server
@@ -77,21 +81,12 @@ const agents = computed<Agent[]>(() => {
 const toast = useAppToast();
 /** Spectateur : le Dispatch en lecture seule, sans aucune action. */
 const spectator = useSpectator();
-const canManageAssignments = computed(() =>
-  Boolean(
-    !spectator.value &&
-      (meData.value?.is_super_admin ||
-        meData.value?.grade_permissions.includes("dispatch.manage_assignments")),
-  ),
-);
+// Droits du grade, action par action (Direction › Grades).
+watch(meData, (me) => setGradeRights(me), { immediate: true });
+const rights = useDispatchRights();
+const canManageAssignments = rights.tiles;
+const canManageSlots = rights.interventions;
 const temporaryTile = useTemporaryTile();
-const canManageSlots = computed(() =>
-  Boolean(
-    !spectator.value &&
-      (meData.value?.is_super_admin ||
-        meData.value?.grade_permissions.includes("dispatch.manage_slots")),
-  ),
-);
 
 async function refreshAgents() {
   try {
@@ -102,6 +97,10 @@ async function refreshAgents() {
     toast.error("Mise à jour des employés impossible.");
   }
 }
+// Droits du compte en direct : un grade qui gagne ou perd un droit (Direction),
+// ou un employé qui change de grade, s'applique sans recharger la page.
+const LIVE_RIGHTS_PATHS = ["/api/me", "/api/direction", "/api/employee", "/api/admin", "/api/auth"];
+useLiveRefresh(() => refreshMe(), { paths: LIVE_RIGHTS_PATHS });
 // Le reste du Dispatch arrive par WebSocket (snapshot) ; les tuiles des agents
 // (grade, compétences, photo…) suivent aussi toute autre modification.
 useLiveRefresh(
@@ -211,7 +210,7 @@ const pool = computed(() => {
     activeAgents.value.filter((agent) => !taken.has(agent.id)),
   );
 });
-/** Hors service BCES : les tuiles temporaires (LSES…) n'y sont pas comptées. */
+/** Hors service BCES : les tuiles temporaires (LSES) n'y sont pas comptées. */
 const poolCount = computed(
   () => pool.value.filter((agent) => !agent.is_temporary).length,
 );
@@ -233,7 +232,7 @@ const allEmployeesOffDuty = computed(
 );
 
 async function onEmployeeDrop(employeeId: number, targetSlotId: number | null) {
-  if (spectator.value || movingEmployees.has(employeeId)) return;
+  if (!canManageAssignments.value || movingEmployees.has(employeeId)) return;
   const sourceSlot = slots.value.find((slot) =>
     slot.assignments.some(
       (assignment) => assignment.employee_id === employeeId,
@@ -327,7 +326,7 @@ async function saveNote() {
 }
 
 async function editNote() {
-  if (spectator.value || editingNote.value || savingNote.value) return;
+  if (!rights.note.value || editingNote.value || savingNote.value) return;
   if (!noteDirty.value) noteDraft.value = snapshot.value.note ?? "";
   editingNote.value = true;
   await nextTick();
@@ -345,27 +344,9 @@ async function finishNoteEdit() {
 <template>
   <DispatchHeader
     :all-employees-off-duty="allEmployeesOffDuty"
-    :can-reset-assignments="
-      Boolean(
-        !spectator &&
-        (meData?.is_super_admin ||
-          meData?.grade_permissions.includes('dispatch.manage_assignments')),
-      )
-    "
-    :can-delete-interventions="
-      Boolean(
-        !spectator &&
-        (meData?.is_super_admin ||
-          meData?.grade_permissions.includes('dispatch.manage_slots')),
-      )
-    "
-    :can-manage-frequencies="
-      Boolean(
-        !spectator &&
-        (meData?.is_super_admin ||
-          meData?.grade_permissions.includes('dispatch.manage_radios')),
-      )
-    "
+    :can-reset-assignments="rights.tiles.value"
+    :can-delete-interventions="rights.interventions.value"
+    :can-manage-frequencies="rights.frequencies.value"
   />
   <ConfirmDialog
     v-model:visible="clearCentraleVisible"
@@ -421,7 +402,7 @@ async function finishNoteEdit() {
             <Icon name="lucide:siren" size="12" />
             <span>Intervention</span>
             <button
-              v-if="!spectator"
+              v-if="canManageSlots"
               type="button"
               class="z__plus"
               data-tour="dispatch-create-intervention"
@@ -445,7 +426,7 @@ async function finishNoteEdit() {
               @employee-remove="onEmployeeDrop"
             />
             <button
-              v-if="!spectator"
+              v-if="canManageSlots"
               type="button"
               class="z__addcard"
               :disabled="adding"
@@ -465,10 +446,10 @@ async function finishNoteEdit() {
           <span>Hors service BCES</span>
           <span class="z__tail">
             <button
-              v-if="canManageAssignments"
+              v-if="rights.temporary.value"
               type="button"
               class="z__plus z__plus--mini"
-              title="Ajouter une tuile temporaire (LSES…)"
+              title="Ajouter une tuile temporaire (LSES)"
               aria-label="Ajouter une tuile temporaire"
               data-tour="dispatch-temporary-add"
               @click="temporaryTile.create()"
@@ -624,7 +605,7 @@ async function finishNoteEdit() {
             @blur="finishNoteEdit"
           />
           <div
-            v-else-if="spectator"
+            v-else-if="!rights.note.value"
             class="dp__note-display dp__note-display--read"
             :class="{ 'is-empty': !snapshot.note }"
           >

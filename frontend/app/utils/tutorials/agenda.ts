@@ -69,9 +69,9 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
       {
         route: "/agenda",
         target: "agenda-calendars",
-        title: "Agenda partagé et anniversaires",
+        title: "Les agendas",
         text: [
-          "Cochez ou décochez l’**Agenda partagé** (les événements du service) et les **Anniversaires**, ajoutés automatiquement d’après la date de naissance des employés actifs.",
+          "Cochez ou décochez chaque agenda (**Événements**, **Congés**…) pour l’afficher ou le masquer ; ce choix reste dans ce navigateur. Les **Anniversaires** sont ajoutés automatiquement d’après la date de naissance des employés actifs. Avec le droit « Gérer l’hôpital », le **+** ajoute un agenda, et au survol d’un agenda on peut le renommer, changer sa couleur ou le supprimer.",
           "Ce choix ne change que votre affichage.",
         ],
         missing: "Ces cases ne sont pas affichées sur cet écran.",
@@ -112,7 +112,7 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: "agenda-day-add",
         title: "Depuis un jour du mois",
         text: [
-          "Dans l’affichage Mois, le **+** à côté du numéro d’un jour crée un événement ce jour-là. Dans les affichages Jour et Semaine, « Ajouter un événement » fait de même sur un jour vide.",
+          "Dans l’affichage Mois, le **+** à côté du numéro d’un jour crée un événement ce jour-là. Dans les affichages Jour et Semaine, cliquez sur une heure libre de la grille pour créer un événement à cette heure-là.",
         ],
         missing: `Le + n’apparaît que dans l’affichage Mois, et qu’à qui peut gérer l’agenda : ${EVENT_RIGHT}.`,
       },

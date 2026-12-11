@@ -51,9 +51,11 @@ export const DIRECTION_TUTORIALS: Tutorial[] = [
       {
         route: "/direction#grades",
         target: "direction-grade-permissions",
-        title: "Les permissions opérationnelles",
+        title: "Ce que le grade peut gérer",
         text: [
-          "Ce que le grade permet dans le Dispatch : gérer les postes, y affecter des employés, gérer les radios, changer l’état et les fréquences du service, et gérer les événements de l’agenda.",
+          "Les actions réservées que le grade débloque, rangées par page. **Dispatch** : gérer les interventions (ZIP et statut compris), déplacer les tuiles, affecter les radios, le statut de l’hôpital, les fréquences radio, la prise de note centrale et les tuiles temporaires. **Agenda** : gérer les événements.",
+          "Sans le droit, la zone reste visible mais en lecture seule : par exemple, sans « Déplacer les tuiles », les tuiles ne se glissent plus.",
+          "Dans la fiche du grade, chaque droit est une carte : cliquez dessus pour l’activer ou le retirer.",
         ],
         missing: NO_GRADE,
       },

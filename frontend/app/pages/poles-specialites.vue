@@ -238,10 +238,51 @@ function validatedFor(training: Training) {
   return employees.value.filter((employee) => hasTraining(employee, training));
 }
 
-const CATEGORY_LABELS: Record<TrainingCategory, string> = {
-  pole: "Pôle",
-  specialty: "Spécialité",
+/** Choix de la catégorie dans la fenêtre d'une formation. */
+const CATEGORY_OPTIONS: {
+  value: TrainingCategory;
+  label: string;
+  icon: string;
+  hint: string;
+}[] = [
+  {
+    value: "pole",
+    label: "Pôle",
+    icon: "lucide:layers",
+    hint: "Équipe du service : Pilote Medicopter, Stock…",
+  },
+  {
+    value: "specialty",
+    label: "Spécialité",
+    icon: "lucide:stethoscope",
+    hint: "Compétence médicale : Médecin légiste…",
+  },
+];
+
+/** Icône de chaque droit, dans la fenêtre et sur les cartes. */
+const PERMISSION_ICONS: Record<string, string> = {
+  "training.validate": "lucide:graduation-cap",
+  "hospital.forensic": "lucide:skull",
+  "human_resources.manage": "lucide:users-round",
+  "stock.manage": "lucide:package",
 };
+const permissionIcon = (key: string) =>
+  PERMISSION_ICONS[key] ?? "lucide:key-round";
+
+/** Recherche : par nom de formation ou par employé de son équipe. */
+const trainingSearch = ref("");
+function matchesSearch(training: Training) {
+  const query = trainingSearch.value.trim().toLocaleLowerCase("fr");
+  if (!query) return true;
+  return [
+    training.name,
+    training.emoji ?? "",
+    ...rosterFor(training).map((row) => row.employee.name),
+  ]
+    .join(" ")
+    .toLocaleLowerCase("fr")
+    .includes(query);
+}
 
 /** Une section par catégorie : les spécialités, puis les pôles. */
 const sections = computed(() => [
@@ -250,7 +291,7 @@ const sections = computed(() => [
     title: "Spécialités",
     detail: "Ex. Médecin légiste.",
     trainings: trainings.value.filter(
-      (training) => training.category === "specialty",
+      (training) => training.category === "specialty" && matchesSearch(training),
     ),
   },
   {
@@ -258,7 +299,7 @@ const sections = computed(() => [
     title: "Pôles",
     detail: "Ex. Pilote Medicopter, Stock, Formateur.",
     trainings: trainings.value.filter(
-      (training) => training.category === "pole",
+      (training) => training.category === "pole" && matchesSearch(training),
     ),
   },
 ]);
@@ -355,7 +396,8 @@ function onAddSelect(training: Training, event: Event) {
 
 // --- Ajout, modification et suppression d'une formation ---
 
-const dialog = ref<HTMLDialogElement | null>(null);
+const dialogVisible = ref(false);
+const dialogError = ref("");
 const editingId = ref<number | null>(null);
 const saving = ref(false);
 const form = reactive({
@@ -372,17 +414,21 @@ async function openDialog(category: TrainingCategory, training?: Training) {
   form.name = training?.name ?? "";
   form.emoji = training?.emoji ?? "";
   form.permissions = [...(training?.permissions ?? [])];
-  await nextTick();
-  if (!dialog.value?.open) dialog.value?.showModal();
-  dialog.value?.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+  dialogError.value = "";
+  dialogVisible.value = true;
 }
 
 function closeDialog() {
-  if (!saving.value) dialog.value?.close();
+  if (!saving.value) dialogVisible.value = false;
 }
 
 async function saveTraining() {
-  if (saving.value || !form.name.trim()) return;
+  if (saving.value) return;
+  if (!form.name.trim()) {
+    dialogError.value = "Donnez un nom à la formation.";
+    return;
+  }
+  dialogError.value = "";
   saving.value = true;
   try {
     const body = {
@@ -404,11 +450,13 @@ async function saveTraining() {
         credentials: "include",
       });
     }
-    dialog.value?.close();
+    saving.value = false;
+    dialogVisible.value = false;
     await load();
   } catch (cause) {
-    toast.error(
-      messageFromError(cause, "Enregistrement de la formation impossible."),
+    dialogError.value = messageFromError(
+      cause,
+      "Enregistrement de la formation impossible.",
     );
   } finally {
     saving.value = false;
@@ -456,7 +504,7 @@ function refresh() {
   if (
     saving.value ||
     busy.value.length ||
-    dialog.value?.open ||
+    dialogVisible.value ||
     deleteVisible.value
   )
     return;
@@ -521,6 +569,15 @@ onBeforeUnmount(() => {
           </p>
         </div>
       </div>
+      <label class="training-search">
+        <Icon name="lucide:search" size="14" />
+        <input
+          v-model="trainingSearch"
+          type="search"
+          aria-label="Rechercher une formation ou un employé"
+          placeholder="Formation ou employé…"
+        />
+      </label>
       <div class="training-bar__counts">
         <span
           ><strong>{{ trainings.length }}</strong> formation{{
@@ -593,9 +650,13 @@ onBeforeUnmount(() => {
           class="training-section__body"
         >
           <p v-if="!section.trainings.length" class="training-muted">
-            Aucun{{
-              section.category === "specialty" ? "e spécialité" : " pôle"
-            }}.
+            {{
+              trainingSearch.trim()
+                ? "Aucun résultat pour cette recherche."
+                : section.category === "specialty"
+                  ? "Aucune spécialité."
+                  : "Aucun pôle."
+            }}
           </p>
           <div v-else class="training-cards">
             <article
@@ -614,24 +675,25 @@ onBeforeUnmount(() => {
                   title="Sans emoji"
                   ><Icon name="lucide:badge-check" size="16"
                 /></span>
-                <div>
-                  <div class="training-card__title">
-                    <h3>{{ training.name }}</h3>
+                <div class="training-card__heading">
+                  <h3 :title="training.name">{{ training.name }}</h3>
+                  <div class="training-card__meta">
+                    <span class="training-card__count"
+                      ><Icon name="lucide:user-check" size="11" />
+                      {{ validatedFor(training).length }} validé{{
+                        validatedFor(training).length > 1 ? "s" : ""
+                      }}</span
+                    >
                     <span
                       v-for="key in training.permissions"
                       :key="key"
                       class="training-right"
                       data-tour="training-right"
                       title="Droit donné à ceux qui ont validé la formation"
-                      ><Icon name="lucide:key-round" size="11" />
+                      ><Icon :name="permissionIcon(key)" size="11" />
                       {{ permissionLabel(key) }}</span
                     >
                   </div>
-                  <p>
-                    {{ validatedFor(training).length }} validé{{
-                      validatedFor(training).length > 1 ? "s" : ""
-                    }}
-                  </p>
                 </div>
                 <span v-if="canManage" class="training-head__actions" data-tour="training-card-actions">
                   <button
@@ -658,6 +720,7 @@ onBeforeUnmount(() => {
                   v-for="row in rosterFor(training)"
                   :key="row.employee.id"
                   class="training-roster__row"
+                  :class="`is-${row.status}`"
                 >
                   <select
                     v-if="canEditRow(training, row.status)"
@@ -761,109 +824,112 @@ onBeforeUnmount(() => {
       </section>
     </template>
 
-    <dialog
-      ref="dialog"
-      class="training-dialog"
-      aria-labelledby="training-dialog-title"
-      @cancel.prevent="closeDialog"
+    <ShareDialog
+      :visible="dialogVisible"
+      :icon="editingId ? 'lucide:badge-check' : 'lucide:badge-plus'"
+      :title="editingId ? 'Modifier la formation' : 'Ajouter une formation'"
+      :error="dialogError"
+      :busy="saving"
+      :confirm-label="editingId ? 'Enregistrer' : 'Créer la formation'"
+      @confirm="saveTraining"
+      @cancel="closeDialog"
     >
-      <form @submit.prevent="saveTraining">
-        <header class="training-dialog__head">
-          <div>
-            <h2 id="training-dialog-title">
-              {{
-                editingId ? "Modifier la formation" : "Ajouter une formation"
-              }}
-            </h2>
-            <p>{{ CATEGORY_LABELS[form.category] }}</p>
-          </div>
-          <button
-            type="button"
-            class="training-dialog__close"
-            aria-label="Fermer"
-            :disabled="saving"
-            @click="closeDialog"
-          >
-            <Icon name="lucide:x" size="16" />
-          </button>
-        </header>
-        <div class="training-form">
-          <EmojiField
-            v-model="form.emoji"
-            label="Emoji (facultatif)"
-            :maxlength="16"
-            clearable
-          />
-          <label>
-            <span>Nom de la formation</span>
-            <input
-              v-model="form.name"
-              name="name"
-              required
-              maxlength="64"
-              placeholder="Ex. Pilote Medicopter"
-            />
-          </label>
-          <fieldset class="training-rights-field">
-            <legend>Droits donnés à ceux qui l’ont validée</legend>
-            <label
-              v-for="option in permissionOptions"
-              :key="option.key"
-              class="training-right-option"
-              :class="{ 'is-selected': form.permissions.includes(option.key) }"
-            >
-              <input
-                v-model="form.permissions"
-                type="checkbox"
-                :value="option.key"
+      <template #content>
+        <form class="training-dialog-form" @submit.prevent="saveTraining">
+            <div class="training-form">
+              <fieldset class="training-kind">
+                <legend>Rangée dans</legend>
+                <label
+                  v-for="option in CATEGORY_OPTIONS"
+                  :key="option.value"
+                  class="training-kind__option"
+                  :class="{ 'is-on': form.category === option.value }"
+                >
+                  <input
+                    v-model="form.category"
+                    type="radio"
+                    :value="option.value"
+                  />
+                  <span class="training-kind__icon"
+                    ><Icon :name="option.icon" size="16"
+                  /></span>
+                  <span class="training-kind__body">
+                    <strong>{{ option.label }}</strong>
+                    <small>{{ option.hint }}</small>
+                  </span>
+                  <Icon
+                    class="training-kind__check"
+                    :name="
+                      form.category === option.value
+                        ? 'lucide:circle-check'
+                        : 'lucide:circle'
+                    "
+                    size="15"
+                  />
+                </label>
+              </fieldset>
+              <EmojiField
+                v-model="form.emoji"
+                label="Emoji (facultatif)"
+                :maxlength="16"
+                clearable
               />
-              <span class="training-right-option__text">
-                <strong>{{ option.label }}</strong>
-                <small v-if="PERMISSION_HINTS[option.key]">{{
-                  PERMISSION_HINTS[option.key]
-                }}</small>
-              </span>
-            </label>
-            <p class="training-muted">
-              Le compte lié à la tuile de l’employé reçoit ces droits tant qu’il
-              a validé la formation.
-            </p>
-          </fieldset>
-          <p v-if="editingId" class="training-muted">
-            Changer, retirer ou ajouter l’emoji ne fait perdre la validation à
-            personne : il suit les employés qui ont validé la formation.
-          </p>
-        </div>
-        <footer class="training-dialog__foot">
-          <button
-            type="button"
-            class="training-button"
-            :disabled="saving"
-            @click="closeDialog"
-          >
-            Annuler
-          </button>
-          <button
-            type="submit"
-            class="training-button training-button--primary"
-            :disabled="saving || !form.name.trim()"
-          >
-            <Icon
-              :name="saving ? 'lucide:loader-circle' : 'lucide:save'"
-              size="14"
-              :class="{ 'training-spin': saving }"
-            />
-            {{
-              saving
-                ? "Enregistrement…"
-                : editingId
-                  ? "Enregistrer"
-                  : "Créer la formation"
-            }}
-          </button>
-        </footer>
-      </form>
-    </dialog>
+              <label>
+                <span>Nom de la formation</span>
+                <input
+                  v-model="form.name"
+                  name="name"
+                  required
+                  maxlength="64"
+                  placeholder="Ex. Pilote Medicopter"
+                />
+              </label>
+              <fieldset class="training-rights-field">
+                <legend>Droits donnés à ceux qui l’ont validée</legend>
+                <label
+                  v-for="option in permissionOptions"
+                  :key="option.key"
+                  class="training-right-option"
+                  :class="{ 'is-selected': form.permissions.includes(option.key) }"
+                >
+                  <input
+                    v-model="form.permissions"
+                    type="checkbox"
+                    :value="option.key"
+                  />
+                  <span class="training-right-option__icon"
+                    ><Icon :name="permissionIcon(option.key)" size="16"
+                  /></span>
+                  <span class="training-right-option__text">
+                    <strong>{{ option.label }}</strong>
+                    <small v-if="PERMISSION_HINTS[option.key]">{{
+                      PERMISSION_HINTS[option.key]
+                    }}</small>
+                  </span>
+                  <Icon
+                    class="training-right-option__check"
+                    :name="
+                      form.permissions.includes(option.key)
+                        ? 'lucide:check'
+                        : 'lucide:plus'
+                    "
+                    size="14"
+                  />
+                </label>
+                <p class="training-muted">
+                  Le compte lié à la tuile de l’employé reçoit ces droits tant qu’il
+                  a validé la formation.
+                </p>
+              </fieldset>
+              <p v-if="editingId" class="training-muted">
+                Changer, retirer ou ajouter l’emoji ne fait perdre la validation à
+                personne : il suit les employés qui ont validé la formation.
+              </p>
+            </div>
+          <button type="submit" hidden aria-hidden="true" tabindex="-1" />
+        </form>
+      </template>
+    </ShareDialog>
 
     <ConfirmDialog
       v-model:visible="deleteVisible"
@@ -1274,59 +1340,13 @@ span.training-status {
   font-size: 11px;
 }
 
-.training-dialog {
-  position: fixed;
-  inset: 50% auto auto 50%;
-  width: min(520px, calc(100vw - 24px));
-  max-height: 90dvh;
-  margin: 0;
-  overflow: auto;
-  transform: translate(-50%, -50%);
-  padding: 0;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 16px;
-  color: var(--dp-text);
-  background: var(--dp-panel);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
-}
-.training-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.55);
-}
-.training-dialog__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--dp-line);
-}
-.training-dialog__head h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.training-dialog__head p {
-  margin: 3px 0 0;
-  color: var(--dp-text-dim);
-  font-size: 11px;
-}
-.training-dialog__close {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border: 1px solid var(--dp-line);
-  border-radius: 8px;
-  color: var(--dp-text-2);
-  background: transparent;
-  cursor: pointer;
-}
 /* « dense » : le nom reste à côté de l'emoji quand le menu des emojis s'ouvre en dessous. */
 .training-form {
   display: grid;
   grid-template-columns: 80px minmax(0, 1fr);
   grid-auto-flow: row dense;
   gap: 12px;
-  padding: 16px 18px;
+  padding: 0;
 }
 .training-form > label {
   display: grid;
@@ -1409,12 +1429,344 @@ span.training-status {
   color: var(--dp-text-dim);
   font-size: 10px;
 }
-.training-dialog__foot {
+
+/* --- Restyle --- */
+.training-search {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: 8px;
-  padding: 14px 18px;
-  border-top: 1px solid var(--dp-line);
+  width: min(280px, 100%);
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text-dim);
+  background: var(--dp-bg);
+}
+.training-search:focus-within {
+  border-color: var(--dp-accent-line);
+}
+.training-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--dp-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+.training-bar__counts span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+}
+.training-button {
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.training-section__head .training-button {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.training-button:hover:not(:disabled) {
+  border-color: var(--dp-accent);
+}
+
+/* Cartes */
+.training-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: 12px;
+}
+.training-card {
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dp-text) 2.5%, var(--dp-panel-2)),
+    var(--dp-panel-2) 70px
+  );
+  transition:
+    border-color 0.16s,
+    transform 0.16s;
+}
+.training-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--dp-line-strong);
+}
+.training-card__head {
+  align-items: start;
+  gap: 12px;
+}
+.training-card__emoji {
+  width: 44px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--dp-accent) 30%, var(--dp-line));
+  border-radius: 12px;
+  background: radial-gradient(
+    circle at 30% 25%,
+    color-mix(in srgb, var(--dp-accent) 18%, var(--dp-bg)),
+    var(--dp-bg) 75%
+  );
+  font-size: 22px;
+}
+.training-card__emoji.is-empty {
+  border-style: dashed;
+  border-color: var(--dp-line-strong);
+  background: var(--dp-bg);
+}
+.training-card__heading {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.training-card h3 {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.training-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.training-card__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: var(--dp-bg);
+  font-size: 10px;
+  font-weight: 650;
+}
+.training-head__actions {
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.training-card:hover .training-head__actions,
+.training-card:focus-within .training-head__actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .training-head__actions {
+    opacity: 1;
+  }
+}
+.training-head__actions button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--dp-line);
+  border-radius: 8px;
+  background: var(--dp-bg);
+}
+
+/* Équipe */
+.training-roster {
+  gap: 2px;
+  margin: 0 -6px;
+}
+.training-roster__row {
+  grid-template-columns: 104px minmax(0, 1fr) auto 22px;
+  min-height: 32px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  transition: background 0.12s;
+}
+.training-roster__row:hover {
+  background: color-mix(in srgb, var(--dp-text) 4%, transparent);
+}
+.training-roster__row.is-lead {
+  background: color-mix(in srgb, var(--dp-warn) 6%, transparent);
+}
+.training-roster__row.is-in_progress .training-roster__name {
+  color: var(--dp-text-2);
+  font-weight: 500;
+}
+.training-roster__phone {
+  color: var(--dp-text-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+}
+.training-roster__remove {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.training-roster__row:hover .training-roster__remove,
+.training-roster__remove:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .training-roster__remove {
+    opacity: 1;
+  }
+}
+.training-status {
+  min-height: 26px;
+  cursor: pointer;
+}
+span.training-status {
+  cursor: default;
+}
+.training-add {
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--dp-line-strong);
+}
+.training-add select {
+  min-height: 34px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.training-add select:last-child {
+  border-style: dashed;
+  color: var(--dp-text-2);
+}
+.training-add select:hover {
+  border-color: var(--dp-accent-line);
+}
+
+/* Fenêtre : Pôle ou Spécialité, en deux cartes */
+.training-kind {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.training-kind legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--dp-text-2);
+  font-size: 10px;
+}
+.training-kind__option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  background: var(--dp-panel);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.training-kind__option:hover {
+  border-color: var(--dp-line-strong);
+}
+.training-kind__option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.training-kind__option:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+.training-kind__icon {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-text) 6%, transparent);
+}
+.training-kind__body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.training-kind__body strong {
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.training-kind__body small {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.training-kind__check {
+  flex: none;
+  color: var(--dp-text-dim);
+}
+.training-kind__option.is-on {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--dp-accent) 9%, var(--dp-panel));
+}
+.training-kind__option.is-on .training-kind__icon,
+.training-kind__option.is-on .training-kind__check {
+  color: var(--dp-accent);
+}
+.training-kind__option.is-on .training-kind__icon {
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+@media (max-width: 520px) {
+  .training-kind {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Fenêtre : droits en cartes, comme les grades de Direction */
+.training-right-option {
+  position: relative;
+  padding: 11px 12px;
+  border-radius: 11px;
+  background: var(--dp-panel);
+}
+.training-right-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.training-right-option:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+.training-right-option__icon {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-text) 6%, transparent);
+}
+.training-right-option__text {
+  flex: 1;
+}
+.training-right-option__check {
+  flex: none;
+  color: var(--dp-text-dim);
+}
+.training-right-option.is-selected {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--dp-accent) 9%, var(--dp-panel));
+}
+.training-right-option.is-selected .training-right-option__icon,
+.training-right-option.is-selected .training-right-option__check {
+  color: var(--dp-accent);
+}
+.training-right-option.is-selected .training-right-option__icon {
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
 }
 
 @media (max-width: 640px) {

@@ -368,12 +368,29 @@ class DispatchNote(Base):
     )
 
 
+class AgendaCalendar(Base):
+    """Agenda de la page Agenda (Événements, Congés…), géré avec « Gérer l'hôpital »."""
+
+    __tablename__ = "agenda_calendars"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    color: Mapped[str] = mapped_column(String(16), default="#58ad7b", nullable=False)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class AgendaEvent(Base):
     """Shared calendar item, deliberately independent from dispatch slots."""
 
     __tablename__ = "agenda_events"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    calendar_id: Mapped[int | None] = mapped_column(
+        ForeignKey("agenda_calendars.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     starts_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True

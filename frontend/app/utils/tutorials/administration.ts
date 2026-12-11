@@ -92,12 +92,12 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
         title: "Un rôle",
         text: [
           "Un rôle ouvre des **pages** et donne des **permissions**. Un compte peut avoir plusieurs rôles : il cumule ce que chacun donne.",
-          "Donnez-lui un **nom** (unique), cochez ce qu’il ouvre, puis **Ajouter ce rôle**.",
+          "**Ajouter un rôle** ouvre une fenêtre : donnez-lui un **nom** (unique), cochez ce qu’il ouvre, puis **Créer le rôle**.",
         ],
       },
       {
         route: "/administration#roles",
-        target: "admin-role-pages",
+        target: "admin-role-card",
         title: "Les pages accessibles",
         text: [
           "Seules **Direction** et **Administration** se cochent : les autres pages sont ouvertes à tout compte validé.",
@@ -106,7 +106,7 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
       },
       {
         route: "/administration#roles",
-        target: "admin-role-permissions",
+        target: "admin-role-card",
         title: "Les permissions",
         text: [
           "**Gérer l’hôpital** : créer, renommer et supprimer les chambres et les lits de l’Hôpital, et les formations de Pôles & Spé. La Direction l’a déjà par son grade.",
@@ -117,7 +117,7 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
       },
       {
         route: "/administration#roles",
-        target: "admin-role-spectator",
+        target: "admin-role-card",
         title: "Un rôle Spectateur",
         text: [
           "Coché, le rôle devient **Spectateur** : le compte ne voit que le **Dispatch**, l’**Hôpital** et la **Crise**, sans rien pouvoir modifier. Ce type l’emporte sur les autres rôles du compte.",
@@ -132,7 +132,7 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
           "Cliquez sur un rôle pour le déplier : renommez-le, changez ses pages et ses permissions, puis **Enregistrer les changements**. **Supprimer le rôle** est en bas.",
           "Retirer la page Administration à son dernier administrateur actif, en modifiant ou en supprimant un rôle, est refusé.",
         ],
-        missing: "Aucun rôle n’est créé : ajoutez-en un avec le formulaire du haut.",
+        missing: "Aucun rôle n’est créé : ajoutez-en un avec « Ajouter un rôle ».",
       },
       {
         route: "/administration#users",
@@ -182,7 +182,7 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
         target: "admin-status-row",
         title: "Modifier un statut",
         text: [
-          "Changez l’emoji, le libellé, la couleur ou Primo Inter, puis **Enregistrer**.",
+          "Cliquez sur l’emoji ou le libellé pour le modifier, sur la pastille ronde pour la couleur, ou sur **Primo**. Une ligne modifiée passe en vert : ✓ enregistre, ↶ annule.",
           "Changer le **type** s’enregistre tout de suite et range l’entrée à la fin de son nouveau type.",
         ],
         missing: NO_STATUS,
@@ -201,6 +201,7 @@ export const ADMINISTRATION_TUTORIALS: Tutorial[] = [
         target: "admin-status-delete",
         title: "Supprimer",
         text: [
+          "La **corbeille** au bout de la ligne : elle apparaît au survol de la ligne (toujours affichée sur téléphone).",
           "Après confirmation. C’est refusé tant qu’une intervention du Dispatch a ce statut : changez-le d’abord sur la carte.",
         ],
         missing: NO_STATUS,

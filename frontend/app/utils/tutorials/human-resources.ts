@@ -79,9 +79,9 @@ export const HUMAN_RESOURCES_TUTORIALS: Tutorial[] = [
       {
         route: "/ressources-humaines",
         target: "hr-add",
-        title: "Ajouter",
+        title: "Ajouter un employé",
         text: [
-          "Le bouton **Ajouter** ouvre la fiche à remplir. Seul le **prénom** est obligatoire.",
+          "Le bouton **Ajouter un employé** ouvre la fiche à remplir. Seul le **prénom** est obligatoire.",
           "Ajouter, modifier, désactiver et supprimer demandent le droit « Ressources humaines » (formation de Pôles & Spé qui le donne, ou grade de la Direction).",
         ],
         missing: HR_RIGHT_NEEDED,

@@ -747,7 +747,7 @@ useLiveRefresh(refreshHumanResources, {
             data-tour="hr-add"
             @click="openEmployeeDialog()"
           >
-            <Icon name="lucide:plus" size="17" /> Ajouter
+            <Icon name="lucide:plus" size="17" /> Ajouter un employé
           </button>
         </div>
       </div>
@@ -2472,8 +2472,10 @@ useLiveRefresh(refreshHumanResources, {
   gap: 9px;
 }
 .hr-add {
+  flex-shrink: 0;
   min-height: 42px;
   padding: 0 16px;
+  white-space: nowrap;
 }
 @media (max-width: 760px) {
   .hr-section__heading {

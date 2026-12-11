@@ -9,7 +9,8 @@ const emit = defineEmits<{
 
 const { snapshot } = useDispatchStore();
 const search = ref("");
-const spectator = useSpectator();
+// Lecture seule sans le droit du grade « gérer les interventions » (ou en spectateur).
+const locked = computed(() => !useDispatchRights().interventions.value);
 /** Groupes dans l'ordre des cartes réglé dans Administration ; les lieux tout en bas. */
 const orderedKinds = computed(() => {
   const order: string[] =
@@ -19,7 +20,7 @@ const orderedKinds = computed(() => {
   return [...STATUS_KINDS].sort((left, right) => rank(left.value) - rank(right.value));
 });
 const groups = computed(() =>
-  (spectator.value ? [] : orderedKinds.value).map((kind) => ({
+  (locked.value ? [] : orderedKinds.value).map((kind) => ({
     ...kind,
     items: snapshot.value.statuses.filter((status) => {
       if (status.kind !== kind.value) return false;
@@ -38,7 +39,7 @@ const selected = computed(() =>
 );
 
 function choose(value: string | null) {
-  if (spectator.value) return;
+  if (locked.value) return;
   emit("update:modelValue", value);
   emit("close");
 }
@@ -63,7 +64,7 @@ function choose(value: string | null) {
           </div>
           <div>
             <h2 id="status-title">Statut de l’intervention</h2>
-            <p v-if="!spectator">Choisissez le statut à afficher sur la carte.</p>
+            <p v-if="!locked">Choisissez le statut à afficher sur la carte.</p>
           </div>
           <button
             type="button"
@@ -91,7 +92,7 @@ function choose(value: string | null) {
             </strong>
           </div>
 
-          <div v-if="!spectator" class="status-search">
+          <div v-if="!locked" class="status-search">
             <Icon name="lucide:search" size="16" />
             <input
               v-model="search"
@@ -113,7 +114,7 @@ function choose(value: string | null) {
             type="button"
             class="status-option"
             v-if="
-              !spectator &&
+              !locked &&
               (!search.trim() ||
               'sans statut'.includes(search.trim().toLocaleLowerCase('fr')))
             "

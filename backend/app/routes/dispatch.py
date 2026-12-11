@@ -98,7 +98,11 @@ async def get_snapshot(
     return await cd.get_snapshot(db)
 
 
-@router.put("/api/dispatch/note", response_model=DispatchSnapshot)
+@router.put(
+    "/api/dispatch/note",
+    response_model=DispatchSnapshot,
+    dependencies=[Depends(require_grade_permission("dispatch.manage_note"))],
+)
 async def update_dispatch_note(
     payload: DispatchNoteUpdateRequest,
     db: AsyncSession = Depends(get_db),

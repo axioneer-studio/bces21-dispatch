@@ -14,6 +14,10 @@ const props = defineProps<{
 const { state, snapshot, applyResetSnapshot } = useDispatchStore();
 const toast = useAppToast();
 const spectator = useSpectator();
+// Droits du grade : statut de l'hôpital et fréquences radio, chacun le sien.
+const rights = useDispatchRights();
+const canManageHospital = rights.hospital;
+const canManageFrequencies = rights.frequencies;
 
 const hospitalOpen = ref<boolean>(true);
 const hospitalMenu = ref<boolean>(false);
@@ -103,7 +107,7 @@ const editingCurrent = computed(() => {
 });
 
 function openFrequencyPicker(kind: FrequencyKind) {
-  if (spectator.value) return;
+  if (!canManageFrequencies.value) return;
   editingFrequencyKind.value = kind;
 }
 
@@ -126,7 +130,7 @@ watch(
 );
 
 async function setHospital(s: "ouvert" | "ferme" | "nuit") {
-  if (spectator.value) return;
+  if (!canManageHospital.value) return;
   if (props.allEmployeesOffDuty && s !== "ferme") return;
   try {
     await updateState({ hospital_status: s });
@@ -141,7 +145,7 @@ watch(
   (allEmployeesOffDuty) => {
     if (allEmployeesOffDuty) {
       hospitalMenu.value = false;
-      if (state.value.hospital_status !== "ferme" && !spectator.value)
+      if (state.value.hospital_status !== "ferme" && canManageHospital.value)
         void setHospital("ferme");
     }
   },
@@ -221,7 +225,7 @@ const safdClass = computed(() => {
 
 <template>
   <AppHeaderResources>
-    <div v-if="spectator" class="dh__group dh__freqs">
+    <div v-if="!canManageFrequencies" class="dh__group dh__freqs">
       <span
         v-for="frequency in frequencies"
         :key="frequency.kind"
@@ -257,7 +261,7 @@ const safdClass = computed(() => {
 
     <div class="dh__group">
       <span
-        v-if="spectator"
+        v-if="!canManageHospital"
         class="dh__chip dh__chip--readonly"
         :class="`dh__chip--${effectiveHospitalStatus}`"
       >
@@ -371,7 +375,7 @@ const safdClass = computed(() => {
     />
 
     <FrequencyPicker
-      v-if="editingFrequencyKind && !spectator"
+      v-if="editingFrequencyKind && canManageFrequencies"
       :kind="editingFrequencyKind"
       :label="editingFrequencyKind === 'radio' ? 'Radio' : 'Radio commune'"
       :current="editingCurrent"

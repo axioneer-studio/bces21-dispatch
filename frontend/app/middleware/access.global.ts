@@ -40,6 +40,7 @@ interface AccessUser {
   app_permissions?: string[];
   page_access: string[];
   training_permissions: string[];
+  grade_permissions?: string[];
 }
 
 export default defineNuxtRouteMiddleware(async (to) => {
@@ -73,6 +74,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (user.needs_rp_name) return navigateTo("/complete-profile", { replace: true });
 
   useSpectator().value = Boolean(user.is_spectator);
+  setGradeRights(user);
   useCanAdmitPatients().value =
     !user.is_spectator || Boolean(user.app_permissions?.includes(ADMIT_PERMISSION));
 

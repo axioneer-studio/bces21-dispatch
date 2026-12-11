@@ -145,6 +145,7 @@ _TRAINING_ALTER_STATEMENTS = [
 _AGENDA_ALTER_STATEMENTS = [
     "ALTER TABLE agenda_events ADD COLUMN all_day BOOLEAN DEFAULT FALSE NOT NULL",
     "ALTER TABLE agenda_events ADD COLUMN location VARCHAR(255)",
+    "ALTER TABLE agenda_events ADD COLUMN calendar_id INTEGER REFERENCES agenda_calendars(id) ON DELETE CASCADE",
 ]
 
 
@@ -211,6 +212,27 @@ async def _run_agenda_migrations(conn) -> None:
                 await conn.execute(text(stmt))
         except Exception:
             pass
+    # Agendas par défaut : « Événements » (reprend les événements existants) et
+    # « Congés ». Il reste toujours au moins un agenda (le dernier ne se supprime
+    # pas), donc une table vide veut dire une base qui n'en a jamais eu.
+    if not await conn.scalar(text("SELECT COUNT(*) FROM agenda_calendars")):
+        for position, (name, color) in enumerate(
+            (("Événements", "#58ad7b"), ("Congés", "#5b8def"))
+        ):
+            await conn.execute(
+                text(
+                    "INSERT INTO agenda_calendars (name, color, position, created_at) "
+                    "VALUES (:name, :color, :position, CURRENT_TIMESTAMP)"
+                ),
+                {"name": name, "color": color, "position": position},
+            )
+    first_id = await conn.scalar(
+        text("SELECT id FROM agenda_calendars ORDER BY position, id LIMIT 1")
+    )
+    await conn.execute(
+        text("UPDATE agenda_events SET calendar_id = :id WHERE calendar_id IS NULL"),
+        {"id": first_id},
+    )
 
 
 async def _run_user_migrations(conn) -> None:
@@ -322,6 +344,79 @@ async def _run_grade_migrations(conn) -> None:
                 await conn.execute(text(stmt))
         except Exception:
             pass
+    await _split_grade_state_permission(conn)
+    await _add_grade_note_and_temporary_permissions(conn)
+
+
+async def _add_grade_note_and_temporary_permissions(conn) -> None:
+    """Nouveaux droits du Dispatch, sans rien retirer à personne. Une seule fois :
+    - « Prise de note centrale » était ouverte à tous : chaque grade la reçoit ;
+    - « Tuiles temporaires » allait avec « Déplacer les tuiles » : un grade qui
+      l'avait reçoit aussi celui-ci."""
+    key = "grade_note_temporary_permissions"
+    if await conn.scalar(
+        text("SELECT COUNT(*) FROM application_settings WHERE key = :key"), {"key": key}
+    ):
+        return
+    rows = (await conn.execute(text("SELECT id, permissions FROM grades"))).all()
+    for grade_id, raw in rows:
+        try:
+            permissions = json.loads(raw or "[]")
+        except (TypeError, ValueError):
+            permissions = []
+        if not isinstance(permissions, list):
+            permissions = []
+        added = list(permissions)
+        if "dispatch.manage_note" not in added:
+            added.append("dispatch.manage_note")
+        if "dispatch.manage_assignments" in added and "dispatch.manage_temporary" not in added:
+            added.append("dispatch.manage_temporary")
+        if added != permissions:
+            await conn.execute(
+                text("UPDATE grades SET permissions = :permissions WHERE id = :id"),
+                {"permissions": json.dumps(added), "id": grade_id},
+            )
+    await conn.execute(
+        text(
+            "INSERT INTO application_settings (key, value, updated_at) VALUES (:key, 'true', :now)"
+        ),
+        {"key": key, "now": datetime.now(UTC)},
+    )
+
+
+async def _split_grade_state_permission(conn) -> None:
+    """« État et fréquences » est devenu deux droits : un grade qui avait l'ancien
+    droit reçoit aussi celui des fréquences, pour ne rien perdre. Une seule fois :
+    la clé dans application_settings laisse ensuite retirer ce droit."""
+    key = "grade_frequencies_permission_split"
+    if await conn.scalar(
+        text("SELECT COUNT(*) FROM application_settings WHERE key = :key"), {"key": key}
+    ):
+        return
+    rows = (await conn.execute(text("SELECT id, permissions FROM grades"))).all()
+    for grade_id, raw in rows:
+        try:
+            permissions = json.loads(raw or "[]")
+        except (TypeError, ValueError):
+            continue
+        if (
+            not isinstance(permissions, list)
+            or "dispatch.manage_state" not in permissions
+            or "dispatch.manage_frequencies" in permissions
+        ):
+            continue
+        index = permissions.index("dispatch.manage_state") + 1
+        permissions.insert(index, "dispatch.manage_frequencies")
+        await conn.execute(
+            text("UPDATE grades SET permissions = :permissions WHERE id = :id"),
+            {"permissions": json.dumps(permissions), "id": grade_id},
+        )
+    await conn.execute(
+        text(
+            "INSERT INTO application_settings (key, value, updated_at) VALUES (:key, 'true', :now)"
+        ),
+        {"key": key, "now": datetime.now(UTC)},
+    )
 
 
 async def _run_vehicle_migrations(conn) -> None:

@@ -173,7 +173,8 @@ const editingId = ref<number | null>(null);
 const saving = ref(false);
 const deletingGradeId = ref<number | null>(null);
 const error = ref("");
-const gradeDialog = ref<HTMLDialogElement | null>(null);
+const gradeDialogVisible = ref(false);
+const gradeForm = ref<HTMLFormElement | null>(null);
 const gradeSearch = ref("");
 const form = reactive({
   name: "",
@@ -189,11 +190,12 @@ const visibleGrades = computed(() => {
   const query = gradeSearch.value.trim().toLocaleLowerCase("fr");
   if (!query) return grades.value;
   return grades.value.filter((grade) => {
-    const permissions = grade.permissions.map(
-      (key) =>
-        permissionOptions.value?.find((permission) => permission.key === key)
-          ?.label ?? key,
-    );
+    // Nom court et libellé complet : les deux se cherchent.
+    const permissions = grade.permissions.flatMap((key) => [
+      PERMISSION_DETAILS[key]?.title ?? "",
+      permissionOptions.value?.find((permission) => permission.key === key)
+        ?.label ?? key,
+    ]);
     return [grade.name, String(grade.level), ...permissions]
       .join(" ")
       .toLocaleLowerCase("fr")
@@ -230,8 +232,52 @@ const superAdminCount = computed(
       (account) => account.is_super_admin || account.is_service_chief,
     ).length ?? 0,
 );
-const visibleAccounts = computed(() => {
+/** Super-admin en ce moment : statut du compte, Direction, ou rôle Dev / Staff 21. */
+function hasAdminRights(account: SuperAdminAccount) {
+  return (
+    account.is_super_admin ||
+    account.is_service_chief ||
+    account.is_dev ||
+    account.is_staff_21
+  );
+}
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts.length > 1 ? [parts[0], parts.at(-1)] : [name.trim()];
+  return letters
+    .map((part) => part?.charAt(0) ?? "")
+    .join("")
+    .slice(0, 2)
+    .toLocaleUpperCase("fr") || "?";
+}
+const superAdminFilter = ref<"all" | "admins" | "others">("all");
+const accountFilters = computed(() => {
   const accounts = superAdmins.value?.accounts ?? [];
+  const admins = accounts.filter(hasAdminRights).length;
+  return [
+    { value: "all" as const, label: "Tous", icon: "lucide:users-round", count: accounts.length },
+    { value: "admins" as const, label: "Super-admins", icon: "lucide:shield-check", count: admins },
+    { value: "others" as const, label: "Sans droits", icon: "lucide:user", count: accounts.length - admins },
+  ];
+});
+/** Ordre de la liste : Staff 21, Dev, Direction, puis les autres (par nom). */
+function accountRank(account: SuperAdminAccount) {
+  if (account.is_staff_21) return 0;
+  if (account.is_dev) return 1;
+  if (account.is_service_chief) return 2;
+  return 3;
+}
+const visibleAccounts = computed(() => {
+  const accounts = (superAdmins.value?.accounts ?? [])
+    .filter((account) =>
+      superAdminFilter.value === "all"
+        ? true
+        : (superAdminFilter.value === "admins") === hasAdminRights(account),
+    )
+    .sort(
+      (a, b) =>
+        accountRank(a) - accountRank(b) || a.name.localeCompare(b.name, "fr"),
+    );
   const query = superAdminSearch.value.trim().toLocaleLowerCase("fr");
   if (!query) return accounts;
   return accounts.filter((account) =>
@@ -301,24 +347,26 @@ async function openGradeDialog(grade?: Grade) {
     form.is_trial = grade.is_trial;
     form.is_training = grade.is_training;
   }
+  gradeDialogVisible.value = true;
   await nextTick();
-  if (!gradeDialog.value?.open) gradeDialog.value?.showModal();
-  gradeDialog.value
+  gradeForm.value
     ?.querySelector<HTMLInputElement>('[autocomplete="off"]')
     ?.focus();
 }
 
 function closeGradeDialog() {
   if (saving.value) return;
-  gradeDialog.value?.close();
-}
-
-function onGradeDialogClose() {
+  gradeDialogVisible.value = false;
+  error.value = "";
   resetForm();
 }
 
 async function saveGrade() {
-  if (saving.value || !form.name.trim() || form.level < 1) return;
+  if (saving.value) return;
+  if (!form.name.trim() || !Number.isInteger(form.level) || form.level < 1) {
+    error.value = "Renseignez le nom du grade et un niveau hiérarchique (1 ou plus).";
+    return;
+  }
   saving.value = true;
   error.value = "";
   try {
@@ -351,7 +399,8 @@ async function saveGrade() {
     grades.value.sort(
       (a, b) => a.level - b.level || a.name.localeCompare(b.name, "fr"),
     );
-    gradeDialog.value?.close();
+    saving.value = false;
+    closeGradeDialog();
   } catch (cause) {
     error.value = messageFromError(
       cause,
@@ -629,6 +678,84 @@ async function refreshDirection() {
 useLiveRefresh(refreshDirection, {
   paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/me", "/api/dispatch/radios"],
 });
+// Présentation des droits du grade : un nom court, ce qu'il débloque, et la page concernée.
+const PERMISSION_DETAILS: Record<
+  string,
+  { area: string; icon: string; title: string; text: string }
+> = {
+  "dispatch.manage_slots": {
+    area: "Dispatch",
+    icon: "lucide:siren",
+    title: "Gérer les interventions",
+    text: "Créer et supprimer les interventions, choisir leur ZIP et leur statut (Centrale comprise).",
+  },
+  "dispatch.manage_assignments": {
+    area: "Dispatch",
+    icon: "lucide:move",
+    title: "Déplacer les tuiles",
+    text: "Glisser les tuiles des employés d’une zone à l’autre, et lancer la Tempête.",
+  },
+  "dispatch.manage_radios": {
+    area: "Dispatch",
+    icon: "lucide:radio",
+    title: "Affecter les radios",
+    text: "Choisir qui porte chaque radio et l’allumer ou l’éteindre.",
+  },
+  "dispatch.manage_state": {
+    area: "Dispatch",
+    icon: "lucide:heart-pulse",
+    title: "Statut de l’hôpital",
+    text: "Passer l’hôpital en ouvert, fermé ou nuit.",
+  },
+  "dispatch.manage_frequencies": {
+    area: "Dispatch",
+    icon: "lucide:audio-lines",
+    title: "Fréquences radio",
+    text: "Générer ou choisir une nouvelle fréquence radio du service.",
+  },
+  "dispatch.manage_note": {
+    area: "Dispatch",
+    icon: "lucide:notebook-pen",
+    title: "Prise de note centrale",
+    text: "Modifier le bloc-notes partagé du Dispatch.",
+  },
+  "dispatch.manage_temporary": {
+    area: "Dispatch",
+    icon: "lucide:user-round-plus",
+    title: "Tuiles temporaires",
+    text: "Ajouter, modifier et supprimer les tuiles temporaires (LSES).",
+  },
+  "agenda.manage_events": {
+    area: "Agenda",
+    icon: "lucide:calendar-days",
+    title: "Gérer l’agenda",
+    text: "Créer, modifier et supprimer les événements.",
+  },
+};
+/** Libellé complet d'un droit, tel que le serveur le décrit. */
+function permissionLabel(key: string) {
+  return (
+    permissionOptions.value?.find((permission) => permission.key === key)?.label ?? key
+  );
+}
+const permissionGroups = computed(() => {
+  const groups = new Map<
+    string,
+    { key: string; icon: string; title: string; text: string }[]
+  >();
+  for (const permission of permissionOptions.value ?? []) {
+    const detail = PERMISSION_DETAILS[permission.key];
+    const area = detail?.area ?? "Autres";
+    if (!groups.has(area)) groups.set(area, []);
+    groups.get(area)!.push({
+      key: permission.key,
+      icon: detail?.icon ?? "lucide:key-round",
+      title: detail?.title ?? permission.label,
+      text: detail ? detail.text : "",
+    });
+  }
+  return [...groups].map(([area, items]) => ({ area, items }));
+});
 </script>
 
 <template>
@@ -709,15 +836,6 @@ useLiveRefresh(refreshDirection, {
             ><span>comptes</span>
           </div>
         </div>
-        <button
-          v-if="activeSection === 'grades'"
-          type="button"
-          class="direction-button direction-button--primary direction-add"
-          data-tour="direction-add-grade"
-          @click="openGradeDialog()"
-        >
-          <Icon name="lucide:plus" size="17" /> Ajouter un grade
-        </button>
       </div>
     </header>
 
@@ -786,7 +904,7 @@ useLiveRefresh(refreshDirection, {
     </nav>
 
     <div
-      v-if="error && !gradeDialog?.open"
+      v-if="error && !gradeDialogVisible"
       class="direction-error"
       role="alert"
     >
@@ -796,175 +914,211 @@ useLiveRefresh(refreshDirection, {
       </button>
     </div>
 
-    <dialog
-      ref="gradeDialog"
-      class="direction-dialog"
-      aria-labelledby="direction-dialog-title"
-      @click.self="closeGradeDialog"
-      @keydown.esc.prevent="closeGradeDialog"
-      @cancel.prevent="closeGradeDialog"
-      @close="onGradeDialogClose"
+    <ShareDialog
+      :visible="gradeDialogVisible"
+      :icon="editingId ? 'lucide:shield-ellipsis' : 'lucide:shield-plus'"
+      :title="editingId ? 'Modifier un grade' : 'Ajouter un grade'"
+      :error="error"
+      :busy="saving"
+      :confirm-label="editingId ? 'Enregistrer le grade' : 'Créer le grade'"
+      @confirm="saveGrade"
+      @cancel="closeGradeDialog"
     >
-      <form class="direction-dialog__content" @submit.prevent="saveGrade">
-        <header class="direction-dialog__header">
-          <div class="direction-dialog__icon">
-            <Icon
-              :name="
-                editingId ? 'lucide:shield-ellipsis' : 'lucide:shield-plus'
-              "
-              size="19"
-            />
-          </div>
-          <div>
-            <p class="direction-eyebrow">BCES · ORGANISATION DU SERVICE</p>
-            <h2 id="direction-dialog-title">
-              {{ editingId ? "Modifier un grade" : "Ajouter un grade" }}
-            </h2>
-            <p>
-              Définissez son niveau hiérarchique et ses permissions
-              opérationnelles.
-            </p>
-          </div>
-          <button
-            type="button"
-            class="direction-dialog__close"
-            aria-label="Fermer la fenêtre"
-            :disabled="saving"
-            @click="closeGradeDialog"
-          >
-            <Icon name="lucide:x" size="18" />
-          </button>
-        </header>
-        <div
-          v-if="error"
-          class="direction-error direction-dialog__error"
-          role="alert"
+      <template #content>
+        <form
+          ref="gradeForm"
+          class="direction-grade-form"
+          @submit.prevent="saveGrade"
         >
-          <Icon name="lucide:circle-alert" size="17" /><span>{{ error }}</span>
-        </div>
-        <div class="direction-form">
-          <label>
-            <span>Nom du grade</span>
-            <input
-              v-model="form.name"
-              required
-              maxlength="64"
-              autocomplete="off"
-              placeholder="Ex. Médecin-chef"
-            />
-          </label>
-          <label>
-            <span>Niveau hiérarchique</span>
-            <input
-              v-model.number="form.level"
-              type="number"
-              min="1"
-              step="1"
-              required
-            />
-          </label>
-          <label class="direction-color-field">
-            <span>Couleur du grade</span>
-            <span class="direction-color-control">
+          <p class="direction-grade-form__intro">
+            Son niveau hiérarchique, sa couleur et ce que ses employés peuvent gérer.
+          </p>
+          <div class="direction-form">
+            <label>
+              <span>Nom du grade</span>
               <input
-                v-model="form.color"
-                type="color"
-                aria-label="Couleur du grade"
+                v-model="form.name"
+                required
+                maxlength="64"
+                autocomplete="off"
+                placeholder="Ex. Médecin-chef"
               />
-              <code>{{ form.color.toUpperCase() }}</code>
-            </span>
-          </label>
-          <label class="direction-check direction-grade-direction">
-            <input v-model="form.is_direction" type="checkbox" />
-            <span
-              >Fait partie de la Direction
-              <small
-                >(super-admin par son grade, peut recevoir une radio
-                Direction)</small
-              ></span
-            >
-          </label>
-          <label class="direction-check direction-grade-direction">
-            <input v-model="form.google_sheets_info_enabled" type="checkbox" />
-            <span>
-              Déclencher le texte Google Sheets
-              <small>
-                Le texte automatique s’affiche seulement si tous les grades
-                représentés dans le Dispatch sont activés.
-              </small>
-            </span>
-          </label>
-          <label class="direction-check direction-grade-direction">
-            <input
-              v-model="form.is_training"
-              type="checkbox"
-              @change="form.is_training && (form.is_trial = false)"
-            />
-            <span
-              >En formation <small>(En formation complémentaire)</small></span
-            >
-          </label>
-          <label class="direction-check direction-grade-direction">
-            <input
-              v-model="form.is_trial"
-              type="checkbox"
-              @change="form.is_trial && (form.is_training = false)"
-            />
-            <span>Période d’essai <small>(En formation initiale)</small></span>
-          </label>
-          <fieldset>
-            <legend>Permissions opérationnelles</legend>
-            <label
-              v-for="permission in permissionOptions"
-              :key="permission.key"
-            >
-              <input
-                v-model="form.permissions"
-                type="checkbox"
-                :value="permission.key"
-              />
-              <span>{{ permission.label }}</span>
             </label>
-            <p v-if="!permissionOptions?.length" class="direction-muted">
-              Aucune permission disponible.
-            </p>
-          </fieldset>
-        </div>
-        <footer class="direction-dialog__footer">
-          <button
-            type="button"
-            class="direction-button"
-            :disabled="saving"
-            @click="closeGradeDialog"
-          >
-            Annuler
-          </button>
-          <button
-            class="direction-button direction-button--primary"
-            type="submit"
-            :disabled="
-              saving ||
-              !form.name.trim() ||
-              !Number.isInteger(form.level) ||
-              form.level < 1
-            "
-          >
-            <Icon
-              :name="saving ? 'lucide:loader-circle' : 'lucide:save'"
-              size="15"
-              :class="{ 'direction-spin': saving }"
-            />
-            {{
-              saving
-                ? "Enregistrement…"
-                : editingId
-                  ? "Enregistrer le grade"
-                  : "Créer le grade"
-            }}
-          </button>
-        </footer>
-      </form>
-    </dialog>
+            <label>
+              <span>Niveau hiérarchique</span>
+              <input
+                v-model.number="form.level"
+                type="number"
+                min="1"
+                step="1"
+                required
+              />
+            </label>
+            <label class="direction-color-field">
+              <span>Couleur du grade</span>
+              <span class="direction-color-control">
+                <input
+                  v-model="form.color"
+                  type="color"
+                  aria-label="Couleur du grade"
+                />
+                <code>{{ form.color.toUpperCase() }}</code>
+              </span>
+            </label>
+            <fieldset class="direction-rights direction-options">
+              <legend>Particularités du grade</legend>
+              <div class="direction-rights__grid">
+                <label
+                  class="direction-right"
+                  :class="{ 'is-on': form.is_direction }"
+                >
+                  <input v-model="form.is_direction" type="checkbox" />
+                  <span class="direction-right__icon">
+                    <Icon name="lucide:crown" size="16" />
+                  </span>
+                  <span class="direction-right__body">
+                    <strong>Fait partie de la Direction</strong>
+                    <small>
+                      Super-admin par son grade, peut recevoir une radio
+                      Direction.
+                    </small>
+                  </span>
+                  <Icon
+                    class="direction-right__check"
+                    :name="form.is_direction ? 'lucide:check' : 'lucide:plus'"
+                    size="14"
+                  />
+                </label>
+                <label
+                  class="direction-right"
+                  :class="{ 'is-on': form.google_sheets_info_enabled }"
+                >
+                  <input
+                    v-model="form.google_sheets_info_enabled"
+                    type="checkbox"
+                  />
+                  <span class="direction-right__icon">
+                    <Icon name="lucide:sheet" size="16" />
+                  </span>
+                  <span class="direction-right__body">
+                    <strong>Texte Google Sheets</strong>
+                    <small>
+                      S’affiche seulement si tous les grades présents au
+                      Dispatch l’ont activé.
+                    </small>
+                  </span>
+                  <Icon
+                    class="direction-right__check"
+                    :name="
+                      form.google_sheets_info_enabled
+                        ? 'lucide:check'
+                        : 'lucide:plus'
+                    "
+                    size="14"
+                  />
+                </label>
+                <label
+                  class="direction-right"
+                  :class="{ 'is-on': form.is_trial }"
+                >
+                  <input
+                    v-model="form.is_trial"
+                    type="checkbox"
+                    @change="form.is_trial && (form.is_training = false)"
+                  />
+                  <span class="direction-right__icon">
+                    <Icon name="lucide:hourglass" size="16" />
+                  </span>
+                  <span class="direction-right__body">
+                    <strong>Période d’essai</strong>
+                    <small>En formation initiale.</small>
+                  </span>
+                  <Icon
+                    class="direction-right__check"
+                    :name="form.is_trial ? 'lucide:check' : 'lucide:plus'"
+                    size="14"
+                  />
+                </label>
+                <label
+                  class="direction-right"
+                  :class="{ 'is-on': form.is_training }"
+                >
+                  <input
+                    v-model="form.is_training"
+                    type="checkbox"
+                    @change="form.is_training && (form.is_trial = false)"
+                  />
+                  <span class="direction-right__icon">
+                    <Icon name="lucide:graduation-cap" size="16" />
+                  </span>
+                  <span class="direction-right__body">
+                    <strong>En formation</strong>
+                    <small>
+                      En formation complémentaire. Après la période d’essai.
+                    </small>
+                  </span>
+                  <Icon
+                    class="direction-right__check"
+                    :name="form.is_training ? 'lucide:check' : 'lucide:plus'"
+                    size="14"
+                  />
+                </label>
+              </div>
+            </fieldset>
+            <fieldset class="direction-rights">
+              <legend>Ce que ce grade peut gérer</legend>
+              <p class="direction-rights__hint">
+                Cochez les actions réservées que les employés de ce grade peuvent
+                faire.
+              </p>
+              <div
+                v-for="group in permissionGroups"
+                :key="group.area"
+                class="direction-rights__group"
+              >
+                <h4>{{ group.area }}</h4>
+                <div class="direction-rights__grid">
+                  <label
+                    v-for="permission in group.items"
+                    :key="permission.key"
+                    class="direction-right"
+                    :class="{
+                      'is-on': form.permissions.includes(permission.key),
+                    }"
+                  >
+                    <input
+                      v-model="form.permissions"
+                      type="checkbox"
+                      :value="permission.key"
+                    />
+                    <span class="direction-right__icon">
+                      <Icon :name="permission.icon" size="16" />
+                    </span>
+                    <span class="direction-right__body">
+                      <strong>{{ permission.title }}</strong>
+                      <small v-if="permission.text">{{ permission.text }}</small>
+                    </span>
+                    <Icon
+                      class="direction-right__check"
+                      :name="
+                        form.permissions.includes(permission.key)
+                          ? 'lucide:check'
+                          : 'lucide:plus'
+                      "
+                      size="14"
+                    />
+                  </label>
+                </div>
+              </div>
+              <p v-if="!permissionOptions?.length" class="direction-muted">
+                Aucune permission disponible.
+              </p>
+            </fieldset>
+          </div>
+          <button type="submit" hidden aria-hidden="true" tabindex="-1" />
+        </form>
+      </template>
+    </ShareDialog>
 
     <section
       id="direction-grades"
@@ -981,15 +1135,25 @@ useLiveRefresh(refreshDirection, {
             qu’après réattribution.
           </p>
         </div>
-        <label class="direction-search">
-          <Icon name="lucide:search" size="15" />
-          <input
-            v-model="gradeSearch"
-            type="search"
-            aria-label="Rechercher un grade"
-            placeholder="Rechercher un grade"
-          />
-        </label>
+        <div class="direction-section__tools">
+          <label class="direction-search">
+            <Icon name="lucide:search" size="15" />
+            <input
+              v-model="gradeSearch"
+              type="search"
+              aria-label="Rechercher un grade"
+              placeholder="Rechercher un grade"
+            />
+          </label>
+          <button
+            type="button"
+            class="direction-button direction-button--primary direction-add"
+            data-tour="direction-add-grade"
+            @click="openGradeDialog()"
+          >
+            <Icon name="lucide:plus" size="17" /> Ajouter un grade
+          </button>
+        </div>
       </div>
       <article
         v-for="grade in visibleGrades"
@@ -1029,11 +1193,17 @@ useLiveRefresh(refreshDirection, {
             >
           </div>
           <div class="direction-permissions" data-tour="direction-grade-permissions">
-            <span v-for="key in grade.permissions" :key="key">
-              {{
-                permissionOptions?.find((permission) => permission.key === key)
-                  ?.label ?? key
-              }}
+            <span
+              v-for="key in grade.permissions"
+              :key="key"
+              :title="permissionLabel(key)"
+            >
+              <Icon
+                v-if="PERMISSION_DETAILS[key]"
+                :name="PERMISSION_DETAILS[key].icon"
+                size="12"
+              />
+              {{ PERMISSION_DETAILS[key]?.title ?? permissionLabel(key) }}
             </span>
             <small v-if="!grade.permissions.length"
               >Aucune permission opérationnelle</small
@@ -1068,7 +1238,7 @@ useLiveRefresh(refreshDirection, {
           {{
             gradeSearch
               ? "Aucun grade ne correspond à cette recherche."
-              : "Aucun grade n’est configuré."
+              : "Aucun grade n’est configuré : ajoutez-en un avec « Ajouter un grade »."
           }}
         </p>
         <button
@@ -1078,14 +1248,6 @@ useLiveRefresh(refreshDirection, {
           @click="gradeSearch = ''"
         >
           Effacer la recherche
-        </button>
-        <button
-          v-else
-          type="button"
-          class="direction-button direction-button--primary"
-          @click="openGradeDialog()"
-        >
-          Ajouter le premier grade
         </button>
       </div>
     </section>
@@ -1314,6 +1476,26 @@ useLiveRefresh(refreshDirection, {
       </p>
 
       <div
+        v-if="superAdmins?.accounts.length"
+        class="direction-account-filters"
+        role="group"
+        aria-label="Filtrer les comptes"
+      >
+        <button
+          v-for="filter in accountFilters"
+          :key="filter.value"
+          type="button"
+          class="direction-account-filter"
+          :class="{ 'is-active': superAdminFilter === filter.value }"
+          :aria-pressed="superAdminFilter === filter.value"
+          @click="superAdminFilter = filter.value"
+        >
+          <Icon :name="filter.icon" size="13" />
+          {{ filter.label }}
+          <span>{{ filter.count }}</span>
+        </button>
+      </div>
+      <div
         v-if="visibleAccounts.length"
         class="direction-account-cols"
         aria-hidden="true"
@@ -1324,16 +1506,35 @@ useLiveRefresh(refreshDirection, {
         v-for="account in visibleAccounts"
         :key="account.id"
         class="direction-account"
+        :class="{
+          'is-admin': hasAdminRights(account),
+          'is-self': account.is_self,
+        }"
         data-tour="direction-account"
       >
         <div class="direction-account__name">
-          <strong>{{ account.name }}</strong>
-          <small>@{{ account.discord_username }}</small>
+          <span
+            class="direction-account__avatar"
+            :style="{ '--grade-color': account.grade_color ?? 'var(--dp-line-strong)' }"
+            aria-hidden="true"
+            >{{ initials(account.name) }}</span
+          >
+          <span class="direction-account__ident">
+            <strong>
+              {{ account.name }}
+              <em v-if="account.is_self">Vous</em>
+            </strong>
+            <small>@{{ account.discord_username }}</small>
+          </span>
         </div>
         <div
           class="direction-account__tile"
-          :class="{ 'direction-muted': !account.employee_name }"
+          :class="{ 'is-empty': !account.employee_name }"
         >
+          <Icon
+            :name="account.employee_name ? 'lucide:id-card' : 'lucide:link-2-off'"
+            size="13"
+          />
           <span>{{ account.employee_name ?? "Aucune tuile liée" }}</span>
           <span
             v-if="account.grade_name"
@@ -1361,32 +1562,36 @@ useLiveRefresh(refreshDirection, {
             title="Staff 21 : super-admin automatique via le .env."
             ><Icon name="lucide:users" size="11" /> Staff 21</span
           >
-          <span v-if="account.is_self" class="direction-account__self"
-            >Votre compte{{ account.is_super_admin ? " · super-admin" : "" }}</span
-          >
           <label
-            v-else
-            class="direction-check"
-            data-tour="direction-account-toggle"
+            class="direction-switch"
+            :class="{ 'is-locked': account.is_self }"
+            :data-tour="account.is_self ? undefined : 'direction-account-toggle'"
             :title="
-              account.is_service_chief
-                ? 'Statut du compte : il le garde s’il quitte la Direction.'
-                : undefined
+              account.is_self
+                ? 'Votre propre statut ne se change pas ici.'
+                : account.is_service_chief
+                  ? 'Statut du compte : il le garde s’il quitte la Direction.'
+                  : undefined
             "
           >
             <input
               type="checkbox"
+              role="switch"
               :checked="account.is_super_admin"
-              :disabled="savingSuperAdminId !== null"
+              :disabled="account.is_self || savingSuperAdminId !== null"
               :aria-label="`Super-admin : ${account.name}`"
               @change="setSuperAdmin(account, $event)"
             />
-            <Icon
-              v-if="savingSuperAdminId === account.id"
-              name="lucide:loader-circle"
-              size="13"
-              class="direction-spin"
-            />
+            <span class="direction-switch__track" aria-hidden="true">
+              <span class="direction-switch__thumb">
+                <Icon
+                  v-if="savingSuperAdminId === account.id"
+                  name="lucide:loader-circle"
+                  size="10"
+                  class="direction-spin"
+                />
+              </span>
+            </span>
             Super-admin
           </label>
         </div>
@@ -1400,7 +1605,9 @@ useLiveRefresh(refreshDirection, {
           {{
             superAdminSearch
               ? "Aucun compte ne correspond à cette recherche."
-              : "Aucun compte validé."
+              : superAdminFilter !== "all"
+                ? "Aucun compte dans ce filtre."
+                : "Aucun compte validé."
           }}
         </p>
       </div>
@@ -1664,6 +1871,9 @@ useLiveRefresh(refreshDirection, {
   margin-top: 10px;
 }
 .direction-permissions > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 9px;
   border: 1px solid var(--dp-line);
   border-radius: 999px;
@@ -1758,6 +1968,20 @@ useLiveRefresh(refreshDirection, {
   align-items: center;
   gap: 10px;
 }
+.direction-section__tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+/* Largeur fixe : le min-width en % de la recherche fausserait la largeur de la ligne. */
+.direction-section__tools .direction-search {
+  flex: 0 0 280px;
+  min-width: 0;
+}
+.direction-section__tools .direction-add {
+  flex-shrink: 0;
+}
 .direction-add {
   min-height: 42px;
   padding: 0 16px;
@@ -1799,127 +2023,129 @@ useLiveRefresh(refreshDirection, {
   color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
-.direction-dialog {
-  position: fixed;
-  inset: 50% auto auto 50%;
-  width: min(760px, calc(100vw - 28px));
-  max-width: 760px;
-  max-height: min(90dvh, 820px);
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  transform: translate(-50%, -50%);
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 18px;
-  color: var(--dp-text);
-  background: var(--dp-panel);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+.direction-grade-form__intro {
+  margin: 0 0 14px;
+  color: var(--dp-text-dim);
+  font-size: 12px;
 }
-.direction-dialog::backdrop {
-  background: rgba(5, 8, 11, 0.76);
-  backdrop-filter: blur(5px);
-}
-.direction-dialog__content {
-  display: grid;
-  gap: 18px;
-  margin: 0;
-  padding: clamp(18px, 4vw, 28px);
-}
-.direction-dialog__header {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) 34px;
-  align-items: start;
-  gap: 13px;
-  padding-bottom: 17px;
-  border-bottom: 1px solid var(--dp-line);
-}
-.direction-dialog__icon {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  border: 1px solid var(--dp-accent-line);
-  border-radius: 12px;
-  color: var(--dp-accent);
-  background: var(--dp-accent-soft);
-}
-.direction-dialog__header .direction-eyebrow {
-  margin: 1px 0 5px;
-}
-.direction-dialog__header h2 {
-  margin: 0;
-  color: var(--dp-text);
-  font-size: 19px;
-  letter-spacing: -0.02em;
-}
-.direction-dialog__header p:last-child {
-  margin: 5px 0 0;
-  color: var(--dp-text-2);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.direction-dialog__close {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid var(--dp-line);
-  color: var(--dp-text-2);
-  background: transparent;
-  cursor: pointer;
-}
-.direction-dialog__close:hover:not(:disabled) {
-  color: var(--dp-text);
-  background: var(--dp-panel-3);
-}
-.direction-dialog__close:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-.direction-dialog .direction-form {
+.direction-grade-form .direction-form {
   gap: 14px;
 }
-.direction-dialog .direction-form > label {
+.direction-grade-form .direction-form > label {
   font-size: 11px;
 }
-.direction-dialog .direction-form input:not([type="checkbox"]) {
+.direction-grade-form .direction-form input:not([type="checkbox"]) {
   min-height: 40px;
   font-size: 12px;
 }
-.direction-dialog .direction-form fieldset {
+.direction-grade-form .direction-form fieldset {
   gap: 12px 16px;
 }
-.direction-dialog .direction-form fieldset label {
+.direction-grade-form .direction-form fieldset label {
   line-height: 1.5;
 }
-.direction-dialog__error {
-  width: 100%;
-  margin: 0;
+/* Droits du grade : cartes cochables rangées par page. */
+.direction-form fieldset.direction-rights {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--dp-bg) 55%, transparent);
 }
-.direction-dialog__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 9px;
-  padding-top: 15px;
-  border-top: 1px solid var(--dp-line);
+.direction-rights legend {
+  padding: 0 6px;
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 700;
 }
-.direction-dialog__footer .direction-button {
-  min-height: 40px;
-  padding: 0 14px;
+.direction-rights__hint {
+  margin: -4px 0 0;
+  color: var(--dp-text-dim);
   font-size: 11px;
 }
-.direction-dialog[open] {
-  animation: direction-dialog-in 0.16s ease-out;
+.direction-rights__group {
+  display: grid;
+  gap: 8px;
 }
-@keyframes direction-dialog-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, calc(-50% + 8px)) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
+.direction-rights__group h4 {
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.direction-rights__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+.direction-form fieldset label.direction-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  background: var(--dp-panel);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.direction-right:hover {
+  border-color: var(--dp-line-strong);
+}
+.direction-right input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.direction-right:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+.direction-right__icon {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-text) 6%, transparent);
+}
+.direction-right__body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.direction-right__body strong {
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.direction-right__body small {
+  color: var(--dp-text-dim);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.direction-right__check {
+  flex: none;
+  color: var(--dp-text-dim);
+}
+.direction-right.is-on {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--dp-accent) 9%, var(--dp-panel));
+}
+.direction-right.is-on .direction-right__icon {
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+.direction-right.is-on .direction-right__check {
+  color: var(--dp-accent);
 }
 .direction-nav {
   display: flex;
@@ -2105,16 +2331,6 @@ useLiveRefresh(refreshDirection, {
   min-height: 34px;
   padding: 0;
 }
-.direction-form > label.direction-grade-direction {
-  display: flex;
-  grid-column: 1 / -1;
-  min-height: 0;
-  font-size: 11px;
-}
-.direction-grade-direction small {
-  color: var(--dp-text-dim);
-  font-weight: 400;
-}
 .direction-grade__badge {
   display: inline-flex;
   align-items: center;
@@ -2158,47 +2374,138 @@ useLiveRefresh(refreshDirection, {
   margin: 0 0 14px;
   font-size: 12px;
 }
+.direction-account-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.direction-account-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.direction-account-filter span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-text) 8%, transparent);
+  font-size: 10px;
+}
+.direction-account-filter:hover {
+  border-color: var(--dp-line-strong);
+}
+.direction-account-filter.is-active {
+  border-color: color-mix(in srgb, var(--dp-accent) 55%, transparent);
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
+}
+.direction-account-filter.is-active span {
+  color: var(--dp-accent);
+}
 .direction-account-cols,
 .direction-account {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(220px, auto);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(240px, auto);
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 .direction-account-cols {
-  padding: 0 12px 8px;
+  padding: 0 14px 8px;
   color: var(--dp-text-dim);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.direction-account-cols span:last-child {
+  text-align: right;
+}
 .direction-account {
-  padding: 10px 12px;
+  position: relative;
+  padding: 10px 14px;
   border: 1px solid var(--dp-line);
   border-radius: 12px;
   background: var(--dp-panel-2);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.direction-account:hover {
+  border-color: var(--dp-line-strong);
 }
 .direction-account + .direction-account {
-  margin-top: 8px;
+  margin-top: 6px;
+}
+.direction-account.is-admin {
+  border-color: color-mix(in srgb, var(--dp-accent) 35%, var(--dp-line));
+  background: color-mix(in srgb, var(--dp-accent) 5%, var(--dp-panel-2));
+}
+.direction-account.is-admin::before {
+  content: "";
+  position: absolute;
+  inset: 10px auto 10px -1px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--dp-accent);
 }
 .direction-account__name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+}
+.direction-account__avatar {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--grade-color) 60%, transparent);
+  border-radius: 50%;
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--grade-color) 22%, var(--dp-panel));
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.direction-account__ident {
   display: grid;
   min-width: 0;
   gap: 2px;
 }
-.direction-account__name strong,
-.direction-account__name small,
-.direction-account__tile > span:first-child {
+.direction-account__ident strong,
+.direction-account__ident small,
+.direction-account__tile > span:not(.direction-account__grade) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.direction-account__name strong {
+.direction-account__ident strong {
   color: var(--dp-text);
   font-size: 12px;
 }
-.direction-account__name small {
+.direction-account__ident strong em {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.direction-account__ident small {
   color: var(--dp-text-dim);
   font-size: 10px;
 }
@@ -2209,6 +2516,14 @@ useLiveRefresh(refreshDirection, {
   gap: 8px;
   color: var(--dp-text-2);
   font-size: 12px;
+}
+.direction-account__tile > .iconify {
+  flex: none;
+  color: var(--dp-text-dim);
+}
+.direction-account__tile.is-empty {
+  color: var(--dp-text-dim);
+  font-style: italic;
 }
 .direction-account__grade {
   flex-shrink: 0;
@@ -2225,11 +2540,75 @@ useLiveRefresh(refreshDirection, {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
-.direction-account__self {
+.direction-switch.is-locked {
   color: var(--dp-text-dim);
+  cursor: not-allowed;
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.direction-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dp-text-2);
   font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.direction-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.direction-switch__track {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 999px;
+  background: var(--dp-bg);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.direction-switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: grid;
+  width: 12px;
+  height: 12px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--dp-bg);
+  background: var(--dp-text-dim);
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+.direction-switch input:checked + .direction-switch__track {
+  border-color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 35%, transparent);
+}
+.direction-switch input:checked + .direction-switch__track .direction-switch__thumb {
+  transform: translateX(14px);
+  background: var(--dp-accent);
+}
+.direction-switch input:checked ~ * {
+  color: var(--dp-text);
+}
+.direction-switch input:focus-visible + .direction-switch__track {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+.direction-switch input:disabled + .direction-switch__track {
+  opacity: 0.6;
+}
+.direction-switch:not(.is-locked):has(input:disabled) {
+  cursor: progress;
 }
 @media (max-width: 760px) {
   .direction-account-cols {
@@ -2241,6 +2620,7 @@ useLiveRefresh(refreshDirection, {
   }
   .direction-account__status {
     justify-content: flex-start;
+    padding-left: 45px;
   }
 }
 @media (max-width: 760px) {
@@ -2375,6 +2755,13 @@ useLiveRefresh(refreshDirection, {
     align-items: flex-start;
     flex-direction: column;
   }
+  .direction-section__tools {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .direction-section__tools .direction-search {
+    flex: 1 1 100%;
+  }
   .direction-search {
     width: 100%;
   }
@@ -2399,24 +2786,6 @@ useLiveRefresh(refreshDirection, {
   }
   .direction-form fieldset {
     grid-column: auto;
-  }
-  .direction-dialog {
-    width: calc(100vw - 20px);
-    max-height: 92dvh;
-  }
-  .direction-dialog__header {
-    grid-template-columns: 36px minmax(0, 1fr) 32px;
-    gap: 9px;
-  }
-  .direction-dialog__icon {
-    width: 36px;
-    height: 36px;
-  }
-  .direction-dialog__footer {
-    flex-direction: column-reverse;
-  }
-  .direction-dialog__footer > button {
-    width: 100%;
   }
 }
 </style>
