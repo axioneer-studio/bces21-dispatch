@@ -7,7 +7,7 @@ services:
 
     environment:
       APP_NAME: "BCES Dispatch API"
-      APP_VERSION: "1.9.1"
+      APP_VERSION: "2.0.0"
       DEBUG: "false"
       APP_TIMEZONE: "Europe/Paris"
 
@@ -51,10 +51,15 @@ services:
       # Clé Fernet (base64, 32 octets) pour chiffrer le JSON du compte de service sur S3.
       # Optionnelle : sans elle, le backend démarre sans chiffrement et les appels S3
       # de credentials échouent proprement (« Clé de chiffrement non configurée »).
-      # À définir dans les Environment Variables de Coolify. Générer avec :
-      #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      # À définir dans les Environment Variables de Coolify. La clé existante doit
+      # être conservée : les credentials déjà chiffrés restent lisibles par l'API Rust.
+      # Nouvelle clé : openssl rand -base64 32 | tr '+/' '-_'
       GOOGLE_SA_ENCRYPTION_KEY: ${GOOGLE_SA_ENCRYPTION_KEY:-}
       STATUS_SYNC_INTERVAL_SECONDS: "10"
+
+      # Journaux : niveau (RUST_LOG prioritaire) et format (json ou texte).
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: "json"
 
       # Temps réel : cache de l'état du Dispatch et diffusion WebSocket entre
       # processus. Vide = tout en mémoire dans le backend.
@@ -67,11 +72,7 @@ services:
     volumes:
       - dispatch-data:/app/data
     healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/health"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -1,0 +1,88 @@
+//! Assemblage de l'application : routes, documentation, middlewares.
+
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::http::{HeaderName, HeaderValue, Request, StatusCode};
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::trace::TraceLayer;
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+use utoipa_swagger_ui::SwaggerUi;
+
+use crate::errors::AppError;
+use crate::state::AppState;
+
+const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+
+/// Cookie de session, décrit dans la documentation.
+struct SessionCookie;
+
+impl Modify for SessionCookie {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "session",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::with_description(
+                "bces_session",
+                "Cookie de session posé par la connexion Discord (/api/auth/discord/login).",
+            ))),
+        );
+    }
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "BCES21 Dispatch API", description = "API du Dispatch du BCES21 (Rust, Axum)."),
+    // Routes servies hors `OpenApiRouter` (segment `{size}.png`, que le
+    // routeur Axum ne sait pas découper).
+    paths(crate::controllers::branding::get_app_icon),
+    modifiers(&SessionCookie)
+)]
+struct ApiDoc;
+
+/// CORS : origines de `CORS_ALLOW_ORIGINS`, cookies autorisés.
+pub fn cors(origins: &[String]) -> CorsLayer {
+    let origins: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|origin| origin.parse().ok())
+        .collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_credentials(true)
+        .allow_methods(AllowMethods::mirror_request())
+        .allow_headers(AllowHeaders::mirror_request())
+        .max_age(Duration::from_secs(600))
+}
+
+/// Application complète, prête à servir.
+pub fn build(state: AppState) -> Router {
+    let (router, mut openapi) = crate::routes::router().split_for_parts();
+    let doc = ApiDoc::openapi();
+    openapi.info = doc.info;
+    openapi.paths.paths.extend(doc.paths.paths);
+    openapi.info.version = state.config.app_version.clone();
+    openapi.info.title = state.config.app_name.clone();
+    if let Some(components) = doc.components {
+        let target = openapi.components.get_or_insert_with(Default::default);
+        target.security_schemes.extend(components.security_schemes);
+    }
+    let cors = cors(&state.config.cors_allow_origins);
+    router
+        .merge(SwaggerUi::new("/docs").url("/openapi.json", openapi))
+        // Réponses de Starlette pour une route inconnue ou une méthode non servie.
+        .fallback(|| async { AppError::not_found("Not Found") })
+        .method_not_allowed_fallback(|| async { AppError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed") })
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::middleware::api::api_layer))
+        .layer(DefaultBodyLimit::disable())
+        .layer(cors)
+        .layer(PropagateRequestIdLayer::new(REQUEST_ID))
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
+            let id = request.headers().get(REQUEST_ID).and_then(|v| v.to_str().ok()).unwrap_or("-");
+            tracing::info_span!("http", method = %request.method(), path = %request.uri().path(), request_id = %id)
+        }))
+        .layer(SetRequestIdLayer::new(REQUEST_ID, MakeRequestUuid))
+        .with_state(state)
+}

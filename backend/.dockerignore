@@ -1,11 +1,8 @@
+# Seuls Cargo.toml, Cargo.lock, assets/, migrations/ et src/ servent au build.
+target
+target*
 .env
 .env.*
-.venv
-__pycache__
-*.py[cod]
-*.db
-*.sqlite*
-.pytest_cache
-.mypy_cache
-.ruff_cache
+docker-compose.yml
+README.md
 data
