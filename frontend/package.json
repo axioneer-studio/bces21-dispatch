@@ -2,7 +2,7 @@
   "name": "frontend",
   "type": "module",
   "private": false,
-  "version": "1.9.1",
+  "version": "2.0.0",
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
@@ -43,6 +43,7 @@
     "pacote": "^22.0.1",
     "sigstore": "^5.0.1",
     "postcss-selector-parser": "^7.2.1",
-    "@sigstore/core": "^4.0.2"
+    "@sigstore/core": "^4.0.2",
+    "tar": "^8.1.7"
   }
 }

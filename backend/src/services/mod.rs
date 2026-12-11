@@ -1,0 +1,36 @@
+//! Services : logique métier, intégrations externes et tâches de fond.
+
+pub mod access;
+pub mod account_cleanup;
+pub mod administration;
+pub mod agenda;
+pub mod auth;
+pub mod avatars;
+pub mod background;
+pub mod blood_sheet;
+pub mod branding;
+pub mod competencies;
+pub mod crisis;
+pub mod crisis_link;
+pub mod direction;
+pub mod discord;
+pub mod dispatch;
+pub mod dispatch_board;
+pub mod dispatch_settings;
+pub mod document_search;
+pub mod documents;
+pub mod employees;
+pub mod fernet;
+pub mod fleet;
+pub mod formation;
+pub mod google_sheets;
+pub mod hospital_places;
+pub mod hospital_rooms;
+pub mod me;
+pub mod morgue;
+pub mod on_duty;
+pub mod session;
+pub mod stock;
+pub mod storage;
+pub mod temporary_tiles;
+pub mod trainings;

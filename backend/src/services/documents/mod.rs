@@ -1,0 +1,451 @@
+//! Page Documents : dossiers et fichiers de tout format, stockés sur le S3.
+//!
+//! - Lecture (lister, ouvrir, télécharger, rechercher) : tout compte qui a la
+//!   page, hors dossiers réservés à d'autres grades.
+//! - Modification (ajouter, renommer, déplacer, remplacer, supprimer) : les
+//!   super-admins et les rôles « Gérer l'hôpital », Direction comprise.
+//!
+//! Les fichiers sont dans le dossier privé `documents/` du bucket, sous un nom
+//! unique : le serveur les relit pour les servir, jamais d'adresse S3 publique.
+//! Supprimer un dossier supprime tout ce qu'il contient (base puis S3).
+
+pub mod archive;
+pub mod files;
+pub mod folders;
+pub mod indexing;
+pub mod reading;
+pub mod selection;
+
+use std::collections::{HashMap, HashSet};
+
+use sqlx::PgPool;
+
+use crate::errors::{AppError, AppResult};
+use crate::models::document::{Document, DocumentFolder};
+use crate::models::user::User;
+use crate::services::access::CurrentUser;
+use crate::services::access::hospital::{linked_employee, user_can_manage_hospital};
+use crate::services::document_search::{extension_of, image_type};
+use crate::state::AppState;
+use crate::utils::fields::casefold;
+use crate::views::documents::folder_grade_ids;
+
+pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
+pub const MAX_FILES_PER_UPLOAD: usize = 20;
+pub const MAX_SEARCH_RESULTS: usize = 60;
+const OBJECT_PREFIX: &str = "documents/";
+const MANAGE_DENIED: &str =
+    "Seuls les super-admins et les rôles « Gérer l’hôpital » peuvent modifier les documents.";
+const NAME_TAKEN_MEANWHILE: &str =
+    "Un élément du même nom vient d'être ajouté ici : rechargez la page.";
+
+// --- Droits ---
+
+pub async fn can_manage(db: &PgPool, user: &CurrentUser) -> AppResult<bool> {
+    Ok(user_can_manage_hospital(db, user).await?)
+}
+
+pub async fn require_manage(db: &PgPool, user: &CurrentUser) -> AppResult<()> {
+    if can_manage(db, user).await? {
+        Ok(())
+    } else {
+        Err(AppError::forbidden(MANAGE_DENIED))
+    }
+}
+
+/// Dossiers que ce compte ne voit pas : réservés à d'autres grades, eux ou un
+/// de leurs parents. Les gestionnaires (et super-admins) voient tout.
+pub async fn hidden_folder_ids(
+    db: &PgPool,
+    user: &CurrentUser,
+    folders: &[DocumentFolder],
+) -> AppResult<HashSet<i32>> {
+    if can_manage(db, user).await? {
+        return Ok(HashSet::new());
+    }
+    let grade_id = linked_employee(db, user)
+        .await?
+        .and_then(|employee| employee.grade_id);
+    Ok(hidden_for_grade(folders, grade_id))
+}
+
+fn hidden_for_grade(folders: &[DocumentFolder], grade_id: Option<i32>) -> HashSet<i32> {
+    let by_id: HashMap<i32, &DocumentFolder> =
+        folders.iter().map(|folder| (folder.id, folder)).collect();
+    let mut hidden: HashMap<i32, bool> = HashMap::new();
+    for folder in folders {
+        // Remonte jusqu'à un dossier réservé, une réponse connue ou la racine.
+        let mut chain = Vec::new();
+        let mut current = Some(folder.id);
+        let mut result = false;
+        while let Some(id) = current {
+            if let Some(known) = hidden.get(&id) {
+                result = *known;
+                break;
+            }
+            if chain.contains(&id) {
+                break;
+            }
+            chain.push(id);
+            let item = by_id[&id];
+            let allowed = folder_grade_ids(item);
+            if !allowed.is_empty() && !grade_id.is_some_and(|grade| allowed.contains(&grade)) {
+                result = true;
+                break;
+            }
+            current = item.parent_id.filter(|parent| by_id.contains_key(parent));
+        }
+        for id in chain {
+            hidden.insert(id, result);
+        }
+    }
+    hidden
+        .into_iter()
+        .filter(|(_, is_hidden)| *is_hidden)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+pub fn not_found_if_hidden(
+    hidden: &HashSet<i32>,
+    folder_id: Option<i32>,
+    what: &str,
+) -> AppResult<()> {
+    match folder_id {
+        Some(id) if hidden.contains(&id) => {
+            Err(AppError::not_found(format!("{what} introuvable.")))
+        }
+        _ => Ok(()),
+    }
+}
+
+// --- Outils ---
+
+pub fn ensure_storage(state: &AppState) -> AppResult<()> {
+    if state.storage.configured() {
+        Ok(())
+    } else {
+        Err(AppError::service_unavailable(
+            "Stockage des documents (S3) non configuré.",
+        ))
+    }
+}
+
+/// Nom nettoyé (espaces réduits) : ni vide, ni `/` ou `\`, ni trop long.
+pub fn clean_name(raw: &str, max_length: usize) -> AppResult<String> {
+    let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() || name == "." || name == ".." {
+        return Err(AppError::unprocessable("Le nom est vide."));
+    }
+    if name.chars().any(|c| c < '\u{20}' || c == '/' || c == '\\') {
+        return Err(AppError::unprocessable(
+            "Le nom ne peut pas contenir / ni \\.",
+        ));
+    }
+    if name.chars().count() > max_length {
+        return Err(AppError::unprocessable(format!(
+            "Nom trop long : {max_length} caractères au plus."
+        )));
+    }
+    Ok(name)
+}
+
+/// Type du fichier : d'après son nom, son vrai format pour une image (une
+/// photo JPEG nommée « .png » ou sans extension), sinon celui déclaré.
+pub fn content_type(name: &str, declared: Option<&str>, data: &[u8]) -> String {
+    let mut guessed = mime_guess::from_path(name).first_raw().map(str::to_owned);
+    if let Some(sniffed) = image_type(data)
+        && guessed.as_deref().is_none_or(|g| g.starts_with("image/"))
+    {
+        guessed = Some(sniffed.to_owned());
+    }
+    let declared = declared
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let value = guessed.unwrap_or(if declared.is_empty() {
+        "application/octet-stream".to_owned()
+    } else {
+        declared
+    });
+    value.chars().take(120).collect()
+}
+
+/// Renommer « ticket.jpg » en « Ticket » garde l'extension : « Ticket.jpg ».
+pub fn keep_extension(new_name: &str, old_name: &str) -> String {
+    let old = extension_of(old_name);
+    if !old.is_empty() && extension_of(new_name).is_empty() {
+        format!("{new_name}.{old}")
+    } else {
+        new_name.to_owned()
+    }
+}
+
+pub fn same_name(a: &str, b: &str) -> bool {
+    casefold(a) == casefold(b)
+}
+
+/// « rapport.pdf » déjà pris : « rapport (2).pdf », « rapport (3).pdf »…
+pub fn free_name(name: &str, taken: &[String]) -> String {
+    let lowered: HashSet<String> = taken.iter().map(|existing| casefold(existing)).collect();
+    if !lowered.contains(&casefold(name)) {
+        return name.to_owned();
+    }
+    let mut ext = extension_of(name);
+    let mut stem = if ext.is_empty() {
+        name.to_owned()
+    } else {
+        name[..name.len() - ext.len() - 1].to_owned()
+    };
+    if stem.is_empty() {
+        // « .env » : pas d'extension, c'est le nom.
+        stem = name.to_owned();
+        ext.clear();
+    }
+    let suffix = if ext.is_empty() {
+        String::new()
+    } else {
+        format!(".{ext}")
+    };
+    let mut counter = 2;
+    while lowered.contains(&casefold(&format!("{stem} ({counter}){suffix}"))) {
+        counter += 1;
+    }
+    format!("{stem} ({counter}){suffix}")
+}
+
+/// Le dossier, ou 404 ; `None` : la racine.
+pub async fn folder(
+    db: impl sqlx::PgExecutor<'_>,
+    folder_id: Option<i32>,
+) -> AppResult<Option<DocumentFolder>> {
+    let Some(id) = folder_id else { return Ok(None) };
+    DocumentFolder::find(db, id)
+        .await?
+        .map(Some)
+        .ok_or_else(|| AppError::not_found("Dossier introuvable."))
+}
+
+/// Dossier existant (404 sinon).
+pub async fn existing_folder(
+    db: impl sqlx::PgExecutor<'_>,
+    folder_id: i32,
+) -> AppResult<DocumentFolder> {
+    DocumentFolder::find(db, folder_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Dossier introuvable."))
+}
+
+pub async fn document(db: impl sqlx::PgExecutor<'_>, document_id: i32) -> AppResult<Document> {
+    Document::find(db, document_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Document introuvable."))
+}
+
+/// Noms des fichiers d'un dossier (sauf `exclude`).
+pub async fn document_names(
+    db: impl sqlx::PgExecutor<'_>,
+    folder_id: Option<i32>,
+    exclude: Option<i32>,
+) -> AppResult<Vec<String>> {
+    Ok(Document::names_in(db, folder_id)
+        .await?
+        .into_iter()
+        .filter(|(id, _)| Some(*id) != exclude)
+        .map(|(_, name)| name)
+        .collect())
+}
+
+pub async fn user_names(
+    db: &PgPool,
+    ids: impl IntoIterator<Item = Option<i32>>,
+) -> AppResult<HashMap<i32, String>> {
+    let wanted: Vec<i32> = ids
+        .into_iter()
+        .flatten()
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    if wanted.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(User::display_names(db, &wanted).await?)
+}
+
+/// Le dossier et tous ses sous-dossiers.
+pub fn descendant_ids(folders: &[DocumentFolder], root: i32) -> HashSet<i32> {
+    let mut children: HashMap<Option<i32>, Vec<i32>> = HashMap::new();
+    for folder in folders {
+        children
+            .entry(folder.parent_id)
+            .or_default()
+            .push(folder.id);
+    }
+    let mut found = HashSet::new();
+    let mut stack = vec![root];
+    while let Some(current) = stack.pop() {
+        if found.insert(current) {
+            stack.extend(children.get(&Some(current)).into_iter().flatten());
+        }
+    }
+    found
+}
+
+/// Les dossiers du plus profond au moins profond : aucune clé étrangère ne bloque.
+pub fn deepest_first(folders: &[DocumentFolder], ids: &HashSet<i32>) -> Vec<i32> {
+    let by_id: HashMap<i32, &DocumentFolder> =
+        folders.iter().map(|folder| (folder.id, folder)).collect();
+    let mut ordered: Vec<(usize, i32)> = ids
+        .iter()
+        .map(|&id| {
+            let (mut level, mut current) = (0, by_id.get(&id).and_then(|f| f.parent_id));
+            while let Some(parent) = current.filter(|p| by_id.contains_key(p)) {
+                if level >= 1000 {
+                    break;
+                }
+                level += 1;
+                current = by_id[&parent].parent_id;
+            }
+            (level, id)
+        })
+        .collect();
+    ordered.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    ordered.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Supprime ces fichiers puis ces dossiers (sans valider) ; renvoie les clés
+/// S3 à effacer après validation.
+pub async fn delete_tree(
+    db: &mut sqlx::PgConnection,
+    folders: &[DocumentFolder],
+    ids: &HashSet<i32>,
+    documents: &[Document],
+) -> AppResult<Vec<String>> {
+    let document_ids: Vec<i32> = documents.iter().map(|d| d.id).collect();
+    Document::delete_many(&mut *db, &document_ids).await?;
+    DocumentFolder::delete_in_order(db, &deepest_first(folders, ids)).await?;
+    Ok(documents.iter().map(|d| d.object_key.clone()).collect())
+}
+
+/// Envoie le fichier sous un nom unique.
+pub async fn store(state: &AppState, data: Vec<u8>, content_type: &str) -> AppResult<String> {
+    let key = format!("{OBJECT_PREFIX}{}", uuid::Uuid::new_v4().simple());
+    state
+        .storage
+        .put_bytes(&key, data, content_type)
+        .await
+        .map_err(|error| AppError::bad_gateway(error.0))?;
+    Ok(key)
+}
+
+/// Suppression sur le S3 sans faire échouer l'action : un objet orphelin est
+/// sans effet, l'erreur est journalisée.
+pub async fn drop_objects(state: &AppState, keys: &[String]) {
+    for key in keys {
+        if state.storage.delete_key(key).await.is_err() {
+            tracing::warn!(key, "document non supprimé du S3");
+        }
+    }
+}
+
+/// Un nom déjà pris entre le contrôle et l'écriture (deux personnes en même
+/// temps) est refusé par la base : 409, pas 500.
+pub fn name_conflict(error: sqlx::Error) -> AppError {
+    if crate::errors::is_unique_violation(&error) {
+        AppError::conflict(NAME_TAKEN_MEANWHILE)
+    } else {
+        error.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+
+    fn folder(id: i32, parent_id: Option<i32>, grades: &str) -> DocumentFolder {
+        DocumentFolder {
+            id,
+            name: format!("F{id}"),
+            parent_id,
+            created_by_user_id: None,
+            grade_ids: grades.into(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn names_are_cleaned_and_deduplicated() {
+        assert_eq!(clean_name("  Plan   blanc ", 120).unwrap(), "Plan blanc");
+        assert!(clean_name(" .. ", 120).is_err());
+        assert_eq!(
+            clean_name("a/b", 120).unwrap_err().detail(),
+            Some("Le nom ne peut pas contenir / ni \\.")
+        );
+        assert_eq!(
+            clean_name("abcd", 3).unwrap_err().detail(),
+            Some("Nom trop long : 3 caractères au plus.")
+        );
+        let taken = vec!["Rapport.pdf".to_owned(), "rapport (2).PDF".to_owned()];
+        assert_eq!(free_name("rapport.pdf", &taken), "rapport (3).pdf");
+        assert_eq!(free_name("autre.pdf", &taken), "autre.pdf");
+        assert_eq!(free_name(".env", &[".ENV".to_owned()]), ".env (2)");
+        assert_eq!(keep_extension("Ticket", "ticket.jpg"), "Ticket.jpg");
+        assert_eq!(keep_extension("Ticket.png", "ticket.jpg"), "Ticket.png");
+    }
+
+    #[test]
+    fn content_types_prefer_real_image_formats() {
+        assert_eq!(
+            content_type("photo.png", Some("image/png"), b"\xff\xd8\xff\xe0"),
+            "image/jpeg"
+        );
+        assert_eq!(
+            content_type("Ticket", None, b"\x89PNG\r\n\x1a\n"),
+            "image/png"
+        );
+        assert_eq!(
+            content_type("rapport.pdf", Some("text/plain"), b"%PDF-"),
+            "application/pdf"
+        );
+        assert_eq!(
+            content_type("inconnu", Some("application/x-truc; charset=x"), b""),
+            "application/x-truc"
+        );
+        assert_eq!(
+            content_type("inconnu", None, b""),
+            "application/octet-stream"
+        );
+    }
+
+    #[test]
+    fn hidden_folders_follow_their_parents() {
+        let folders = vec![
+            folder(1, None, "[2]"),
+            folder(2, Some(1), "[]"),
+            folder(3, None, "[]"),
+            folder(4, Some(3), "[5]"),
+        ];
+        assert_eq!(hidden_for_grade(&folders, Some(5)), HashSet::from([1, 2]));
+        assert_eq!(hidden_for_grade(&folders, Some(2)), HashSet::from([4]));
+        assert_eq!(hidden_for_grade(&folders, None), HashSet::from([1, 2, 4]));
+    }
+
+    #[test]
+    fn trees_are_walked_and_deleted_deepest_first() {
+        let folders = vec![
+            folder(1, None, "[]"),
+            folder(2, Some(1), "[]"),
+            folder(3, Some(2), "[]"),
+            folder(4, None, "[]"),
+        ];
+        let ids = descendant_ids(&folders, 1);
+        assert_eq!(ids, HashSet::from([1, 2, 3]));
+        assert_eq!(deepest_first(&folders, &ids), vec![3, 2, 1]);
+    }
+}
