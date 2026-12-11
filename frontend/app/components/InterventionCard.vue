@@ -30,7 +30,10 @@ const emit = defineEmits<{
 }>();
 
 const toast = useAppToast();
-const spectator = useSpectator();
+// Droits du grade : déplacer les tuiles, et gérer l'intervention (statut, ZIP, suppression).
+const rights = useDispatchRights();
+const canMoveTiles = rights.tiles;
+const canManage = rights.interventions;
 const { snapshot } = useDispatchStore();
 /** Couleur du statut de l'intervention, choisie dans Administration (aucune par défaut). */
 const statusColor = computed(
@@ -129,7 +132,7 @@ const assigned = computed(() => {
 });
 
 function onDragOver(e: DragEvent) {
-  if (spectator.value) return;
+  if (!canMoveTiles.value) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
   dropOver.value = true;
@@ -142,12 +145,12 @@ function onDragLeave() {
 /* Au doigt : même dépôt que le glisser natif, voir useTouchDrag. */
 const dropRef = ref<HTMLElement | null>(null);
 useTouchDropZone(dropRef, {
-  onOver: (over) => (dropOver.value = over && !spectator.value),
+  onOver: (over) => (dropOver.value = over && canMoveTiles.value),
   onDrop: (employeeId) => emitDrop(employeeId),
 });
 
 function onDrop(e: DragEvent) {
-  if (spectator.value) return;
+  if (!canMoveTiles.value) return;
   e.preventDefault();
   e.stopPropagation();
   dropOver.value = false;
@@ -173,7 +176,7 @@ function onDrop(e: DragEvent) {
 }
 
 function emitDrop(employeeId: number) {
-  if (spectator.value) return;
+  if (!canMoveTiles.value) return;
   emit("employee-drop", employeeId, props.slot.id);
 }
 
@@ -186,6 +189,7 @@ function unassign(agentId: number) {
   <div
     ref="dropRef"
     class="iv"
+    :data-tour="fixed ? 'centrale-card' : 'intervention-card'"
     :class="{
       'iv--compact': compact || !fixed,
       'iv--colored': statusColor,
@@ -199,7 +203,7 @@ function unassign(agentId: number) {
   >
     <div class="iv__bar">
       <span class="iv__label">{{ title }}</span>
-      <div class="iv__controls">
+      <div class="iv__controls" :data-tour="fixed ? undefined : 'intervention-place'">
         <ConsultationRoomPicker
           v-if="isConsultation"
           :model-value="slot.consultation_room"
@@ -212,7 +216,7 @@ function unassign(agentId: number) {
         />
         <div class="iv__status-popup">
           <div
-            v-if="spectator"
+            v-if="!canManage"
             class="iv__status-trigger iv__status-trigger--readonly"
             :class="{ 'iv__status-trigger--set': currentStatus }"
             :style="statusColor ? { '--status-color': statusColor } : undefined"
@@ -229,6 +233,7 @@ function unassign(agentId: number) {
             v-else
             type="button"
             class="iv__status-trigger"
+            :data-tour="fixed ? undefined : 'intervention-status'"
             :class="{ 'iv__status-trigger--set': currentStatus }"
             :style="statusColor ? { '--status-color': statusColor } : undefined"
             :title="
@@ -250,9 +255,10 @@ function unassign(agentId: number) {
         </div>
       </div>
       <button
-        v-if="!fixed && !spectator"
+        v-if="!fixed && canManage"
         type="button"
         class="iv__x"
+        data-tour="intervention-delete"
         :disabled="removing"
         aria-label="Supprimer"
         title="Supprimer"
@@ -263,20 +269,20 @@ function unassign(agentId: number) {
     </div>
 
     <StatusPicker
-      v-if="statusPickerOpen && !spectator"
+      v-if="statusPickerOpen && canManage"
       :model-value="slot.status ?? slot.location"
       @update:model-value="setStatus"
       @close="statusPickerOpen = false"
     />
 
-    <div class="iv__drop">
+    <div class="iv__drop" :data-tour="fixed ? undefined : 'intervention-drop'">
       <AgentTile
         v-for="a in assigned"
         :key="a.id"
         :agent="a"
         :agents="agents"
         tone="assigned"
-        :draggable="!spectator"
+        :draggable="canMoveTiles"
       />
       <div
         v-if="!assigned.length && !fixed"
@@ -284,7 +290,7 @@ function unassign(agentId: number) {
       >
         À PRENDRE
       </div>
-      <div v-else-if="!assigned.length && !spectator" class="iv__hint">
+      <div v-else-if="!assigned.length && canMoveTiles" class="iv__hint">
         <Icon name="lucide:mouse-pointer-click" size="11" />
         Glissez votre tuile ici
       </div>

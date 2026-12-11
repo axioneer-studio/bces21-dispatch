@@ -592,7 +592,7 @@ useLiveRefresh(refreshHumanResources, {
           <h1>Ressources humaines</h1>
           <p>Gérez les employés, leurs compétences et leur grade de service.</p>
         </div>
-        <div class="hr-overview" aria-label="Effectif par genre et âge moyen">
+        <div class="hr-overview" data-tour="hr-stats" aria-label="Effectif par genre et âge moyen">
           <article class="hr-stat hr-stat--total">
             <span class="hr-stat__icon"
               ><Icon name="lucide:users-round" size="18"
@@ -648,6 +648,7 @@ useLiveRefresh(refreshHumanResources, {
       </div>
       <section
         class="hr-grade-summary"
+        data-tour="hr-grades"
         aria-label="Répartition de l’effectif par grade"
       >
         <div class="hr-grade-summary__heading">
@@ -722,7 +723,7 @@ useLiveRefresh(refreshHumanResources, {
 
     <section class="hr-section">
       <div class="hr-section__heading">
-        <div class="hr-section__title">
+        <div class="hr-section__title" data-tour="hr-employees">
           <h2>Employés</h2>
           <p>
             Les employés peuvent être ajoutés avant d’avoir un compte
@@ -730,7 +731,7 @@ useLiveRefresh(refreshHumanResources, {
           </p>
         </div>
         <div class="hr-section__tools">
-          <label class="hr-filter">
+          <label class="hr-filter" data-tour="hr-search">
             <Icon name="lucide:search" size="15" />
             <input
               v-model="search"
@@ -743,9 +744,10 @@ useLiveRefresh(refreshHumanResources, {
             v-if="canManageEmployees"
             type="button"
             class="hr-primary hr-add"
+            data-tour="hr-add"
             @click="openEmployeeDialog()"
           >
-            <Icon name="lucide:plus" size="17" /> Ajouter
+            <Icon name="lucide:plus" size="17" /> Ajouter un employé
           </button>
         </div>
       </div>
@@ -1085,7 +1087,7 @@ useLiveRefresh(refreshHumanResources, {
           }}
           sur {{ employees.length }}</span
         >
-        <label
+        <label data-tour="hr-inactive"
           ><input v-model="showInactive" type="checkbox" /> Afficher les
           inactifs</label
         >
@@ -1095,6 +1097,7 @@ useLiveRefresh(refreshHumanResources, {
           v-for="employee in visibleEmployees"
           :key="employee.id"
           class="hr-employee"
+          data-tour="hr-employee"
           :class="{ 'is-inactive': !employee.is_active }"
           :style="
             employee.grade_color
@@ -1208,7 +1211,7 @@ useLiveRefresh(refreshHumanResources, {
                   {{ formatDateFr(employee.helicopter_license_date) }}</template
                 >
               </span>
-              <span class="hr-meta-item">
+              <span class="hr-meta-item" data-tour="hr-employee-account">
                 <Icon name="lucide:user-check" size="11" />
                 {{
                   employee.account_username
@@ -1223,6 +1226,7 @@ useLiveRefresh(refreshHumanResources, {
               type="button"
               :aria-label="`Modifier ${employee.first_name}`"
               title="Modifier"
+              data-tour="hr-employee-edit"
               :disabled="workingEmployeeIds.includes(employee.id)"
               @click="openEmployeeDialog(employee)"
             >
@@ -1232,6 +1236,7 @@ useLiveRefresh(refreshHumanResources, {
               type="button"
               :aria-label="employee.is_active ? 'Désactiver' : 'Réactiver'"
               :title="employee.is_active ? 'Désactiver' : 'Réactiver'"
+              data-tour="hr-employee-toggle"
               :disabled="workingEmployeeIds.includes(employee.id)"
               @click="setEmployeeActive(employee)"
             >
@@ -1250,6 +1255,7 @@ useLiveRefresh(refreshHumanResources, {
               class="is-danger"
               :aria-label="`Supprimer ${employee.first_name}`"
               title="Supprimer"
+              data-tour="hr-employee-delete"
               :disabled="workingEmployeeIds.includes(employee.id)"
               @click="deleteEmployee(employee)"
             >
@@ -2466,8 +2472,10 @@ useLiveRefresh(refreshHumanResources, {
   gap: 9px;
 }
 .hr-add {
+  flex-shrink: 0;
   min-height: 42px;
   padding: 0 16px;
+  white-space: nowrap;
 }
 @media (max-width: 760px) {
   .hr-section__heading {

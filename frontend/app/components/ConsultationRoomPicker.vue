@@ -11,7 +11,8 @@ const emit = defineEmits<{
 
 const { snapshot } = useDispatchStore();
 const rooms = computed(() => snapshot.value.consultation_rooms ?? []);
-const spectator = useSpectator();
+// Lecture seule sans le droit du grade « gérer les interventions » (ou en spectateur).
+const locked = computed(() => !useDispatchRights().interventions.value);
 /** Lecture seule (spectateur) : ce que le menu afficherait. */
 const currentLabel = computed(() => {
   if (!props.modelValue) return rooms.value.length ? "—" : "Aucune salle";
@@ -31,7 +32,7 @@ function onChange(event: Event) {
   <label class="crp">
     <span class="crp__label">Salle</span>
     <span class="crp__separator" aria-hidden="true">|</span>
-    <span v-if="spectator" class="crp__select crp__select--readonly">{{
+    <span v-if="locked" class="crp__select crp__select--readonly">{{
       currentLabel
     }}</span>
     <select

@@ -16,6 +16,8 @@ const props = defineProps<{
 
 const toast = useAppToast();
 const spectator = useSpectator();
+// Droit du grade « Affecter les radios ».
+const canManageRadios = useDispatchRights().radios;
 const { agendaEvents, agendaLoaded } = useRealtimeData();
 /** Change à minuit : la fenêtre des 7 jours avance toute seule. */
 const today = useToday();
@@ -200,7 +202,7 @@ function menuStyle(row: HTMLElement): Record<string, string> {
 }
 
 function toggleMenu(radio: DispatchRadio, kind: MenuKind, event: MouseEvent) {
-  if (spectator.value) return;
+  if (!canManageRadios.value) return;
   if (isMenuOpen(radio, kind)) return closeMenu();
   const row = (event.currentTarget as HTMLElement).closest<HTMLElement>(
     ".rp__row",
@@ -318,7 +320,7 @@ function apiError(error: unknown, fallback: string): string {
 
 async function setStatus(radio: DispatchRadio, status: RadioStatus) {
   closeMenu();
-  if (spectator.value) return;
+  if (!canManageRadios.value) return;
   if (status === radioStatus(radio)) return;
   if (employeeInPool(radio)) {
     toast.warning("Employé hors service BCES : la radio reste éteinte.");
@@ -348,7 +350,7 @@ const doctorName = (radio: DispatchRadio) => {
 
 async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   closeMenu();
-  if (spectator.value) return;
+  if (!canManageRadios.value) return;
   if (agentId === radio.employee_id) return;
   try {
     await updateRadio(radio.id, { employee_id: agentId });
@@ -384,7 +386,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
         >
           <span class="rp__serial">{{ r.serial || "—" }}</span>
           <div class="rp__doctor" @click.stop>
-            <span v-if="spectator" class="rp__doctor-btn rp__doctor-btn--readonly">
+            <span v-if="!canManageRadios" class="rp__doctor-btn rp__doctor-btn--readonly">
               <span class="rp__doctor-name">{{ doctorName(r) }}</span>
             </span>
             <button
@@ -399,7 +401,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           </div>
           <div class="rp__status" @click.stop>
             <span
-              v-if="spectator"
+              v-if="!canManageRadios"
               class="rp__power rp__power--readonly"
               :data-status="radioStatus(r)"
               :title="`État : ${statusLabel(r)}`"
@@ -565,7 +567,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 
     <Teleport to="body">
       <div
-        v-if="openMenu && menuRadio && !spectator"
+        v-if="openMenu && menuRadio && canManageRadios"
         ref="menuEl"
         class="rp__doctor-menu"
         :style="openMenu.style"

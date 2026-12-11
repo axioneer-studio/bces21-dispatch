@@ -1915,7 +1915,11 @@ onBeforeUnmount(onLassoUp);
           >
         </p>
       </div>
-      <div v-if="canManage" class="documents-head__actions">
+      <div
+        v-if="canManage"
+        class="documents-head__actions"
+        data-tour="documents-manage"
+      >
         <button type="button" class="documents-button" @click="openNewFolder()">
           <Icon name="lucide:folder-plus" size="15" /> Nouveau dossier
         </button>
@@ -1943,7 +1947,11 @@ onBeforeUnmount(onLassoUp);
       </div>
     </header>
 
-    <label class="documents-search" :class="{ 'is-active': searchActive }">
+    <label
+      class="documents-search"
+      data-tour="documents-search"
+      :class="{ 'is-active': searchActive }"
+    >
       <Icon
         :name="searching ? 'lucide:loader-circle' : 'lucide:search'"
         size="16"
@@ -1969,7 +1977,11 @@ onBeforeUnmount(onLassoUp);
         <Icon name="lucide:x" size="14" />
       </button>
     </label>
-    <p v-if="!searchActive" class="documents-search__hint">
+    <p
+      v-if="!searchActive"
+      class="documents-search__hint"
+      data-tour="documents-search-hint"
+    >
       Sans accents ni majuscules, fautes de frappe tolérées.
       <code>"expression exacte"</code> · <code>type:pdf</code>
     </p>
@@ -1980,7 +1992,7 @@ onBeforeUnmount(onLassoUp);
 
     <div class="documents-body">
       <!-- Arborescence -->
-      <nav class="documents-tree" aria-label="Dossiers">
+      <nav class="documents-tree" data-tour="documents-tree" aria-label="Dossiers">
         <button
           type="button"
           class="documents-tree__row"
@@ -2138,7 +2150,11 @@ onBeforeUnmount(onLassoUp);
         :class="{ 'is-drop': dropActive, 'is-columns': viewMode === 'columns' }"
       >
         <header class="documents-panel__head">
-          <nav class="documents-breadcrumb" aria-label="Chemin">
+          <nav
+            class="documents-breadcrumb"
+            data-tour="documents-breadcrumb"
+            aria-label="Chemin"
+          >
             <button
               type="button"
               :class="{ 'is-drop-target': dropTargetId === null }"
@@ -2163,7 +2179,12 @@ onBeforeUnmount(onLassoUp);
               </button>
             </template>
           </nav>
-          <div class="documents-views" role="radiogroup" aria-label="Affichage">
+          <div
+            class="documents-views"
+            data-tour="documents-views"
+            role="radiogroup"
+            aria-label="Affichage"
+          >
             <button
               v-for="option in VIEW_OPTIONS"
               :key="option.value"
@@ -2284,6 +2305,7 @@ onBeforeUnmount(onLassoUp);
             v-for="item in currentItems"
             :key="itemKey(item)"
             class="documents-row"
+            data-tour="documents-item"
             role="row"
             :aria-selected="isSelected(item)"
             :class="{
@@ -2369,6 +2391,7 @@ onBeforeUnmount(onLassoUp);
               <button
                 type="button"
                 title="Plus d’actions"
+                data-tour="documents-item-menu"
                 :aria-label="`Actions : ${itemName(item)}`"
                 @click="openMenuFromButton($event, item)"
               >
@@ -2393,6 +2416,7 @@ onBeforeUnmount(onLassoUp);
             v-for="item in currentItems"
             :key="itemKey(item)"
             class="documents-tile"
+            data-tour="documents-item"
             role="listitem"
             :data-item-key="itemKey(item)"
             :aria-selected="isSelected(item)"
@@ -2463,6 +2487,7 @@ onBeforeUnmount(onLassoUp);
             <button
               type="button"
               class="documents-tile__more"
+              data-tour="documents-item-menu"
               title="Plus d’actions"
               :aria-label="`Actions : ${itemName(item)}`"
               @click="openMenuFromButton($event, item)"
@@ -2495,6 +2520,7 @@ onBeforeUnmount(onLassoUp);
               role="option"
               tabindex="0"
               class="documents-column__item"
+              data-tour="documents-item"
               :data-item-key="itemKey(item)"
               :class="{
                 'is-open': item.kind === 'folder' && column.openId === item.folder.id,

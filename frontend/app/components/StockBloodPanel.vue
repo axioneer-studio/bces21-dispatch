@@ -390,7 +390,7 @@ onBeforeUnmount(() => emit("editing", false));
 
 <template>
   <div class="stk-blood">
-    <section ref="listRef" class="stk-bags" aria-label="Poches de sang par date de péremption">
+    <section ref="listRef" class="stk-bags" data-tour="stock-blood-list" aria-label="Poches de sang par date de péremption">
       <header class="stk-bags__head">
         <div>
           <h3>Poches par date de péremption</h3>
@@ -409,7 +409,7 @@ onBeforeUnmount(() => emit("editing", false));
           >
             <Icon name="lucide:clipboard-check" size="15" /> Inventaire fait
           </button>
-          <button type="button" class="stk-button" @click="openRecal">
+          <button type="button" class="stk-button" data-tour="stock-blood-recal" @click="openRecal">
             <Icon name="lucide:calendar-range" size="15" /> Recaler les dates
           </button>
         </span>
@@ -437,6 +437,7 @@ onBeforeUnmount(() => emit("editing", false));
             v-for="day in group.rows"
             :key="day.iso"
             class="stk-bag"
+            data-tour="stock-blood-day"
             :class="[`is-${dayTone(day.iso)}`, { 'is-empty': !day.quantity }]"
           >
             <span class="stk-bag__date">
@@ -492,7 +493,7 @@ onBeforeUnmount(() => emit("editing", false));
     </section>
 
     <aside class="stk-blood__side">
-      <div class="stk-blood__stats">
+      <div class="stk-blood__stats" data-tour="stock-blood-stats">
         <div class="stk-meter" :class="{ 'stk-meter--danger': stale }">
           <span>🕒 Dernière mise à jour</span>
           <strong class="stk-blood__date">{{
@@ -530,7 +531,7 @@ onBeforeUnmount(() => emit("editing", false));
         </div>
       </div>
 
-      <div class="stk-blood__card">
+      <div class="stk-blood__card" data-tour="stock-blood-destroyer">
         <div class="stk-blood__card-head">
           <span class="stk-blood__title">Entreprise de destruction</span>
           <button v-if="props.canManage" type="button" class="stk-link" @click="openDestroyer">

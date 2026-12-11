@@ -1145,8 +1145,51 @@ class MessageResponse(BaseModel):
     message: str
 
 
+class AgendaCalendarCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    color: str = Field(default="#58ad7b", pattern=r"^#[0-9A-Fa-f]{6}$")
+
+    @field_validator("name")
+    @classmethod
+    def _trim_calendar_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Donnez un nom à l’agenda.")
+        return value
+
+
+class AgendaCalendarUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+
+    @field_validator("name")
+    @classmethod
+    def _trim_calendar_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Donnez un nom à l’agenda.")
+        return value
+
+
+class AgendaCalendarOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    name: str
+    color: str
+    position: int
+    event_count: int = 0
+
+
+class AgendaCalendarList(BaseModel):
+    calendars: list[AgendaCalendarOut]
+    can_manage: bool
+
+
 class AgendaEventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
+    calendar_id: int | None = None
     starts_at: datetime
     ends_at: datetime | None = None
     all_day: bool = False
@@ -1157,6 +1200,7 @@ class AgendaEventCreate(BaseModel):
 
 class AgendaEventUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=120)
+    calendar_id: int | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     all_day: bool | None = None
@@ -1168,6 +1212,7 @@ class AgendaEventUpdate(BaseModel):
 class AgendaEventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    calendar_id: int | None = None
     title: str
     starts_at: datetime
     ends_at: datetime | None

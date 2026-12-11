@@ -11,7 +11,7 @@ APP_PERMISSION_CATALOG = {
 }
 # « Prendre en charge les blessés » : dans la Crise, modifier les lignes de
 # blessés (pas l'ajout, la suppression, le ZIP ni l'équipe) ; à l'Hôpital,
-# affecter, modifier et libérer le patient d'un lit (Soins, Forces de l'ordre). Pensée pour les renforts (LSES…) : elle se coche aussi sur un rôle
+# affecter, modifier et libérer le patient d'un lit (Soins, Forces de l'ordre). Pensée pour les renforts (LSES) : elle se coche aussi sur un rôle
 # Spectateur, seule permission qui passe le mode spectateur.
 ADMIT_PERMISSION = "patients.admit"
 SPECTATOR_PERMISSIONS = frozenset({ADMIT_PERMISSION})

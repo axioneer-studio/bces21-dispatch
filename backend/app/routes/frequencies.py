@@ -20,6 +20,6 @@ async def randomize_frequency(
     kind: FrequencyKind,
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_page_access("dispatch")),
-    __: User = Depends(require_grade_permission("dispatch.manage_state")),
+    __: User = Depends(require_grade_permission("dispatch.manage_frequencies")),
 ) -> cfreq.FrequencySettingOut:
     return await cfreq.randomize_frequency(kind, db)

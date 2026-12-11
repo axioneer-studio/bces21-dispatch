@@ -36,12 +36,19 @@ const { logout, loggingOut } = useLogout();
 const route = useRoute();
 /** Spectateur : pas de « Ma tuile », il ne modifie rien. */
 const spectator = useSpectator();
+const { run: tutorialRun } = useTutorial();
 const appearanceOpen = ref(false);
 const tileOpen = ref(false);
+const tutorialsOpen = ref(false);
 
 function openAppearance() {
   closeMenu();
   appearanceOpen.value = true;
+}
+
+function openTutorials() {
+  closeMenu();
+  tutorialsOpen.value = true;
 }
 
 function openTile() {
@@ -49,8 +56,9 @@ function openTile() {
   tileOpen.value = true;
 }
 
-watch([appearanceOpen, tileOpen], ([appearance, tile]) => {
-  if (!appearance && !tile) trigger.value?.focus();
+watch([appearanceOpen, tileOpen, tutorialsOpen], ([appearance, tile, tutorials]) => {
+  // Une visite lancée garde le focus dans sa bulle.
+  if (!appearance && !tile && !tutorials && !tutorialRun.value) trigger.value?.focus();
 });
 
 const menuId = useId();
@@ -187,6 +195,7 @@ onBeforeUnmount(() => {
       ref="trigger"
       type="button"
       class="account-menu__trigger"
+      data-tour="account-menu"
       :class="{ 'account-menu__trigger--open': open }"
       aria-haspopup="menu"
       :aria-expanded="open"
@@ -270,6 +279,16 @@ onBeforeUnmount(() => {
         <Icon name="lucide:palette" size="15" />
         Apparence
       </button>
+      <button
+        type="button"
+        class="account-menu__item"
+        role="menuitem"
+        aria-haspopup="dialog"
+        @click="openTutorials"
+      >
+        <Icon name="lucide:compass" size="15" />
+        Visites guidées
+      </button>
 
       <hr class="account-menu__separator" />
 
@@ -291,6 +310,7 @@ onBeforeUnmount(() => {
     </div>
 
     <AppearanceDialog v-model:visible="appearanceOpen" />
+    <TutorialDialog v-model:visible="tutorialsOpen" />
     <TileDialog
       v-if="account.has_tile && !spectator"
       v-model:visible="tileOpen"

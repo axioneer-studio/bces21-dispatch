@@ -35,7 +35,10 @@ const props = withDefaults(
 
 const tileDetail = useTileDetail();
 const temporaryTile = useTemporaryTile();
-const spectator = useSpectator();
+// Droits du grade : déplacer les tuiles ; modifier une tuile temporaire.
+const rights = useDispatchRights();
+const canMoveTiles = rights.tiles;
+const canEditTemporary = rights.temporary;
 
 const now = ref(Date.now());
 let astreinteTimer: ReturnType<typeof setInterval> | undefined;
@@ -82,7 +85,7 @@ function onDoubleClick() {
   // Tuile temporaire : pas de fiche, son formulaire (nom, téléphone, emojis),
   // que le spectateur n'ouvre pas.
   if (props.agent.is_temporary) {
-    if (!spectator.value) temporaryTile.edit(props.agent);
+    if (canEditTemporary.value) temporaryTile.edit(props.agent);
   } else tileDetail.open(props.agent.id, props.slotKind);
 }
 
@@ -136,7 +139,7 @@ const competencyRows = computed(() => {
 /* Au doigt : glisser tactile (appui long), voir useTouchDrag. */
 const tileRef = ref<HTMLElement | null>(null);
 useTouchDragSource(tileRef, {
-  enabled: () => props.draggable && !spectator.value,
+  enabled: () => props.draggable && canMoveTiles.value,
   employeeId: () => props.agent.id,
 });
 /** Le glisser natif ne sert qu'à la souris : au doigt, il entrerait en conflit. */
@@ -163,13 +166,14 @@ function onDragStart(e: DragEvent) {
   <div
     ref="tileRef"
     class="at"
+    :data-tour="agent.is_temporary ? 'agent-tile-temporary' : 'agent-tile'"
     :class="[
       `at--${tone}`,
       {
         'at--compact': compact,
         'at--graded': agent.grade_color,
         'at--temporary': agent.is_temporary,
-        'at--readonly': spectator,
+        'at--readonly': !canMoveTiles,
       },
     ]"
     :style="
@@ -180,9 +184,9 @@ function onDragStart(e: DragEvent) {
           }
         : undefined
     "
-    :draggable="draggable && !spectator"
+    :draggable="draggable && canMoveTiles"
     :title="
-      !detail || (agent.is_temporary && spectator)
+      !detail || (agent.is_temporary && !canEditTemporary)
         ? ''
         : agent.is_temporary
           ? 'Tuile temporaire : double-cliquez pour la modifier'

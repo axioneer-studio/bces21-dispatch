@@ -5,6 +5,7 @@ useHead({ title: "Agenda" });
 type View = "day" | "week" | "month" | "year" | "agenda";
 type EventItem = {
   id: number;
+  calendar_id?: number | null;
   title: string;
   starts_at: string;
   ends_at: string | null;
@@ -18,7 +19,7 @@ type EventItem = {
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
   : undefined;
-const { data: currentUser } = await useAsyncData(
+const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
   "agenda-current-user",
   async () => {
     try {
@@ -57,7 +58,6 @@ const canManageEvents = computed(() =>
 const editorOpen = ref(false);
 const saving = ref(false);
 const deleting = ref(false);
-const calendarEnabled = ref(true);
 const birthdaysEnabled = ref(true);
 const editingEvent = ref<EventItem | null>(null);
 const viewingEvent = ref<EventItem | null>(null);
@@ -71,6 +71,7 @@ const form = reactive({
   location: "",
   description: "",
   color: "#58ad7b",
+  calendar_id: null as number | null,
 });
 
 const monthFormatter = new Intl.DateTimeFormat("fr-FR", {
@@ -162,7 +163,8 @@ const monthDays = computed(() => {
 const visibleEvents = computed(() =>
   events.value.filter((event) => {
     if (event.is_automatic) return birthdaysEnabled.value;
-    return calendarEnabled.value;
+    const item = calendarOf(event);
+    return item ? isCalendarShown(item.id) : true;
   }),
 );
 const upcomingEvents = computed(() =>
@@ -315,7 +317,10 @@ function openEditor(date = cursor.value, event?: EventItem) {
   form.title = event?.title ?? "";
   form.location = event?.location ?? "";
   form.description = event?.description ?? "";
-  form.color = event?.color ?? "#58ad7b";
+  const defaultCalendar =
+    calendars.value.find((item) => isCalendarShown(item.id)) ?? calendars.value[0];
+  form.calendar_id = event ? (calendarOf(event)?.id ?? null) : (defaultCalendar?.id ?? null);
+  form.color = event?.color ?? defaultCalendar?.color ?? "#58ad7b";
   form.all_day = event?.all_day ?? false;
   if (form.all_day) {
     form.starts_at = event ? dateKey(new Date(event.starts_at)) : dateKey(date);
@@ -370,7 +375,7 @@ async function loadEvents() {
     events.value = [];
     authRequired.value = isUnauthorized(cause);
     loadError.value = authRequired.value
-      ? "Connectez-vous pour consulter l’agenda partagé."
+      ? "Connectez-vous pour consulter l’agenda."
       : "Les événements ne sont pas disponibles pour le moment.";
   } finally {
     loading.value = false;
@@ -382,6 +387,11 @@ watch(
   () => void loadEvents(),
 );
 useLiveRefresh(() => loadEvents(), { paths: ["/api/agenda", "/api/employee"] });
+useLiveRefresh(() => loadCalendars(), { paths: ["/api/agenda", "/api/me", "/api/admin", "/api/auth", "/api/direction", "/api/employee"] });
+// Droits du compte en direct : un grade qui gagne ou perd un droit (Direction),
+// ou un employé qui change de grade, s'applique sans recharger la page.
+const LIVE_RIGHTS_PATHS = ["/api/me", "/api/direction", "/api/employee", "/api/admin", "/api/auth"];
+useLiveRefresh(() => refreshCurrentUser(), { paths: LIVE_RIGHTS_PATHS });
 
 function toggleAllDay() {
   if (form.all_day) {
@@ -423,6 +433,7 @@ async function saveEvent() {
     location: form.location.trim() || null,
     description: form.description.trim() || null,
     color: form.color,
+    calendar_id: form.calendar_id,
     all_day: form.all_day,
     starts_at: startsAt.toISOString(),
     ends_at: endsAt?.toISOString() ?? null,
@@ -635,6 +646,307 @@ function onPopoverOutside(event: PointerEvent) {
   if (dayPopover.value && !dayPopoverEl.value?.contains(event.target as Node)) closeDayPopover();
 }
 
+// --- Vues Semaine et Jour : grille horaire ---
+const HOUR_HEIGHT = 52;
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const hourLabel = (hour: number) => `${pad(hour)}:00`;
+const timeGridDays = computed(() =>
+  view.value === "week" ? weekDays.value : [new Date(cursor.value)],
+);
+
+function startOfDay(date: Date) {
+  const result = new Date(date);
+  result.setHours(0, 0, 0, 0);
+  return result;
+}
+
+/** En haut de la grille : la journée entière, ou 24 h et plus. */
+function isBannerEvent(event: EventItem) {
+  if (event.all_day) return true;
+  if (!event.ends_at) return false;
+  return Date.parse(event.ends_at) - Date.parse(event.starts_at) >= DAY_MS;
+}
+function bannerEventsFor(date: Date) {
+  return eventsFor(date).filter(isBannerEvent);
+}
+
+type PlacedEvent = {
+  event: EventItem;
+  start: number;
+  end: number;
+  col: number;
+  cols: number;
+};
+/**
+ * Événements à l'heure du jour, placés dans la grille : minutes depuis minuit
+ * (coupées au jour), et colonnes côte à côte quand ils se chevauchent.
+ */
+function timedFor(date: Date): PlacedEvent[] {
+  const dayStart = startOfDay(date).getTime();
+  const dayEnd = dayStart + DAY_MS;
+  const items = eventsFor(date)
+    .filter((event) => !isBannerEvent(event))
+    .map((event) => {
+      const rawStart = Date.parse(event.starts_at);
+      const start = Math.max(rawStart, dayStart);
+      const rawEnd = event.ends_at ? Date.parse(event.ends_at) : rawStart + 3600_000;
+      const end = Math.min(Math.max(rawEnd, start + 30 * 60_000), dayEnd);
+      return {
+        event,
+        start: (start - dayStart) / 60_000,
+        end: (end - dayStart) / 60_000,
+      };
+    })
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  const placed: PlacedEvent[] = [];
+  let cluster: PlacedEvent[] = [];
+  let columnEnds: number[] = [];
+  let clusterEnd = -1;
+  const flush = () => {
+    for (const item of cluster) item.cols = columnEnds.length;
+    cluster = [];
+    columnEnds = [];
+  };
+  for (const item of items) {
+    if (item.start >= clusterEnd) {
+      flush();
+      clusterEnd = -1;
+    }
+    let col = columnEnds.findIndex((end) => end <= item.start);
+    if (col === -1) {
+      col = columnEnds.length;
+      columnEnds.push(item.end);
+    } else {
+      columnEnds[col] = item.end;
+    }
+    clusterEnd = Math.max(clusterEnd, item.end);
+    const entry = { ...item, col, cols: 1 };
+    placed.push(entry);
+    cluster.push(entry);
+  }
+  flush();
+  return placed;
+}
+const timedByDay = computed(
+  () => new Map(timeGridDays.value.map((date) => [dateKey(date), timedFor(date)])),
+);
+const hasBanners = computed(() =>
+  timeGridDays.value.some((date) => bannerEventsFor(date).length > 0),
+);
+
+function placedStyle(item: PlacedEvent) {
+  const height = Math.max(((item.end - item.start) / 60) * HOUR_HEIGHT - 3, 22);
+  return {
+    "--event-color": item.event.color || "#58ad7b",
+    top: `${(item.start / 60) * HOUR_HEIGHT + 1}px`,
+    height: `${height}px`,
+    left: `calc(${(item.col / item.cols) * 100}% + 2px)`,
+    width: `calc(${100 / item.cols}% - 4px)`,
+  };
+}
+const placedIsShort = (item: PlacedEvent) => item.end - item.start < 50;
+
+/** Ligne rouge de l'heure actuelle (mise à jour chaque minute). */
+const nowMinutes = ref(0);
+function updateNow() {
+  const now = new Date();
+  nowMinutes.value = now.getHours() * 60 + now.getMinutes();
+}
+let nowTimer: ReturnType<typeof setInterval> | null = null;
+
+const timeGridEl = ref<HTMLElement | null>(null);
+/** En arrivant sur la grille : une heure avant maintenant, sinon 8 h. */
+function scrollTimeGrid() {
+  const element = timeGridEl.value;
+  if (!element) return;
+  const showsToday = timeGridDays.value.some((date) => dateKey(date) === todayKey.value);
+  const hour = showsToday ? Math.max(Math.floor(nowMinutes.value / 60) - 1, 0) : 8;
+  element.scrollTop = hour * HOUR_HEIGHT;
+}
+watch(
+  [view, timeGridEl],
+  () => {
+    if (view.value === "week" || view.value === "day") nextTick(scrollTimeGrid);
+  },
+);
+
+/** Clic sur une case vide : nouvel événement à cette heure-là. */
+function onSlotClick(date: Date, mouse: MouseEvent) {
+  if (!canManageEvents.value) return;
+  const target = mouse.currentTarget as HTMLElement;
+  const offset = mouse.clientY - target.getBoundingClientRect().top;
+  const half = Math.min(Math.max(Math.floor(offset / (HOUR_HEIGHT / 2)), 0), 47);
+  const hour = Math.floor(half / 2);
+  const minutes = half % 2 ? "30" : "00";
+  openEditor(date);
+  form.starts_at = `${dateKey(date)}T${pad(hour)}:${minutes}`;
+  const endHalf = Math.min(half + 2, 47);
+  form.ends_at = `${dateKey(date)}T${pad(Math.floor(endHalf / 2))}:${endHalf % 2 ? "30" : "00"}`;
+}
+
+// --- Vue À venir ---
+const upcomingDayFormatter = new Intl.DateTimeFormat("fr-FR", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+/** « Aujourd'hui », « Demain », « Dans 3 jours »… */
+function relativeDay(date: Date) {
+  void todayKey.value;
+  const diff = Math.round(
+    (startOfDay(date).getTime() - startOfDay(new Date()).getTime()) / DAY_MS,
+  );
+  if (diff <= 0) return "Aujourd’hui";
+  if (diff === 1) return "Demain";
+  if (diff < 7) return `Dans ${diff} jours`;
+  if (diff < 14) return "La semaine prochaine";
+  return `Dans ${Math.round(diff / 7)} semaines`;
+}
+function upcomingTime(event: EventItem, date: Date) {
+  if (event.all_day) return "Journée";
+  return eventTime(event, date);
+}
+
+// --- Agendas (Événements, Congés…) ---
+type CalendarItem = {
+  id: number;
+  name: string;
+  color: string;
+  position: number;
+  event_count: number;
+};
+const calendars = ref<CalendarItem[]>([]);
+/** « Gérer l'hôpital » (ou Direction, super-admin) : ajouter, modifier, supprimer. */
+const canManageCalendars = ref(false);
+const HIDDEN_CALENDARS_KEY = "agenda-hidden-calendars";
+/** Agendas masqués : gardés dans ce navigateur. */
+const hiddenCalendars = ref<number[]>([]);
+
+async function loadCalendars() {
+  try {
+    const data = await $fetch<{ calendars: CalendarItem[]; can_manage: boolean }>(
+      "/api/agenda/calendars",
+      { credentials: "include" },
+    );
+    calendars.value = data.calendars;
+    canManageCalendars.value = data.can_manage;
+  } catch {
+    calendars.value = [];
+    canManageCalendars.value = false;
+  }
+}
+
+/** Agenda d'un événement (le premier quand il n'en a pas). */
+function calendarOf(event: EventItem) {
+  return (
+    calendars.value.find((item) => item.id === event.calendar_id) ??
+    calendars.value[0]
+  );
+}
+function isCalendarShown(id: number) {
+  return !hiddenCalendars.value.includes(id);
+}
+function toggleCalendar(id: number) {
+  hiddenCalendars.value = isCalendarShown(id)
+    ? [...hiddenCalendars.value, id]
+    : hiddenCalendars.value.filter((value) => value !== id);
+  try {
+    localStorage.setItem(HIDDEN_CALENDARS_KEY, JSON.stringify(hiddenCalendars.value));
+  } catch {
+    // Stockage indisponible : le choix vaut pour cette visite.
+  }
+}
+
+const calendarDialog = reactive({
+  visible: false,
+  editingId: null as number | null,
+  name: "",
+  color: "#58ad7b" as string | null,
+  error: "",
+  busy: false,
+});
+function openCalendarDialog(item?: CalendarItem) {
+  if (!canManageCalendars.value) return;
+  calendarDialog.editingId = item?.id ?? null;
+  calendarDialog.name = item?.name ?? "";
+  calendarDialog.color = item?.color ?? "#5b8def";
+  calendarDialog.error = "";
+  calendarDialog.visible = true;
+}
+function closeCalendarDialog() {
+  if (calendarDialog.busy) return;
+  calendarDialog.visible = false;
+}
+function fetchErrorMessage(cause: unknown, fallback: string) {
+  const data = (cause as { data?: { detail?: unknown } })?.data;
+  return typeof data?.detail === "string" ? data.detail : fallback;
+}
+async function saveCalendar() {
+  const name = calendarDialog.name.trim();
+  if (!name) {
+    calendarDialog.error = "Donnez un nom à l’agenda.";
+    return;
+  }
+  calendarDialog.busy = true;
+  calendarDialog.error = "";
+  const body = { name, color: calendarDialog.color || "#58ad7b" };
+  try {
+    if (calendarDialog.editingId)
+      await $fetch(`/api/agenda/calendars/${calendarDialog.editingId}`, {
+        method: "PATCH",
+        credentials: "include",
+        body,
+      });
+    else
+      await $fetch("/api/agenda/calendars", {
+        method: "POST",
+        credentials: "include",
+        body,
+      });
+    calendarDialog.visible = false;
+    await loadCalendars();
+  } catch (cause) {
+    calendarDialog.error = fetchErrorMessage(cause, "L’agenda n’a pas pu être enregistré.");
+  } finally {
+    calendarDialog.busy = false;
+  }
+}
+
+const calendarDeleteTarget = ref<CalendarItem | null>(null);
+const calendarDeleteError = ref("");
+const calendarDeleting = ref(false);
+function requestDeleteCalendar(item: CalendarItem) {
+  calendarDeleteError.value = "";
+  calendarDeleteTarget.value = item;
+}
+async function confirmDeleteCalendar() {
+  const item = calendarDeleteTarget.value;
+  if (!item) return;
+  calendarDeleting.value = true;
+  try {
+    await $fetch(`/api/agenda/calendars/${item.id}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    calendarDeleteTarget.value = null;
+    await Promise.all([loadCalendars(), loadEvents()]);
+  } catch (cause) {
+    calendarDeleteError.value = fetchErrorMessage(cause, "L’agenda n’a pas pu être supprimé.");
+  } finally {
+    calendarDeleting.value = false;
+  }
+}
+
+/** Dans la fenêtre d'un nouvel événement : changer d'agenda reprend sa couleur. */
+function pickEventCalendar(item: CalendarItem) {
+  const current = calendars.value.find((entry) => entry.id === form.calendar_id);
+  // La couleur suit l'agenda tant qu'on ne l'a pas changée à la main.
+  if (!editingEvent.value && (!current || form.color === current.color))
+    form.color = item.color;
+  form.calendar_id = item.id;
+}
+
 let monthObserver: ResizeObserver | null = null;
 watch(monthDaysEl, (element, previous) => {
   if (previous) monthObserver?.unobserve(previous);
@@ -651,6 +963,15 @@ onMounted(() => {
   window.addEventListener("keydown", onKeyDown);
   document.addEventListener("pointerdown", onPopoverOutside, true);
   window.addEventListener("resize", closeDayPopover);
+  updateNow();
+  nowTimer = setInterval(updateNow, 60_000);
+  try {
+    const saved = JSON.parse(localStorage.getItem(HIDDEN_CALENDARS_KEY) ?? "[]");
+    if (Array.isArray(saved)) hiddenCalendars.value = saved.filter(Number.isInteger);
+  } catch {
+    // Valeur illisible : tous les agendas restent affichés.
+  }
+  loadCalendars();
   loadEvents();
 });
 onBeforeUnmount(() => {
@@ -658,6 +979,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onPopoverOutside, true);
   window.removeEventListener("resize", closeDayPopover);
   monthObserver?.disconnect();
+  if (nowTimer) clearInterval(nowTimer);
 });
 // Changer de mois ou de vue referme la fenêtre du jour.
 watch([cursor, view], closeDayPopover);
@@ -696,6 +1018,7 @@ watch([cursor, view], closeDayPopover);
           <button
             v-if="canManageEvents"
             class="agenda-create agenda-create--header"
+            data-tour="agenda-create"
             type="button"
             @click="openEditor()"
           >
@@ -711,6 +1034,7 @@ watch([cursor, view], closeDayPopover);
         <button
           v-if="canManageEvents"
           class="agenda-create agenda-create--side"
+          data-tour="agenda-create"
           type="button"
           @click="openEditor()"
         >
@@ -718,7 +1042,11 @@ watch([cursor, view], closeDayPopover);
           <span>Créer un événement</span>
         </button>
 
-        <section class="mini-calendar" aria-label="Calendrier mensuel">
+        <section
+          class="mini-calendar"
+          data-tour="agenda-mini-calendar"
+          aria-label="Calendrier mensuel"
+        >
           <div class="mini-calendar__header">
             <button
               type="button"
@@ -771,14 +1099,58 @@ watch([cursor, view], closeDayPopover);
           </div>
         </section>
 
-        <section class="agenda-calendars">
-          <p class="agenda-sidebar__label">MES AGENDAS</p>
-          <label class="agenda-calendar-toggle">
-            <input v-model="calendarEnabled" type="checkbox" />
-            <span class="agenda-calendar-toggle__swatch"></span>
-            <span>Agenda partagé</span>
-            <Icon v-if="calendarEnabled" name="lucide:check" size="13" />
-          </label>
+        <section class="agenda-calendars" data-tour="agenda-calendars">
+          <div class="agenda-calendars__head">
+            <p class="agenda-sidebar__label">MES AGENDAS</p>
+            <button
+              v-if="canManageCalendars"
+              type="button"
+              class="agenda-calendars__add"
+              data-tour="agenda-calendar-add"
+              aria-label="Ajouter un agenda"
+              title="Ajouter un agenda"
+              @click="openCalendarDialog()"
+            >
+              <Icon name="lucide:plus" size="14" />
+            </button>
+          </div>
+          <div
+            v-for="item in calendars"
+            :key="item.id"
+            class="agenda-calendar-row"
+            :style="{ '--cal-color': item.color }"
+          >
+            <label class="agenda-calendar-toggle">
+              <input
+                type="checkbox"
+                :checked="isCalendarShown(item.id)"
+                @change="toggleCalendar(item.id)"
+              />
+              <span class="agenda-calendar-toggle__swatch"></span>
+              <span>{{ item.name }}</span>
+              <Icon v-if="isCalendarShown(item.id)" name="lucide:check" size="13" />
+            </label>
+            <span v-if="canManageCalendars" class="agenda-calendar-row__actions">
+              <button
+                type="button"
+                :aria-label="`Modifier l’agenda ${item.name}`"
+                title="Modifier"
+                @click="openCalendarDialog(item)"
+              >
+                <Icon name="lucide:pencil" size="12" />
+              </button>
+              <button
+                v-if="calendars.length > 1"
+                type="button"
+                class="is-danger"
+                :aria-label="`Supprimer l’agenda ${item.name}`"
+                title="Supprimer"
+                @click="requestDeleteCalendar(item)"
+              >
+                <Icon name="lucide:trash-2" size="12" />
+              </button>
+            </span>
+          </div>
           <label
             class="agenda-calendar-toggle agenda-calendar-toggle--birthdays"
           >
@@ -805,7 +1177,10 @@ watch([cursor, view], closeDayPopover);
       <section class="agenda-main" aria-label="Calendrier partagé">
         <div class="agenda-toolbar">
           <div class="agenda-toolbar__period">
-            <div class="agenda-toolbar__navigation">
+            <div
+              class="agenda-toolbar__navigation"
+              data-tour="agenda-navigation"
+            >
               <button
                 type="button"
                 aria-label="Période précédente"
@@ -828,6 +1203,7 @@ watch([cursor, view], closeDayPopover);
           </div>
           <div
             class="agenda-view-switch"
+            data-tour="agenda-views"
             role="group"
             aria-label="Choisir l’affichage"
           >
@@ -915,6 +1291,7 @@ watch([cursor, view], closeDayPopover);
               <button
                 v-if="canManageEvents"
                 class="month-day__number"
+                data-tour="agenda-day-add"
                 type="button"
                 @click="openEditor(date)"
               >
@@ -933,6 +1310,7 @@ watch([cursor, view], closeDayPopover);
                   :key="event.id"
                   type="button"
                   class="month-event"
+                  data-tour="agenda-event"
                   :style="{ '--event-color': event.color || '#58ad7b' }"
                   :title="event.title"
                   @click="openEventDetails(event)"
@@ -1029,51 +1407,77 @@ watch([cursor, view], closeDayPopover);
             v-for="group in agendaDays"
             :key="dateKey(group.date)"
             class="upcoming-day"
+            :class="{ 'is-today': dateKey(group.date) <= todayKey }"
           >
-            <div class="upcoming-day__date">
-              <strong>{{ group.date.getDate() }}</strong>
-              <span>{{
-                new Intl.DateTimeFormat("fr-FR", {
-                  weekday: "short",
-                  month: "long",
-                }).format(group.date)
-              }}</span>
-            </div>
+            <header class="upcoming-day__head">
+              <span class="upcoming-day__num">{{ group.date.getDate() }}</span>
+              <span class="upcoming-day__label">
+                <strong>{{ upcomingDayFormatter.format(group.date) }}</strong>
+                <small>{{ relativeDay(group.date) }}</small>
+              </span>
+              <span class="upcoming-day__count"
+                >{{ group.events.length }} événement{{
+                  group.events.length > 1 ? "s" : ""
+                }}</span
+              >
+            </header>
             <div class="upcoming-day__events">
               <article
                 v-for="event in group.events"
                 :key="event.id"
-                class="event-card"
+                class="upcoming-event"
                 :style="{ '--event-color': event.color || '#58ad7b' }"
               >
                 <button
-                  class="event-card__main"
+                  class="upcoming-event__main"
+                  data-tour="agenda-event"
                   type="button"
                   @click="openEventDetails(event)"
                 >
-                  <span class="event-card__accent"></span>
-                  <time v-if="!event.all_day">{{ eventTime(event, group.date) }}</time>
-                  <div class="event-card__content">
-                    <h3>{{ event.title }}</h3>
-                    <p v-if="event.description">{{ event.description }}</p>
-                  </div>
+                  <span class="upcoming-event__time">{{
+                    upcomingTime(event, group.date)
+                  }}</span>
+                  <span class="upcoming-event__bar" aria-hidden="true"></span>
+                  <span class="upcoming-event__body">
+                    <strong>
+                      <Icon
+                        v-if="event.is_automatic"
+                        name="lucide:cake"
+                        size="13"
+                      />
+                      {{ event.title }}
+                    </strong>
+                    <small v-if="event.location?.trim()"
+                      ><Icon name="lucide:map-pin" size="11" />
+                      {{ event.location }}</small
+                    >
+                    <p v-if="event.description?.trim()">
+                      {{ event.description }}
+                    </p>
+                  </span>
                 </button>
-                <button
+                <span
                   v-if="canManageEvents && !event.is_automatic"
-                  type="button"
-                  :aria-label="`Modifier ${event.title}`"
-                  @click.stop="openEditor(group.date, event)"
+                  class="upcoming-event__actions"
                 >
-                  <Icon name="lucide:pencil" size="16" />
-                </button>
-                <button
-                  v-if="canManageEvents && !event.is_automatic"
-                  type="button"
-                  :aria-label="`Supprimer ${event.title}`"
-                  @click.stop="requestDeleteEvent(event)"
-                >
-                  <Icon name="lucide:trash-2" size="16" />
-                </button>
+                  <button
+                    type="button"
+                    :aria-label="`Modifier ${event.title}`"
+                    title="Modifier"
+                    @click.stop="openEditor(group.date, event)"
+                  >
+                    <Icon name="lucide:pencil" size="14" />
+                  </button>
+                  <button
+                    type="button"
+                    class="is-danger"
+                    :aria-label="`Supprimer ${event.title}`"
+                    title="Supprimer"
+                    @click.stop="requestDeleteEvent(event)"
+                  >
+                    <Icon name="lucide:trash-2" size="14" />
+                  </button>
+                </span>
               </article>
             </div>
           </section>
@@ -1081,73 +1485,160 @@ watch([cursor, view], closeDayPopover);
 
         <div
           v-else
-          class="week-calendar"
-          :class="{ 'week-calendar--day': view === 'day' }"
+          class="time-grid"
+          :class="{ 'time-grid--day': view === 'day' }"
+          :style="{
+            '--days': timeGridDays.length,
+            '--hour': `${HOUR_HEIGHT}px`,
+          }"
         >
-          <section
-            v-for="date in view === 'week' ? weekDays : [cursor]"
-            :key="dateKey(date)"
-            class="week-day"
-            :class="{ 'is-today': dateKey(date) === todayKey }"
-          >
-            <header class="week-day__header">
+          <div class="time-grid__head">
+            <span class="time-grid__corner"></span>
+            <div
+              v-for="date in timeGridDays"
+              :key="dateKey(date)"
+              class="time-grid__day-head"
+              :class="{ 'is-today': dateKey(date) === todayKey }"
+            >
               <span>{{
                 new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(
                   date,
                 )
               }}</span>
               <strong>{{ date.getDate() }}</strong>
-            </header>
-            <div class="week-day__events">
-              <article
-                v-for="event in eventsFor(date)"
-                :key="event.id"
-                class="event-card"
-                :style="{ '--event-color': event.color || '#58ad7b' }"
-              >
-                <button
-                  class="event-card__main"
-                  type="button"
-                  @click="openEventDetails(event)"
-                >
-                  <span class="event-card__accent"></span>
-                  <time v-if="!event.all_day">{{ eventTime(event, date) }}</time>
-                  <div class="event-card__content">
-                    <h3>{{ event.title }}</h3>
-                    <p v-if="event.description">{{ event.description }}</p>
-                  </div>
-                </button>
-                <button
-                  v-if="canManageEvents && !event.is_automatic"
-                  type="button"
-                  :aria-label="`Modifier ${event.title}`"
-                  @click.stop="openEditor(date, event)"
-                >
-                  <Icon name="lucide:pencil" size="15" />
-                </button>
-                <button
-                  v-if="canManageEvents && !event.is_automatic"
-                  type="button"
-                  :aria-label="`Supprimer ${event.title}`"
-                  @click.stop="requestDeleteEvent(event)"
-                >
-                  <Icon name="lucide:trash-2" size="15" />
-                </button>
-              </article>
+              <small v-if="view === 'day'">{{
+                new Intl.DateTimeFormat("fr-FR", {
+                  month: "long",
+                  year: "numeric",
+                }).format(date)
+              }}</small>
+            </div>
+          </div>
+          <div v-if="hasBanners" class="time-grid__banners">
+            <span class="time-grid__corner time-grid__corner--label"
+              >Journée</span
+            >
+            <div
+              v-for="date in timeGridDays"
+              :key="dateKey(date)"
+              class="time-grid__banner-cell"
+            >
               <button
-                v-if="canManageEvents && !eventsFor(date).length"
+                v-for="event in bannerEventsFor(date)"
+                :key="event.id"
                 type="button"
-                class="week-day__empty"
-                @click="openEditor(date)"
+                class="time-grid__banner"
+                data-tour="agenda-event"
+                :style="{ '--event-color': event.color || '#58ad7b' }"
+                :title="event.title"
+                @click="openEventDetails(event)"
               >
-                <Icon name="lucide:plus" size="15" />
-                Ajouter un événement
+                <Icon v-if="event.is_automatic" name="lucide:cake" size="11" />
+                {{ event.title }}
               </button>
             </div>
-          </section>
+          </div>
+          <div ref="timeGridEl" class="time-grid__scroll">
+            <div class="time-grid__body">
+              <div class="time-grid__hours" aria-hidden="true">
+                <span v-for="hour in HOURS" :key="hour">{{
+                  hour ? hourLabel(hour) : ""
+                }}</span>
+              </div>
+              <div
+                v-for="date in timeGridDays"
+                :key="dateKey(date)"
+                class="time-grid__col"
+                :class="{
+                  'is-today': dateKey(date) === todayKey,
+                  'can-add': canManageEvents,
+                }"
+                :title="canManageEvents ? 'Cliquez pour ajouter un événement à cette heure' : undefined"
+                @click.self="onSlotClick(date, $event)"
+              >
+                <span
+                  v-if="dateKey(date) === todayKey"
+                  class="time-grid__now"
+                  :style="{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }"
+                  aria-hidden="true"
+                ></span>
+                <button
+                  v-for="item in timedByDay.get(dateKey(date)) ?? []"
+                  :key="item.event.id"
+                  type="button"
+                  class="time-grid__event"
+                  :class="{ 'is-short': placedIsShort(item) }"
+                  data-tour="agenda-event"
+                  :style="placedStyle(item)"
+                  @click="openEventDetails(item.event)"
+                >
+                  <strong>{{ item.event.title }}</strong>
+                  <span>{{ eventTime(item.event, date) }}</span>
+                  <span
+                    v-if="item.event.location?.trim() && !placedIsShort(item)"
+                    class="time-grid__event-place"
+                    ><Icon name="lucide:map-pin" size="10" />
+                    {{ item.event.location }}</span
+                  >
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>
+
+    <ShareDialog
+      :visible="calendarDialog.visible"
+      icon="lucide:calendar-plus"
+      :title="calendarDialog.editingId ? 'Modifier l’agenda' : 'Ajouter un agenda'"
+      :error="calendarDialog.error"
+      :busy="calendarDialog.busy"
+      :confirm-label="calendarDialog.editingId ? 'Enregistrer' : 'Ajouter'"
+      @confirm="saveCalendar"
+      @cancel="closeCalendarDialog"
+    >
+      <template #content>
+        <form class="agenda-cal-form" @submit.prevent="saveCalendar">
+          <label class="agenda-field">
+            <span>Nom de l’agenda</span>
+            <input
+              v-model="calendarDialog.name"
+              maxlength="60"
+              placeholder="Ex. Congés, Formations…"
+              autofocus
+            />
+          </label>
+          <div class="agenda-cal-form__color">
+            <AdminColorSwatch v-model="calendarDialog.color" label="Couleur de l’agenda" />
+            <span>Couleur proposée pour ses nouveaux événements.</span>
+          </div>
+          <button type="submit" hidden></button>
+        </form>
+      </template>
+    </ShareDialog>
+    <ShareDialog
+      :visible="Boolean(calendarDeleteTarget)"
+      danger
+      icon="lucide:trash-2"
+      :title="`Supprimer l’agenda « ${calendarDeleteTarget?.name ?? ''} » ?`"
+      :error="calendarDeleteError"
+      :busy="calendarDeleting"
+      confirm-label="Supprimer"
+      @confirm="confirmDeleteCalendar"
+      @cancel="calendarDeleting || (calendarDeleteTarget = null)"
+    >
+      <template #content>
+        <p class="agenda-cal-delete">
+          <template v-if="calendarDeleteTarget?.event_count">
+            Ses <strong>{{ calendarDeleteTarget.event_count }}</strong>
+            événement{{ calendarDeleteTarget.event_count > 1 ? "s" : "" }}
+            seront aussi supprimés. Cette action est définitive.
+          </template>
+          <template v-else>Cet agenda n’a aucun événement.</template>
+        </p>
+      </template>
+    </ShareDialog>
 
     <Teleport to="body">
       <section
@@ -1210,6 +1701,7 @@ watch([cursor, view], closeDayPopover);
     >
       <section
         class="agenda-dialog agenda-dialog--detail"
+        data-tour="agenda-event-detail"
         role="dialog"
         aria-modal="true"
         aria-labelledby="agenda-detail-title"
@@ -1253,7 +1745,10 @@ watch([cursor, view], closeDayPopover);
             </p>
           </section>
         </div>
-        <footer class="agenda-dialog__footer">
+        <footer
+          class="agenda-dialog__footer"
+          data-tour="agenda-event-actions"
+        >
           <button
             v-if="canManageEvents && !viewingEvent.is_automatic"
             type="button"
@@ -1300,7 +1795,7 @@ watch([cursor, view], closeDayPopover);
               {{
                 editingEvent
                   ? "Modifiez les informations de l’événement."
-                  : "Ajoutez un événement à l’agenda partagé."
+                  : "Ajoutez un événement à l’un des agendas."
               }}
             </p>
           </div>
@@ -1365,6 +1860,21 @@ watch([cursor, view], closeDayPopover);
               />
             </label>
           </div>
+          <fieldset v-if="calendars.length" class="agenda-field agenda-cal-pick">
+            <legend>Agenda</legend>
+            <button
+              v-for="item in calendars"
+              :key="item.id"
+              type="button"
+              class="agenda-cal-pick__option"
+              :class="{ 'is-on': form.calendar_id === item.id }"
+              :style="{ '--cal-color': item.color }"
+              :aria-pressed="form.calendar_id === item.id"
+              @click="pickEventCalendar(item)"
+            >
+              <span aria-hidden="true"></span>{{ item.name }}
+            </button>
+          </fieldset>
           <label class="agenda-field">
             <span>Lieu</span>
             <input
@@ -1768,9 +2278,9 @@ watch([cursor, view], closeDayPopover);
   width: 11px;
   height: 11px;
   flex: 0 0 11px;
-  border: 1px solid var(--agenda-accent);
+  border: 1px solid var(--cal-color, var(--agenda-accent));
   border-radius: 3px;
-  background: var(--agenda-accent);
+  background: var(--cal-color, var(--agenda-accent));
 }
 .agenda-calendar-toggle input:not(:checked) + .agenda-calendar-toggle__swatch {
   background: transparent;
@@ -1779,7 +2289,130 @@ watch([cursor, view], closeDayPopover);
   flex: 1;
 }
 .agenda-calendar-toggle > svg {
+  color: var(--cal-color, var(--agenda-accent));
+}
+.agenda-calendars__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 11px;
+}
+.agenda-calendars__head .agenda-sidebar__label {
+  margin-bottom: 0;
+}
+.agenda-calendars__add {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--agenda-border);
+  border-radius: 7px;
+  color: var(--agenda-muted);
+}
+.agenda-calendars__add:hover {
+  border-color: color-mix(in srgb, var(--agenda-accent) 45%, transparent);
   color: var(--agenda-accent);
+}
+.agenda-calendar-row {
+  position: relative;
+}
+.agenda-calendar-row__actions {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  gap: 3px;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.15s;
+}
+.agenda-calendar-row:hover .agenda-calendar-row__actions,
+.agenda-calendar-row:focus-within .agenda-calendar-row__actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .agenda-calendar-row__actions {
+    opacity: 1;
+  }
+}
+.agenda-calendar-row__actions button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--agenda-border);
+  border-radius: 6px;
+  color: var(--agenda-dim);
+  background: var(--agenda-surface);
+}
+.agenda-calendar-row__actions button:hover {
+  color: var(--agenda-accent);
+}
+.agenda-calendar-row__actions button.is-danger:hover {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+.agenda-calendar-row:hover .agenda-calendar-toggle > svg {
+  visibility: hidden;
+}
+.agenda-field.agenda-cal-pick {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.agenda-cal-pick legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+.agenda-cal-pick__option {
+  display: inline-flex;
+  flex: none;
+  width: auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--agenda-border);
+  border-radius: 999px;
+  color: var(--agenda-muted);
+  background: var(--agenda-bg);
+  font-size: 11.5px;
+}
+.agenda-cal-pick__option > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--cal-color);
+}
+.agenda-cal-pick__option:hover {
+  border-color: color-mix(in srgb, var(--cal-color) 50%, var(--agenda-border));
+}
+.agenda-cal-pick__option.is-on {
+  border-color: var(--cal-color);
+  color: var(--agenda-text);
+  background: color-mix(in srgb, var(--cal-color) 16%, var(--agenda-bg));
+  font-weight: 650;
+}
+.agenda-cal-form {
+  display: grid;
+  gap: 14px;
+}
+.agenda-cal-form__color {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--agenda-muted);
+  font-size: 11px;
+}
+.agenda-cal-delete {
+  color: var(--dp-text-2);
+  font-size: 12px;
+  line-height: 1.5;
 }
 .agenda-calendar-toggle--birthdays .agenda-calendar-toggle__swatch {
   border-color: #d69e38;
@@ -2257,121 +2890,6 @@ watch([cursor, view], closeDayPopover);
   opacity: 1;
 }
 
-.upcoming-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px 20px 24px;
-}
-.upcoming-day {
-  display: grid;
-  grid-template-columns: 142px minmax(0, 1fr);
-  gap: 16px;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--agenda-border);
-}
-.upcoming-day__date {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 5px 0;
-}
-.upcoming-day__date strong {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  place-items: center;
-  border: 1px solid var(--agenda-border);
-  border-radius: 9px;
-  color: var(--agenda-text);
-  background: var(--agenda-bg);
-  font-size: 16px;
-}
-.upcoming-day__date > span {
-  padding-top: 3px;
-  color: var(--agenda-muted);
-  font-size: 10px;
-  text-transform: capitalize;
-}
-.upcoming-day__events {
-  display: grid;
-  gap: 8px;
-}
-.event-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--agenda-border);
-  border-radius: 8px;
-  background: var(--dp-panel);
-}
-.event-card__main {
-  display: flex;
-  flex: 1;
-  align-items: flex-start;
-  gap: 13px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-.event-card__main:focus-visible {
-  outline: 2px solid var(--agenda-accent);
-  outline-offset: 3px;
-}
-.event-card__accent {
-  width: 3px;
-  min-height: 34px;
-  flex: 0 0 3px;
-  margin: 1px 0;
-  border-radius: 3px;
-  background: var(--event-color);
-}
-.event-card__main > time {
-  flex: 0 0 auto;
-  padding-top: 2px;
-  color: var(--agenda-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.event-card__content {
-  flex: 1;
-  min-width: 0;
-}
-.event-card__content h3 {
-  font-size: 12px;
-  font-weight: 650;
-}
-.event-card__content p {
-  margin-top: 4px;
-  color: var(--agenda-muted);
-  font-size: 11px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-}
-.event-card > button:not(.event-card__main) {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--agenda-dim);
-}
-.event-card > button:not(.event-card__main):hover {
-  color: var(--agenda-accent);
-  background: color-mix(in srgb, var(--agenda-accent) 9%, transparent);
-}
-.event-card > button:not(.event-card__main):last-child:hover {
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-  background: color-mix(in srgb, var(--dp-danger) 9%, transparent);
-}
 .agenda-empty {
   display: flex;
   min-height: 280px;
@@ -2400,95 +2918,461 @@ watch([cursor, view], closeDayPopover);
   font-size: 11px;
 }
 
-.week-calendar {
-  display: grid;
+/* --- Vue À venir --- */
+.upcoming-list {
   flex: 1;
-  grid-template-columns: repeat(7, minmax(160px, 1fr));
   min-height: 0;
   overflow: auto;
+  padding: 6px 20px 24px;
 }
-.week-calendar--day {
-  grid-template-columns: minmax(0, 1fr);
+.upcoming-day + .upcoming-day {
+  margin-top: 6px;
 }
-.week-day {
-  min-width: 0;
-  border-right: 1px solid var(--agenda-border);
-}
-.week-day__header {
+.upcoming-day__head {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 12px 6px;
-  border-bottom: 1px solid var(--agenda-border);
+  gap: 12px;
+  padding: 14px 0 10px;
   background: var(--agenda-surface);
 }
-.week-day__header > span {
+.upcoming-day__num {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--agenda-border);
+  border-radius: 11px;
+  color: var(--agenda-text);
+  background: var(--agenda-bg);
+  font-size: 16px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.upcoming-day.is-today .upcoming-day__num {
+  border-color: transparent;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
+  background: var(--agenda-accent);
+}
+.upcoming-day__label {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.upcoming-day__label strong {
+  color: var(--agenda-text);
+  font-size: 13px;
+  text-transform: capitalize;
+}
+.upcoming-day__label small {
   color: var(--agenda-muted);
+  font-size: 10.5px;
+}
+.upcoming-day.is-today .upcoming-day__label small {
+  color: var(--agenda-accent);
+  font-weight: 650;
+}
+.upcoming-day__count {
+  padding: 3px 9px;
+  border: 1px solid var(--agenda-border);
+  border-radius: 999px;
+  color: var(--agenda-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.upcoming-day__events {
+  display: grid;
+  gap: 6px;
+  margin-left: 52px;
+}
+.upcoming-event {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid var(--agenda-border);
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--event-color) 9%, var(--dp-panel-2)),
+    var(--dp-panel-2) 40%
+  );
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+.upcoming-event:hover {
+  transform: translateX(2px);
+  border-color: color-mix(in srgb, var(--event-color) 45%, var(--agenda-border));
+}
+.upcoming-event__main {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.upcoming-event__main:focus-visible {
+  outline: 2px solid var(--agenda-accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.upcoming-event__time {
+  flex: 0 0 92px;
+  padding-top: 1px;
+  color: var(--event-color);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.upcoming-event__bar {
+  align-self: stretch;
+  width: 3px;
+  flex: none;
+  border-radius: 3px;
+  background: var(--event-color);
+}
+.upcoming-event__body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+.upcoming-event__body strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--agenda-text);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.upcoming-event__body strong .iconify {
+  color: var(--event-color);
+}
+.upcoming-event__body small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--agenda-muted);
+  font-size: 10.5px;
+}
+.upcoming-event__body p {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--agenda-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.upcoming-event__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.upcoming-event:hover .upcoming-event__actions,
+.upcoming-event:focus-within .upcoming-event__actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .upcoming-event__actions {
+    opacity: 1;
+  }
+}
+.upcoming-event__actions button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--agenda-border);
+  border-radius: 7px;
+  color: var(--agenda-dim);
+  background: var(--agenda-bg);
+}
+.upcoming-event__actions button:hover {
+  color: var(--agenda-accent);
+}
+.upcoming-event__actions button.is-danger:hover {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+
+/* --- Vues Semaine et Jour : grille horaire --- */
+.time-grid {
+  --gutter: 56px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: auto;
+}
+.time-grid__head,
+.time-grid__banners,
+.time-grid__body {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), minmax(118px, 1fr));
+  min-width: calc(var(--gutter) + var(--days) * 118px);
+}
+.time-grid--day .time-grid__head,
+.time-grid--day .time-grid__banners,
+.time-grid--day .time-grid__body {
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  min-width: 0;
+}
+.time-grid__head {
+  flex: none;
+  border-bottom: 1px solid var(--agenda-border);
+}
+.time-grid__corner {
+  border-right: 1px solid var(--agenda-border);
+}
+.time-grid__corner--label {
+  display: grid;
+  place-items: center;
+  color: var(--agenda-dim);
   font-size: 9px;
   font-weight: 700;
   text-transform: uppercase;
 }
-.week-day__header > strong {
+.time-grid__day-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border-right: 1px solid var(--agenda-border);
+}
+.time-grid--day .time-grid__day-head {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 16px;
+}
+.time-grid__day-head > span {
+  color: var(--agenda-muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.time-grid__day-head > strong {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   place-items: center;
   border-radius: 50%;
-  font-size: 13px;
+  color: var(--agenda-text);
+  font-size: 15px;
 }
-.week-day.is-today .week-day__header > strong {
+.time-grid__day-head > small {
+  color: var(--agenda-muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.time-grid__day-head.is-today > span {
+  color: var(--agenda-accent);
+}
+.time-grid__day-head.is-today > strong {
   color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--agenda-accent);
 }
-.week-day__events {
+.time-grid__banners {
+  flex: none;
+  border-bottom: 1px solid var(--agenda-border);
+  background: color-mix(in srgb, var(--agenda-bg) 40%, transparent);
+}
+.time-grid__banner-cell {
   display: grid;
   align-content: start;
-  gap: 8px;
-  min-height: 140px;
-  padding: 10px 8px;
+  gap: 3px;
+  min-width: 0;
+  padding: 5px 4px;
+  border-right: 1px solid var(--agenda-border);
 }
-.week-day__events .event-card {
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 9px;
-}
-.week-day__events .event-card__main {
-  flex-basis: calc(100% - 70px);
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.week-day__events .event-card__accent {
-  display: none;
-}
-.week-day__events .event-card__main > time {
-  width: 100%;
-  color: var(--event-color);
-  font-weight: 650;
-}
-.week-day__events .event-card__content {
-  flex-basis: calc(100% - 70px);
-}
-.week-day__events .event-card > button:not(.event-card__main) {
-  margin-left: auto;
-}
-.week-day__empty {
+.time-grid__banner {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  border: 1px dashed var(--agenda-border);
-  border-radius: 6px;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 7px;
+  overflow: hidden;
+  border: 0;
+  border-left: 3px solid var(--event-color);
+  border-radius: 5px;
+  color: var(--agenda-text);
+  background: color-mix(in srgb, var(--event-color) 18%, var(--dp-panel-2));
+  font-size: 10.5px;
+  font-weight: 650;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.time-grid__banner:hover {
+  background: color-mix(in srgb, var(--event-color) 28%, var(--dp-panel-2));
+}
+.time-grid__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.time-grid__body {
+  position: relative;
+  height: calc(var(--hour) * 24);
+}
+.time-grid__hours {
+  position: relative;
+  border-right: 1px solid var(--agenda-border);
+}
+.time-grid__hours span {
+  display: block;
+  height: var(--hour);
+  padding-right: 8px;
   color: var(--agenda-dim);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  transform: translateY(-6px);
 }
-.week-day__empty:hover {
-  border-color: color-mix(in srgb, var(--agenda-accent) 40%, transparent);
-  color: var(--agenda-accent);
+.time-grid__col {
+  position: relative;
+  min-width: 0;
+  border-right: 1px solid var(--agenda-border);
+  background-image:
+    linear-gradient(var(--agenda-border) 1px, transparent 1px),
+    linear-gradient(
+      color-mix(in srgb, var(--agenda-border) 45%, transparent) 1px,
+      transparent 1px
+    );
+  background-position:
+    0 0,
+    0 calc(var(--hour) / 2);
+  background-size:
+    100% var(--hour),
+    100% var(--hour);
+}
+.time-grid__col.is-today {
+  background-color: color-mix(in srgb, var(--agenda-accent) 4%, transparent);
+}
+.time-grid__col.can-add {
+  cursor: copy;
+}
+.time-grid__now {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: 2px;
+  background: var(--dp-danger);
+  pointer-events: none;
+}
+.time-grid__now::before {
+  position: absolute;
+  top: -4px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dp-danger);
+  content: "";
+}
+.time-grid__event {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 7px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--event-color) 45%, transparent);
+  border-left: 3px solid var(--event-color);
+  border-radius: 7px;
+  color: var(--agenda-text);
+  background: color-mix(in srgb, var(--event-color) 20%, var(--dp-panel-2));
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.time-grid__event:hover {
+  z-index: 4;
+  background: color-mix(in srgb, var(--event-color) 30%, var(--dp-panel-2));
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.3);
+}
+.time-grid__event:focus-visible {
+  outline: 2px solid var(--agenda-accent);
+  outline-offset: 1px;
+}
+.time-grid__event strong {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+}
+.time-grid__event > span {
+  overflow: hidden;
+  color: color-mix(in srgb, var(--event-color) 55%, var(--agenda-text));
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.time-grid__event-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--agenda-muted) !important;
+}
+.time-grid__event.is-short {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding-block: 1px;
+}
+.time-grid__event.is-short strong {
+  white-space: nowrap;
+}
+.time-grid--day .time-grid__event {
+  padding: 6px 10px;
+}
+.time-grid--day .time-grid__event strong {
+  font-size: 12.5px;
+}
+@media (max-width: 760px) {
+  .time-grid {
+    --gutter: 44px;
+  }
+  .upcoming-list {
+    padding: 4px 12px 16px;
+  }
+  .upcoming-day__events {
+    margin-left: 0;
+  }
+  .upcoming-event__main {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .upcoming-event__time {
+    flex-basis: 100%;
+  }
+  .upcoming-event__bar {
+    display: none;
+  }
 }
 
 .agenda-modal {
@@ -3126,31 +4010,6 @@ watch([cursor, view], closeDayPopover);
   }
   .year-month__day > i {
     bottom: 3px;
-  }
-  .week-calendar {
-    grid-template-columns: repeat(7, minmax(132px, 1fr));
-  }
-  .week-calendar--day {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .upcoming-list {
-    padding: 8px 12px 16px;
-  }
-  .upcoming-day {
-    grid-template-columns: 92px minmax(0, 1fr);
-    gap: 8px;
-    padding: 12px 0;
-  }
-  .upcoming-day__date {
-    flex-direction: column;
-    gap: 5px;
-  }
-  .upcoming-day__date > span {
-    font-size: 9px;
-  }
-  .event-card {
-    gap: 8px;
-    padding: 9px;
   }
   .agenda-notice {
     align-items: flex-start;

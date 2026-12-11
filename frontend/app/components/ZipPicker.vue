@@ -7,7 +7,8 @@ const emit = defineEmits<{
   "update:modelValue": [value: string | null];
 }>();
 
-const spectator = useSpectator();
+// Lecture seule sans le droit du grade « gérer les interventions » (ou en spectateur).
+const locked = computed(() => !useDispatchRights().interventions.value);
 const draft = ref<string>(props.modelValue ?? "");
 const editing = ref(false);
 
@@ -43,7 +44,7 @@ function onEscape(event: KeyboardEvent) {
   <label class="zp">
     <span class="zp__label">ZIP</span>
     <span class="zp__separator" aria-hidden="true">|</span>
-    <span v-if="spectator" class="zp__input zp__input--readonly">{{
+    <span v-if="locked" class="zp__input zp__input--readonly">{{
       modelValue ?? ""
     }}</span>
     <input

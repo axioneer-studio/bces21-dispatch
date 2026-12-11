@@ -159,7 +159,7 @@ const pendingOrders = computed(
             commandes aux entreprises.
           </p>
         </div>
-        <div class="stock-overview" aria-label="Résumé du stock">
+        <div class="stock-overview" data-tour="stock-overview" aria-label="Résumé du stock">
           <article class="stock-stat stock-stat--items">
             <span class="stock-stat__icon"
               ><Icon name="lucide:package" size="18"
@@ -214,6 +214,7 @@ const pendingOrders = computed(
 
     <nav
       class="stock-nav"
+      data-tour="stock-tabs"
       role="tablist"
       aria-label="Sections du stock"
       @keydown.left.prevent="moveSectionTab(-1)"

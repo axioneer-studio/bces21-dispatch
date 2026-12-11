@@ -92,21 +92,18 @@ async def _ensure_plate_available(
 
 
 async def _all_vehicles(db: AsyncSession) -> list[Vehicle]:
-    """Véhicules par modèle (Z → A) puis par plaque (A → Z) ; sans modèle ou sans plaque en dernier."""
+    """Véhicules par modèle puis par plaque (A → Z) ; sans modèle ou sans plaque en dernier."""
     vehicles = (await db.execute(select(Vehicle))).scalars().all()
-    by_plate = sorted(
+    return sorted(
         vehicles,
         key=lambda v: (
+            v.model is None,
+            (v.model or "").casefold(),
             v.plate is None,
             (v.plate or "").casefold(),
             v.name.casefold(),
             v.id,
         ),
-    )
-    return sorted(
-        by_plate,
-        key=lambda v: (v.model is not None, (v.model or "").casefold()),
-        reverse=True,
     )
 
 

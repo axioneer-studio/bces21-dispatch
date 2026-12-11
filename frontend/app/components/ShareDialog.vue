@@ -2,6 +2,8 @@
 interface ShareDialogProps {
   visible?: boolean;
   title?: string;
+  /** Icône de l'en-tête (Lucide). */
+  icon?: string;
   error?: string;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -12,6 +14,7 @@ interface ShareDialogProps {
 const props = withDefaults(defineProps<ShareDialogProps>(), {
   visible: false,
   title: "Partager",
+  icon: "lucide:share-2",
   error: "",
   confirmLabel: "Enregistrer",
   cancelLabel: "Annuler",
@@ -53,7 +56,7 @@ function onCancel() {
         <header class="share-header">
           <div class="share-header__start">
             <div class="share-header__icon">
-              <Icon name="lucide:share-2" size="18" />
+              <Icon :name="props.icon" size="18" />
             </div>
             <div class="share-header__info">
               <h2 id="share-title">{{ props.title }}</h2>
