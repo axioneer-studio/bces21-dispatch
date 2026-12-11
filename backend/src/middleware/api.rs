@@ -25,6 +25,11 @@ pub fn is_write(method: &Method) -> bool {
     )
 }
 
+/// POST qui ne modifie rien (aperçu d'un PDF) : ni invalidation ni diffusion.
+pub fn is_read_only_post(method: &Method, path: &str) -> bool {
+    *method == Method::POST && path.ends_with("/autopsy-report/preview")
+}
+
 pub async fn api_layer(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
@@ -38,7 +43,7 @@ pub async fn api_layer(State(state): State<AppState>, request: Request, next: Ne
             HeaderValue::from_static("private, no-store"),
         );
     }
-    if is_write(&method) && response.status().as_u16() < 400 {
+    if is_write(&method) && !is_read_only_post(&method, &path) && response.status().as_u16() < 400 {
         state.realtime.invalidate_snapshot().await;
         let background = state.clone();
         let changed = path.clone();
@@ -60,5 +65,21 @@ async fn notify_data_changed(state: AppState, path: String) {
             Ok(message) => state.realtime.broadcast(message).await,
             Err(error) => tracing::warn!(%error, "diffusion agenda_events échouée"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_is_not_a_write() {
+        let preview = "/api/hospital/morgue/3/autopsy-report/preview";
+        assert!(is_read_only_post(&Method::POST, preview));
+        assert!(!is_read_only_post(
+            &Method::POST,
+            "/api/hospital/morgue/3/autopsy-report/generate"
+        ));
+        assert!(!is_read_only_post(&Method::PUT, preview));
     }
 }

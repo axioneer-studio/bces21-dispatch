@@ -19,8 +19,8 @@ use crate::errors::{AppError, AppResult};
 use crate::models::role::Role;
 use crate::services::access::CurrentUser;
 use crate::services::access::{
-    app_permissions, grade_permissions, hospital, pages, profile_moderation, service_chief,
-    training_rights,
+    app_permissions, autopsy, grade_permissions, hospital, pages, profile_moderation,
+    service_chief, training_rights,
 };
 use crate::services::session::{SESSION_TOKEN, authenticate_token};
 use crate::state::AppState;
@@ -247,6 +247,18 @@ impl Rule for HospitalManager {
             Ok(())
         } else {
             Err(AppError::forbidden(hospital::HOSPITAL_MANAGE_DENIED))
+        }
+    }
+}
+
+/// Autopsie : médecins légistes, Direction, EM et super-admins.
+pub struct AutopsyAccess;
+impl Rule for AutopsyAccess {
+    async fn check(state: &AppState, user: &CurrentUser) -> AppResult<()> {
+        if autopsy::user_can_autopsy(&state.db, user).await? {
+            Ok(())
+        } else {
+            Err(AppError::forbidden(autopsy::AUTOPSY_DENIED))
         }
     }
 }

@@ -5,6 +5,7 @@ pub mod account_cleanup;
 pub mod administration;
 pub mod agenda;
 pub mod auth;
+pub mod autopsy;
 pub mod avatars;
 pub mod background;
 pub mod blood_sheet;

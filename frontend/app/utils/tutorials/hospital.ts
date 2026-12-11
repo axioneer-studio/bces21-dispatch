@@ -221,6 +221,18 @@ export const HOSPITAL_TUTORIALS: Tutorial[] = [
       },
       {
         route: "/hopital#morgue",
+        target: "hospital-morgue-report",
+        title: "Le rapport d’autopsie",
+        text: [
+          "**Faire l’autopsie du patient** ouvre le rapport par-dessus la Morgue : patient et personnel intervenant, rapport d’intervention avec la capture de la carte (collez-la avec **Ctrl+V**), blessures placées d’un clic sur le schéma, examens et bilan.",
+          "**Enregistrer le brouillon** garde le rapport pour plus tard, **Aperçu PDF** l’affiche sans rien ranger, **Générer le rapport** crée le PDF dans le dossier « Rapports d’autopsie » des Documents et marque l’autopsie comme effectuée.",
+          "Une fois le PDF généré, le bouton devient **Modifier le rapport d’autopsie** et **Ouvrir le PDF** l’affiche. Réservé aux médecins légistes, à la Direction et aux super-admins.",
+        ],
+        missing:
+          "Ce bouton n’apparaît qu’aux médecins légistes, à la Direction et aux super-admins.",
+      },
+      {
+        route: "/hopital#morgue",
         target: "hospital-morgue-examiner",
         title: "Le légiste",
         text: [

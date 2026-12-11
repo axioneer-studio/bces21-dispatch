@@ -19,6 +19,7 @@ pub struct MorgueEntryOut {
     pub id: i32,
     pub death_date: NaiveDate,
     pub identity: String,
+    pub cid: String,
     pub affiliation: String,
     pub info_shareable: bool,
     pub autopsy_done: bool,
@@ -34,6 +35,10 @@ pub struct MorgueEntryOut {
     pub created_at: DateTime<Utc>,
     #[serde(serialize_with = "time::utc")]
     pub updated_at: DateTime<Utc>,
+    /// PDF du rapport d'autopsie (Documents), s'il a été généré.
+    pub report_document_id: Option<i32>,
+    #[serde(serialize_with = "time::opt_utc")]
+    pub report_generated_at: Option<DateTime<Utc>>,
 }
 
 impl From<&MorgueEntry> for MorgueEntryOut {
@@ -42,6 +47,7 @@ impl From<&MorgueEntry> for MorgueEntryOut {
             id: m.id,
             death_date: m.death_date,
             identity: m.identity.clone(),
+            cid: m.cid.clone(),
             affiliation: m.affiliation.clone(),
             info_shareable: m.info_shareable,
             autopsy_done: m.autopsy_done,
@@ -56,6 +62,8 @@ impl From<&MorgueEntry> for MorgueEntryOut {
             coffined_at: m.coffined_at,
             created_at: m.created_at,
             updated_at: m.updated_at,
+            report_document_id: m.report_document_id,
+            report_generated_at: m.report_generated_at,
         }
     }
 }
@@ -64,6 +72,7 @@ impl From<&MorgueEntry> for MorgueEntryOut {
 pub struct MorgueOut {
     pub entries: Vec<MorgueEntryOut>,
     pub examiners: Vec<MorgueExaminerOut>,
+    /// Légistes, Direction, EM et super-admins : autopsie, légiste et rapport.
     pub can_manage_autopsy: bool,
     /// Médecin légiste : incinération et mise en cercueil.
     pub is_forensic: bool,

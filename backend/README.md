@@ -79,6 +79,8 @@ Ajouter une migration : créer `migrations/<horodatage>_<nom>.sql` (format SQLx)
 
 Les opérations lourdes (OCR, PDF, images, ZIP) s’exécutent hors du runtime asynchrone (`spawn_blocking`).
 
+Le rapport d’autopsie (morgue) est un PDF composé par [Typst](https://typst.app) utilisé comme bibliothèque (`services/autopsy/pdf.rs`) : modèle `assets/autopsy/report.typ`, polices (Carlito, Kristi, licence SIL OFL), logo, tampon et schémas du corps sont embarqués dans le binaire ; ni paquet Typst, ni réseau, ni disque à l’exécution. Le PDF généré est rangé dans le dossier « Rapports d’autopsie » des Documents.
+
 ## Configuration
 
 Les paramètres sont lus depuis l’environnement ou le fichier `.env`. Principales variables :

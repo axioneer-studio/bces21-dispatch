@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import AutopsyReportDialog from "~/components/AutopsyReportDialog.vue";
 import { groupColor, type AffiliationGroup } from "~/utils/groups";
 
 interface MorgueEntry {
   id: number;
   death_date: string;
   identity: string;
+  /** Identifiant du personnage en jeu (ex. 829-10462), vide si inconnu. */
+  cid: string;
   affiliation: string;
   info_shareable: boolean;
   autopsy_done: boolean;
@@ -15,6 +18,9 @@ interface MorgueEntry {
   recoverable: boolean;
   incinerated_at: string | null;
   coffined_at: string | null;
+  /** PDF du rapport d'autopsie rangé dans les Documents, s'il a été généré. */
+  report_document_id: number | null;
+  report_generated_at: string | null;
 }
 
 /** Corps en cellule réfrigérée, puis urne (incinéré) ou cercueil, qui s'excluent. */
@@ -107,9 +113,14 @@ function onCancel() {
   confirmResolve?.(false);
   confirmResolve = null;
 }
+/** Défunt dont le rapport d'autopsie est ouvert, par-dessus la Morgue. */
+const autopsyVisible = ref(false);
+const autopsyEntry = ref<MorgueEntry | null>(null);
+
 const form = reactive({
   death_date: "",
   identity: "",
+  cid: "",
   affiliation: "",
   info_shareable: false,
   emergency_contacts: "",
@@ -204,7 +215,8 @@ function refresh() {
     saving.value ||
     busyId.value !== null ||
     morgueDialogVisible.value ||
-    confirmVisible.value
+    confirmVisible.value ||
+    autopsyVisible.value
   )
     return;
   void load();
@@ -240,6 +252,7 @@ function openDialog(entry?: MorgueEntry) {
   formError.value = "";
   form.death_date = entry?.death_date ?? today();
   form.identity = entry?.identity ?? "";
+  form.cid = entry?.cid ?? "";
   form.affiliation = entry?.affiliation ?? "";
   form.info_shareable = entry?.info_shareable ?? false;
   form.emergency_contacts = entry?.emergency_contacts ?? "";
@@ -363,6 +376,26 @@ async function setExaminer(entry: MorgueEntry, select: HTMLSelectElement) {
     busyId.value = null;
   }
 }
+
+function openAutopsy(entry: MorgueEntry) {
+  autopsyEntry.value = entry;
+  autopsyVisible.value = true;
+}
+
+/** PDF généré : la fiche (autopsie faite, lien du rapport) vient du serveur. */
+function onAutopsySaved() {
+  void load();
+}
+
+/** Rapport en PDF, ouvert dans le navigateur. */
+function reportUrl(documentId: number) {
+  return `/api/documents/files/${documentId}/download?inline=true`;
+}
+
+/* Fenêtre fermée : la Morgue reprend les changements faits entre-temps. */
+watch(autopsyVisible, (open) => {
+  if (!open) refresh();
+});
 
 function entryLabel(entry: MorgueEntry) {
   return entry.identity ? `« ${entry.identity} »` : "ce défunt non identifié";
@@ -506,6 +539,9 @@ async function remove(entry: MorgueEntry) {
           :class="{ 'is-unknown': !entry.identity }"
         >
           {{ entry.identity || "Identité inconnue" }}
+          <span v-if="entry.cid" class="morgue-case__cid" title="CID">{{
+            entry.cid
+          }}</span>
         </h3>
         <span
           v-if="entry.affiliation"
@@ -648,6 +684,35 @@ async function remove(entry: MorgueEntry) {
           }}
         </span>
 
+        <div
+          v-if="canManageAutopsy && !spectator"
+          class="morgue-case__report"
+          data-tour="hospital-morgue-report"
+        >
+          <button
+            type="button"
+            class="morgue-button morgue-button--report"
+            :disabled="busyId !== null"
+            @click="openAutopsy(entry)"
+          >
+            <Icon name="lucide:file-pen-line" size="13" />
+            {{
+              entry.report_document_id
+                ? "Modifier le rapport d’autopsie"
+                : "Faire l’autopsie du patient"
+            }}
+          </button>
+          <a
+            v-if="entry.report_document_id"
+            class="morgue-case__report-link"
+            :href="reportUrl(entry.report_document_id)"
+            target="_blank"
+            rel="noopener"
+          >
+            <Icon name="lucide:file-text" size="12" /> Ouvrir le PDF
+          </a>
+        </div>
+
         <template v-if="isForensic && !spectator && entryState(entry) === 'body'">
           <div
             v-if="entry.autopsy_done"
@@ -744,6 +809,15 @@ async function remove(entry: MorgueEntry) {
               placeholder="Laisser vide si inconnue"
             />
           </label>
+          <label
+            >CID
+            <input
+              v-model="form.cid"
+              type="text"
+              maxlength="32"
+              placeholder="Ex. 829-10462"
+            />
+          </label>
           <label class="morgue-form__wide"
             >Appartenance connue
             <ChoiceField
@@ -771,6 +845,12 @@ async function remove(entry: MorgueEntry) {
         </form>
       </template>
     </ConfirmDialog>
+
+    <AutopsyReportDialog
+      v-model:visible="autopsyVisible"
+      :entry="autopsyEntry"
+      @saved="onAutopsySaved"
+    />
 
     <ConfirmDialog
       v-model:visible="confirmVisible"
@@ -937,6 +1017,41 @@ async function remove(entry: MorgueEntry) {
   color: var(--dp-text-dim);
   font-style: italic;
   font-weight: 600;
+}
+.morgue-case__cid {
+  display: block;
+  margin-top: 2px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.morgue-case__report {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+.morgue-case__report .morgue-button {
+  width: 100%;
+}
+.morgue-button--report {
+  border-color: var(--dp-info-line);
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
+}
+.morgue-case__report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dp-info);
+  font-size: 10px;
+  font-weight: 650;
+  text-decoration: underline;
+}
+.morgue-case__report-link:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
 }
 .morgue-case__affiliation {
   align-self: center;

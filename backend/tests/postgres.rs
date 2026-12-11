@@ -6,7 +6,7 @@ mod common;
 
 use std::net::SocketAddr;
 
-use axum::http::StatusCode;
+use axum::http::{Request, StatusCode};
 use bces_dispatch::models::user::User;
 use bces_dispatch::services::session;
 use bces_dispatch::{app, database};
@@ -244,5 +244,111 @@ async fn the_websocket_sends_the_dispatch_snapshot_on_connect() {
     assert!(message["data"].is_object());
 
     server.abort();
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn autopsy_report_draft_preview_and_rights() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let entry = call(
+        &router,
+        send_json(
+            "POST",
+            "/api/hospital/morgue",
+            Some(&token),
+            &json!({"death_date": "2026-08-27", "identity": "Wilson Aaron", "cid": "829-10462"}),
+        ),
+    )
+    .await;
+    assert_eq!(entry.status, StatusCode::CREATED, "{:?}", entry.json);
+    assert_eq!(entry.json["cid"], "829-10462");
+    assert_eq!(entry.json["report_document_id"], Value::Null);
+    let base = format!(
+        "/api/hospital/morgue/{}/autopsy-report",
+        entry.json["id"].as_i64().unwrap()
+    );
+
+    // Jamais enregistré : pré-rempli d'après la fiche.
+    let report = call(&router, get(&base, Some(&token))).await;
+    assert_eq!(report.status, StatusCode::OK, "{:?}", report.json);
+    assert_eq!(report.json["saved"], false);
+    assert_eq!(report.json["data"]["patient_name"], "Wilson Aaron");
+    assert_eq!(report.json["data"]["patient_cid"], "829-10462");
+
+    // Champ inconnu refusé, brouillon valide enregistré puis relu.
+    let mut data = report.json["data"].clone();
+    data["intrus"] = json!(true);
+    let refused = call(
+        &router,
+        send_json("PUT", &base, Some(&token), &json!({"data": data})),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut data = report.json["data"].clone();
+    data["death_cause"] = json!("Hémorragie");
+    data["wounds"] = json!([{"x": 0.4, "y": 0.2, "description": "Plaie"}]);
+    let saved = call(
+        &router,
+        send_json("PUT", &base, Some(&token), &json!({"data": data})),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json);
+    let again = call(&router, get(&base, Some(&token))).await;
+    assert_eq!(again.json["saved"], true);
+    assert_eq!(again.json["data"]["death_cause"], "Hémorragie");
+
+    // Écritures simultanées sur le même rapport : le verrou les enchaîne.
+    let (a, b) = tokio::join!(
+        call(
+            &router,
+            Request::delete(format!("{base}/map"))
+                .header("cookie", format!("bces_session={token}"))
+                .body(axum::body::Body::empty())
+                .unwrap()
+        ),
+        call(
+            &router,
+            send_json("PUT", &base, Some(&token), &json!({"data": data}))
+        ),
+    );
+    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK));
+
+    // Aperçu : un PDF, sans rien écrire.
+    let preview = call(
+        &router,
+        send_json(
+            "POST",
+            &format!("{base}/preview"),
+            Some(&token),
+            &json!({"data": data}),
+        ),
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK);
+    assert_eq!(preview.headers["content-type"], "application/pdf");
+    assert!(preview.bytes.starts_with(b"%PDF"));
+
+    // Sans S3, la génération échoue proprement et ne déclare pas l'autopsie.
+    let generated = call(
+        &router,
+        send_json(
+            "POST",
+            &format!("{base}/generate"),
+            Some(&token),
+            &json!({"data": data}),
+        ),
+    )
+    .await;
+    assert_eq!(generated.status, StatusCode::SERVICE_UNAVAILABLE);
+    let morgue = call(&router, get("/api/hospital/morgue", Some(&token))).await;
+    assert_eq!(morgue.json["entries"][0]["autopsy_done"], false);
+    assert_eq!(morgue.json["can_manage_autopsy"], true);
+
+    // Sans session : refusé.
+    let anonymous = call(&router, get(&base, None)).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     db.drop_database().await;
 }

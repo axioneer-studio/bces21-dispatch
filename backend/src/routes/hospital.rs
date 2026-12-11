@@ -4,6 +4,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::controllers::hospital as h;
+use crate::controllers::hospital::autopsy as a;
 use crate::controllers::hospital::morgue as m;
 use crate::state::AppState;
 
@@ -23,4 +24,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(m::set_examiner))
         .routes(routes!(m::incinerate_entry))
         .routes(routes!(m::coffin_entry))
+        .routes(routes!(a::get_report, a::save_report))
+        .routes(routes!(a::get_map, a::set_map, a::delete_map))
+        .routes(routes!(a::preview))
+        .routes(routes!(a::generate))
 }

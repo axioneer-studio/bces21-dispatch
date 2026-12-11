@@ -10,14 +10,18 @@ pub struct DocumentFolder {
     pub name: String,
     pub parent_id: Option<i32>,
     pub created_by_user_id: Option<i32>,
-    /// Grades autorisés (liste JSON) ; vide : ouvert à tous.
+    /// Grades autorisés (liste JSON).
     pub grade_ids: String,
+    /// Rôles autorisés (liste JSON).
+    pub role_ids: String,
+    /// Pôles autorisés (formations générales, liste JSON). Les trois listes
+    /// vides : ouvert à tous ; sinon, il suffit d'en remplir une.
+    pub pole_ids: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-const FOLDER_COLUMNS: &str =
-    "id, name, parent_id, created_by_user_id, grade_ids, created_at, updated_at";
+const FOLDER_COLUMNS: &str = "id, name, parent_id, created_by_user_id, grade_ids, role_ids, pole_ids, created_at, updated_at";
 
 /// Fichier, sans son texte indexé (voir `DocumentText`).
 #[derive(Clone, Debug, FromRow)]
@@ -121,13 +125,15 @@ impl DocumentFolder {
 
     pub async fn save(&self, db: impl PgExecutor<'_>) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "UPDATE document_folders SET name = $2, parent_id = $3, grade_ids = $4, updated_at = now() \
-             WHERE id = $1 RETURNING {FOLDER_COLUMNS}"
+            "UPDATE document_folders SET name = $2, parent_id = $3, grade_ids = $4, role_ids = $5, pole_ids = $6, \
+             updated_at = now() WHERE id = $1 RETURNING {FOLDER_COLUMNS}"
         )))
         .bind(self.id)
         .bind(&self.name)
         .bind(self.parent_id)
         .bind(&self.grade_ids)
+        .bind(&self.role_ids)
+        .bind(&self.pole_ids)
         .fetch_one(db)
         .await
     }

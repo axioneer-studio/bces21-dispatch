@@ -146,6 +146,8 @@ pub async fn create_folder(
     ))
 }
 
+/// Renomme, déplace ou règle l'accès d'un dossier (`grade_ids`, `role_ids`,
+/// `pole_ids` : réservé à ceux qui ont un des grades, rôles ou pôles cochés).
 #[utoipa::path(patch, path = "/api/documents/folders/{folder_id}", tag = "documents", security(("session" = [])),
     params(("folder_id" = i32, Path)), request_body = DocumentFolderUpdate,
     responses((status = 200, body = DocumentFolderOut), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
@@ -160,6 +162,8 @@ pub async fn update_folder(
         name: p.name,
         parent_id: p.parent_id,
         grade_ids: p.grade_ids,
+        role_ids: p.role_ids,
+        pole_ids: p.pole_ids,
     };
     Ok(Json(
         folders::update_folder(&state, &user, folder_id, changes).await?,

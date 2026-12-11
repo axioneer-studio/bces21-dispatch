@@ -69,6 +69,11 @@ unicode-normalization = "0.1"
 unicode-general-category = "1"
 quick-xml = "0.41"
 html-escape = "0.2"
+# Rapport d'autopsie : Typst en bibliothèque (modèle, polices et images
+# embarqués dans le binaire, ni réseau ni paquets à l'exécution).
+typst = "0.15.1"
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
 
 # Observabilité et outils
 tracing = "0.1"

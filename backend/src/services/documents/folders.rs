@@ -9,6 +9,8 @@ use super::{
 use crate::errors::{AppError, AppResult};
 use crate::models::document::{Document, DocumentFolder};
 use crate::models::grade::Grade;
+use crate::models::role::Role;
+use crate::models::training::Training;
 use crate::services::access::CurrentUser;
 use crate::state::AppState;
 use crate::utils::patch::Patch;
@@ -20,6 +22,23 @@ pub struct FolderChanges {
     /// `Null` : à la racine.
     pub parent_id: Patch<i32>,
     pub grade_ids: Option<Vec<i32>>,
+    pub role_ids: Option<Vec<i32>>,
+    /// Formations générales (pôles et spécialités).
+    pub pole_ids: Option<Vec<i32>>,
+}
+
+/// Ids voulus qui existent, triés, au format des colonnes (`[1, 2]`).
+fn known_ids(wanted: Vec<i32>, existing: impl IntoIterator<Item = i32>) -> AppResult<String> {
+    let wanted: HashSet<i32> = wanted.into_iter().collect();
+    let mut known: Vec<i32> = existing
+        .into_iter()
+        .filter(|id| wanted.contains(id))
+        .collect();
+    known.sort_unstable();
+    known.dedup();
+    Ok(serde_json::to_string(&known)
+        .map_err(AppError::internal)?
+        .replace(',', ", "))
 }
 
 async fn ensure_name_free(
@@ -87,17 +106,16 @@ pub async fn update_folder(
     }
     ensure_name_free(&state.db, parent_id, &name, Some(current.id)).await?;
     if let Some(grade_ids) = changes.grade_ids {
-        let wanted: HashSet<i32> = grade_ids.into_iter().collect();
-        let mut known: Vec<i32> = Grade::all(&state.db)
-            .await?
-            .into_iter()
-            .map(|g| g.id)
-            .filter(|id| wanted.contains(id))
-            .collect();
-        known.sort_unstable();
-        current.grade_ids = serde_json::to_string(&known)
-            .map_err(AppError::internal)?
-            .replace(',', ", ");
+        let grades = Grade::all(&state.db).await?;
+        current.grade_ids = known_ids(grade_ids, grades.iter().map(|g| g.id))?;
+    }
+    if let Some(role_ids) = changes.role_ids {
+        let roles = Role::all(&state.db).await?;
+        current.role_ids = known_ids(role_ids, roles.iter().map(|r| r.id))?;
+    }
+    if let Some(pole_ids) = changes.pole_ids {
+        let poles = Training::general(&state.db).await?;
+        current.pole_ids = known_ids(pole_ids, poles.iter().map(|t| t.id))?;
     }
     current.name = name;
     current.parent_id = parent_id;
@@ -129,4 +147,15 @@ pub async fn delete_folder(
         "Dossier supprimé ({count} fichier{}).",
         if count > 1 { "s" } else { "" }
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_ids_are_sorted_and_filtered() {
+        assert_eq!(known_ids(vec![7, 3, 99, 3], [1, 3, 7]).unwrap(), "[3, 7]");
+        assert_eq!(known_ids(Vec::new(), [1, 2]).unwrap(), "[]");
+    }
 }

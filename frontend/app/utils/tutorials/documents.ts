@@ -21,7 +21,7 @@ export const DOCUMENTS_TUTORIALS: Tutorial[] = [
         title: "Les dossiers",
         text: [
           "L’arborescence montre tous les dossiers, avec leur nombre de fichiers. Un clic ouvre un dossier, la flèche le déplie.",
-          "Un **cadenas** signale un dossier réservé à certains grades : vous ne voyez que les dossiers ouverts à votre grade.",
+          "Un **cadenas** signale un dossier réservé à certains grades, rôles ou pôles : vous ne voyez que les dossiers ouverts à votre grade, à vos rôles ou à vos pôles.",
         ],
         missing: "L’arborescence n’est pas affichée sur cet écran.",
       },
@@ -105,7 +105,7 @@ export const DOCUMENTS_TUTORIALS: Tutorial[] = [
     page: "documents",
     title: "Ajouter et ranger des documents",
     description:
-      "Créer des dossiers, envoyer des fichiers, les renommer, déplacer, remplacer, supprimer, et réserver un dossier à des grades.",
+      "Créer des dossiers, envoyer des fichiers, les renommer, déplacer, remplacer, supprimer, et réserver un dossier à des grades, rôles ou pôles.",
     icon: "lucide:folder-plus",
     steps: [
       {
@@ -123,7 +123,7 @@ export const DOCUMENTS_TUTORIALS: Tutorial[] = [
         target: "documents-item-menu",
         title: "Modifier un élément",
         text: [
-          "Le menu **…** propose aussi : **Remplacer par une nouvelle version** (un fichier), **Renommer**, **Déplacer**, **Accès par grade** (un dossier) et **Supprimer**.",
+          "Le menu **…** propose aussi : **Remplacer par une nouvelle version** (un fichier), **Renommer**, **Déplacer**, **Accès** (un dossier) et **Supprimer**.",
           "Supprimer est définitif : un dossier part avec tout son contenu, sous-dossiers compris.",
         ],
         missing:
@@ -140,10 +140,10 @@ export const DOCUMENTS_TUTORIALS: Tutorial[] = [
       },
       {
         route: "/documents",
-        title: "Réserver un dossier à des grades",
+        title: "Réserver un dossier",
         text: [
-          "**Accès par grade** : cochez les grades qui voient le dossier, ses sous-dossiers et ses fichiers. Rien de coché : ouvert à tous. Les gestionnaires des documents voient toujours tout.",
-          "Un dossier rangé dans un dossier déjà réservé doit passer les deux limites. Les grades se créent dans **Direction › Grades**.",
+          "**Accès** : cochez des **grades**, des **rôles** ou des **pôles**. Aucune case cochée : dossier ouvert à tous. Sinon, visible par ceux qui ont un des grades, un des rôles ou un des pôles cochés, sous-dossiers et fichiers compris. Les gestionnaires des documents voient toujours tout.",
+          "Un dossier rangé dans un dossier déjà réservé doit passer les deux limites. Les grades se créent dans **Direction › Grades**, les rôles dans **Administration** et les pôles dans **Pôles et spécialités**.",
         ],
       },
       {

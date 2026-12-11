@@ -4,17 +4,20 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::{FromRow, PgExecutor};
 
-const COLUMNS: &str = "m.id, m.death_date, m.identity, m.affiliation, m.info_shareable, m.autopsy_done, m.examiner_id, \
+const COLUMNS: &str = "m.id, m.death_date, m.identity, m.cid, m.affiliation, m.info_shareable, m.autopsy_done, m.examiner_id, \
     NULLIF(trim(concat_ws(' ', e.first_name, e.last_name)), '') AS examiner_name, \
     (e.id IS NOT NULL) AS has_examiner, m.emergency_contacts, m.recoverable, m.incinerated_at, m.coffined_at, \
-    m.created_at, m.updated_at";
-const FROM: &str = "morgue_entries m LEFT JOIN employees e ON e.id = m.examiner_id";
+    m.created_at, m.updated_at, r.document_id AS report_document_id, r.generated_at AS report_generated_at";
+const FROM: &str = "morgue_entries m LEFT JOIN employees e ON e.id = m.examiner_id \
+    LEFT JOIN autopsy_reports r ON r.morgue_entry_id = m.id";
 
 #[derive(Clone, Debug, FromRow)]
 pub struct MorgueEntry {
     pub id: i32,
     pub death_date: NaiveDate,
     pub identity: String,
+    /// CID du défunt (identifiant RP, ex. `829-10462`).
+    pub cid: String,
     pub affiliation: String,
     pub info_shareable: bool,
     pub autopsy_done: bool,
@@ -28,12 +31,16 @@ pub struct MorgueEntry {
     pub coffined_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// PDF du rapport d'autopsie dans les Documents, s'il a été généré.
+    pub report_document_id: Option<i32>,
+    pub report_generated_at: Option<DateTime<Utc>>,
 }
 
 /// Fiche saisie à l'ajout d'un défunt.
 pub struct NewMorgueEntry {
     pub death_date: NaiveDate,
     pub identity: String,
+    pub cid: String,
     pub affiliation: String,
     pub info_shareable: bool,
     pub emergency_contacts: String,
@@ -61,14 +68,15 @@ impl MorgueEntry {
     pub async fn insert(db: impl PgExecutor<'_>, entry: &NewMorgueEntry) -> sqlx::Result<i32> {
         sqlx::query_scalar(
             "INSERT INTO morgue_entries (death_date, identity, affiliation, info_shareable, autopsy_done, \
-             emergency_contacts, recoverable, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, FALSE, $5, FALSE, now(), now()) RETURNING id",
+             emergency_contacts, recoverable, cid, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, FALSE, $5, FALSE, $6, now(), now()) RETURNING id",
         )
         .bind(entry.death_date)
         .bind(&entry.identity)
         .bind(&entry.affiliation)
         .bind(entry.info_shareable)
         .bind(&entry.emergency_contacts)
+        .bind(&entry.cid)
         .fetch_one(db)
         .await
     }
@@ -78,7 +86,7 @@ impl MorgueEntry {
         sqlx::query(
             "UPDATE morgue_entries SET death_date = $2, identity = $3, affiliation = $4, info_shareable = $5, \
              autopsy_done = $6, examiner_id = $7, emergency_contacts = $8, recoverable = $9, incinerated_at = $10, \
-             coffined_at = $11, updated_at = now() WHERE id = $1",
+             coffined_at = $11, cid = $12, updated_at = now() WHERE id = $1",
         )
         .bind(self.id)
         .bind(self.death_date)
@@ -91,6 +99,25 @@ impl MorgueEntry {
         .bind(self.recoverable)
         .bind(self.incinerated_at)
         .bind(self.coffined_at)
+        .bind(&self.cid)
+        .execute(db)
+        .await
+        .map(|_| ())
+    }
+
+    /// Autopsie faite (et légiste, s'il est donné) pour un corps encore en
+    /// cellule ; sans effet sinon.
+    pub async fn mark_autopsied(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        examiner_id: Option<i32>,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "UPDATE morgue_entries SET autopsy_done = TRUE, examiner_id = COALESCE($2, examiner_id), \
+             updated_at = now() WHERE id = $1 AND incinerated_at IS NULL AND coffined_at IS NULL",
+        )
+        .bind(id)
+        .bind(examiner_id)
         .execute(db)
         .await
         .map(|_| ())

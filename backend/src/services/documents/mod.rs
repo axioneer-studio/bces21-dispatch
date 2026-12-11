@@ -1,7 +1,7 @@
 //! Page Documents : dossiers et fichiers de tout format, stockés sur le S3.
 //!
 //! - Lecture (lister, ouvrir, télécharger, rechercher) : tout compte qui a la
-//!   page, hors dossiers réservés à d'autres grades.
+//!   page, hors dossiers réservés à d'autres grades, rôles ou pôles.
 //! - Modification (ajouter, renommer, déplacer, remplacer, supprimer) : les
 //!   super-admins et les rôles « Gérer l'hôpital », Direction comprise.
 //!
@@ -25,10 +25,11 @@ use crate::models::document::{Document, DocumentFolder};
 use crate::models::user::User;
 use crate::services::access::CurrentUser;
 use crate::services::access::hospital::{linked_employee, user_can_manage_hospital};
+use crate::services::access::training_rights::user_pole_ids;
 use crate::services::document_search::{extension_of, image_type};
 use crate::state::AppState;
 use crate::utils::fields::casefold;
-use crate::views::documents::folder_grade_ids;
+use crate::views::documents::{folder_grade_ids, folder_pole_ids, folder_role_ids};
 
 pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_FILES_PER_UPLOAD: usize = 20;
@@ -53,8 +54,30 @@ pub async fn require_manage(db: &PgPool, user: &CurrentUser) -> AppResult<()> {
     }
 }
 
-/// Dossiers que ce compte ne voit pas : réservés à d'autres grades, eux ou un
-/// de leurs parents. Les gestionnaires (et super-admins) voient tout.
+/// Ce qui ouvre un dossier restreint : le grade, les rôles et les pôles du compte.
+#[derive(Clone, Debug, Default)]
+pub struct Membership {
+    pub grade_id: Option<i32>,
+    pub role_ids: HashSet<i32>,
+    pub pole_ids: HashSet<i32>,
+}
+
+impl Membership {
+    /// Dossier sans restriction, ou dont un grade, un rôle ou un pôle est le sien.
+    pub fn opens(&self, folder: &DocumentFolder) -> bool {
+        let grades = folder_grade_ids(folder);
+        let roles = folder_role_ids(folder);
+        let poles = folder_pole_ids(folder);
+        (grades.is_empty() && roles.is_empty() && poles.is_empty())
+            || self.grade_id.is_some_and(|grade| grades.contains(&grade))
+            || roles.iter().any(|id| self.role_ids.contains(id))
+            || poles.iter().any(|id| self.pole_ids.contains(id))
+    }
+}
+
+/// Dossiers que ce compte ne voit pas : réservés à d'autres grades, rôles ou
+/// pôles, eux ou un de leurs parents. Les gestionnaires (et super-admins)
+/// voient tout.
 pub async fn hidden_folder_ids(
     db: &PgPool,
     user: &CurrentUser,
@@ -63,18 +86,30 @@ pub async fn hidden_folder_ids(
     if can_manage(db, user).await? {
         return Ok(HashSet::new());
     }
-    let grade_id = linked_employee(db, user)
-        .await?
-        .and_then(|employee| employee.grade_id);
-    Ok(hidden_for_grade(folders, grade_id))
+    let membership = Membership {
+        grade_id: linked_employee(db, user)
+            .await?
+            .and_then(|employee| employee.grade_id),
+        role_ids: user.roles.iter().map(|role| role.id).collect(),
+        // Les pôles coûtent plusieurs requêtes : seulement s'ils servent.
+        pole_ids: if folders
+            .iter()
+            .any(|folder| !folder_pole_ids(folder).is_empty())
+        {
+            user_pole_ids(db, user).await?
+        } else {
+            HashSet::new()
+        },
+    };
+    Ok(hidden_for(folders, &membership))
 }
 
-fn hidden_for_grade(folders: &[DocumentFolder], grade_id: Option<i32>) -> HashSet<i32> {
+fn hidden_for(folders: &[DocumentFolder], membership: &Membership) -> HashSet<i32> {
     let by_id: HashMap<i32, &DocumentFolder> =
         folders.iter().map(|folder| (folder.id, folder)).collect();
     let mut hidden: HashMap<i32, bool> = HashMap::new();
     for folder in folders {
-        // Remonte jusqu'à un dossier réservé, une réponse connue ou la racine.
+        // Remonte jusqu'à un dossier fermé, une réponse connue ou la racine.
         let mut chain = Vec::new();
         let mut current = Some(folder.id);
         let mut result = false;
@@ -88,8 +123,7 @@ fn hidden_for_grade(folders: &[DocumentFolder], grade_id: Option<i32>) -> HashSe
             }
             chain.push(id);
             let item = by_id[&id];
-            let allowed = folder_grade_ids(item);
-            if !allowed.is_empty() && !grade_id.is_some_and(|grade| allowed.contains(&grade)) {
+            if !membership.opens(item) {
                 result = true;
                 break;
             }
@@ -368,14 +402,34 @@ mod tests {
     use super::*;
 
     fn folder(id: i32, parent_id: Option<i32>, grades: &str) -> DocumentFolder {
+        restricted(id, parent_id, grades, "[]", "[]")
+    }
+
+    fn restricted(
+        id: i32,
+        parent_id: Option<i32>,
+        grades: &str,
+        roles: &str,
+        poles: &str,
+    ) -> DocumentFolder {
         DocumentFolder {
             id,
             name: format!("F{id}"),
             parent_id,
             created_by_user_id: None,
             grade_ids: grades.into(),
+            role_ids: roles.into(),
+            pole_ids: poles.into(),
             created_at: Utc::now(),
             updated_at: Utc::now(),
+        }
+    }
+
+    fn member(grade_id: Option<i32>, roles: &[i32], poles: &[i32]) -> Membership {
+        Membership {
+            grade_id,
+            role_ids: roles.iter().copied().collect(),
+            pole_ids: poles.iter().copied().collect(),
         }
     }
 
@@ -431,9 +485,53 @@ mod tests {
             folder(3, None, "[]"),
             folder(4, Some(3), "[5]"),
         ];
-        assert_eq!(hidden_for_grade(&folders, Some(5)), HashSet::from([1, 2]));
-        assert_eq!(hidden_for_grade(&folders, Some(2)), HashSet::from([4]));
-        assert_eq!(hidden_for_grade(&folders, None), HashSet::from([1, 2, 4]));
+        assert_eq!(
+            hidden_for(&folders, &member(Some(5), &[], &[])),
+            HashSet::from([1, 2])
+        );
+        assert_eq!(
+            hidden_for(&folders, &member(Some(2), &[], &[])),
+            HashSet::from([4])
+        );
+        assert_eq!(
+            hidden_for(&folders, &Membership::default()),
+            HashSet::from([1, 2, 4])
+        );
+    }
+
+    #[test]
+    fn grades_roles_or_poles_open_folders() {
+        let folders = vec![
+            // Grade 1, rôle 10 ou pôle 100.
+            restricted(1, None, "[1]", "[10]", "[100]"),
+            // Rôle 20 seul, et son sous-dossier sans restriction propre.
+            restricted(2, None, "[]", "[20]", "[]"),
+            restricted(3, Some(2), "[]", "[]", "[]"),
+            // Pôle 200 seul.
+            restricted(4, None, "[]", "[]", "[200]"),
+            folder(5, None, "[]"),
+        ];
+        assert_eq!(
+            hidden_for(&folders, &member(None, &[10], &[])),
+            HashSet::from([2, 3, 4])
+        );
+        assert_eq!(
+            hidden_for(&folders, &member(None, &[20], &[])),
+            HashSet::from([1, 4])
+        );
+        assert_eq!(
+            hidden_for(&folders, &member(None, &[], &[200, 100])),
+            HashSet::from([2, 3])
+        );
+        assert_eq!(
+            hidden_for(&folders, &member(Some(1), &[20], &[200])),
+            HashSet::new()
+        );
+        // Aucun accès : seul le dossier ouvert reste visible.
+        assert_eq!(
+            hidden_for(&folders, &member(Some(9), &[99], &[999])),
+            HashSet::from([1, 2, 3, 4])
+        );
     }
 
     #[test]
