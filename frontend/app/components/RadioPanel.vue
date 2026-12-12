@@ -429,12 +429,13 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
                   ? 'Hors service BCES : radio éteinte'
                   : !isAssigned(r)
                     ? 'Radio non attribuée'
-                    : `État : ${statusLabel(r)}`
+                    : `État : ${statusLabel(r)} (double-clic pour l’allumer)`
               "
               :aria-label="`État de la radio : ${statusLabel(r)}`"
               :aria-expanded="isMenuOpen(r, 'status')"
               :disabled="employeeInPool(r) || !isAssigned(r)"
               @click="toggleMenu(r, 'status', $event)"
+              @dblclick="setStatus(r, 'on')"
             >
               <Icon
                 v-if="radioStatus(r) === 'on'"

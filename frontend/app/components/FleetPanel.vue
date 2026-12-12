@@ -164,7 +164,7 @@ async function removeEntry(entry: FleetEntry) {
           <Icon
             v-if="!spectator"
             name="lucide:chevron-down"
-            size="10"
+            size="12"
             class="fl__chevron"
             aria-hidden="true"
           />
@@ -221,12 +221,16 @@ async function removeEntry(entry: FleetEntry) {
           aria-label="Supprimer la ligne"
           @click="removeEntry(entry)"
         >
-          <Icon name="lucide:trash-2" size="10" />
+          <Icon name="lucide:trash-2" size="12" />
         </button>
       </div>
 
       <p v-if="!entries.length" class="fl__empty">
-        {{ spectator ? "Aucun véhicule." : "Aucun véhicule. Ajoutez une ligne avec +." }}
+        {{
+          spectator
+            ? "Aucun véhicule."
+            : "Aucun véhicule. Ajoutez une ligne avec +."
+        }}
       </p>
     </div>
 
@@ -473,5 +477,132 @@ async function removeEntry(entry: FleetEntry) {
   font-size: 10px;
   font-style: italic;
   text-align: center;
+}
+
+/* --- Refonte visuelle : liste plate, lignes séparées par un filet. --- */
+.fl__table {
+  grid-template-columns: minmax(30%, max-content) 1fr minmax(0, 40%) 22px;
+  row-gap: 0;
+  padding: 0;
+}
+
+.fl__cols,
+.fl__row {
+  column-gap: 4px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 0;
+}
+
+.fl__cols {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--dp-line);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+
+.fl__row {
+  border-bottom: 1px solid var(--dp-line);
+  transition: background 0.12s ease;
+}
+
+.fl__row:hover {
+  background: color-mix(in srgb, var(--dp-lift) 3%, transparent);
+}
+
+/* Plus de traits verticaux : les champs se dessinent au survol. */
+.fl__cols > span:nth-child(2),
+.fl__cols > span:nth-child(3),
+.fl__row > .fl__location,
+.fl__row > .fl__field {
+  box-shadow: none;
+}
+
+.fl__cols > span {
+  padding: 0 7px;
+}
+
+.fl__sizer {
+  height: 26px;
+  /* 4 px de plus que le champ : marge interne du menu déroulant de Chrome. */
+  padding: 0 27px 0 7px;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+/* Lieu : sans la flèche des suggestions de Chrome, qui mangeait la place du
+   texte (« B… ») ; les emplacements restent proposés pendant la saisie. */
+.fl__location .fl__field::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
+/* Même marge que le champ Lieu (6 px + 1 px de bordure de chaque côté). */
+.fl__location .fl__sizer {
+  padding-right: 7px;
+}
+
+.fl__field {
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--dp-text-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+/* Le véhicule, l'information principale de la ligne. */
+.fl__vehicle .fl__field {
+  color: var(--dp-text);
+  font-weight: 650;
+}
+
+.fl__field:hover {
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
+  border-color: var(--dp-line);
+}
+
+.fl__field:focus {
+  background: var(--dp-bg);
+  border-color: var(--dp-accent-line);
+}
+
+.fl__readonly {
+  line-height: 24px;
+}
+
+.fl__select {
+  padding-right: 22px;
+}
+
+.fl__chevron {
+  right: 7px;
+}
+
+.fl__vehicle:hover .fl__chevron,
+.fl__select:focus + .fl__chevron {
+  color: var(--dp-accent);
+}
+
+.fl__delete {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.fl__delete:hover {
+  background: color-mix(in srgb, var(--dp-danger) 14%, transparent);
+}
+
+.fl__empty {
+  padding: 18px 12px;
+  font-size: 11px;
 }
 </style>

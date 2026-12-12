@@ -1086,18 +1086,6 @@ watch([cursor, view], closeDayPopover);
             }}
           </span>
         </div>
-        <div class="agenda-header__actions">
-          <button
-            v-if="canManageEvents"
-            class="agenda-create agenda-create--header"
-            data-tour="agenda-create"
-            type="button"
-            @click="openEditor()"
-          >
-            <Icon name="lucide:plus" size="15" />
-            <span class="agenda-create__label">Créer un événement</span>
-          </button>
-        </div>
       </div>
     </AppHeaderResources>
 
@@ -2194,12 +2182,6 @@ watch([cursor, view], closeDayPopover);
   box-shadow: 0 0 10px color-mix(in srgb, var(--dp-danger) 30%, transparent);
 }
 
-.agenda-header__actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-}
 
 .agenda-create {
   display: inline-flex;
@@ -2230,9 +2212,6 @@ watch([cursor, view], closeDayPopover);
   justify-content: flex-start;
   margin-bottom: 22px;
   background: var(--agenda-surface-raised);
-}
-.agenda-create--header {
-  min-height: 36px;
 }
 
 .agenda-workspace {
@@ -2792,7 +2771,7 @@ watch([cursor, view], closeDayPopover);
 .month-day.is-outside .month-day__number {
   color: color-mix(in srgb, var(--dp-text-dim) 75%, var(--dp-line-strong));
 }
-.month-day.is-today .month-day__number > span {
+.month-day.is-today .month-day__number > span:not(.iconify) {
   color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--agenda-accent);
   font-weight: 750;
@@ -2806,7 +2785,7 @@ watch([cursor, view], closeDayPopover);
   color: var(--agenda-muted);
   font-size: 11px;
 }
-.month-day__number > span {
+.month-day__number > span:not(.iconify) {
   display: grid;
   width: 25px;
   height: 25px;
@@ -3879,6 +3858,534 @@ watch([cursor, view], closeDayPopover);
   animation: agenda-spin 0.75s linear infinite;
 }
 
+/* ==========================================================================
+   Refonte visuelle : surfaces plates, coins arrondis réguliers, vert doux
+   (fond léger + texte vert) pour l'actif et « aujourd'hui », comme la barre
+   latérale. Placé avant les règles responsives, qui gardent la main.
+   ========================================================================== */
+
+.agenda-page,
+.agenda-header-resources {
+  --agenda-radius: 14px;
+  --agenda-radius-sm: 8px;
+  --agenda-soft: var(--dp-accent-soft);
+  --agenda-soft-line: var(--dp-accent-line);
+}
+
+/* --- Header commun ------------------------------------------------------ */
+
+.agenda-header__chip {
+  padding: 5px 11px;
+  border: 1px solid var(--agenda-border);
+  border-radius: 999px;
+  color: var(--agenda-muted);
+  background: var(--agenda-surface);
+}
+
+.agenda-header__chip strong,
+.agenda-header__chip b {
+  color: var(--agenda-text);
+}
+
+/* --- Bouton « Créer un événement » -------------------------------------- */
+
+.agenda-create {
+  gap: 8px;
+  border: 1px solid var(--agenda-soft-line);
+  border-radius: var(--agenda-radius-sm);
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+  font-weight: 700;
+}
+
+.agenda-create:hover {
+  transform: none;
+  border-color: var(--agenda-accent);
+  color: var(--agenda-text);
+  background: color-mix(in srgb, var(--agenda-accent) 22%, transparent);
+}
+
+.agenda-create--side {
+  justify-content: center;
+  min-height: 42px;
+  margin-bottom: 0;
+  background: var(--agenda-soft);
+}
+
+/* --- Espace de travail -------------------------------------------------- */
+
+.agenda-workspace {
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px 22px 22px;
+}
+
+/* Panneau latéral : une seule carte, sections séparées par des filets. */
+.agenda-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: start;
+  max-height: 100%;
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid var(--agenda-border);
+  border-radius: var(--agenda-radius);
+  background: var(--agenda-surface);
+  scrollbar-width: thin;
+}
+
+.mini-calendar {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.mini-calendar__header {
+  padding: 0 0 10px;
+}
+
+.mini-calendar__header strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mini-calendar__header button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--agenda-radius-sm);
+}
+
+.mini-calendar__grid {
+  gap: 2px;
+}
+
+.mini-calendar__weekday {
+  width: 100%;
+  height: 24px;
+  font-size: 9.5px;
+}
+
+.mini-calendar__grid button {
+  width: 100%;
+  max-width: 32px;
+  height: 30px;
+  border-radius: var(--agenda-radius-sm);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-calendar__grid button:hover {
+  color: var(--agenda-text);
+  background: color-mix(in srgb, var(--dp-lift) 5%, transparent);
+}
+
+.mini-calendar__grid button.is-today {
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+  font-weight: 800;
+}
+
+.mini-calendar__grid button.is-selected:not(.is-today) {
+  outline: 1px solid var(--agenda-soft-line);
+  outline-offset: -1px;
+  color: var(--agenda-text);
+}
+
+.mini-calendar__event-indicator,
+.mini-calendar__event-indicator.has-multiple {
+  right: auto;
+  bottom: 3px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  box-shadow: none;
+  transform: translateX(-50%);
+}
+
+.mini-calendar__event-indicator.has-multiple {
+  width: 10px;
+  border-radius: 999px;
+}
+
+.agenda-calendars {
+  margin-top: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--agenda-border);
+}
+
+.agenda-sidebar__label {
+  margin: 0 0 8px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.agenda-calendars__head {
+  margin-bottom: 6px;
+}
+
+.agenda-calendars__add {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--agenda-radius-sm);
+  background: var(--agenda-surface);
+}
+
+.agenda-calendars__add:hover {
+  border-color: var(--agenda-soft-line);
+  background: var(--agenda-soft);
+}
+
+.agenda-calendar-toggle {
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--agenda-radius-sm);
+  color: var(--agenda-text);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.agenda-calendar-toggle:hover {
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
+}
+
+.agenda-calendar-toggle input:not(:checked) ~ span:nth-of-type(2) {
+  color: var(--agenda-dim);
+}
+
+.agenda-calendar-toggle__swatch {
+  width: 12px;
+  height: 12px;
+  flex-basis: 12px;
+  border-width: 2px;
+  border-radius: 4px;
+}
+
+.agenda-calendar-row__actions button,
+.agenda-calendar-row__lock {
+  border-radius: 7px;
+}
+
+.agenda-sidebar__summary {
+  margin-top: 0;
+  padding: 14px 4px 0;
+}
+
+.agenda-sidebar__summary-icon {
+  border-radius: var(--agenda-radius-sm);
+  background: var(--agenda-soft);
+}
+
+/* --- Zone principale et barre d'outils ---------------------------------- */
+
+.agenda-main {
+  border-radius: var(--agenda-radius);
+}
+
+.agenda-toolbar {
+  min-height: 62px;
+  padding: 11px 16px;
+}
+
+.agenda-toolbar__period {
+  gap: 14px;
+}
+
+.agenda-toolbar__navigation {
+  gap: 6px;
+}
+
+.agenda-toolbar__navigation > button:not(.agenda-today) {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--agenda-border);
+  border-radius: var(--agenda-radius-sm);
+  color: var(--agenda-muted);
+}
+
+.agenda-toolbar__navigation > button:not(.agenda-today):hover,
+.agenda-today:hover {
+  border-color: var(--agenda-soft-line);
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+}
+
+.agenda-today {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--agenda-radius-sm);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.agenda-toolbar h2 {
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.agenda-view-switch {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.agenda-view-switch button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.agenda-view-switch button:hover {
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
+}
+
+.agenda-view-switch button.is-active,
+.agenda-view-switch button.is-active:hover {
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+}
+
+.agenda-notice,
+.agenda-action-error {
+  border-radius: 10px;
+}
+
+/* --- Vue mois ----------------------------------------------------------- */
+
+.month-calendar__weekdays {
+  flex-basis: 36px;
+  background: color-mix(in srgb, var(--agenda-bg) 35%, var(--agenda-surface));
+}
+
+.month-calendar__weekdays span {
+  padding-left: 12px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.month-day {
+  padding: 6px 7px 7px;
+  background: var(--agenda-surface);
+  transition: background 0.15s ease;
+}
+
+.month-day:hover {
+  background: color-mix(in srgb, var(--dp-lift) 2%, var(--agenda-surface));
+}
+
+.month-day:nth-child(7n),
+.month-day:nth-child(7n - 1) {
+  background: color-mix(in srgb, var(--agenda-bg) 25%, var(--agenda-surface));
+}
+
+.month-day.is-outside,
+.month-day.is-outside:hover {
+  background: color-mix(in srgb, var(--agenda-bg) 70%, var(--agenda-surface));
+}
+
+.month-day.is-today,
+.month-day.is-today:hover {
+  background: color-mix(in srgb, var(--agenda-accent) 5%, var(--agenda-surface));
+}
+
+.month-day__number {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.month-day__number > span:not(.iconify) {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--agenda-radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.month-day.is-today .month-day__number > span:not(.iconify) {
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+  font-weight: 800;
+}
+
+/* « + » du survol : une petite pastille contrastée, lisible même sur la case
+   d'aujourd'hui (fond vert). */
+.month-day__number :deep(.iconify) {
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: 7px;
+  color: var(--agenda-text);
+  background: color-mix(in srgb, var(--dp-lift) 9%, var(--agenda-surface));
+  box-shadow: inset 0 0 0 1px var(--dp-line-strong);
+}
+
+.month-day__number:hover :deep(.iconify),
+.month-day__number:focus-visible :deep(.iconify) {
+  opacity: 1;
+  color: var(--dp-on-accent, #fff);
+  background: var(--agenda-accent);
+  box-shadow: none;
+}
+
+.month-day__events {
+  gap: 3px;
+  margin-top: 4px;
+}
+
+/* Événement : pastille colorée devant le titre, fond léger à la couleur. */
+.month-event {
+  position: relative;
+  padding: 4px 7px 4px 17px;
+  border-left: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--event-color) 13%, transparent);
+}
+
+.month-event::before {
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--event-color);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.month-event:hover {
+  background: color-mix(in srgb, var(--event-color) 22%, transparent);
+}
+
+.month-event span {
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.month-event time {
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-day__more {
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+/* --- Vues semaine et jour ----------------------------------------------- */
+
+.time-grid__head {
+  background: color-mix(in srgb, var(--agenda-bg) 35%, var(--agenda-surface));
+}
+
+.time-grid__day-head {
+  gap: 3px;
+  padding: 9px 6px;
+}
+
+.time-grid__day-head > span {
+  font-size: 10px;
+}
+
+.time-grid__day-head > strong {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-grid__day-head.is-today > strong {
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+}
+
+.time-grid__banner {
+  border-left: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--event-color) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--event-color);
+}
+
+.time-grid__banner:hover {
+  background: color-mix(in srgb, var(--event-color) 26%, transparent);
+}
+
+.time-grid__col.is-today {
+  background-color: color-mix(in srgb, var(--agenda-accent) 3.5%, transparent);
+}
+
+.time-grid__event {
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--event-color) 18%, var(--agenda-surface));
+  box-shadow: inset 3px 0 0 var(--event-color);
+}
+
+.time-grid__event:hover {
+  background: color-mix(in srgb, var(--event-color) 28%, var(--agenda-surface));
+  box-shadow:
+    inset 3px 0 0 var(--event-color),
+    0 6px 16px rgb(0 0 0 / 0.3);
+}
+
+/* --- Vue année ---------------------------------------------------------- */
+
+.year-calendar {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.year-month {
+  border-radius: 12px;
+  background: var(--agenda-surface);
+}
+
+.year-month:hover {
+  border-color: var(--agenda-soft-line);
+  background: color-mix(in srgb, var(--dp-lift) 2%, var(--agenda-surface));
+}
+
+.year-month__heading > strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.year-month__day {
+  border-radius: 6px;
+}
+
+.year-month__day.is-today {
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+  font-weight: 800;
+}
+
+.year-month__day.is-today > i {
+  background: var(--agenda-accent);
+}
+
+/* --- À venir ------------------------------------------------------------ */
+
+.upcoming-day.is-today .upcoming-day__num {
+  border-color: var(--agenda-soft-line);
+  color: var(--agenda-accent);
+  background: var(--agenda-soft);
+}
+
+/* --- Fenêtres ----------------------------------------------------------- */
+
+.agenda-cal-pick__option.is-on {
+  border-color: color-mix(in srgb, var(--cal-color) 55%, transparent);
+  background: color-mix(in srgb, var(--cal-color) 14%, transparent);
+}
+
 @media (max-width: 1100px) {
   .agenda-workspace {
     grid-template-columns: 215px minmax(0, 1fr);
@@ -3940,23 +4447,12 @@ watch([cursor, view], closeDayPopover);
   .agenda-heading h1 {
     font-size: 15px;
   }
-  .agenda-header__actions {
-    gap: 10px;
-  }
   .agenda-header__status {
     font-size: 0;
   }
   .agenda-header__status > span {
     width: 8px;
     height: 8px;
-  }
-  .agenda-create--header {
-    width: 36px;
-    min-height: 36px;
-    padding: 0;
-  }
-  .agenda-create--header .agenda-create__label {
-    display: none;
   }
   .agenda-workspace {
     display: flex;

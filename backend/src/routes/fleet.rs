@@ -10,7 +10,7 @@ use crate::state::AppState;
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(c::create_fleet_entry))
+        .routes(routes!(c::create_fleet_entry, c::clear_fleet))
         .routes(routes!(c::update_fleet_entry, c::delete_fleet_entry))
         .routes(routes!(c::list_vehicles, c::create_vehicle))
         .routes(routes!(c::import_vehicles))

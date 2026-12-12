@@ -39,6 +39,21 @@ pub async fn create_fleet_entry(
     Ok((StatusCode::CREATED, Json(FleetEntryOut::from(&entry))))
 }
 
+/// Vide toute la flotte du Dispatch.
+#[utoipa::path(delete, path = "/api/dispatch/fleet", tag = "fleet", security(("session" = [])),
+    responses((status = 200, body = MessageResponse), (status = 403, body = ErrorBody)))]
+pub async fn clear_fleet(
+    State(state): State<AppState>,
+    _: Require<DispatchPage>,
+) -> AppResult<Json<MessageResponse>> {
+    let removed = fleet::clear_entries(&state).await?;
+    Ok(Json(MessageResponse::new(match removed {
+        0 => "La flotte était déjà vide.".to_owned(),
+        1 => "1 ligne supprimée.".to_owned(),
+        n => format!("{n} lignes supprimées."),
+    })))
+}
+
 /// Véhicule, emplacement et note d'une ligne.
 #[utoipa::path(patch, path = "/api/dispatch/fleet/{entry_id}", tag = "fleet", security(("session" = [])),
     params(("entry_id" = i32, Path)), request_body = FleetEntryUpdateRequest,

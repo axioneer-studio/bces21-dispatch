@@ -273,13 +273,23 @@ function lockedPermissionsOf(role: AppRole) {
 /** Aperçu d'un rôle dans sa ligne repliée : ses pages et ses permissions. */
 function roleTags(role: AppRole) {
   return [
-    ...(role.read_only ? [{ key: "spectator", label: "Spectateur", icon: "lucide:eye" }] : []),
+    ...(role.read_only
+      ? [{ key: "spectator", label: "Spectateur", icon: "lucide:eye" }]
+      : []),
     ...pageOptions
       .filter((page) => !role.read_only && role.pages.includes(page.key))
-      .map((page) => ({ key: page.key, label: page.label, icon: "lucide:layout-panel-left" })),
+      .map((page) => ({
+        key: page.key,
+        label: page.label,
+        icon: "lucide:layout-panel-left",
+      })),
     ...(permissionOptions.value ?? [])
       .filter((permission) => role.permissions.includes(permission.key))
-      .map((permission) => ({ key: permission.key, label: permission.label, icon: "lucide:key-round" })),
+      .map((permission) => ({
+        key: permission.key,
+        label: permission.label,
+        icon: "lucide:key-round",
+      })),
   ];
 }
 function roleHasLocks(role: AppRole) {
@@ -581,7 +591,11 @@ const parkingSpots = ref<ParkingSpot[]>(initialParkingSpots.value ?? []);
  */
 const catalogBaseline = ref<Record<string, string>>({});
 const vehicleKey = (vehicle: FleetVehicle) =>
-  JSON.stringify([vehicle.name.trim(), vehicle.plate ?? "", vehicle.model ?? ""]);
+  JSON.stringify([
+    vehicle.name.trim(),
+    vehicle.plate ?? "",
+    vehicle.model ?? "",
+  ]);
 const spotKey = (spot: ParkingSpot) => JSON.stringify([spot.name.trim()]);
 watch(
   vehicles,
@@ -619,7 +633,10 @@ function resetSpot(spot: ParkingSpot) {
 }
 const vehicleSearch = ref("");
 type VehicleSortKey = "name" | "plate" | "model";
-const vehicleSort = ref<{ key: VehicleSortKey; dir: 1 | -1 }>({ key: "model", dir: 1 });
+const vehicleSort = ref<{ key: VehicleSortKey; dir: 1 | -1 }>({
+  key: "model",
+  dir: 1,
+});
 const VEHICLE_COLUMNS: { key: VehicleSortKey; label: string }[] = [
   { key: "name", label: "Véhicule" },
   { key: "plate", label: "Plaque" },
@@ -643,7 +660,11 @@ const sortedVehicles = computed(() => {
     const empty = Number(!a[key]) - Number(!b[key]);
     if (empty) return empty;
     const main =
-      dir * sortText(a[key]).localeCompare(sortText(b[key]), "fr", { sensitivity: "base", numeric: true });
+      dir *
+      sortText(a[key]).localeCompare(sortText(b[key]), "fr", {
+        sensitivity: "base",
+        numeric: true,
+      });
     if (main) return main;
     for (const other of others) {
       const next = sortText(a[other]).localeCompare(sortText(b[other]), "fr", {
@@ -680,11 +701,15 @@ function userRank(user: AppUser) {
   return 3;
 }
 function userName(user: AppUser) {
-  return [user.first_name, user.last_name].filter(Boolean).join(" ") || user.discord_username;
+  return (
+    [user.first_name, user.last_name].filter(Boolean).join(" ") ||
+    user.discord_username
+  );
 }
 const sortedUsers = computed(() =>
   [...users.value].sort(
-    (a, b) => userRank(a) - userRank(b) || userName(a).localeCompare(userName(b), "fr"),
+    (a, b) =>
+      userRank(a) - userRank(b) || userName(a).localeCompare(userName(b), "fr"),
   ),
 );
 
@@ -783,7 +808,9 @@ function openRoleDialog(role?: AppRole) {
   roleDialogVisible.value = true;
 }
 function submitRoleDialog() {
-  return editingRole.value ? updateRoleFromDialog(editingRole.value) : createRole();
+  return editingRole.value
+    ? updateRoleFromDialog(editingRole.value)
+    : createRole();
 }
 async function updateRoleFromDialog(role: AppRole) {
   if (savingRole.value) return;
@@ -809,7 +836,10 @@ async function updateRoleFromDialog(role: AppRole) {
     roleDialogVisible.value = false;
     await refreshRoles();
   } catch (cause) {
-    roleDialogError.value = messageFromError(cause, "Modification du rôle impossible.");
+    roleDialogError.value = messageFromError(
+      cause,
+      "Modification du rôle impossible.",
+    );
   } finally {
     savingRole.value = false;
   }
@@ -859,7 +889,10 @@ async function createRole() {
     savingRole.value = false;
     roleDialogVisible.value = false;
   } catch (cause) {
-    roleDialogError.value = messageFromError(cause, "Création du rôle impossible.");
+    roleDialogError.value = messageFromError(
+      cause,
+      "Création du rôle impossible.",
+    );
   } finally {
     savingRole.value = false;
   }
@@ -1588,7 +1621,12 @@ async function createStatus() {
 }
 
 const statusKey = (status: AdminInterventionStatus) =>
-  JSON.stringify([status.emoji ?? "", status.label.trim(), status.color ?? "", status.is_primo]);
+  JSON.stringify([
+    status.emoji ?? "",
+    status.label.trim(),
+    status.color ?? "",
+    status.is_primo,
+  ]);
 const statusBaseline = ref<Record<number, string>>({});
 watch(
   interventionStatuses,
@@ -1604,8 +1642,18 @@ const statusDirty = (status: AdminInterventionStatus) =>
 function resetStatus(status: AdminInterventionStatus) {
   const saved = statusBaseline.value[status.id];
   if (!saved) return;
-  const [emoji, label, color, isPrimo] = JSON.parse(saved) as [string, string, string, boolean];
-  Object.assign(status, { emoji, label, color: color || null, is_primo: isPrimo });
+  const [emoji, label, color, isPrimo] = JSON.parse(saved) as [
+    string,
+    string,
+    string,
+    boolean,
+  ];
+  Object.assign(status, {
+    emoji,
+    label,
+    color: color || null,
+    is_primo: isPrimo,
+  });
 }
 
 async function saveStatus(status: AdminInterventionStatus) {
@@ -1620,7 +1668,10 @@ async function saveStatus(status: AdminInterventionStatus) {
         },
       );
       Object.assign(status, saved);
-      statusBaseline.value = { ...statusBaseline.value, [status.id]: statusKey(status) };
+      statusBaseline.value = {
+        ...statusBaseline.value,
+        [status.id]: statusKey(status),
+      };
     } catch (cause) {
       adminError.value = messageFromError(
         cause,
@@ -1842,7 +1893,9 @@ useTouchSort(statusSection, {
   },
   onDrop: () => {
     const dragged = draggedStatus();
-    const group = statusGroups.value.find((item) => item.value === dragged?.kind);
+    const group = statusGroups.value.find(
+      (item) => item.value === dragged?.kind,
+    );
     if (group) void onStatusDrop(group.items);
     else onStatusDragEnd();
   },
@@ -2339,10 +2392,12 @@ async function refreshAdministration() {
     refreshSettings(),
     refreshStorm(),
     fetchAdmin<FleetVehicle[]>("/api/admin/vehicles").then(vehiclesLive.apply),
-    fetchAdmin<ParkingSpot[]>("/api/admin/parking-spots").then(parkingSpotsLive.apply),
-    fetchAdmin<AdminInterventionStatus[]>("/api/admin/intervention-statuses").then(
-      statusesLive.apply,
+    fetchAdmin<ParkingSpot[]>("/api/admin/parking-spots").then(
+      parkingSpotsLive.apply,
     ),
+    fetchAdmin<AdminInterventionStatus[]>(
+      "/api/admin/intervention-statuses",
+    ).then(statusesLive.apply),
     fetchAdmin<AffiliationGroup[]>("/api/admin/groups").then(groupsLive.apply),
     loadCardOrder(),
     loadGoogleSheetsConfig(true, true),
@@ -2392,7 +2447,9 @@ const bloodSheetKeys = Object.keys(bloodSheet) as (keyof BloodSheetValues)[];
 const bloodSheetDirty = computed(
   () =>
     !!bloodSheetSaved.value &&
-    bloodSheetKeys.some((key) => bloodSheet[key] !== bloodSheetSaved.value![key]),
+    bloodSheetKeys.some(
+      (key) => bloodSheet[key] !== bloodSheetSaved.value![key],
+    ),
 );
 
 function applyBloodSheet(config: BloodSheetConfig, keepUnsaved = false) {
@@ -2404,7 +2461,8 @@ function applyBloodSheet(config: BloodSheetConfig, keepUnsaved = false) {
   const values = Object.fromEntries(
     bloodSheetKeys.map((key) => [key, config[key]]),
   ) as unknown as BloodSheetValues;
-  if (!(keepUnsaved && bloodSheetDirty.value)) Object.assign(bloodSheet, values);
+  if (!(keepUnsaved && bloodSheetDirty.value))
+    Object.assign(bloodSheet, values);
   bloodSheetSaved.value = values;
 }
 
@@ -2428,7 +2486,9 @@ async function saveBloodSheet() {
       }),
     );
     if (bloodSheetStatus.value?.last_error)
-      toast.error("Réglages enregistrés, mais l'envoi vers Google Sheets a échoué.");
+      toast.error(
+        "Réglages enregistrés, mais l'envoi vers Google Sheets a échoué.",
+      );
     else toast.success("Réglages des poches de sang enregistrés.");
   } catch (cause) {
     bloodSheetError.value = messageFromError(
@@ -2769,7 +2829,12 @@ useLiveRefresh(refreshAdministration, {
           />
         </label>
       </div>
-      <article v-for="user in filteredUsers" :key="user.id" class="admin-row" data-tour="admin-user">
+      <article
+        v-for="user in filteredUsers"
+        :key="user.id"
+        class="admin-row"
+        data-tour="admin-user"
+      >
         <div class="admin-row__identity">
           <strong
             >{{ user.first_name || user.discord_username }}
@@ -2850,9 +2915,7 @@ useLiveRefresh(refreshAdministration, {
             <span class="admin-role__label">{{
               user.role_names[0] ?? "Aucun rôle"
             }}</span>
-            <span
-              v-if="user.role_names.length > 1"
-              class="admin-role__more"
+            <span v-if="user.role_names.length > 1" class="admin-role__more"
               >+{{ user.role_names.length - 1 }}</span
             >
             <Icon
@@ -3012,8 +3075,7 @@ useLiveRefresh(refreshAdministration, {
                     <strong>Spectateur</strong>
                     <small
                       >Voit le Dispatch, l’Hôpital et la Crise sans pouvoir rien
-                      modifier. L’emporte sur les autres rôles du
-                      compte.</small
+                      modifier. L’emporte sur les autres rôles du compte.</small
                     >
                   </span>
                   <Icon
@@ -3078,7 +3140,11 @@ useLiveRefresh(refreshAdministration, {
                     <strong>{{ page.label }}</strong>
                     <small>Verrouillée pour votre compte.</small>
                   </span>
-                  <Icon class="admin-right__check" name="lucide:lock" size="14" />
+                  <Icon
+                    class="admin-right__check"
+                    name="lucide:lock"
+                    size="14"
+                  />
                 </span>
               </div>
             </fieldset>
@@ -3211,7 +3277,9 @@ useLiveRefresh(refreshAdministration, {
             @click="deleteRole(role)"
           >
             <Icon name="lucide:trash-2" size="14" />
-            {{ deletingRoleIds.includes(role.id) ? "Suppression…" : "Supprimer" }}
+            {{
+              deletingRoleIds.includes(role.id) ? "Suppression…" : "Supprimer"
+            }}
           </button>
         </div>
       </article>
@@ -3420,7 +3488,9 @@ useLiveRefresh(refreshAdministration, {
                     : 'lucide:check'
                 "
                 size="14"
-                :class="{ 'admin-spin': workingVehicleIds.includes(vehicle.id) }"
+                :class="{
+                  'admin-spin': workingVehicleIds.includes(vehicle.id),
+                }"
               />
             </button>
           </template>
@@ -3436,7 +3506,10 @@ useLiveRefresh(refreshAdministration, {
           </button>
         </div>
       </form>
-      <div v-if="vehicles.length && !filteredVehicles.length" class="admin-empty">
+      <div
+        v-if="vehicles.length && !filteredVehicles.length"
+        class="admin-empty"
+      >
         <Icon name="lucide:search-x" size="21" />
         <p>Aucun véhicule ne correspond à cette recherche.</p>
       </div>
@@ -3543,7 +3616,9 @@ useLiveRefresh(refreshAdministration, {
                 class="admin-icon-button admin-icon-button--save"
                 title="Enregistrer"
                 aria-label="Enregistrer"
-                :disabled="workingSpotIds.includes(spot.id) || !spot.name.trim()"
+                :disabled="
+                  workingSpotIds.includes(spot.id) || !spot.name.trim()
+                "
               >
                 <Icon
                   :name="
@@ -3594,10 +3669,10 @@ useLiveRefresh(refreshAdministration, {
             <h2>Statuts d’intervention</h2>
             <p>
               Statuts, rendez-vous, formations, consultations et lieux proposés
-              sur les interventions du Dispatch, dans cet ordre. Une couleur teinte l’intervention ; «
-              Primo Inter » lie l’intervention à la page Crise. Une consultation
-              remplace le ZIP de l’intervention par une salle (chambres et lits
-              cochés « Lieu de consultation »).
+              sur les interventions du Dispatch, dans cet ordre. Une couleur
+              teinte l’intervention ; « Primo Inter » lie l’intervention à la
+              page Crise. Une consultation remplace le ZIP de l’intervention par
+              une salle (chambres et lits cochés « Lieu de consultation »).
             </p>
           </div>
         </div>
@@ -3620,9 +3695,7 @@ useLiveRefresh(refreshAdministration, {
                   size="11"
                   aria-hidden="true"
                 />
-                <span class="admin-card-order__chip">{{
-                  category.short
-                }}</span>
+                <span class="admin-card-order__chip">{{ category.short }}</span>
               </template>
             </span>
           </span>
@@ -3728,7 +3801,10 @@ useLiveRefresh(refreshAdministration, {
                       : 'Ex. Consultation'
             "
         /></label>
-        <AdminColorSwatch v-model="statusForm.color" label="Couleur du statut" />
+        <AdminColorSwatch
+          v-model="statusForm.color"
+          label="Couleur du statut"
+        />
         <label
           class="admin-pill-toggle"
           title="Lie l’intervention à la page Crise"
@@ -3770,7 +3846,10 @@ useLiveRefresh(refreshAdministration, {
           class="admin-status-item"
           data-tour="admin-status-row"
           :style="status.color ? { '--row-color': status.color } : undefined"
-          :class="[{ 'is-dirty': statusDirty(status) }, statusDropClass(status)]"
+          :class="[
+            { 'is-dirty': statusDirty(status) },
+            statusDropClass(status),
+          ]"
           :data-sort-id="status.id"
           :draggable="statusArmedId === status.id"
           @submit.prevent="saveStatus(status)"
@@ -3794,7 +3873,11 @@ useLiveRefresh(refreshAdministration, {
           >
             <Icon name="lucide:grip-vertical" size="16" />
           </span>
-          <label class="admin-position" title="Position dans la liste" data-tour="admin-status-position">
+          <label
+            class="admin-position"
+            title="Position dans la liste"
+            data-tour="admin-status-position"
+          >
             <span class="sr-only">Position</span>
             <input
               :key="`${status.id}-${index}`"
@@ -3811,13 +3894,23 @@ useLiveRefresh(refreshAdministration, {
           </label>
           <label class="admin-status-item__emoji"
             ><span class="sr-only">Emoji</span
-            ><input v-model="status.emoji" class="admin-ghost" maxlength="16" placeholder="—"
+            ><input
+              v-model="status.emoji"
+              class="admin-ghost"
+              maxlength="16"
+              placeholder="—"
           /></label>
           <label
             ><span class="sr-only">Libellé</span
-            ><input v-model="status.label" class="admin-ghost" required maxlength="64"
+            ><input
+              v-model="status.label"
+              class="admin-ghost"
+              required
+              maxlength="64"
           /></label>
-          <label class="admin-status-item__kind" title="Changer le type l’enregistre tout de suite"
+          <label
+            class="admin-status-item__kind"
+            title="Changer le type l’enregistre tout de suite"
             ><span class="sr-only">Type</span>
             <select
               :value="status.kind"
@@ -3872,7 +3965,9 @@ useLiveRefresh(refreshAdministration, {
                       : 'lucide:check'
                   "
                   size="14"
-                  :class="{ 'admin-spin': workingStatusIds.includes(status.id) }"
+                  :class="{
+                    'admin-spin': workingStatusIds.includes(status.id),
+                  }"
                 />
               </button>
             </template>
@@ -4061,7 +4156,10 @@ useLiveRefresh(refreshAdministration, {
         </div>
       </div>
 
-      <section class="admin-storm admin-storm--auto admin-branding" data-tour="admin-branding">
+      <section
+        class="admin-storm admin-storm--auto admin-branding"
+        data-tour="admin-branding"
+      >
         <div class="admin-storm__head">
           <Icon name="lucide:image" size="16" />
           <h3>Nom, logo et image de fond</h3>
@@ -4087,10 +4185,13 @@ useLiveRefresh(refreshAdministration, {
                 </span>
               </div>
               <div class="admin-branding__sidebar-nav">
-                <span
-                  ><Icon name="lucide:radio-tower" size="15" /> Dispatch</span
-                >
-                <span><Icon name="lucide:hospital" size="15" /> Hôpital</span>
+                <p class="admin-branding__sidebar-group">Opérations</p>
+                <span class="is-active">
+                  <i><Icon name="lucide:radio-tower" size="16" /></i>Dispatch
+                </span>
+                <span>
+                  <i><Icon name="lucide:hospital" size="16" /></i>Hôpital
+                </span>
               </div>
             </div>
             <div class="admin-branding__info">
@@ -4102,8 +4203,8 @@ useLiveRefresh(refreshAdministration, {
                   Nom du site
                 </label>
                 <span class="admin-storm__time-help">
-                  Barre latérale, pages de connexion et titre des onglets
-                  (« Dispatch • {{ siteNameDraft.trim() || "BCES" }} »).
+                  Barre latérale, pages de connexion et titre des onglets («
+                  Dispatch • {{ siteNameDraft.trim() || "BCES" }} »).
                 </span>
                 <span class="admin-storm__time-help">
                   Laisser vide pour revenir à « BCES ».
@@ -4406,9 +4507,9 @@ useLiveRefresh(refreshAdministration, {
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            Remet le Dispatch à zéro chaque jour à l’heure choisie : affectations
-            retirées, radios éteintes, hôpital fermé. Les interventions sont
-            conservées.
+            Remet le Dispatch à zéro chaque jour à l’heure choisie :
+            affectations retirées, radios éteintes, hôpital fermé. Les
+            interventions sont conservées.
           </p>
           <div class="admin-storm__schedule-card">
             <label class="admin-storm__toggle-card">
@@ -4545,7 +4646,10 @@ useLiveRefresh(refreshAdministration, {
         </div>
 
         <!-- === SECTION 1 : COMPTE DE SERVICE === -->
-        <div class="admin-settings-section admin-settings-section--service" data-tour="admin-google-account">
+        <div
+          class="admin-settings-section admin-settings-section--service"
+          data-tour="admin-google-account"
+        >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -4759,7 +4863,10 @@ useLiveRefresh(refreshAdministration, {
         </div>
 
         <!-- === SECTION 2 : CONFIGURATION DISPATCH (ÉCRITURE) === -->
-        <div class="admin-settings-section admin-settings-section--write" data-tour="admin-google-write">
+        <div
+          class="admin-settings-section admin-settings-section--write"
+          data-tour="admin-google-write"
+        >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -5077,7 +5184,10 @@ useLiveRefresh(refreshAdministration, {
         </div>
 
         <!-- === SECTION 3 : CONFIGURATION DISPONIBILITÉ (LECTURE) === -->
-        <div class="admin-settings-section admin-settings-section--read" data-tour="admin-google-read">
+        <div
+          class="admin-settings-section admin-settings-section--read"
+          data-tour="admin-google-read"
+        >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
               <Icon
@@ -5357,13 +5467,15 @@ useLiveRefresh(refreshAdministration, {
               <div class="google-sheets-cell-group__heading">
                 <h4>Où écrire</h4>
                 <p>
-                  La liste remplit la plage ligne par ligne : date dans la
-                  1re colonne, quantité dans la 2e. Avec 4 colonnes (ex.
-                  D7:G45), elle continue sur la 2e paire quand la 1re est
-                  pleine. Les lignes restantes sont vidées.
+                  La liste remplit la plage ligne par ligne : date dans la 1re
+                  colonne, quantité dans la 2e. Avec 4 colonnes (ex. D7:G45),
+                  elle continue sur la 2e paire quand la 1re est pleine. Les
+                  lignes restantes sont vidées.
                 </p>
               </div>
-              <div class="google-sheets-cell-grid google-sheets-cell-grid--blood">
+              <div
+                class="google-sheets-cell-grid google-sheets-cell-grid--blood"
+              >
                 <div class="google-sheets-field">
                   <label class="blood-sheet-label" for="blood-sheet-updated"
                     >Cellule « Dernière mise à jour »</label
@@ -5413,7 +5525,9 @@ useLiveRefresh(refreshAdministration, {
               </div>
               <div class="google-sheets-cell-grid">
                 <div class="google-sheets-field">
-                  <label class="blood-sheet-label" for="blood-sheet-updated_label_cell"
+                  <label
+                    class="blood-sheet-label"
+                    for="blood-sheet-updated_label_cell"
                     >« Mise a jour : »</label
                   >
                   <input
@@ -5425,7 +5539,9 @@ useLiveRefresh(refreshAdministration, {
                   />
                 </div>
                 <div class="google-sheets-field">
-                  <label class="blood-sheet-label" for="blood-sheet-usable_label_cell"
+                  <label
+                    class="blood-sheet-label"
+                    for="blood-sheet-usable_label_cell"
                     >« 🩸 Poches utilisables »</label
                   >
                   <input
@@ -5449,7 +5565,9 @@ useLiveRefresh(refreshAdministration, {
                   />
                 </div>
                 <div class="google-sheets-field">
-                  <label class="blood-sheet-label" for="blood-sheet-header_range"
+                  <label
+                    class="blood-sheet-label"
+                    for="blood-sheet-header_range"
                     >« Date | Quantité »</label
                   >
                   <input
@@ -5474,8 +5592,8 @@ useLiveRefresh(refreshAdministration, {
                   Activer l'envoi des poches de sang
                 </label>
                 <span>
-                  Les cellules ci-dessus sont réécrites par l'application :
-                  n'y laissez pas de formule (IMPORTRANGE…).
+                  Les cellules ci-dessus sont réécrites par l'application : n'y
+                  laissez pas de formule (IMPORTRANGE…).
                 </span>
               </span>
             </div>
@@ -5529,14 +5647,18 @@ useLiveRefresh(refreshAdministration, {
                 type="button"
                 class="admin-button"
                 :disabled="
-                  bloodSheetSyncing || bloodSheetDirty || !bloodSheetSaved?.enabled
+                  bloodSheetSyncing ||
+                  bloodSheetDirty ||
+                  !bloodSheetSaved?.enabled
                 "
                 title="Réécrit la feuille maintenant, même sans changement"
                 @click="syncBloodSheet"
               >
                 <Icon
                   :name="
-                    bloodSheetSyncing ? 'lucide:loader-circle' : 'lucide:refresh-cw'
+                    bloodSheetSyncing
+                      ? 'lucide:loader-circle'
+                      : 'lucide:refresh-cw'
                   "
                   size="14"
                   :class="{ 'admin-spin': bloodSheetSyncing }"
@@ -7107,7 +7229,10 @@ useLiveRefresh(refreshAdministration, {
 .admin-vehicle-cols,
 .admin-vehicle {
   display: grid;
-  grid-template-columns: 32px minmax(180px, 1.3fr) minmax(110px, 0.55fr) minmax(140px, 0.9fr) 104px;
+  grid-template-columns: 32px minmax(180px, 1.3fr) minmax(110px, 0.55fr) minmax(
+      140px,
+      0.9fr
+    ) 104px;
   align-items: center;
   gap: 8px;
 }
@@ -7219,7 +7344,10 @@ useLiveRefresh(refreshAdministration, {
 .admin-status-item {
   position: relative;
   display: grid;
-  grid-template-columns: 22px 40px 46px minmax(160px, 1fr) 128px 30px auto 104px;
+  grid-template-columns: 22px 40px 46px minmax(
+      160px,
+      1fr
+    ) 128px 30px auto 104px;
   align-items: center;
   gap: 8px;
   padding: 6px 10px 6px 8px;
@@ -8457,6 +8585,7 @@ useLiveRefresh(refreshAdministration, {
   padding-top: 2px;
 }
 /* Aperçu du nom : reprend les styles de Sidebar.vue (.sidebar__brand…). */
+/* Mêmes couleurs et proportions que components/Sidebar.vue. */
 .admin-branding__sidebar {
   flex: none;
   width: 230px;
@@ -8464,54 +8593,94 @@ useLiveRefresh(refreshAdministration, {
   overflow: hidden;
   border: 1px solid var(--dp-line);
   border-radius: 10px;
-  background: var(--dp-panel-2);
+  background:
+    radial-gradient(
+      120% 40% at 0% 0%,
+      color-mix(in srgb, var(--dp-accent) 7%, transparent),
+      transparent 70%
+    ),
+    var(--dp-panel-2);
 }
 .admin-branding__sidebar-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
-  padding: 10px 14px;
+  height: 56px;
+  padding: 0 15px;
   border-bottom: 1px solid var(--dp-line);
 }
 .admin-branding__sidebar-brand img {
   flex: none;
   width: 30px;
   height: auto;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
 }
 .admin-branding__sidebar-name {
   min-width: 0;
   overflow: hidden;
-  color: var(--dp-accent);
+  color: var(--dp-text);
   font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
 }
 .admin-branding__sidebar-version {
   flex: none;
-  color: var(--dp-text-dim);
-  font-size: 10px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--dp-accent-line);
+  border-radius: 999px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .admin-branding__sidebar-nav {
   display: grid;
   gap: 2px;
-  padding: 8px 8px 10px;
-  opacity: 0.55;
-  -webkit-mask-image: linear-gradient(180deg, #000 40%, transparent);
-  mask-image: linear-gradient(180deg, #000 40%, transparent);
+  padding: 12px 8px 10px;
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
+  mask-image: linear-gradient(180deg, #000 55%, transparent);
+}
+.admin-branding__sidebar-group {
+  margin: 0 0 5px;
+  padding: 0 10px;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .admin-branding__sidebar-nav span {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 7px 8px;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 8px 4px 5px;
+  border-radius: 9px;
   color: var(--dp-text-2);
   font-size: 13px;
   font-weight: 600;
+}
+.admin-branding__sidebar-nav i {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+  font-style: normal;
+}
+.admin-branding__sidebar-nav .is-active {
+  color: var(--dp-text);
+  background: var(--dp-accent-soft);
+}
+.admin-branding__sidebar-nav .is-active i {
+  color: var(--dp-accent);
 }
 .admin-branding__title {
   display: flex;

@@ -14,22 +14,31 @@ interface AccountUser {
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
   : undefined;
-const { data: account, refresh: refreshAccount } = await useAsyncData("account-menu-user", async () => {
-  try {
-    const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
-    return await requestFetch<AccountUser>("/api/me", {
-      credentials: "include",
-      headers: requestHeaders,
-    });
-  } catch {
-    return null;
-  }
-});
+const { data: account, refresh: refreshAccount } = await useAsyncData(
+  "account-menu-user",
+  async () => {
+    try {
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
+      return await requestFetch<AccountUser>("/api/me", {
+        credentials: "include",
+        headers: requestHeaders,
+      });
+    } catch {
+      return null;
+    }
+  },
+);
 
 // Nom, photo et grade à jour sans F5 (cf. useLiveRefresh).
 useLiveRefresh(refreshAccount, {
   onFocus: false,
-  paths: ["/api/me", "/api/auth", "/api/admin/users", "/api/employee", "/api/direction"],
+  paths: [
+    "/api/me",
+    "/api/auth",
+    "/api/admin/users",
+    "/api/employee",
+    "/api/direction",
+  ],
 });
 
 const { logout, loggingOut } = useLogout();
@@ -56,10 +65,14 @@ function openTile() {
   tileOpen.value = true;
 }
 
-watch([appearanceOpen, tileOpen, tutorialsOpen], ([appearance, tile, tutorials]) => {
-  // Une visite lancée garde le focus dans sa bulle.
-  if (!appearance && !tile && !tutorials && !tutorialRun.value) trigger.value?.focus();
-});
+watch(
+  [appearanceOpen, tileOpen, tutorialsOpen],
+  ([appearance, tile, tutorials]) => {
+    // Une visite lancée garde le focus dans sa bulle.
+    if (!appearance && !tile && !tutorials && !tutorialRun.value)
+      trigger.value?.focus();
+  },
+);
 
 const menuId = useId();
 const open = ref(false);
@@ -294,7 +307,7 @@ onBeforeUnmount(() => {
 
       <button
         type="button"
-        class="account-menu__item"
+        class="account-menu__item account-menu__item--danger"
         role="menuitem"
         :disabled="loggingOut"
         :aria-busy="loggingOut"
@@ -334,11 +347,11 @@ onBeforeUnmount(() => {
 .account-menu__trigger {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
   padding: 0 16px;
   border: 0;
-  border-left: 1px solid color-mix(in srgb, var(--dp-lift) 6%, transparent);
+  border-left: 1px solid var(--dp-header-line);
   border-radius: 0;
   color: var(--dp-text);
   background: transparent;
@@ -351,7 +364,7 @@ onBeforeUnmount(() => {
 
 .account-menu__trigger:hover,
 .account-menu__trigger--open {
-  background: var(--dp-panel-3);
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
 }
 
 .account-menu__trigger:focus-visible {
@@ -361,15 +374,15 @@ onBeforeUnmount(() => {
 
 .account-menu__item:focus-visible {
   outline: 2px solid var(--dp-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .account-menu__avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 22px;
-  width: 22px;
-  height: 22px;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
   overflow: hidden;
   border-radius: 50%;
   color: var(--dp-accent);
@@ -386,10 +399,13 @@ onBeforeUnmount(() => {
 }
 
 .account-menu__avatar--large {
-  flex-basis: 34px;
-  width: 34px;
-  height: 34px;
-  font-size: 12px;
+  flex-basis: 40px;
+  width: 40px;
+  height: 40px;
+  font-size: 13px;
+  box-shadow:
+    0 0 0 2px var(--dp-panel-2),
+    0 0 0 3px var(--dp-accent-line);
 }
 
 .account-menu__name {
@@ -409,20 +425,22 @@ onBeforeUnmount(() => {
   transform: rotate(180deg);
 }
 
-/* Sous la bordure du header, aligné sur le bord droit de la page. */
+/* Carte flottante sous le header, alignée à droite, comme les autres menus. */
 .account-menu__panel {
   position: absolute;
-  top: calc(100% + 1px);
-  right: 0;
+  top: calc(100% + 6px);
+  right: 10px;
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: 240px;
+  gap: 1px;
+  width: 248px;
   max-width: calc(100vw - 32px);
-  padding: 4px;
+  padding: 6px;
   border: 1px solid var(--dp-line-strong);
-  background: var(--dp-panel-3);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
 .account-menu__panel:focus {
@@ -432,8 +450,11 @@ onBeforeUnmount(() => {
 .account-menu__header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 12px;
+  margin-bottom: 2px;
+  padding: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dp-lift) 3%, transparent);
 }
 
 .account-menu__identity {
@@ -451,7 +472,7 @@ onBeforeUnmount(() => {
 
 .account-menu__identity strong {
   color: var(--dp-text);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
 }
 
@@ -461,7 +482,7 @@ onBeforeUnmount(() => {
 }
 
 .account-menu__separator {
-  margin: 4px -4px;
+  margin: 4px 6px;
   border: 0;
   border-top: 1px solid var(--dp-line);
 }
@@ -469,24 +490,50 @@ onBeforeUnmount(() => {
 .account-menu__item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  min-height: 34px;
+  padding: 0 10px;
   border: 0;
-  color: var(--dp-text);
+  border-radius: 8px;
+  color: var(--dp-text-2);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.account-menu__item > .iconify {
+  flex-shrink: 0;
+  color: var(--dp-text-dim);
+  transition: color 0.12s ease;
 }
 
 .account-menu__item:hover:not(:disabled),
 .account-menu__item:focus-visible {
-  color: var(--dp-accent);
+  color: var(--dp-text);
   background: var(--dp-accent-soft);
+}
+
+.account-menu__item:hover:not(:disabled) > .iconify,
+.account-menu__item:focus-visible > .iconify {
+  color: var(--dp-accent);
+}
+
+.account-menu__item--danger:hover:not(:disabled),
+.account-menu__item--danger:focus-visible {
+  color: color-mix(in srgb, var(--dp-danger) 70%, var(--dp-lift));
+  background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
+}
+
+.account-menu__item--danger:hover:not(:disabled) > .iconify,
+.account-menu__item--danger:focus-visible > .iconify {
+  color: inherit;
 }
 
 .account-menu__item:disabled {

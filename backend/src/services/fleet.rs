@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::errors::{AppError, AppResult};
+use crate::models::dispatch::DispatchState;
 use crate::models::fleet::{FleetEntry, ParkingSpot, Vehicle};
 use crate::services::dispatch::push_snapshot;
 use crate::state::AppState;
@@ -75,6 +76,16 @@ pub async fn delete_entry(state: &AppState, entry_id: i32) -> AppResult<()> {
     FleetEntry::delete(&state.db, entry_id).await?;
     push_snapshot(state).await;
     Ok(())
+}
+
+/// Répa flotte : vide toute la flotte du Dispatch et en note l'heure.
+pub async fn clear_entries(state: &AppState) -> AppResult<u64> {
+    let mut tx = state.db.begin().await?;
+    let removed = FleetEntry::delete_all(&mut *tx).await?;
+    DispatchState::mark_fleet_repaired(&mut tx).await?;
+    tx.commit().await?;
+    push_snapshot(state).await;
+    Ok(removed)
 }
 
 async fn ensure_plate_available(

@@ -116,6 +116,9 @@ pub struct StateOut {
     pub freq_bces: Option<String>,
     pub freq_shared: Option<String>,
     pub radio_codes: String,
+    /// Dernière « répa flotte » ; `null` si elle n'a jamais été faite.
+    #[serde(serialize_with = "time::opt_utc")]
+    pub fleet_repaired_at: Option<DateTime<Utc>>,
     #[serde(serialize_with = "time::utc")]
     pub updated_at: DateTime<Utc>,
 }
@@ -130,6 +133,7 @@ impl From<&DispatchState> for StateOut {
             freq_bces: state.freq_bces.clone(),
             freq_shared: state.freq_shared.clone(),
             radio_codes: state.radio_codes.clone(),
+            fleet_repaired_at: state.fleet_repaired_at,
             updated_at: state.updated_at,
         }
     }

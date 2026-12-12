@@ -2,6 +2,7 @@
 import {
   assignUser,
   createFleetEntry,
+  clearFleet,
   createSlot,
   fetchSnapshot,
   saveDispatchNote,
@@ -311,6 +312,39 @@ async function addFleetEntry() {
   }
 }
 
+/** Date de la dernière répa flotte, affichée dans l'en-tête de la flotte. */
+const fleetRepairedLabel = computed(() => {
+  const value = snapshot.value.state?.fleet_repaired_at;
+  if (!value) return "";
+  const date = new Date(value);
+  const day = date.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+  });
+  const time = date.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${day} à ${time}`;
+});
+
+/** Répa flotte (tout vider) : confirmation d'abord, la flotte se recharge par le direct. */
+const clearFleetVisible = ref(false);
+const clearingFleet = ref(false);
+async function clearFleetEntries() {
+  if (clearingFleet.value) return;
+  clearingFleet.value = true;
+  try {
+    await clearFleet();
+    toast.success("Répa flotte faite : la flotte est vidée.");
+  } catch {
+    toast.error("Impossible de faire la répa flotte.");
+  } finally {
+    clearingFleet.value = false;
+    clearFleetVisible.value = false;
+  }
+}
+
 async function saveNote() {
   if (savingNote.value || !noteDirty.value) return;
   savingNote.value = true;
@@ -359,6 +393,23 @@ async function finishNoteEdit() {
     :close-on-confirm="false"
     @confirm="clearCentraleInfo"
     @cancel="clearCentraleVisible = false"
+  />
+
+  <ConfirmDialog
+    v-model:visible="clearFleetVisible"
+    title="Faire la répa flotte ?"
+    :message="
+      snapshot.fleet.length > 1
+        ? `Les ${snapshot.fleet.length} lignes de la flotte (véhicule, lieu et informations) seront supprimées.`
+        : 'La ligne de la flotte (véhicule, lieu et informations) sera supprimée.'
+    "
+    icon="lucide:wrench"
+    confirm-label="Faire la répa flotte"
+    cancel-label="Annuler"
+    :busy="clearingFleet"
+    :close-on-confirm="false"
+    @confirm="clearFleetEntries"
+    @cancel="clearFleetVisible = false"
   />
 
   <main class="dp">
@@ -568,6 +619,25 @@ async function finishNoteEdit() {
           <header class="z__head z__head--fleet">
             <Icon name="lucide:ambulance" size="12" />
             <span>Flotte de véhicules</span>
+            <span
+              v-if="fleetRepairedLabel"
+              class="z__repaired"
+              :title="`Dernière répa flotte le ${fleetRepairedLabel}`"
+            >
+              <Icon name="lucide:wrench" size="10" />
+              Répa le {{ fleetRepairedLabel }}
+            </span>
+            <button
+              v-if="!spectator"
+              type="button"
+              class="z__clear"
+              :disabled="clearingFleet || !snapshot.fleet.length"
+              title="Faire la répa flotte"
+              aria-label="Faire la répa flotte : vider toute la flotte"
+              @click="clearFleetVisible = true"
+            >
+              <Icon name="lucide:wrench" size="11" />
+            </button>
             <button
               v-if="!spectator"
               type="button"
@@ -1139,7 +1209,7 @@ async function finishNoteEdit() {
 }
 .z__head--fleet {
   position: relative;
-  padding-right: 36px;
+  padding-right: 58px;
 }
 
 .z__head--fleet .z__plus {
@@ -1157,6 +1227,54 @@ async function finishNoteEdit() {
   justify-content: center;
   place-items: center;
   transform: translateY(-50%);
+}
+
+/* Date de la dernière répa : pastille orange douce, poussée à droite. */
+.z__repaired {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--dp-warn) 75%, var(--dp-text));
+  background: color-mix(in srgb, var(--dp-warn) 13%, transparent);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Répa flotte : bouton orange à gauche du +, même taille que lui. */
+.z__head--fleet .z__clear {
+  position: absolute;
+  top: 50%;
+  right: 28px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 3px;
+  color: #fff;
+  background: var(--dp-warn);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.z__head--fleet .z__clear:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dp-warn) 90%, white);
+}
+
+.z__head--fleet .z__clear:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .z__head--fleet .z__plus :deep(svg) {

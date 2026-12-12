@@ -34,12 +34,14 @@ const hasAssignments = computed(() =>
   snapshot.value.slots.some((slot) => slot.assignments.length > 0),
 );
 const hasCentraleData = computed(() => {
-  const centrale = snapshot.value.slots.find((slot) => slot.kind === "centrale");
+  const centrale = snapshot.value.slots.find(
+    (slot) => slot.kind === "centrale",
+  );
   return Boolean(
     centrale?.status ||
-      centrale?.location ||
-      centrale?.zip_code ||
-      centrale?.consultation_room,
+    centrale?.location ||
+    centrale?.zip_code ||
+    centrale?.consultation_room,
   );
 });
 const resetExtraLabel = computed(() => {
@@ -239,7 +241,8 @@ const safdClass = computed(() => {
         class="dh__chip dh__chip--freq dh__chip--readonly"
       >
         <Icon name="lucide:radio" size="14" />
-        {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
+        <span class="dh__chip-label">{{ frequency.label }} :</span>
+        <strong>{{ frequency.value }}</strong>
       </span>
     </div>
     <div v-else class="dh__group dh__freqs">
@@ -262,7 +265,8 @@ const safdClass = computed(() => {
           size="14"
           :class="{ dh__spin: editingFrequencyKind === frequency.kind }"
         />
-        {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
+        <span class="dh__chip-label">{{ frequency.label }} :</span>
+        <strong>{{ frequency.value }}</strong>
       </button>
     </div>
 
@@ -273,7 +277,7 @@ const safdClass = computed(() => {
         :class="`dh__chip--${effectiveHospitalStatus}`"
       >
         <Icon name="lucide:heart-pulse" size="14" />
-        Hôpital :
+        <span class="dh__chip-label">Hôpital :</span>
         <strong>{{
           effectiveHospitalStatus === "ouvert"
             ? "Ouvert"
@@ -296,7 +300,7 @@ const safdClass = computed(() => {
           @click="hospitalMenu = !hospitalMenu"
         >
           <Icon name="lucide:heart-pulse" size="14" />
-          Hôpital :
+          <span class="dh__chip-label">Hôpital :</span>
           <strong>{{
             effectiveHospitalStatus === "ouvert"
               ? "Ouvert"
@@ -343,7 +347,8 @@ const safdClass = computed(() => {
         :title="lsesCentral ? `Centrale LSES : ${lsesCentral}` : undefined"
       >
         <Icon name="lucide:hospital" size="14" />
-        LSES : <strong>{{ lsesLabel }}</strong>
+        <span class="dh__chip-label">LSES :</span>
+        <strong>{{ lsesLabel }}</strong>
         <template v-if="lsesCentral">
           <span class="dh__chip-separator" aria-hidden="true"></span>
           <Icon name="lucide:headset" size="14" />
@@ -355,7 +360,8 @@ const safdClass = computed(() => {
     <div class="dh__group">
       <span class="dh__chip dh__chip--readonly" :class="safdClass">
         <Icon name="lucide:fire-extinguisher" size="14" />
-        SAFD : <strong>{{ safdLabel }}</strong>
+        <span class="dh__chip-label">SAFD :</span>
+        <strong>{{ safdLabel }}</strong>
       </span>
     </div>
 
@@ -371,7 +377,9 @@ const safdClass = computed(() => {
         @click="confirmVisible = true"
       >
         <Icon name="lucide:tornado" size="14" />
-        {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
+        <span class="dh__chip-label">{{
+          resettingAssignments ? "Réinitialisation…" : "Tempête"
+        }}</span>
       </button>
     </div>
   </AppHeaderResources>
@@ -405,6 +413,8 @@ const safdClass = computed(() => {
 </template>
 
 <style scoped>
+/* Puces d'état : pilules plates, libellé discret et valeur en couleur.
+   Teinte légère selon l'état, comme les pastilles douces du reste de l'app. */
 .dh__group {
   display: flex;
   align-items: center;
@@ -412,33 +422,85 @@ const safdClass = computed(() => {
 }
 
 .dh__chip {
+  --chip: var(--dp-accent);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--dp-accent) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dp-accent) 40%, transparent);
-  color: var(--dp-text);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--chip) 28%, transparent);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: color-mix(in srgb, var(--chip) 9%, transparent);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  /* Hauteur de ligne 1 : avec Inter, les majuscules tombent pile au centre
+     de la pilule, et libellé, valeur et icône partagent le même axe. */
+  line-height: 1;
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* Textes rognés à la hauteur des majuscules (du haut des capitales à la ligne
+   de base) : centrés par le navigateur sur l'axe de l'icône, quel que soit le
+   zoom de Windows ou l'arrondi des pixels. */
+.dh__chip-label,
+.dh__chip strong,
+.dh__chip-central {
+  text-box: trim-both cap alphabetic;
+}
+
+.dh__chip > .iconify {
+  flex-shrink: 0;
+  color: var(--chip-ink, var(--chip));
 }
 
 .dh__chip strong {
-  color: var(--dp-accent);
+  color: var(--chip-ink, var(--chip));
   font-weight: 700;
+  line-height: 1;
 }
 
-.dh__chip--ouvert {
-  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
-  color: var(--dp-accent);
+.dh__chip:hover:not(:disabled):not(.dh__chip--readonly) {
+  border-color: color-mix(in srgb, var(--chip) 50%, transparent);
+  background: color-mix(in srgb, var(--chip) 16%, transparent);
 }
 
-.dh__chip--ouvert strong {
-  color: var(--dp-accent);
+.dh__chip--ouvert,
+.dh__chip--on,
+.dh__chip--success {
+  --chip: var(--dp-accent);
+}
+
+.dh__chip--off,
+.dh__chip--ferme,
+.dh__chip--error {
+  --chip: var(--dp-danger);
+  --chip-ink: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+}
+
+.dh__chip--nuit {
+  --chip: #8a7be0;
+  --chip-ink: color-mix(in srgb, #9181e1 55%, var(--dp-lift));
+}
+
+.dh__chip--bug {
+  --chip: var(--dp-warn);
+  --chip-ink: oklch(from var(--dp-warn) 0.843 0.106 h);
+}
+
+.dh__chip--syncing {
+  --chip: var(--dp-info);
+  --chip-ink: oklch(from var(--dp-info) 0.755 0.129 h);
+}
+
+/* Fermé automatiquement : bouton désactivé mais lisible. */
+.dh__chip:disabled:not(.dh__chip--freq) {
+  cursor: default;
 }
 
 /* Nom et numéro de la centrale : tronqués au besoin (texte complet au survol). */
@@ -447,105 +509,42 @@ const safdClass = computed(() => {
   max-width: 440px;
 }
 .dh__chip-separator {
-  align-self: stretch;
+  align-self: center;
   width: 1px;
-  margin: 0 2px;
+  height: 14px;
+  margin: 0 3px;
   background: currentColor;
-  opacity: 0.35;
+  opacity: 0.3;
 }
 .dh__chip-central {
   min-width: 0;
+  /* Coupé pour les « … » : marge haute et basse symétrique, pour que le bas
+     des lettres (p, y, g) ne soit pas coupé par le rognage du texte. */
+  margin-block: -4px;
+  padding-block: 4px;
   overflow: hidden;
+  color: var(--dp-text);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.dh__chip--on {
-  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
-  color: var(--dp-accent);
-}
-
-.dh__chip--on strong {
-  color: var(--dp-accent);
-}
-
-.dh__chip--off {
-  background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
-  border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--off strong {
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--ferme {
-  background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
-  border-color: color-mix(in srgb, var(--dp-danger) 50%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--ferme strong {
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--nuit {
-  background: rgba(120, 110, 200, 0.18);
-  border-color: rgba(120, 110, 200, 0.5);
-  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
-}
-
-.dh__chip--nuit strong {
-  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
-}
-
-.dh__chip--bug {
-  background: color-mix(in srgb, var(--dp-warn) 18%, transparent);
-  border-color: color-mix(in srgb, var(--dp-warn) 50%, transparent);
-  color: oklch(from var(--dp-warn) 0.843 0.106 h);
-}
-
-.dh__chip--bug strong {
-  color: oklch(from var(--dp-warn) 0.843 0.106 h);
-}
-
-.dh__chip--syncing {
-  background: oklch(from var(--dp-info) 0.662 0.187 h / 0.15);
-  border-color: oklch(from var(--dp-info) 0.662 0.187 h / 0.45);
-  color: oklch(from var(--dp-info) 0.755 0.129 h);
-}
-
-.dh__chip--success {
-  background: color-mix(in srgb, var(--dp-accent) 15%, transparent);
-  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
-  color: var(--dp-accent);
-}
-
-.dh__chip--error {
-  background: color-mix(in srgb, var(--dp-danger) 15%, transparent);
-  border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--readonly {
   cursor: default;
 }
 
+/* Fréquences radio : neutres, valeur en chiffres alignés. */
 .dh__chip--freq {
-  background: color-mix(in srgb, var(--dp-sink) 30%, transparent);
-  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
-  color: var(--dp-text);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
+  --chip: var(--dp-lift);
+  --chip-ink: var(--dp-text);
+  border-color: var(--dp-line);
+  background: var(--dp-panel-2);
   /* Le double-clic ne sélectionne pas le texte. */
   user-select: none;
 }
 
-.dh__chip--freq:hover:not(:disabled) {
-  border-color: var(--dp-line-strong);
+.dh__chip--freq:hover:not(:disabled):not(.dh__chip--readonly) {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
 }
 
 .dh__chip--freq:disabled {
@@ -553,13 +552,11 @@ const safdClass = computed(() => {
   cursor: wait;
 }
 
-.dh__chip--freq.dh__chip--readonly {
-  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
-  cursor: default;
+.dh__chip--freq > .iconify {
+  color: var(--dp-text-dim);
 }
 
 .dh__chip--freq strong {
-  color: var(--dp-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -575,17 +572,20 @@ const safdClass = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 4px;
-  background: var(--dp-panel-3);
+  min-width: 150px;
+  padding: 5px;
   border: 1px solid var(--dp-line-strong);
-  min-width: 140px;
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 .dh__menu-item {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
   background: transparent;
   color: var(--dp-text);
   font-size: 12px;
@@ -616,13 +616,14 @@ const safdClass = computed(() => {
   justify-content: center;
   gap: 6px;
   min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  border-radius: 0;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--dp-danger) 35%, transparent);
+  border-radius: 999px;
   color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
   font-size: 11px;
   font-weight: 650;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -856,12 +857,11 @@ const safdClass = computed(() => {
 
 <style>
 /* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
-:root[data-scheme="light"] .dh__chip--bug,
-:root[data-scheme="light"] .dh__chip--bug strong {
-  color: var(--dp-warn);
+:root[data-scheme="light"] .dh__chip--bug {
+  --chip-ink: var(--dp-warn);
 }
 
 :root[data-scheme="light"] .dh__chip--syncing {
-  color: var(--dp-info);
+  --chip-ink: var(--dp-info);
 }
 </style>

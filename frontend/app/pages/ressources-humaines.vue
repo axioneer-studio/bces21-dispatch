@@ -1354,14 +1354,17 @@ useLiveRefresh(refreshHumanResources, {
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
+/* Titre et chiffres côte à côte s'il y a la place, sinon les chiffres passent
+   dessous (selon la largeur réelle, barre latérale comprise). */
 .hr-header__top {
-  display: grid;
-  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.6fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: clamp(24px, 3vw, 46px);
+  gap: 18px clamp(24px, 3vw, 46px);
 }
 .hr-header__intro {
-  min-width: 0;
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 .hr-eyebrow {
   display: flex;
@@ -1388,6 +1391,8 @@ useLiveRefresh(refreshHumanResources, {
   margin: 0;
   font-size: clamp(30px, 3vw, 42px);
   letter-spacing: -0.045em;
+  /* Toujours sur une ligne : ce sont les chiffres qui passent dessous. */
+  white-space: nowrap;
 }
 .hr-header__intro > p:last-child {
   max-width: 480px;
@@ -1406,13 +1411,15 @@ useLiveRefresh(refreshHumanResources, {
 }
 .hr-overview {
   display: grid;
-  grid-template-columns: repeat(5, auto);
+  /* 4 cartes de 150 px sur une rangée, sinon tout passe sous le titre. */
+  flex: 999 1 640px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 9px;
-  justify-content: end;
+  min-width: 0;
 }
 .hr-stat {
   display: flex;
-  min-width: 250px;
+  min-width: 0;
   min-height: 82px;
   align-items: center;
   gap: 11px;
@@ -2505,12 +2512,6 @@ useLiveRefresh(refreshHumanResources, {
     justify-self: start;
   }
 }
-@media (max-width: 1100px) {
-  .hr-header__top {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-  }
-}
 @media (max-width: 760px) {
   .hr-overview {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2532,9 +2533,6 @@ useLiveRefresh(refreshHumanResources, {
   }
   .hr-form-grid__wide {
     grid-column: auto;
-  }
-  .hr-header__top {
-    grid-template-columns: minmax(0, 1fr);
   }
   .hr-overview {
     grid-template-columns: repeat(2, minmax(0, 1fr));

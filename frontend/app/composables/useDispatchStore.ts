@@ -61,6 +61,8 @@ export interface DispatchState {
   /** Fréquence commune actuelle, partagée avec les autres services ; `null` si non réglée. */
   freq_shared: string | null;
   radio_codes: string;
+  /** Dernière « répa flotte » (flotte vidée) ; `null` si jamais faite. */
+  fleet_repaired_at: string | null;
   updated_at: string;
 }
 
@@ -141,6 +143,7 @@ const emptyState = (): DispatchState => ({
   freq_bces: null,
   freq_shared: null,
   radio_codes: "",
+  fleet_repaired_at: null,
   updated_at: new Date().toISOString(),
 });
 

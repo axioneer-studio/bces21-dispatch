@@ -34,8 +34,8 @@ const title = computed(() => {
   display: flex;
   flex: 0 0 auto;
   align-items: stretch;
-  min-height: 52px;
-  border-bottom: 1px solid color-mix(in srgb, var(--dp-lift) 6%, transparent);
+  min-height: var(--dp-header-height);
+  border-bottom: 1px solid var(--dp-header-line);
   background: var(--dp-panel);
 }
 
@@ -57,16 +57,17 @@ const title = computed(() => {
 .app-header__brand {
   display: flex;
   align-items: center;
-  padding-right: 8px;
-  border-right: 1px solid color-mix(in srgb, var(--dp-lift) 8%, transparent);
+  align-self: stretch;
+  margin: -8px 4px -8px -14px;
+  padding: 0 16px 0 18px;
+  border-right: 1px solid var(--dp-header-line);
 }
 
 .app-header__title {
-  color: var(--dp-accent);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--dp-text);
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 </style>

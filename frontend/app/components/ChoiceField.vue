@@ -25,10 +25,15 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: "update:modelValue", value: string): void }>();
 
-/** Teinte en style direct : elle passe devant les styles de menu de la page. */
+/**
+ * Teinte en style direct : elle passe devant les styles de menu de la page.
+ * Couleur de fond seulement, pour garder la flèche dessinée par la page.
+ */
 const colorStyle = computed(() =>
   props.color
-    ? { background: `color-mix(in srgb, ${props.color} 30%, var(--dp-bg))` }
+    ? {
+        backgroundColor: `color-mix(in srgb, ${props.color} 30%, var(--dp-bg))`,
+      }
     : undefined,
 );
 

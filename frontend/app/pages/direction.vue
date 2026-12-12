@@ -79,10 +79,18 @@ const FREQUENCY_LABELS: Record<FrequencyKind, string> = {
   radio: "Fréquence Radio BCES",
   shared: "Fréquence Radio Commune",
 };
-const FREQUENCY_FIELDS: { field: FrequencyField; label: string }[] = [
-  { field: "min", label: "Borne basse" },
-  { field: "max", label: "Borne haute" },
+const FREQUENCY_FIELDS: {
+  field: FrequencyField;
+  label: string;
+  short: string;
+}[] = [
+  { field: "min", label: "Borne basse", short: "Min" },
+  { field: "max", label: "Borne haute", short: "Max" },
 ];
+const FREQUENCY_ICONS: Record<FrequencyKind, string> = {
+  radio: "lucide:radio",
+  shared: "lucide:radio-tower",
+};
 
 const requestHeaders = import.meta.server
   ? useRequestHeaders(["cookie"])
@@ -244,20 +252,37 @@ function hasAdminRights(account: SuperAdminAccount) {
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const letters = parts.length > 1 ? [parts[0], parts.at(-1)] : [name.trim()];
-  return letters
-    .map((part) => part?.charAt(0) ?? "")
-    .join("")
-    .slice(0, 2)
-    .toLocaleUpperCase("fr") || "?";
+  return (
+    letters
+      .map((part) => part?.charAt(0) ?? "")
+      .join("")
+      .slice(0, 2)
+      .toLocaleUpperCase("fr") || "?"
+  );
 }
 const superAdminFilter = ref<"all" | "admins" | "others">("all");
 const accountFilters = computed(() => {
   const accounts = superAdmins.value?.accounts ?? [];
   const admins = accounts.filter(hasAdminRights).length;
   return [
-    { value: "all" as const, label: "Tous", icon: "lucide:users-round", count: accounts.length },
-    { value: "admins" as const, label: "Super-admins", icon: "lucide:shield-check", count: admins },
-    { value: "others" as const, label: "Sans droits", icon: "lucide:user", count: accounts.length - admins },
+    {
+      value: "all" as const,
+      label: "Tous",
+      icon: "lucide:users-round",
+      count: accounts.length,
+    },
+    {
+      value: "admins" as const,
+      label: "Super-admins",
+      icon: "lucide:shield-check",
+      count: admins,
+    },
+    {
+      value: "others" as const,
+      label: "Sans droits",
+      icon: "lucide:user",
+      count: accounts.length - admins,
+    },
   ];
 });
 /** Ordre de la liste : Staff 21, Dev, Direction, puis les autres (par nom). */
@@ -364,7 +389,8 @@ function closeGradeDialog() {
 async function saveGrade() {
   if (saving.value) return;
   if (!form.name.trim() || !Number.isInteger(form.level) || form.level < 1) {
-    error.value = "Renseignez le nom du grade et un niveau hiérarchique (1 ou plus).";
+    error.value =
+      "Renseignez le nom du grade et un niveau hiérarchique (1 ou plus).";
     return;
   }
   saving.value = true;
@@ -544,6 +570,35 @@ async function deleteRadio(radio: DirectionRadio) {
 const frequencySettings = ref<FrequencySetting[]>(
   initialFrequencies.value ?? [],
 );
+/** Résumé de la plage saisie, affiché sous le nom de la fréquence. */
+function frequencyRange(kind: FrequencyKind) {
+  const form = frequencyForms[kind];
+  const min = form?.min.trim();
+  const max = form?.max.trim();
+  if (min && max) return `Tirage entre ${min} et ${max} MHz`;
+  return "Plage incomplète : renseignez le min et le max";
+}
+
+/**
+ * Fréquence en service au Dispatch, placée sur la plage saisie :
+ * position en % (bornée), et si elle sort de la plage.
+ */
+function frequencyGauge(setting: FrequencySetting) {
+  const form = frequencyForms[setting.kind];
+  const min = Number(form?.min);
+  const max = Number(form?.max);
+  const current = Number(setting.current);
+  const ready = form?.min.trim() && form?.max.trim() && max > min;
+  if (!ready) return null;
+  if (!setting.current || Number.isNaN(current))
+    return { position: null, outside: false };
+  const ratio = (current - min) / (max - min);
+  return {
+    position: Math.min(100, Math.max(0, ratio * 100)),
+    outside: ratio < 0 || ratio > 1,
+  };
+}
+
 const frequencyForms = reactive<Partial<Record<FrequencyKind, FrequencyForm>>>(
   Object.fromEntries(
     frequencySettings.value.map((setting) => [
@@ -643,7 +698,9 @@ function fetchDirection<T>(path: string) {
 }
 
 function applyFrequencies(fresh: FrequencySetting[]) {
-  const previous = new Map(frequencySettings.value.map((item) => [item.kind, item]));
+  const previous = new Map(
+    frequencySettings.value.map((item) => [item.kind, item]),
+  );
   for (const setting of fresh) {
     const form = frequencyForms[setting.kind];
     const before = previous.get(setting.kind);
@@ -662,13 +719,19 @@ async function refreshDirection() {
     fetchDirection<Grade[]>("/api/direction/grades").then((fresh) => {
       grades.value = fresh;
     }),
-    fetchDirection<GradePermission[]>("/api/direction/permissions").then((fresh) => {
-      permissionOptions.value = fresh;
-    }),
+    fetchDirection<GradePermission[]>("/api/direction/permissions").then(
+      (fresh) => {
+        permissionOptions.value = fresh;
+      },
+    ),
     refreshRadios(),
-    fetchDirection<FrequencySetting[]>("/api/direction/frequencies").then(applyFrequencies),
+    fetchDirection<FrequencySetting[]>("/api/direction/frequencies").then(
+      applyFrequencies,
+    ),
     superAdmins.value !== null
-      ? fetchDirection<DirectionSuperAdmins>("/api/direction/super-admins").then((fresh) => {
+      ? fetchDirection<DirectionSuperAdmins>(
+          "/api/direction/super-admins",
+        ).then((fresh) => {
           superAdmins.value = fresh;
         })
       : Promise.resolve(),
@@ -676,7 +739,13 @@ async function refreshDirection() {
 }
 
 useLiveRefresh(refreshDirection, {
-  paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/me", "/api/dispatch/radios"],
+  paths: [
+    "/api/employee",
+    "/api/direction",
+    "/api/admin/users",
+    "/api/me",
+    "/api/dispatch/radios",
+  ],
 });
 // Présentation des droits du grade : un nom court, ce qu'il débloque, et la page concernée.
 const PERMISSION_DETAILS: Record<
@@ -735,7 +804,8 @@ const PERMISSION_DETAILS: Record<
 /** Libellé complet d'un droit, tel que le serveur le décrit. */
 function permissionLabel(key: string) {
   return (
-    permissionOptions.value?.find((permission) => permission.key === key)?.label ?? key
+    permissionOptions.value?.find((permission) => permission.key === key)
+      ?.label ?? key
   );
 }
 const permissionGroups = computed(() => {
@@ -931,7 +1001,8 @@ const permissionGroups = computed(() => {
           @submit.prevent="saveGrade"
         >
           <p class="direction-grade-form__intro">
-            Son niveau hiérarchique, sa couleur et ce que ses employés peuvent gérer.
+            Son niveau hiérarchique, sa couleur et ce que ses employés peuvent
+            gérer.
           </p>
           <div class="direction-form">
             <label>
@@ -1068,8 +1139,8 @@ const permissionGroups = computed(() => {
             <fieldset class="direction-rights">
               <legend>Ce que ce grade peut gérer</legend>
               <p class="direction-rights__hint">
-                Cochez les actions réservées que les employés de ce grade peuvent
-                faire.
+                Cochez les actions réservées que les employés de ce grade
+                peuvent faire.
               </p>
               <div
                 v-for="group in permissionGroups"
@@ -1096,7 +1167,9 @@ const permissionGroups = computed(() => {
                     </span>
                     <span class="direction-right__body">
                       <strong>{{ permission.title }}</strong>
-                      <small v-if="permission.text">{{ permission.text }}</small>
+                      <small v-if="permission.text">{{
+                        permission.text
+                      }}</small>
                     </span>
                     <Icon
                       class="direction-right__check"
@@ -1174,8 +1247,7 @@ const permissionGroups = computed(() => {
               :style="{ backgroundColor: grade.color }"
             ></span>
             <h3>{{ grade.name }}</h3>
-            <code>{{ grade.color.toUpperCase() }}</code
-            ><span
+            <code>{{ grade.color.toUpperCase() }}</code><span
               v-if="grade.is_direction"
               class="direction-grade__badge direction-grade__badge--chief"
               title="Fait partie de la Direction : super-admin par son grade, peut recevoir une radio Direction."
@@ -1192,7 +1264,10 @@ const permissionGroups = computed(() => {
               }}</span
             >
           </div>
-          <div class="direction-permissions" data-tour="direction-grade-permissions">
+          <div
+            class="direction-permissions"
+            data-tour="direction-grade-permissions"
+          >
             <span
               v-for="key in grade.permissions"
               :key="key"
@@ -1268,80 +1343,99 @@ const permissionGroups = computed(() => {
             Dispatch.
           </p>
         </div>
+        <form
+          class="direction-section__tools direction-radio-create"
+          data-tour="direction-radio-create"
+          @submit.prevent="createRadio"
+        >
+          <label class="direction-search">
+            <Icon name="lucide:radio" size="16" />
+            <span class="sr-only">Numéro de série</span>
+            <input
+              v-model="radioForm.serial"
+              required
+              maxlength="16"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Ex. 0Va4ZeS"
+            />
+          </label>
+          <button
+            class="direction-button direction-button--primary direction-add"
+            type="submit"
+            :disabled="creatingRadio || !radioForm.serial.trim()"
+          >
+            <Icon
+              :name="creatingRadio ? 'lucide:loader-circle' : 'lucide:plus'"
+              size="15"
+              :class="{ 'direction-spin': creatingRadio }"
+            />
+            {{ creatingRadio ? "Ajout…" : "Ajouter la radio" }}
+          </button>
+        </form>
       </div>
 
-      <form class="direction-radio-create" data-tour="direction-radio-create" @submit.prevent="createRadio">
-        <label>
-          <span>Numéro de série</span>
+      <div v-if="radios.length" class="direction-radio-list">
+        <div class="direction-radio-cols" aria-hidden="true">
+          <span>Numéro de série</span><span>Porteur</span><span>État</span
+          ><span />
+        </div>
+        <article
+          v-for="radio in radios"
+          :key="radio.id"
+          class="direction-radio"
+          data-tour="direction-radio"
+        >
           <input
-            v-model="radioForm.serial"
-            required
+            class="direction-radio__serial"
+            :value="serialDrafts[radio.id] ?? radio.serial"
             maxlength="16"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Ex. 0Va4ZeS"
+            aria-label="Numéro de série"
+            :disabled="busyRadioId === radio.id"
+            @input="
+              serialDrafts[radio.id] = ($event.target as HTMLInputElement).value
+            "
+            @blur="commitSerial(radio)"
+            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+            @keydown.esc="cancelSerial(radio, $event)"
           />
-        </label>
-        <button
-          class="direction-button direction-button--primary"
-          type="submit"
-          :disabled="creatingRadio || !radioForm.serial.trim()"
-        >
-          <Icon
-            :name="creatingRadio ? 'lucide:loader-circle' : 'lucide:plus'"
-            size="15"
-            :class="{ 'direction-spin': creatingRadio }"
-          />
-          {{ creatingRadio ? "Ajout…" : "Ajouter la radio" }}
-        </button>
-      </form>
-
-      <div v-if="radios.length" class="direction-radio-cols" aria-hidden="true">
-        <span>Numéro de série</span><span>Porteur</span><span>État</span
-        ><span />
-      </div>
-      <article v-for="radio in radios" :key="radio.id" class="direction-radio" data-tour="direction-radio">
-        <input
-          class="direction-radio__serial"
-          :value="serialDrafts[radio.id] ?? radio.serial"
-          maxlength="16"
-          autocomplete="off"
-          spellcheck="false"
-          aria-label="Numéro de série"
-          :disabled="busyRadioId === radio.id"
-          @input="
-            serialDrafts[radio.id] = ($event.target as HTMLInputElement).value
-          "
-          @blur="commitSerial(radio)"
-          @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-          @keydown.esc="cancelSerial(radio, $event)"
-        />
-        <span
-          class="direction-radio__holder"
-          :class="{ 'direction-muted': !radio.employee_name }"
-        >
-          <span>{{ radio.employee_name ?? "-" }}</span>
-          <span v-if="radio.is_direction" class="direction-grade__badge"
-            ><Icon name="lucide:radio-tower" size="11" /> Direction</span
+          <span
+            class="direction-radio__holder"
+            :class="{ 'direction-muted': !radio.employee_name }"
           >
-        </span>
-        <span
-          class="direction-radio__status"
-          data-tour="direction-radio-status"
-          :data-status="radioStatusKey(radio)"
-          >{{ radioStatusLabel(radio) }}</span
-        >
-        <button
-          type="button"
-          class="direction-button direction-button--danger"
-          :disabled="busyRadioId !== null"
-          :aria-label="`Supprimer la radio ${radio.serial}`"
-          data-tour="direction-radio-delete"
-          @click="deleteRadio(radio)"
-        >
-          <Icon name="lucide:trash-2" size="14" />
-        </button>
-      </article>
+            <span class="direction-radio__avatar" aria-hidden="true">
+              <template v-if="radio.employee_name">{{
+                initials(radio.employee_name)
+              }}</template>
+              <Icon v-else name="lucide:user-x" size="13" />
+            </span>
+            <span class="direction-radio__name">{{
+              radio.employee_name ?? "Non attribuée"
+            }}</span>
+            <span v-if="radio.is_direction" class="direction-grade__badge"
+              ><Icon name="lucide:radio-tower" size="11" /> Direction</span
+            >
+          </span>
+          <span
+            class="direction-radio__status"
+            data-tour="direction-radio-status"
+            :data-status="radioStatusKey(radio)"
+            ><i aria-hidden="true" />{{ radioStatusLabel(radio) }}</span
+          >
+          <button
+            type="button"
+            class="direction-button direction-button--danger"
+            :disabled="busyRadioId !== null"
+            :aria-label="`Supprimer la radio ${radio.serial}`"
+            data-tour="direction-radio-delete"
+            @click="deleteRadio(radio)"
+          >
+            <Icon name="lucide:trash-2" size="14" />
+          </button>
+        </article>
+      </div>
       <div v-if="!radios.length" class="direction-empty">
         <Icon name="lucide:radio" size="21" />
         <p>Aucune radio n’est enregistrée.</p>
@@ -1365,61 +1459,110 @@ const permissionGroups = computed(() => {
           </p>
         </div>
       </div>
-      <div
-        v-for="setting in frequencySettings"
-        :key="setting.kind"
-        class="direction-frequency"
-        data-tour="direction-frequency"
-        @focusin="editingFrequency = setting.kind"
-        @focusout="onFrequencyFocusOut(setting.kind, $event)"
-      >
-        <span class="direction-frequency__label">{{
-          FREQUENCY_LABELS[setting.kind]
-        }}</span>
-        <div class="direction-frequency__fields">
-          <template v-for="(item, index) in FREQUENCY_FIELDS" :key="item.field">
-            <span
-              v-if="index > 0"
-              class="direction-frequency__sep"
-              aria-hidden="true"
-              >&lt;</span
-            >
-            <input
-              class="direction-frequency__input"
-              :class="{
-                'direction-frequency__input--current': item.field === 'current',
-                'direction-frequency__input--invalid':
-                  frequencyErrors[setting.kind],
-              }"
-              type="text"
-              inputmode="numeric"
-              pattern="[0-9]*"
-              maxlength="5"
-              autocomplete="off"
-              :value="frequencyForms[setting.kind]?.[item.field] ?? ''"
-              :placeholder="item.field === 'current' ? 'Aucune' : '?'"
-              :aria-label="`${FREQUENCY_LABELS[setting.kind]} : ${item.label}`"
-              :disabled="savingFrequency === setting.kind"
-              @input="onFrequencyInput(setting.kind, item.field, $event)"
-              @keydown.enter.prevent="
-                ($event.target as HTMLInputElement).blur()
-              "
-            />
-          </template>
-          <Icon
-            v-if="savingFrequency === setting.kind"
-            name="lucide:loader-circle"
-            size="14"
-            class="direction-spin"
-          />
-        </div>
-        <p
-          v-if="frequencyErrors[setting.kind]"
-          class="direction-frequency__error"
-          role="alert"
+      <div v-if="frequencySettings.length" class="direction-frequency-grid">
+        <div
+          v-for="setting in frequencySettings"
+          :key="setting.kind"
+          class="direction-frequency"
+          data-tour="direction-frequency"
+          @focusin="editingFrequency = setting.kind"
+          @focusout="onFrequencyFocusOut(setting.kind, $event)"
         >
-          {{ frequencyErrors[setting.kind] }}
-        </p>
+          <div class="direction-frequency__head">
+            <span class="direction-frequency__icon" aria-hidden="true">
+              <Icon :name="FREQUENCY_ICONS[setting.kind]" size="17" />
+            </span>
+            <div class="direction-frequency__title">
+              <span class="direction-frequency__label">{{
+                FREQUENCY_LABELS[setting.kind]
+              }}</span>
+              <span class="direction-frequency__range">{{
+                frequencyRange(setting.kind)
+              }}</span>
+            </div>
+            <Icon
+              v-if="savingFrequency === setting.kind"
+              name="lucide:loader-circle"
+              size="14"
+              class="direction-spin direction-frequency__saving"
+            />
+            <span
+              class="direction-frequency__current"
+              :class="{
+                'is-empty': !setting.current,
+                'is-outside': frequencyGauge(setting)?.outside,
+              }"
+              :title="
+                frequencyGauge(setting)?.outside
+                  ? 'La fréquence du Dispatch sort de cette plage'
+                  : 'Fréquence en service sur le Dispatch'
+              "
+            >
+              <small>Au Dispatch</small>
+              <strong
+                >{{ setting.current || "—"
+                }}<em v-if="setting.current"> MHz</em></strong
+              >
+            </span>
+          </div>
+          <div
+            class="direction-frequency__gauge"
+            :class="{ 'is-outside': frequencyGauge(setting)?.outside }"
+            aria-hidden="true"
+          >
+            <span class="direction-frequency__track" />
+            <span
+              v-if="frequencyGauge(setting)?.position != null"
+              class="direction-frequency__marker"
+              :style="{ left: `${frequencyGauge(setting)!.position}%` }"
+            />
+          </div>
+          <div class="direction-frequency__fields">
+            <template
+              v-for="(item, index) in FREQUENCY_FIELDS"
+              :key="item.field"
+            >
+              <span
+                v-if="index > 0"
+                class="direction-frequency__sep"
+                aria-hidden="true"
+              />
+              <label class="direction-frequency__field">
+                <span>{{ item.short }}</span>
+                <input
+                  class="direction-frequency__input"
+                  :class="{
+                    'direction-frequency__input--current':
+                      item.field === 'current',
+                    'direction-frequency__input--invalid':
+                      frequencyErrors[setting.kind],
+                  }"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  maxlength="5"
+                  autocomplete="off"
+                  :value="frequencyForms[setting.kind]?.[item.field] ?? ''"
+                  :placeholder="item.field === 'current' ? 'Aucune' : '?'"
+                  :aria-label="`${FREQUENCY_LABELS[setting.kind]} : ${item.label}`"
+                  :disabled="savingFrequency === setting.kind"
+                  @input="onFrequencyInput(setting.kind, item.field, $event)"
+                  @keydown.enter.prevent="
+                    ($event.target as HTMLInputElement).blur()
+                  "
+                />
+                <small>MHz</small>
+              </label>
+            </template>
+          </div>
+          <p
+            v-if="frequencyErrors[setting.kind]"
+            class="direction-frequency__error"
+            role="alert"
+          >
+            {{ frequencyErrors[setting.kind] }}
+          </p>
+        </div>
       </div>
       <div v-if="!frequencySettings.length" class="direction-empty">
         <Icon name="lucide:radio" size="21" />
@@ -1442,12 +1585,16 @@ const permissionGroups = computed(() => {
             La Direction<template
               v-if="superAdmins.direction_grade_names.length"
             >
-              (grade{{ superAdmins.direction_grade_names.length > 1 ? "s" : "" }}
-              « {{ superAdmins.direction_grade_names.join(" », « ") }} »)</template
+              (grade{{
+                superAdmins.direction_grade_names.length > 1 ? "s" : ""
+              }}
+              «
+              {{ superAdmins.direction_grade_names.join(" », « ") }}
+              »)</template
             >
-            est super-admin par son grade. Un compte coché garde le statut
-            quel que soit son grade, même s’il quitte la Direction. Votre
-            propre statut ne se change pas ici.
+            est super-admin par son grade. Un compte coché garde le statut quel
+            que soit son grade, même s’il quitte la Direction. Votre propre
+            statut ne se change pas ici.
           </p>
         </div>
         <label class="direction-search">
@@ -1515,7 +1662,9 @@ const permissionGroups = computed(() => {
         <div class="direction-account__name">
           <span
             class="direction-account__avatar"
-            :style="{ '--grade-color': account.grade_color ?? 'var(--dp-line-strong)' }"
+            :style="{
+              '--grade-color': account.grade_color ?? 'var(--dp-line-strong)',
+            }"
             aria-hidden="true"
             >{{ initials(account.name) }}</span
           >
@@ -1532,14 +1681,18 @@ const permissionGroups = computed(() => {
           :class="{ 'is-empty': !account.employee_name }"
         >
           <Icon
-            :name="account.employee_name ? 'lucide:id-card' : 'lucide:link-2-off'"
+            :name="
+              account.employee_name ? 'lucide:id-card' : 'lucide:link-2-off'
+            "
             size="13"
           />
           <span>{{ account.employee_name ?? "Aucune tuile liée" }}</span>
           <span
             v-if="account.grade_name"
             class="direction-account__grade"
-            :style="{ '--grade-color': account.grade_color ?? 'var(--dp-line)' }"
+            :style="{
+              '--grade-color': account.grade_color ?? 'var(--dp-line)',
+            }"
             >{{ account.grade_name }}</span
           >
         </div>
@@ -1565,7 +1718,9 @@ const permissionGroups = computed(() => {
           <label
             class="direction-switch"
             :class="{ 'is-locked': account.is_self }"
-            :data-tour="account.is_self ? undefined : 'direction-account-toggle'"
+            :data-tour="
+              account.is_self ? undefined : 'direction-account-toggle'
+            "
             :title="
               account.is_self
                 ? 'Votre propre statut ne se change pas ici.'
@@ -1666,7 +1821,11 @@ const permissionGroups = computed(() => {
   border: 1px solid var(--dp-line);
   border-radius: 14px;
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 70%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 70%
+    ),
     var(--dp-panel);
   color: var(--dp-accent);
 }
@@ -1956,7 +2115,11 @@ const permissionGroups = computed(() => {
   border: 1px solid var(--dp-line);
   border-radius: 22px;
   background:
-    linear-gradient(110deg, color-mix(in srgb, var(--dp-accent) 12%, transparent), transparent 72%),
+    linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--dp-accent) 12%, transparent),
+      transparent 72%
+    ),
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
@@ -1968,15 +2131,17 @@ const permissionGroups = computed(() => {
   align-items: center;
   gap: 10px;
 }
+/* Comme Ressources humaines : la recherche rétrécit quand la place manque,
+   le bouton garde sa taille et ne sort jamais du cadre. */
 .direction-section__tools {
   display: flex;
-  flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
+  min-width: 0;
 }
-/* Largeur fixe : le min-width en % de la recherche fausserait la largeur de la ligne. */
 .direction-section__tools .direction-search {
-  flex: 0 0 280px;
+  width: min(280px, 100%);
   min-width: 0;
 }
 .direction-section__tools .direction-add {
@@ -1990,7 +2155,11 @@ const permissionGroups = computed(() => {
 }
 .direction-section {
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 55%
+    ),
     var(--dp-panel);
 }
 .direction-grade {
@@ -2300,7 +2469,7 @@ const permissionGroups = computed(() => {
   font-size: 12px;
   font-weight: 600;
 }
-.direction-radio__holder > span:first-child {
+.direction-radio__holder > .direction-radio__name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2593,7 +2762,10 @@ const permissionGroups = computed(() => {
   border-color: var(--dp-accent);
   background: color-mix(in srgb, var(--dp-accent) 35%, transparent);
 }
-.direction-switch input:checked + .direction-switch__track .direction-switch__thumb {
+.direction-switch
+  input:checked
+  + .direction-switch__track
+  .direction-switch__thumb {
   transform: translateX(14px);
   background: var(--dp-accent);
 }
@@ -2623,6 +2795,181 @@ const permissionGroups = computed(() => {
     padding-left: 45px;
   }
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* --- Radios : une seule liste, lignes séparées par un filet. --- */
+.direction-radio-create {
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.direction-radio-create > label.direction-search {
+  display: flex;
+  flex: 0 1 280px;
+  gap: 9px;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  font-weight: 400;
+}
+.direction-radio-create .direction-search input {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  letter-spacing: 0.04em;
+}
+.direction-radio-list {
+  overflow: hidden;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel-2);
+}
+.direction-radio-cols,
+.direction-radio {
+  grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.6fr) 110px 36px;
+  gap: 16px;
+}
+.direction-radio-cols {
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--dp-line);
+  background: color-mix(in srgb, var(--dp-lift) 2%, transparent);
+}
+.direction-radio {
+  padding: 8px 18px 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.direction-radio + .direction-radio {
+  margin-top: 0;
+  border-top: 1px solid var(--dp-line);
+}
+.direction-radio:hover {
+  background: color-mix(in srgb, var(--dp-lift) 2.5%, transparent);
+}
+.direction-radio__serial {
+  justify-self: start;
+  width: auto;
+  max-width: 100%;
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--dp-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  field-sizing: content;
+  min-width: 110px;
+}
+.direction-radio__holder {
+  gap: 10px;
+  font-size: 12.5px;
+}
+.direction-radio__avatar {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+.direction-muted .direction-radio__avatar {
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-lift) 5%, transparent);
+}
+.direction-muted .direction-radio__name {
+  color: var(--dp-text-dim);
+  font-weight: 500;
+  font-style: italic;
+}
+.direction-radio__holder .direction-grade__badge {
+  border: 0;
+  background: color-mix(in srgb, var(--dp-info) 13%, transparent);
+}
+.direction-radio__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 0;
+  color: var(--dp-text-dim);
+  background: color-mix(in srgb, var(--dp-lift) 5%, transparent);
+  letter-spacing: 0.04em;
+}
+.direction-radio__status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+.direction-radio__status[data-status="on"],
+.direction-radio__status[data-status="standby"] {
+  border: 0;
+}
+.direction-radio__status[data-status="on"] i {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 25%, transparent);
+}
+/* Suppression : discrète au repos, rouge au survol de la ligne ou du bouton. */
+.direction-radio .direction-button--danger {
+  width: 34px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--dp-text-dim);
+  background: transparent;
+}
+.direction-radio:hover .direction-button--danger:not(:disabled) {
+  color: var(--dp-danger);
+}
+.direction-radio .direction-button--danger:hover:not(:disabled),
+.direction-radio .direction-button--danger:focus-visible {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+
+/* Onglets : actif en vert doux, sans bordure, comme le reste de l'app. */
+.direction-nav {
+  gap: 4px;
+  padding: 6px;
+}
+.direction-nav button {
+  min-height: 38px;
+  border: 0;
+}
+.direction-nav button:hover {
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
+}
+.direction-nav button.is-active {
+  background: var(--dp-accent-soft);
+}
+.direction-nav button span:not(.iconify) {
+  border: 0;
+  background: color-mix(in srgb, var(--dp-lift) 7%, transparent);
+}
+.direction-nav button.is-active span:not(.iconify) {
+  border: 0;
+  background: color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+
 @media (max-width: 760px) {
   .direction-radio-cols {
     display: none;
@@ -2637,6 +2984,9 @@ const permissionGroups = computed(() => {
   }
   .direction-radio .direction-button {
     width: 40px;
+  }
+  .direction-radio {
+    padding: 10px 12px;
   }
 }
 .direction-error {
@@ -2666,66 +3016,208 @@ const permissionGroups = computed(() => {
   }
 }
 
+/* Fréquences : une carte par fréquence, côte à côte. */
+.direction-frequency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
 .direction-frequency {
   display: grid;
-  grid-template-columns: minmax(160px, 220px) auto;
-  align-items: center;
-  gap: 6px 16px;
-  margin-bottom: 12px;
-  padding: 10px 14px;
+  gap: 14px;
+  padding: 18px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 14px;
   background: var(--dp-panel-2);
+  transition: border-color 0.15s ease;
+}
+.direction-frequency:focus-within {
+  border-color: var(--dp-accent-line);
+}
+.direction-frequency__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.direction-frequency__icon {
+  display: grid;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.direction-frequency__title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
 }
 .direction-frequency__label {
-  color: var(--dp-text-2);
+  color: var(--dp-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.direction-frequency__range {
+  overflow: hidden;
+  color: var(--dp-text-dim);
   font-size: 11px;
-  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.direction-frequency__saving {
+  margin-left: auto;
+  color: var(--dp-text-dim);
+}
+/* Fréquence du Dispatch, en grand à droite de l'en-tête. */
+.direction-frequency__current {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: 12px;
+}
+.direction-frequency__saving + .direction-frequency__current {
+  margin-left: 0;
+}
+.direction-frequency__current small {
+  color: var(--dp-text-dim);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.direction-frequency__current strong {
+  color: var(--dp-accent);
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.direction-frequency__current em {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.direction-frequency__current.is-empty strong {
+  color: var(--dp-text-dim);
+}
+.direction-frequency__current.is-outside strong {
+  color: var(--dp-warn);
+}
+/* Plage min → max, et position de la fréquence du Dispatch. */
+.direction-frequency__gauge {
+  position: relative;
+  height: 8px;
+  margin: 0 4px;
+}
+.direction-frequency__track {
+  position: absolute;
+  inset: 2px 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--dp-accent) 25%, transparent),
+    color-mix(in srgb, var(--dp-accent) 55%, transparent)
+  );
+}
+.direction-frequency__marker {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--dp-panel-2);
+  border-radius: 50%;
+  background: var(--dp-accent);
+  box-shadow: 0 0 0 1px var(--dp-accent-line);
+  transform: translate(-50%, -50%);
+  transition: left 0.25s ease;
+}
+.direction-frequency__gauge.is-outside .direction-frequency__track {
+  background: color-mix(in srgb, var(--dp-warn) 30%, transparent);
+}
+.direction-frequency__gauge.is-outside .direction-frequency__marker {
+  background: var(--dp-warn);
+  box-shadow: 0 0 0 1px var(--dp-warn-line);
 }
 .direction-frequency__fields {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
+/* Trait entre min et max : se lit comme une plage. */
 .direction-frequency__sep {
-  color: var(--dp-text-dim);
-  font-size: 12px;
-  font-weight: 700;
+  flex: 0 0 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dp-line-strong);
 }
-.direction-frequency__input {
-  width: 64px;
-  min-height: 36px;
+.direction-frequency__field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  padding: 0 8px;
-  color: var(--dp-text-2);
+  border-radius: 10px;
   background: var(--dp-bg);
-  font: inherit;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+  cursor: text;
+  transition: border-color 0.15s ease;
 }
-.direction-frequency__input--current {
-  width: 76px;
-  border-color: var(--dp-accent-line);
-  color: var(--dp-text);
-  font-weight: 700;
+.direction-frequency__field:hover {
+  border-color: var(--dp-line-strong);
 }
-.direction-frequency__input:focus {
+.direction-frequency__field:focus-within {
   border-color: var(--dp-accent-line);
   outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
-.direction-frequency__input--invalid {
+.direction-frequency__field:has(.direction-frequency__input--invalid) {
   border-color: var(--dp-danger);
+}
+.direction-frequency__field > span {
+  color: var(--dp-text-dim);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.direction-frequency__field > small {
+  color: var(--dp-text-dim);
+  font-size: 10.5px;
+}
+.direction-frequency__input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--dp-text);
+  background: transparent;
+  outline: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.direction-frequency__input::placeholder {
+  color: var(--dp-text-dim);
+  font-weight: 500;
 }
 .direction-frequency__input:disabled {
   opacity: 0.6;
   cursor: wait;
 }
 .direction-frequency__error {
-  grid-column: 1 / -1;
-  margin: 6px 0 0;
+  margin: -6px 0 0;
   color: var(--dp-danger);
   font-size: 10px;
 }

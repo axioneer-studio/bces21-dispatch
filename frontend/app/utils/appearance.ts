@@ -73,15 +73,15 @@ export const BUILT_IN_PRESETS: readonly BuiltInPreset[] = [
     id: "clair",
     name: "Clair",
     description:
-      "Panneaux bleu glacier sur fond bleu-vert pétrole : couleurs froides et contrastées, sans blanc éclatant.",
+      "Thème blanc doux : panneaux blanc cassé sur fond gris clair, texte ardoise plutôt que noir, pour lire longtemps sans éblouissement.",
     colors: {
-      accent: "#17694f",
-      background: "#859ea1",
-      panel: "#bfcbd6",
-      text: "#0c1726",
-      line: "#7790a0",
+      accent: "#1b7552",
+      background: "#eceff3",
+      panel: "#f8f9fb",
+      text: "#1d2733",
+      line: "#d5dbe2",
     },
-    states: { danger: "#a3302a", warn: "#7f4c00", info: "#2a4f9a" },
+    states: { danger: "#b8352d", warn: "#9a5b00", info: "#2b5fb0" },
   },
   {
     id: "rouge-vert",

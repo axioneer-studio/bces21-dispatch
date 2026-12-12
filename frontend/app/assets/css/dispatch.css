@@ -6,6 +6,10 @@
  */
 
 :root {
+  /* Hauteur du header : la marque de la barre latérale s'aligne dessus. */
+  --dp-header-height: 52px;
+  --dp-header-line: color-mix(in srgb, var(--dp-lift) 6%, transparent);
+
   /* Fonds */
   --dp-bg: #0f1216;
   --dp-panel: #171b21;

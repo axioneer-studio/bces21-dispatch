@@ -103,6 +103,13 @@ export async function createFleetEntry() {
   return await req<FleetEntry>("/api/dispatch/fleet", { method: "POST" });
 }
 
+/** Vide toute la flotte du Dispatch. */
+export async function clearFleet() {
+  return await req<{ message: string }>("/api/dispatch/fleet", {
+    method: "DELETE",
+  });
+}
+
 export async function updateFleetEntry(
   id: number,
   patch: Partial<Pick<FleetEntry, "vehicle_id" | "location" | "note">>,

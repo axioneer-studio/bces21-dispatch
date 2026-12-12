@@ -22,6 +22,9 @@ use crate::views::crisis::{CrisisBedOut, CrisisEmployeeOut, CrisisOut, CrisisVic
 
 pub const SURGERY_REASON: &str = "En attente d’opération";
 
+/// Case fixe de la Centrale au Dispatch.
+const CENTRAL_KIND: &str = "centrale";
+
 /// Modification d'un blessé (`None` : inchangé ; `bed_id` : `Some(None)` retire le lit).
 #[derive(Default)]
 pub struct VictimChanges {
@@ -134,10 +137,38 @@ async fn install_in_bed(
     Ok(())
 }
 
+/// Case Centrale où l'employé est affecté, s'il y est.
+async fn central_slot_of(
+    db: &mut PgConnection,
+    employee_id: i32,
+) -> sqlx::Result<Option<DispatchSlot>> {
+    let Some(assignment) = DispatchAssignment::of_employee(&mut *db, employee_id).await? else {
+        return Ok(None);
+    };
+    Ok(DispatchSlot::find(&mut *db, assignment.slot_id)
+        .await?
+        .filter(|slot| slot.kind == CENTRAL_KIND))
+}
+
 /// Affecte le Primo à l'intervention « Primo » de la crise, créée au besoin
 /// avec le code postal de la crise et le premier statut « Primo Inter ».
+/// Un Primo à la Centrale y reste : c'est la case Centrale qui devient celle
+/// de la crise (statut « Primo Inter » et code postal de la crise).
 async fn assign_primo_on_dispatch(db: &mut PgConnection, employee_id: i32) -> sqlx::Result<()> {
     let mut crisis = CrisisState::get(&mut *db).await?.unwrap_or_default();
+    if let Some(mut central) = central_slot_of(db, employee_id).await? {
+        central.status = InterventionStatus::primo_keys(&mut *db)
+            .await?
+            .into_iter()
+            .next();
+        if crisis.zip_code.is_some() {
+            central.zip_code = crisis.zip_code.clone();
+        }
+        let central = central.save(&mut *db).await?;
+        crisis.slot_id = Some(central.id);
+        crisis.save(&mut *db).await?;
+        return Ok(());
+    }
     let slot = match primo_slot(db, Some(&crisis)).await? {
         Some(slot) => slot,
         None => {
@@ -200,7 +231,9 @@ pub async fn crisis(state: &AppState) -> AppResult<CrisisOut> {
     let employees = Employee::list_where(
         &state.db,
         "e.is_active IS TRUE AND e.is_temporary IS FALSE",
-        "e.first_name, e.last_name",
+        // Par grade, puis ancienneté (date d'arrivée), puis ordre alphabétique.
+        "g.level IS NULL, g.level, e.arrival_date IS NULL, e.arrival_date, \
+         lower(e.first_name), lower(e.last_name), e.id",
     )
     .await?;
     let rooms = RoomWithBeds::all(&state.db).await?;
@@ -406,15 +439,22 @@ pub async fn delete_victim(state: &AppState, id: i32) -> AppResult<()> {
 
 /// Tempête : vide blessés, équipe et code postal, libère les lits des blessés,
 /// supprime l'intervention « Primo » (une case fixe perd seulement statut,
-/// lieu, code postal et salle). Le Primo rejoint l'Hôpital ; les assistants
-/// redeviennent disponibles.
+/// lieu, code postal et salle). Le Primo rejoint l'Hôpital, sauf s'il est à
+/// la Centrale liée à la crise : il y reste, seules les infos de la case sont
+/// vidées. Les assistants redeviennent disponibles.
 pub async fn reset_crisis(state: &AppState) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
     let crisis = CrisisState::get(&mut *tx).await?;
     let slot = primo_slot(&mut tx, crisis.as_ref()).await?;
     let primo = CrisisMember::primo_id(&mut *tx).await?;
     let hospital = DispatchSlot::first_of_kind(&mut *tx, "hopital").await?;
-    if let Some(primo) = primo {
+    let primo_stays = match (primo, &slot) {
+        (Some(primo), Some(slot)) if slot.kind == CENTRAL_KIND => central_slot_of(&mut tx, primo)
+            .await?
+            .is_some_and(|central| central.id == slot.id),
+        _ => false,
+    };
+    if let Some(primo) = primo.filter(|_| !primo_stays) {
         DispatchAssignment::delete_of_employees(&mut *tx, &[primo]).await?;
         if let Some(hospital) = &hospital {
             DispatchAssignment::append(&mut *tx, hospital.id, primo).await?;

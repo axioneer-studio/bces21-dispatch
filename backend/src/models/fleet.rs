@@ -239,6 +239,14 @@ impl FleetEntry {
             .map(|_| ())
     }
 
+    /// Vide la flotte du Dispatch ; renvoie le nombre de lignes supprimées.
+    pub async fn delete_all(db: impl PgExecutor<'_>) -> sqlx::Result<u64> {
+        sqlx::query("DELETE FROM dispatch_fleet_entries")
+            .execute(db)
+            .await
+            .map(|result| result.rows_affected())
+    }
+
     /// Retire les véhicules des lignes (véhicules supprimés).
     pub async fn clear_vehicles(db: impl PgExecutor<'_>, vehicle_ids: &[i32]) -> sqlx::Result<()> {
         sqlx::query("UPDATE dispatch_fleet_entries SET vehicle_id = NULL, updated_at = now() WHERE vehicle_id = ANY($1)")
