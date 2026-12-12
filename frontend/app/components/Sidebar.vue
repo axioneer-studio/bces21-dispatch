@@ -67,6 +67,35 @@ const { data: staleStockCount, refresh: refreshStaleStockCount } = await useAsyn
   },
 )
 
+/**
+ * Crise en cours : au moins un blessé et pas encore tous soignés (même règle que
+ * le chrono de la page Crise). Sans accès à la page, la requête échoue : pas de pastille.
+ */
+const canViewCrisis = computed(() =>
+  Boolean(
+    currentUser.value?.is_super_admin ||
+    currentUser.value?.page_access.includes('crisis'),
+  ),
+)
+const { data: crisisLive, refresh: refreshCrisisLive } = await useAsyncData(
+  'sidebar-crisis-live',
+  async () => {
+    if (!canViewCrisis.value) return false
+    try {
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch
+      const result = await requestFetch<{ victims: { care_done: boolean }[] }>(
+        '/api/crisis',
+        { credentials: 'include', headers: requestHeaders },
+      )
+      return (
+        result.victims.length > 0 && result.victims.some((victim) => !victim.care_done)
+      )
+    } catch {
+      return false
+    }
+  },
+)
+
 const modeOptions: ReadonlyArray<{
   value: SidebarMode
   label: string
@@ -178,6 +207,10 @@ useLiveRefresh(
     paths: ['/api/auth', '/api/admin/registrations', '/api/admin/users'],
   },
 )
+useLiveRefresh(() => (canViewCrisis.value ? refreshCrisisLive() : null), {
+  onFocus: false,
+  paths: ['/api/crisis'],
+})
 useLiveRefresh(refreshStaleStockCount, {
   onFocus: false,
   paths: ['/api/stock'],
@@ -310,6 +343,16 @@ const appVersion = config.public.appVersion
             :class="{ 'sidebar__badge--expanded': expanded }"
             :aria-label="`${pendingRegistrationCount ?? 0} inscription${(pendingRegistrationCount ?? 0) > 1 ? 's' : ''} à valider`"
             >{{ pendingRegistrationCount ?? 0 }}</span
+          >
+          <span
+            v-if="item.page === 'crisis' && crisisLive"
+            class="sidebar__live"
+            :class="{ 'sidebar__live--expanded': expanded }"
+            role="status"
+            aria-label="Crise en cours"
+            title="Crise en cours"
+            ><span class="sidebar__live-dot" aria-hidden="true"></span
+            ><template v-if="expanded">En cours</template></span
           >
           <span
             v-if="item.page === 'stock' && (staleStockCount ?? 0) > 0"
@@ -685,6 +728,62 @@ const appVersion = config.public.appVersion
   margin-left: auto;
   border: none;
   font-size: 10px;
+}
+
+/* Crise en cours : point rouge qui pulse (menu réduit), pastille « En cours » (menu ouvert). */
+.sidebar__live {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  display: grid;
+  width: 12px;
+  height: 12px;
+  place-items: center;
+  border: 2px solid var(--dp-panel-2);
+  border-radius: 999px;
+  background: var(--dp-danger);
+}
+.sidebar__live-dot {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dp-danger);
+  animation: sidebar-live-pulse 1.6s ease-out infinite;
+}
+.sidebar__live--expanded {
+  position: static;
+  display: inline-flex;
+  width: auto;
+  height: 20px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 8px 0 7px;
+  border: 0;
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.sidebar__live--expanded .sidebar__live-dot {
+  width: 7px;
+  height: 7px;
+}
+@keyframes sidebar-live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dp-danger) 70%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar__live-dot {
+    animation: none;
+  }
 }
 
 /* --- Bas : Superadmin, affichage, déconnexion -------------------------- */
