@@ -9,7 +9,7 @@ use crate::errors::{AppError, AppResult};
 use crate::models::agenda::{AgendaCalendar, AgendaEvent};
 use crate::models::employee::Employee;
 use crate::state::AppState;
-use crate::views::agenda::AgendaEventOut;
+use crate::views::agenda::{AgendaEmployeeOut, AgendaEventOut};
 
 /// Couleur des anniversaires.
 pub const BIRTHDAY_COLOR: &str = "#d69e38";
@@ -62,6 +62,7 @@ pub fn birthdays(
             events.push(AgendaEventOut {
                 id: -(employee.id * 10_000 + year),
                 calendar_id: None,
+                employee_id: Some(employee.id),
                 title: format!("Anniversaire de {name}"),
                 starts_at: starts_at.fixed_offset(),
                 ends_at: None,
@@ -116,16 +117,53 @@ pub async fn events_message(state: &AppState) -> AppResult<Value> {
 }
 
 /// Agenda d'un événement : celui demandé, sinon le premier.
-pub async fn check_calendar(state: &AppState, calendar_id: Option<i32>) -> AppResult<i32> {
-    if let Some(id) = calendar_id {
-        if AgendaCalendar::find(&state.db, id).await?.is_none() {
-            return Err(AppError::unprocessable("Agenda introuvable."));
-        }
-        return Ok(id);
-    }
-    AgendaCalendar::first_id(&state.db)
+pub async fn check_calendar(
+    state: &AppState,
+    calendar_id: Option<i32>,
+) -> AppResult<AgendaCalendar> {
+    let id = match calendar_id {
+        Some(id) => id,
+        None => AgendaCalendar::first_id(&state.db)
+            .await?
+            .ok_or_else(|| AppError::unprocessable("Aucun agenda n’existe."))?,
+    };
+    AgendaCalendar::find(&state.db, id)
         .await?
-        .ok_or_else(|| AppError::unprocessable("Aucun agenda n’existe."))
+        .ok_or_else(|| AppError::unprocessable("Agenda introuvable."))
+}
+
+/// Employé d'un congé : actif, sinon 422.
+pub async fn check_employee(state: &AppState, employee_id: i32) -> AppResult<Employee> {
+    Employee::find(&state.db, employee_id)
+        .await?
+        .filter(|employee| employee.is_active)
+        .ok_or_else(|| AppError::unprocessable("Employé introuvable ou inactif."))
+}
+
+/// Titre d'un congé sans titre saisi : « Congé de Prénom Nom ».
+pub fn leave_title(employee: &Employee) -> String {
+    format!("Congé de {}", employee.full_name())
+        .chars()
+        .take(120)
+        .collect()
+}
+
+/// Employés actifs proposés pour un congé : par grade, ancienneté, puis nom.
+pub async fn leave_employees(state: &AppState) -> AppResult<Vec<AgendaEmployeeOut>> {
+    let employees = Employee::list_where(
+        &state.db,
+        "e.is_active",
+        "g.level IS NULL, g.level, e.arrival_date IS NULL, e.arrival_date, \
+         lower(e.first_name), lower(e.last_name), e.id",
+    )
+    .await?;
+    Ok(employees
+        .iter()
+        .map(|employee| AgendaEmployeeOut {
+            id: employee.id,
+            name: employee.full_name(),
+        })
+        .collect())
 }
 
 #[cfg(test)]

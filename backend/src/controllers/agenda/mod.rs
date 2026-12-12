@@ -19,7 +19,9 @@ use crate::services::access::hospital::user_can_manage_hospital;
 use crate::services::agenda;
 use crate::state::AppState;
 use crate::utils::time::parse_datetime;
-use crate::views::agenda::{AgendaCalendarList, AgendaCalendarOut, AgendaEventOut};
+use crate::views::agenda::{
+    AgendaCalendarList, AgendaCalendarOut, AgendaEmployeeOut, AgendaEventOut,
+};
 use crate::views::common::MessageResponse;
 
 fn calendar_not_found() -> AppError {
@@ -28,6 +30,10 @@ fn calendar_not_found() -> AppError {
 
 fn event_not_found() -> AppError {
     AppError::not_found("Événement introuvable.")
+}
+
+fn title_missing() -> AppError {
+    AppError::unprocessable("Donnez un titre à l’événement, ou choisissez un employé.")
 }
 
 fn name_taken() -> AppError {
@@ -108,9 +114,14 @@ pub async fn delete_calendar(
     _: Require<HospitalManager>,
     Path(calendar_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
-    AgendaCalendar::find(&state.db, calendar_id)
+    let calendar = AgendaCalendar::find(&state.db, calendar_id)
         .await?
         .ok_or_else(calendar_not_found)?;
+    if calendar.is_leave() {
+        return Err(AppError::conflict(
+            "L’agenda des congés est permanent : il ne peut pas être supprimé.",
+        ));
+    }
     if AgendaCalendar::count(&state.db).await? <= 1 {
         return Err(AppError::conflict(
             "Gardez au moins un agenda pour les événements.",
@@ -118,6 +129,17 @@ pub async fn delete_calendar(
     }
     AgendaCalendar::delete(&state.db, calendar_id).await?;
     Ok(Json(MessageResponse::new("Agenda supprimé.")))
+}
+
+/// Employés actifs proposés pour un congé.
+#[utoipa::path(get, path = "/api/agenda/employees", tag = "agenda", security(("session" = [])),
+    responses((status = 200, body = Vec<AgendaEmployeeOut>), (status = 403, body = ErrorBody)))]
+pub async fn list_employees(
+    State(state): State<AppState>,
+    _: Require<AgendaPage>,
+    _: Require<ManageAgenda>,
+) -> AppResult<Json<Vec<AgendaEmployeeOut>>> {
+    Ok(Json(agenda::leave_employees(&state).await?))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -178,14 +200,24 @@ pub async fn create_event(
     {
         return Err(ends_before_start());
     }
-    let calendar_id = agenda::check_calendar(&state, payload.calendar_id).await?;
+    let calendar = agenda::check_calendar(&state, payload.calendar_id).await?;
+    let employee = match payload.employee_id {
+        Some(id) => Some(agenda::check_employee(&state, id).await?),
+        None => None,
+    };
+    let title = match (payload.title.trim(), &employee) {
+        ("", Some(employee)) => agenda::leave_title(employee),
+        ("", None) => return Err(title_missing()),
+        (title, _) => title.to_owned(),
+    };
     let now = chrono::Utc::now();
     let event = AgendaEvent::insert(
         &state.db,
         &AgendaEvent {
             id: 0,
-            calendar_id: Some(calendar_id),
-            title: payload.title,
+            calendar_id: Some(calendar.id),
+            employee_id: employee.map(|employee| employee.id),
+            title,
             starts_at: payload.starts_at.0,
             ends_at: payload.ends_at.map(|d| d.0),
             all_day: payload.all_day,
@@ -215,10 +247,26 @@ pub async fn update_event(
         .await?
         .ok_or_else(event_not_found)?;
     if let Some(calendar_id) = payload.calendar_id.into_option() {
-        event.calendar_id = Some(agenda::check_calendar(&state, calendar_id).await?);
+        event.calendar_id = Some(agenda::check_calendar(&state, calendar_id).await?.id);
+    }
+    let mut employee = None;
+    if let Some(employee_id) = payload.employee_id.into_option() {
+        employee = match employee_id {
+            Some(id) => Some(agenda::check_employee(&state, id).await?),
+            None => None,
+        };
+        event.employee_id = employee.as_ref().map(|employee| employee.id);
     }
     if let Some(title) = payload.title.into_value() {
-        event.title = title;
+        event.title = title.trim().to_owned();
+    }
+    if event.title.is_empty() {
+        let employee = match (employee, event.employee_id) {
+            (Some(employee), _) => employee,
+            (None, Some(id)) => agenda::check_employee(&state, id).await?,
+            (None, None) => return Err(title_missing()),
+        };
+        event.title = agenda::leave_title(&employee);
     }
     if let Some(starts_at) = payload.starts_at.into_value() {
         event.starts_at = starts_at.0;

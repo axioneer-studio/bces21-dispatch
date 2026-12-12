@@ -273,6 +273,21 @@ async fn agenda(tx: &mut Tx<'_>) -> sqlx::Result<()> {
                 .await?;
         }
     }
+    // Agenda des congés, permanent : celui nommé « Congés », sinon un nouveau.
+    sqlx::query(
+        "UPDATE agenda_calendars SET kind = 'leave' WHERE id = ( \
+             SELECT id FROM agenda_calendars WHERE lower(name) = lower('Congés') ORDER BY position, id LIMIT 1 \
+         ) AND NOT EXISTS (SELECT 1 FROM agenda_calendars WHERE kind = 'leave')",
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO agenda_calendars (name, color, position, kind, created_at) \
+         SELECT 'Congés', '#5b8def', COALESCE(max(position), 0) + 1, 'leave', CURRENT_TIMESTAMP \
+         FROM agenda_calendars HAVING NOT COALESCE(bool_or(kind = 'leave'), FALSE)",
+    )
+    .execute(&mut **tx)
+    .await?;
     let first: Option<i32> =
         sqlx::query_scalar("SELECT id FROM agenda_calendars ORDER BY position, id LIMIT 1")
             .fetch_optional(&mut **tx)

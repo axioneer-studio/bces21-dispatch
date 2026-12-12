@@ -14,6 +14,8 @@ pub struct AgendaCalendarOut {
     pub color: String,
     pub position: i32,
     pub event_count: i64,
+    /// Agenda des congés : permanent, ses événements visent un employé.
+    pub is_leave: bool,
 }
 
 impl AgendaCalendarOut {
@@ -24,8 +26,16 @@ impl AgendaCalendarOut {
             color: calendar.color.clone(),
             position: calendar.position,
             event_count,
+            is_leave: calendar.is_leave(),
         }
     }
+}
+
+/// Employé proposé pour un congé.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct AgendaEmployeeOut {
+    pub id: i32,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -39,6 +49,8 @@ pub struct AgendaCalendarList {
 pub struct AgendaEventOut {
     pub id: i32,
     pub calendar_id: Option<i32>,
+    /// Employé visé (congé, anniversaire).
+    pub employee_id: Option<i32>,
     pub title: String,
     #[serde(serialize_with = "time::offset")]
     #[schema(value_type = DateTime<Utc>)]
@@ -62,6 +74,7 @@ impl From<&AgendaEvent> for AgendaEventOut {
         Self {
             id: e.id,
             calendar_id: e.calendar_id,
+            employee_id: e.employee_id,
             title: e.title.clone(),
             starts_at: e.starts_at.fixed_offset(),
             ends_at: e.ends_at.map(|d| d.fixed_offset()),

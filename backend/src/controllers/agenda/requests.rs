@@ -70,9 +70,14 @@ impl Input for AgendaCalendarUpdate {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct AgendaEventCreate {
+    /// Vide avec `employee_id` : « Congé de Prénom Nom ».
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub calendar_id: Option<i32>,
+    /// Employé visé (congé).
+    #[serde(default)]
+    pub employee_id: Option<i32>,
     pub starts_at: InputDateTime,
     #[serde(default)]
     pub ends_at: Option<InputDateTime>,
@@ -88,7 +93,11 @@ pub struct AgendaEventCreate {
 
 impl Input for AgendaEventCreate {
     fn prepare(&mut self, checks: &mut Checks) {
-        checks.length(&["title"], &self.title, 1, 120);
+        if self.employee_id.is_some() {
+            checks.max_len(&["title"], &self.title, 120);
+        } else {
+            checks.length(&["title"], &self.title, 1, 120);
+        }
         if let Some(location) = &self.location {
             checks.max_len(&["location"], location, 255);
         }
@@ -107,6 +116,10 @@ pub struct AgendaEventUpdate {
     #[serde(default)]
     #[schema(value_type = Option<i32>)]
     pub calendar_id: Patch<i32>,
+    /// Employé visé (congé) ; `null` : aucun.
+    #[serde(default)]
+    #[schema(value_type = Option<i32>)]
+    pub employee_id: Patch<i32>,
     #[serde(default)]
     #[schema(value_type = Option<chrono::DateTime<chrono::Utc>>)]
     pub starts_at: Patch<InputDateTime>,
@@ -130,7 +143,7 @@ pub struct AgendaEventUpdate {
 impl Input for AgendaEventUpdate {
     fn prepare(&mut self, checks: &mut Checks) {
         if let Some(title) = self.title.value() {
-            checks.length(&["title"], title, 1, 120);
+            checks.max_len(&["title"], title, 120);
         }
         if let Some(location) = self.location.value() {
             checks.max_len(&["location"], location, 255);

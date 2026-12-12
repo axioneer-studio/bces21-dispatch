@@ -12,4 +12,5 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(c::update_calendar, c::delete_calendar))
         .routes(routes!(c::list_events, c::create_event))
         .routes(routes!(c::update_event, c::delete_event))
+        .routes(routes!(c::list_employees))
 }

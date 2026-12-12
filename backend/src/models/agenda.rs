@@ -11,12 +11,19 @@ pub struct AgendaCalendar {
     pub name: String,
     pub color: String,
     pub position: i32,
+    /// `leave` : l'agenda des congés, permanent (jamais supprimé).
+    pub kind: Option<String>,
 }
+
+/// Agenda des congés : permanent, ses événements visent un employé.
+pub const LEAVE_KIND: &str = "leave";
 
 #[derive(Clone, Debug, FromRow)]
 pub struct AgendaEvent {
     pub id: i32,
     pub calendar_id: Option<i32>,
+    /// Employé visé (congé).
+    pub employee_id: Option<i32>,
     pub title: String,
     pub starts_at: DateTime<Utc>,
     pub ends_at: Option<DateTime<Utc>>,
@@ -28,19 +35,23 @@ pub struct AgendaEvent {
     pub updated_at: DateTime<Utc>,
 }
 
-const EVENT_COLUMNS: &str = "id, calendar_id, title, starts_at, ends_at, all_day, location, description, color, created_at, updated_at";
+const EVENT_COLUMNS: &str = "id, calendar_id, employee_id, title, starts_at, ends_at, all_day, location, description, color, created_at, updated_at";
 
 impl AgendaCalendar {
+    pub fn is_leave(&self) -> bool {
+        self.kind.as_deref() == Some(LEAVE_KIND)
+    }
+
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(
-            "SELECT id, name, color, position FROM agenda_calendars ORDER BY position, id",
+            "SELECT id, name, color, position, kind FROM agenda_calendars ORDER BY position, id",
         )
         .fetch_all(db)
         .await
     }
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as("SELECT id, name, color, position FROM agenda_calendars WHERE id = $1")
+        sqlx::query_as("SELECT id, name, color, position, kind FROM agenda_calendars WHERE id = $1")
             .bind(id)
             .fetch_optional(db)
             .await
@@ -89,7 +100,7 @@ impl AgendaCalendar {
         sqlx::query_as(
             "INSERT INTO agenda_calendars (name, color, position, created_at) \
              VALUES ($1, $2, COALESCE((SELECT max(position) FROM agenda_calendars), 0) + 1, now()) \
-             RETURNING id, name, color, position",
+             RETURNING id, name, color, position, kind",
         )
         .bind(name)
         .bind(color)
@@ -98,7 +109,7 @@ impl AgendaCalendar {
     }
 
     pub async fn save(&self, db: impl PgExecutor<'_>) -> sqlx::Result<Self> {
-        sqlx::query_as("UPDATE agenda_calendars SET name = $2, color = $3 WHERE id = $1 RETURNING id, name, color, position")
+        sqlx::query_as("UPDATE agenda_calendars SET name = $2, color = $3 WHERE id = $1 RETURNING id, name, color, position, kind")
             .bind(self.id)
             .bind(&self.name)
             .bind(&self.color)
@@ -146,7 +157,8 @@ impl AgendaEvent {
     pub async fn insert(db: impl PgExecutor<'_>, event: &Self) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "INSERT INTO agenda_events (calendar_id, title, starts_at, ends_at, all_day, location, description, color, \
-             created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) RETURNING {EVENT_COLUMNS}"
+             employee_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now()) \
+             RETURNING {EVENT_COLUMNS}"
         )))
         .bind(event.calendar_id)
         .bind(&event.title)
@@ -156,6 +168,7 @@ impl AgendaEvent {
         .bind(&event.location)
         .bind(&event.description)
         .bind(&event.color)
+        .bind(event.employee_id)
         .fetch_one(db)
         .await
     }
@@ -163,7 +176,8 @@ impl AgendaEvent {
     pub async fn save(&self, db: impl PgExecutor<'_>) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE agenda_events SET calendar_id = $2, title = $3, starts_at = $4, ends_at = $5, all_day = $6, \
-             location = $7, description = $8, color = $9, updated_at = now() WHERE id = $1 RETURNING {EVENT_COLUMNS}"
+             location = $7, description = $8, color = $9, employee_id = $10, updated_at = now() \
+             WHERE id = $1 RETURNING {EVENT_COLUMNS}"
         )))
         .bind(self.id)
         .bind(self.calendar_id)
@@ -174,6 +188,7 @@ impl AgendaEvent {
         .bind(&self.location)
         .bind(&self.description)
         .bind(&self.color)
+        .bind(self.employee_id)
         .fetch_one(db)
         .await
     }

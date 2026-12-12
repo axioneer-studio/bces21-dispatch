@@ -6,6 +6,8 @@ type View = "day" | "week" | "month" | "year" | "agenda";
 type EventItem = {
   id: number;
   calendar_id?: number | null;
+  /** Employé visé (congé, anniversaire). */
+  employee_id?: number | null;
   title: string;
   starts_at: string;
   ends_at: string | null;
@@ -72,7 +74,42 @@ const form = reactive({
   description: "",
   color: "#58ad7b",
   calendar_id: null as number | null,
+  /** Congé : employé visé (le titre se remplit tout seul, modifiable). */
+  employee_id: null as number | null,
 });
+
+type AgendaEmployee = { id: number; name: string };
+/** Employés actifs proposés pour un congé (chargés à la première ouverture). */
+const leaveEmployees = ref<AgendaEmployee[]>([]);
+let leaveEmployeesLoaded = false;
+async function loadLeaveEmployees() {
+  if (leaveEmployeesLoaded) return;
+  try {
+    leaveEmployees.value = await $fetch<AgendaEmployee[]>("/api/agenda/employees", {
+      credentials: "include",
+    });
+    leaveEmployeesLoaded = true;
+  } catch {
+    /* Liste indisponible : le titre reste saisissable à la main. */
+  }
+}
+
+/** L'agenda choisi dans la fenêtre est celui des congés. */
+const isLeaveForm = computed(
+  () => calendars.value.find((item) => item.id === form.calendar_id)?.is_leave === true,
+);
+
+function leaveTitle(employeeId: number | null) {
+  const employee = leaveEmployees.value.find((item) => item.id === employeeId);
+  return employee ? `Congé de ${employee.name}` : "";
+}
+
+/** Choix de l'employé : le titre suit tant qu'il n'a pas été modifié à la main. */
+function pickLeaveEmployee(employeeId: number | null) {
+  const previous = leaveTitle(form.employee_id);
+  form.employee_id = employeeId;
+  if (!form.title.trim() || form.title === previous) form.title = leaveTitle(employeeId);
+}
 
 const monthFormatter = new Intl.DateTimeFormat("fr-FR", {
   month: "long",
@@ -315,6 +352,8 @@ function openEditor(date = cursor.value, event?: EventItem) {
   viewingEvent.value = null;
   editingEvent.value = event ?? null;
   form.title = event?.title ?? "";
+  form.employee_id = event?.employee_id ?? null;
+  void loadLeaveEmployees();
   form.location = event?.location ?? "";
   form.description = event?.description ?? "";
   const defaultCalendar =
@@ -331,6 +370,7 @@ function openEditor(date = cursor.value, event?: EventItem) {
       ? toLocalDateTime(event.starts_at)
       : `${dateKey(date)}T09:00`;
     form.ends_at = event?.ends_at ? toLocalDateTime(event.ends_at) : "";
+    if (!event && defaultCalendar?.is_leave) applyDefaultHours(undefined, defaultCalendar);
   }
   actionError.value = "";
   editorOpen.value = true;
@@ -410,7 +450,12 @@ function toggleAllDay() {
 async function saveEvent() {
   if (!canManageEvents.value) return;
   actionError.value = "";
-  if (!form.title.trim() || !form.starts_at) {
+  const leaveEmployee = isLeaveForm.value ? form.employee_id : null;
+  if (isLeaveForm.value && leaveEmployee === null && !form.title.trim()) {
+    actionError.value = "Choisissez l’employé en congé.";
+    return;
+  }
+  if ((!form.title.trim() && leaveEmployee === null) || !form.starts_at) {
     actionError.value = "Renseignez un titre et une date de début.";
     return;
   }
@@ -434,6 +479,7 @@ async function saveEvent() {
     description: form.description.trim() || null,
     color: form.color,
     calendar_id: form.calendar_id,
+    employee_id: leaveEmployee,
     all_day: form.all_day,
     starts_at: startsAt.toISOString(),
     ends_at: endsAt?.toISOString() ?? null,
@@ -815,6 +861,8 @@ type CalendarItem = {
   color: string;
   position: number;
   event_count: number;
+  /** Agenda des congés : permanent, ses événements visent un employé. */
+  is_leave?: boolean;
 };
 const calendars = ref<CalendarItem[]>([]);
 /** « Gérer l'hôpital » (ou Direction, super-admin) : ajouter, modifier, supprimer. */
@@ -945,6 +993,30 @@ function pickEventCalendar(item: CalendarItem) {
   if (!editingEvent.value && (!current || form.color === current.color))
     form.color = item.color;
   form.calendar_id = item.id;
+  if (!editingEvent.value && !form.all_day) applyDefaultHours(current, item);
+}
+
+/** Horaires par défaut d'un congé : 20 h 30 – 23 h 59, le jour choisi. */
+const LEAVE_HOURS = { start: "20:30", end: "23:59" } as const;
+const EVENT_START_HOUR = "09:00";
+
+/** Nouvel événement : passer à Congés (ou en revenir) change les heures tant qu'elles n'ont pas été modifiées. */
+function applyDefaultHours(previous: CalendarItem | undefined, next: CalendarItem) {
+  if (!form.starts_at || Boolean(previous?.is_leave) === Boolean(next.is_leave)) return;
+  const day = form.starts_at.slice(0, 10);
+  if (next.is_leave) {
+    if (form.starts_at !== `${day}T${EVENT_START_HOUR}` || form.ends_at) return;
+    form.starts_at = `${day}T${LEAVE_HOURS.start}`;
+    form.ends_at = `${day}T${LEAVE_HOURS.end}`;
+  } else {
+    if (
+      form.starts_at !== `${day}T${LEAVE_HOURS.start}` ||
+      form.ends_at !== `${day}T${LEAVE_HOURS.end}`
+    )
+      return;
+    form.starts_at = `${day}T${EVENT_START_HOUR}`;
+    form.ends_at = "";
+  }
 }
 
 let monthObserver: ResizeObserver | null = null;
@@ -1139,8 +1211,15 @@ watch([cursor, view], closeDayPopover);
               >
                 <Icon name="lucide:pencil" size="12" />
               </button>
+              <span
+                v-if="item.is_leave"
+                class="agenda-calendar-row__lock"
+                title="Agenda permanent : il ne peut pas être supprimé."
+              >
+                <Icon name="lucide:lock" size="12" />
+              </span>
               <button
-                v-if="calendars.length > 1"
+                v-else-if="calendars.length > 1"
                 type="button"
                 class="is-danger"
                 :aria-label="`Supprimer l’agenda ${item.name}`"
@@ -1805,14 +1884,48 @@ watch([cursor, view], closeDayPopover);
           </button>
         </header>
         <div class="agenda-dialog__body">
+          <fieldset v-if="calendars.length" class="agenda-field agenda-cal-pick">
+            <legend>Agenda</legend>
+            <button
+              v-for="item in calendars"
+              :key="item.id"
+              type="button"
+              class="agenda-cal-pick__option"
+              :class="{ 'is-on': form.calendar_id === item.id }"
+              :style="{ '--cal-color': item.color }"
+              :aria-pressed="form.calendar_id === item.id"
+              @click="pickEventCalendar(item)"
+            >
+              <span aria-hidden="true"></span>{{ item.name }}
+            </button>
+          </fieldset>
+          <label v-if="isLeaveForm" class="agenda-field">
+            <span>Employé en congé <i>*</i></span>
+            <select
+              :value="form.employee_id ?? ''"
+              required
+              @change="
+                pickLeaveEmployee(
+                  ($event.target as HTMLSelectElement).value
+                    ? Number(($event.target as HTMLSelectElement).value)
+                    : null,
+                )
+              "
+            >
+              <option value="" disabled>Choisir un employé…</option>
+              <option v-for="employee in leaveEmployees" :key="employee.id" :value="employee.id">
+                {{ employee.name }}
+              </option>
+            </select>
+          </label>
           <label class="agenda-field">
-            <span>Titre <i>*</i></span>
+            <span>Titre <i v-if="!isLeaveForm">*</i></span>
             <input
               v-model="form.title"
-              required
+              :required="!isLeaveForm"
               maxlength="120"
-              autofocus
-              placeholder="Ex. Réunion d’équipe"
+              :autofocus="!isLeaveForm"
+              :placeholder="isLeaveForm ? 'Rempli d’après l’employé, modifiable' : 'Ex. Réunion d’équipe'"
             />
           </label>
           <article
@@ -1861,21 +1974,6 @@ watch([cursor, view], closeDayPopover);
               />
             </label>
           </div>
-          <fieldset v-if="calendars.length" class="agenda-field agenda-cal-pick">
-            <legend>Agenda</legend>
-            <button
-              v-for="item in calendars"
-              :key="item.id"
-              type="button"
-              class="agenda-cal-pick__option"
-              :class="{ 'is-on': form.calendar_id === item.id }"
-              :style="{ '--cal-color': item.color }"
-              :aria-pressed="form.calendar_id === item.id"
-              @click="pickEventCalendar(item)"
-            >
-              <span aria-hidden="true"></span>{{ item.name }}
-            </button>
-          </fieldset>
           <label class="agenda-field">
             <span>Lieu</span>
             <input
@@ -2289,7 +2387,8 @@ watch([cursor, view], closeDayPopover);
 .agenda-calendar-toggle > span:nth-of-type(2) {
   flex: 1;
 }
-.agenda-calendar-toggle > svg {
+.agenda-calendar-toggle > svg,
+.agenda-calendar-toggle > .iconify {
   color: var(--cal-color, var(--agenda-accent));
 }
 .agenda-calendars__head {
@@ -2353,7 +2452,11 @@ watch([cursor, view], closeDayPopover);
   color: var(--dp-danger);
   background: var(--dp-danger-soft);
 }
-.agenda-calendar-row:hover .agenda-calendar-toggle > svg {
+/* Les actions prennent la place du ✓ (icône en <span class="iconify">). */
+.agenda-calendar-row:hover .agenda-calendar-toggle > svg,
+.agenda-calendar-row:hover .agenda-calendar-toggle > .iconify,
+.agenda-calendar-row:focus-within .agenda-calendar-toggle > svg,
+.agenda-calendar-row:focus-within .agenda-calendar-toggle > .iconify {
   visibility: hidden;
 }
 .agenda-field.agenda-cal-pick {
@@ -3493,6 +3596,7 @@ watch([cursor, view], closeDayPopover);
   font-style: normal;
 }
 .agenda-field input:not([type="color"]),
+.agenda-field select,
 .agenda-field textarea {
   width: 100%;
   min-width: 0;
@@ -3505,12 +3609,24 @@ watch([cursor, view], closeDayPopover);
   font-size: 12px;
 }
 .agenda-field input:focus,
+.agenda-field select:focus,
 .agenda-field textarea:focus {
   border-color: var(--agenda-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--agenda-accent) 12%, transparent);
 }
 .agenda-field textarea {
   resize: vertical;
+}
+.agenda-calendar-row__lock {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px dashed var(--agenda-border);
+  border-radius: 6px;
+  color: var(--agenda-dim);
+  background: var(--agenda-surface);
+  cursor: help;
 }
 .agenda-all-day {
   min-width: 0;
