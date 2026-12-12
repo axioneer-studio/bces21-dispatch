@@ -10,7 +10,8 @@ use crate::utils::checks::{Checks, Input};
 
 static NAME_PATTERN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-zÀ-ÖØ-öø-ÿ' \-]+$").unwrap());
-pub const NAME_CHARACTERS: &str = "Caractères autorisés : lettres, espaces, tirets, apostrophes.";
+pub const NAME_CHARACTERS: &str =
+    "Caractères autorisés : lettres, espaces, tirets, apostrophes.";
 
 /// Nom RP : 2 à 120 caractères, puis espaces retirés et caractères vérifiés.
 pub fn rp_name(checks: &mut Checks, field: &str, value: &mut String) {

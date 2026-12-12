@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::models::stock::{
-    BloodBagBatch, BloodBagDestruction, StockCompany, StockItem, StockLocation, StockOrder,
-    StockPriceGroup,
+    BloodBagBatch, BloodBagDestruction, StockCompany, StockItem, StockLocation,
+    StockOrder, StockPriceGroup,
 };
 use crate::utils::time;
 
@@ -50,7 +50,9 @@ impl From<&StockPriceGroup> for StockPriceGroupOut {
 pub fn parse_days(value: &str) -> Vec<i32> {
     value
         .split(',')
-        .filter(|part| !part.trim().is_empty() && part.trim().chars().all(|c| c.is_ascii_digit()))
+        .filter(|part| {
+            !part.trim().is_empty() && part.trim().chars().all(|c| c.is_ascii_digit())
+        })
         .filter_map(|part| part.trim().parse().ok())
         .collect()
 }
@@ -210,7 +212,8 @@ pub struct StockOrderOut {
 
 impl From<&StockOrder> for StockOrderOut {
     fn from(o: &StockOrder) -> Self {
-        let raw: Vec<serde_json::Value> = serde_json::from_str(&o.lines).unwrap_or_default();
+        let raw: Vec<serde_json::Value> =
+            serde_json::from_str(&o.lines).unwrap_or_default();
         Self {
             id: o.id,
             company_id: o.company_id,

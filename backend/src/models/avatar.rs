@@ -5,11 +5,16 @@ use sqlx::PgExecutor;
 pub struct UserAvatar;
 
 impl UserAvatar {
-    pub async fn key_of(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<Option<String>> {
-        sqlx::query_scalar("SELECT object_key FROM user_avatar_objects WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_optional(db)
-            .await
+    pub async fn key_of(
+        db: impl PgExecutor<'_>,
+        user_id: i32,
+    ) -> sqlx::Result<Option<String>> {
+        sqlx::query_scalar(
+            "SELECT object_key FROM user_avatar_objects WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(db)
+        .await
     }
 
     /// Enregistre la nouvelle clé ; renvoie l'ancienne.
@@ -34,7 +39,10 @@ impl UserAvatar {
     }
 
     /// Retire l'image ; renvoie sa clé s'il y en avait une.
-    pub async fn delete(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<Option<String>> {
+    pub async fn delete(
+        db: impl PgExecutor<'_>,
+        user_id: i32,
+    ) -> sqlx::Result<Option<String>> {
         sqlx::query_scalar(
             "DELETE FROM user_avatar_objects WHERE user_id = $1 RETURNING object_key",
         )

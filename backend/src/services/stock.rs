@@ -9,8 +9,8 @@ use sqlx::PgConnection;
 
 use crate::errors::{AppError, AppResult};
 use crate::models::stock::{
-    BloodBagBatch, BloodBagDestruction, BloodBagSettings, DEFAULT_LOCATIONS, StockCompany,
-    StockItem, StockLocation, StockOrder, StockPriceGroup,
+    BloodBagBatch, BloodBagDestruction, BloodBagSettings, DEFAULT_LOCATIONS,
+    StockCompany, StockItem, StockLocation, StockOrder, StockPriceGroup,
 };
 use crate::services::access::CurrentUser;
 use crate::services::access::hospital::linked_employee;
@@ -19,9 +19,9 @@ use crate::state::AppState;
 use crate::utils::json::py_dumps_unicode;
 use crate::utils::number::py_round;
 use crate::views::stock::{
-    BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut, StockItemOut,
-    StockLocationOut, StockOrderLine, StockOrderOut, StockPageOut, StockPriceGroupOut,
-    StockStaleOut,
+    BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut,
+    StockItemOut, StockLocationOut, StockOrderLine, StockOrderOut, StockPageOut,
+    StockPriceGroupOut, StockStaleOut,
 };
 
 pub const ORDER_HISTORY_LIMIT: i64 = 200;
@@ -31,7 +31,8 @@ pub const BLOOD_ITEM_NAME: &str = "Perfusion sanguine";
 /// Ancien nom de l'article, renommé au prochain chargement.
 const BLOOD_ITEM_OLD_NAMES: [&str; 1] = ["poche de sang"];
 pub const BLOOD_DESTRUCTION_LINE: &str = "Destruction poches de sang périmées";
-pub const BLOOD_ITEM_IMAGE: &str = "https://s3.21jumpclick.fr/21depot/fivem/items/perfusion.png";
+pub const BLOOD_ITEM_IMAGE: &str =
+    "https://s3.21jumpclick.fr/21depot/fivem/items/perfusion.png";
 pub const BLOOD_ITEM_EMOJI: &str = "🩸";
 const STALE_AFTER_HOURS: i64 = 24;
 
@@ -57,21 +58,22 @@ pub struct ItemData {
 pub type OrderLine = StockOrderLine;
 
 fn today(state: &AppState) -> NaiveDate {
-    Utc::now()
-        .with_timezone(&state.config.timezone)
-        .date_naive()
+    Utc::now().with_timezone(&state.config.timezone).date_naive()
 }
 
 fn plural(count: i64) -> &'static str {
-    if count > 1 { "s" } else { "" }
+    if count > 1 {
+        "s"
+    } else {
+        ""
+    }
 }
 
 /// Nom affiché : tuile liée, sinon nom RP, sinon pseudo Discord.
 async fn user_name(state: &AppState, user: &CurrentUser) -> AppResult<String> {
     if let Some(employee) = linked_employee(&state.db, user).await? {
-        let name = format!("{} {}", employee.first_name, employee.last_name)
-            .trim()
-            .to_owned();
+        let name =
+            format!("{} {}", employee.first_name, employee.last_name).trim().to_owned();
         if !name.is_empty() {
             return Ok(name);
         }
@@ -184,11 +186,7 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<StockPageOu
     tx.commit().await?;
     let db = &state.db;
     Ok(StockPageOut {
-        items: StockItem::all(db)
-            .await?
-            .iter()
-            .map(StockItemOut::from)
-            .collect(),
+        items: StockItem::all(db).await?.iter().map(StockItemOut::from).collect(),
         price_groups: StockPriceGroup::all(db)
             .await?
             .iter()
@@ -242,11 +240,13 @@ fn group_not_found() -> AppError {
     AppError::not_found("Groupe de prix de gros introuvable.")
 }
 
-async fn check_group_name(state: &AppState, name: &str, except: Option<i32>) -> AppResult<()> {
+async fn check_group_name(
+    state: &AppState,
+    name: &str,
+    except: Option<i32>,
+) -> AppResult<()> {
     if StockPriceGroup::name_taken(&state.db, name, except).await? {
-        return Err(AppError::conflict(
-            "Un groupe de prix de gros porte déjà ce nom.",
-        ));
+        return Err(AppError::conflict("Un groupe de prix de gros porte déjà ce nom."));
     }
     Ok(())
 }
@@ -269,9 +269,7 @@ pub async fn update_price_group(
     name: &str,
     threshold: i32,
 ) -> AppResult<StockPriceGroupOut> {
-    StockPriceGroup::find(&state.db, id)
-        .await?
-        .ok_or_else(group_not_found)?;
+    StockPriceGroup::find(&state.db, id).await?.ok_or_else(group_not_found)?;
     let name = name.trim();
     check_group_name(state, name, Some(id)).await?;
     Ok(StockPriceGroupOut::from(
@@ -280,9 +278,7 @@ pub async fn update_price_group(
 }
 
 pub async fn delete_price_group(state: &AppState, id: i32) -> AppResult<()> {
-    StockPriceGroup::find(&state.db, id)
-        .await?
-        .ok_or_else(group_not_found)?;
+    StockPriceGroup::find(&state.db, id).await?.ok_or_else(group_not_found)?;
     StockPriceGroup::delete(&state.db, id).await?;
     Ok(())
 }
@@ -293,7 +289,11 @@ fn company_not_found() -> AppError {
     AppError::not_found("Entreprise introuvable.")
 }
 
-async fn check_company_name(state: &AppState, name: &str, except: Option<i32>) -> AppResult<()> {
+async fn check_company_name(
+    state: &AppState,
+    name: &str,
+    except: Option<i32>,
+) -> AppResult<()> {
     if StockCompany::name_taken(&state.db, name, except).await? {
         return Err(AppError::conflict("Une entreprise porte déjà ce nom."));
     }
@@ -320,9 +320,7 @@ pub async fn update_company(
     logo_url: &str,
     orderable: bool,
 ) -> AppResult<StockCompanyOut> {
-    StockCompany::find(&state.db, id)
-        .await?
-        .ok_or_else(company_not_found)?;
+    StockCompany::find(&state.db, id).await?.ok_or_else(company_not_found)?;
     let name = name.trim();
     check_company_name(state, name, Some(id)).await?;
     Ok(StockCompanyOut::from(
@@ -331,9 +329,7 @@ pub async fn update_company(
 }
 
 pub async fn delete_company(state: &AppState, id: i32) -> AppResult<()> {
-    StockCompany::find(&state.db, id)
-        .await?
-        .ok_or_else(company_not_found)?;
+    StockCompany::find(&state.db, id).await?.ok_or_else(company_not_found)?;
     StockCompany::delete(&state.db, id).await?;
     Ok(())
 }
@@ -341,12 +337,8 @@ pub async fn delete_company(state: &AppState, id: i32) -> AppResult<()> {
 // --- Articles ---
 
 async fn checked_companies(db: &mut PgConnection, ids: &[i32]) -> AppResult<Vec<i32>> {
-    let unique: Vec<i32> = ids
-        .iter()
-        .copied()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let unique: Vec<i32> =
+        ids.iter().copied().collect::<HashSet<_>>().into_iter().collect();
     if !unique.is_empty()
         && StockCompany::count_ids(&mut *db, &unique).await? != unique.len() as i64
     {
@@ -366,7 +358,11 @@ async fn check_price_group(db: &mut PgConnection, id: Option<i32>) -> AppResult<
 
 /// Article modifiable : « Perfusion sanguine » est en lecture seule (sauf
 /// `allow_blood`).
-async fn get_item(db: &mut PgConnection, id: i32, allow_blood: bool) -> AppResult<StockItem> {
+async fn get_item(
+    db: &mut PgConnection,
+    id: i32,
+    allow_blood: bool,
+) -> AppResult<StockItem> {
     let item = StockItem::find(&mut *db, id)
         .await?
         .ok_or_else(|| AppError::not_found("Article introuvable."))?;
@@ -393,11 +389,7 @@ fn apply_item(item: &mut StockItem, data: &ItemData) {
     let mut days = data.day_price_days.clone();
     days.sort_unstable();
     days.dedup();
-    item.day_price_days = days
-        .iter()
-        .map(i32::to_string)
-        .collect::<Vec<_>>()
-        .join(",");
+    item.day_price_days = days.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
 }
 
 /// Renumérote 0, 1, 2… dans l'ordre donné.
@@ -421,10 +413,8 @@ async fn insert_alphabetically(
         .into_iter()
         .filter(|o| o.id != id)
         .collect();
-    let index = others
-        .iter()
-        .position(|o| o.name.as_str() > name)
-        .unwrap_or(others.len());
+    let index =
+        others.iter().position(|o| o.name.as_str() > name).unwrap_or(others.len());
     let mut ids: Vec<i32> = others.iter().map(|o| o.id).collect();
     ids.insert(index, id);
     renumber(db, &ids).await
@@ -567,13 +557,14 @@ pub async fn delete_item(state: &AppState, id: i32) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn reorder_items(state: &AppState, location: &str, item_ids: &[i32]) -> AppResult<()> {
+pub async fn reorder_items(
+    state: &AppState,
+    location: &str,
+    item_ids: &[i32],
+) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
-    let current: HashSet<i32> = StockItem::of_location(&mut *tx, location)
-        .await?
-        .iter()
-        .map(|i| i.id)
-        .collect();
+    let current: HashSet<i32> =
+        StockItem::of_location(&mut *tx, location).await?.iter().map(|i| i.id).collect();
     let wanted: HashSet<i32> = item_ids.iter().copied().collect();
     if wanted != current || item_ids.len() != current.len() {
         return Err(AppError::conflict(
@@ -626,9 +617,8 @@ pub async fn mark_location_updated(
     }
     let mut tx = state.db.begin().await?;
     touch_location(state, &mut tx, user, key).await?;
-    let location = StockLocation::find(&mut *tx, key)
-        .await?
-        .ok_or_else(location_not_found)?;
+    let location =
+        StockLocation::find(&mut *tx, key).await?.ok_or_else(location_not_found)?;
     tx.commit().await?;
     Ok(StockLocationOut::from(&location))
 }
@@ -655,7 +645,9 @@ pub async fn upsert_blood_batch(
         }
     } else {
         let saved = match batch {
-            Some(batch) => BloodBagBatch::update(&mut *tx, batch.id, expires_on, quantity).await?,
+            Some(batch) => {
+                BloodBagBatch::update(&mut *tx, batch.id, expires_on, quantity).await?
+            }
             None => BloodBagBatch::insert(&mut *tx, expires_on, quantity).await?,
         };
         BloodBagBatchOut::from(&saved)
@@ -676,13 +668,8 @@ pub async fn update_blood_batch(
     BloodBagBatch::find(&mut *tx, id)
         .await?
         .ok_or_else(|| AppError::not_found("Lot introuvable."))?;
-    if BloodBagBatch::on_date(&mut *tx, expires_on, Some(id))
-        .await?
-        .is_some()
-    {
-        return Err(AppError::conflict(
-            "Un lot existe déjà à cette date de péremption.",
-        ));
+    if BloodBagBatch::on_date(&mut *tx, expires_on, Some(id)).await?.is_some() {
+        return Err(AppError::conflict("Un lot existe déjà à cette date de péremption."));
     }
     let batch = BloodBagBatch::update(&mut *tx, id, expires_on, quantity).await?;
     touch_location(state, &mut tx, user, "sang").await?;
@@ -744,7 +731,10 @@ pub async fn set_blood_destroyer(
     Ok(settings_out(state, &settings))
 }
 
-pub async fn set_blood_donation(state: &AppState, threshold: i32) -> AppResult<BloodSettingsOut> {
+pub async fn set_blood_donation(
+    state: &AppState,
+    threshold: i32,
+) -> AppResult<BloodSettingsOut> {
     let mut tx = state.db.begin().await?;
     let mut settings = BloodBagSettings::get(&mut tx).await?;
     settings.donation_threshold = threshold;
@@ -858,16 +848,18 @@ pub async fn create_order(
     user: &CurrentUser,
 ) -> AppResult<StockOrderOut> {
     let mut tx = state.db.begin().await?;
-    let company = StockCompany::find(&mut *tx, company_id)
-        .await?
-        .ok_or_else(company_not_found)?;
-    let mut lines: Vec<OrderLine> = lines.into_iter().filter(|l| l.quantity > 0).collect();
+    let company =
+        StockCompany::find(&mut *tx, company_id).await?.ok_or_else(company_not_found)?;
+    let mut lines: Vec<OrderLine> =
+        lines.into_iter().filter(|l| l.quantity > 0).collect();
     if lines.is_empty() && destroy_blood == 0 {
         return Err(AppError::bad_request("Sélectionnez au moins un article."));
     }
     if destroy_blood > 0 {
         // Même transaction : la destruction n'existe que si la commande passe.
-        let entry = destroy_expired(state, &mut tx, user, destroy_blood, Some(company.id)).await?;
+        let entry =
+            destroy_expired(state, &mut tx, user, destroy_blood, Some(company.id))
+                .await?;
         lines.push(StockOrderLine {
             item_id: None,
             name: BLOOD_DESTRUCTION_LINE.into(),
@@ -877,17 +869,10 @@ pub async fn create_order(
             unit_weight: 0.0,
         });
     }
-    let total_price = py_round(
-        lines.iter().map(|l| l.quantity as f64 * l.unit_price).sum(),
-        2,
-    );
-    let total_weight = py_round(
-        lines
-            .iter()
-            .map(|l| l.quantity as f64 * l.unit_weight)
-            .sum(),
-        3,
-    );
+    let total_price =
+        py_round(lines.iter().map(|l| l.quantity as f64 * l.unit_price).sum(), 2);
+    let total_weight =
+        py_round(lines.iter().map(|l| l.quantity as f64 * l.unit_weight).sum(), 3);
     let by = user_name(state, user).await?;
     let order = StockOrder::insert(
         &mut *tx,
@@ -902,7 +887,11 @@ pub async fn create_order(
     Ok(StockOrderOut::from(&order))
 }
 
-pub async fn set_order_status(state: &AppState, id: i32, status: &str) -> AppResult<StockOrderOut> {
+pub async fn set_order_status(
+    state: &AppState,
+    id: i32,
+    status: &str,
+) -> AppResult<StockOrderOut> {
     let order = StockOrder::set_status(&state.db, id, status)
         .await?
         .ok_or_else(|| AppError::not_found("Commande introuvable."))?;

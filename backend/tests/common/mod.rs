@@ -40,13 +40,7 @@ pub async fn call(router: &Router, request: Request<Body>) -> Reply {
     let response = router.clone().oneshot(request).await.expect("réponse");
     let status = response.status();
     let headers = response.headers().clone();
-    let bytes = response
-        .into_body()
-        .collect()
-        .await
-        .expect("corps")
-        .to_bytes()
-        .to_vec();
+    let bytes = response.into_body().collect().await.expect("corps").to_bytes().to_vec();
     let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     Reply {
         status,
@@ -64,7 +58,12 @@ pub fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
     builder.body(Body::empty()).expect("requête")
 }
 
-pub fn send_json(method: &str, uri: &str, cookie: Option<&str>, body: &Value) -> Request<Body> {
+pub fn send_json(
+    method: &str,
+    uri: &str,
+    cookie: Option<&str>,
+    body: &Value,
+) -> Request<Body> {
     let mut builder = Request::builder()
         .method(method)
         .uri(uri)

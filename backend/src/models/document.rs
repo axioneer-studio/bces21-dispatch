@@ -159,7 +159,10 @@ impl DocumentFolder {
     }
 
     /// Supprime les dossiers, les plus profonds d'abord (donnés dans cet ordre).
-    pub async fn delete_in_order(db: &mut sqlx::PgConnection, ids: &[i32]) -> sqlx::Result<()> {
+    pub async fn delete_in_order(
+        db: &mut sqlx::PgConnection,
+        ids: &[i32],
+    ) -> sqlx::Result<()> {
         for id in ids {
             sqlx::query("DELETE FROM document_folders WHERE id = $1")
                 .bind(id)
@@ -225,7 +228,9 @@ impl Document {
     }
 
     /// Tous les fichiers avec leur texte (recherche).
-    pub async fn all_with_text(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<DocumentText>> {
+    pub async fn all_with_text(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<Vec<DocumentText>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {DOCUMENT_COLUMNS}, search_text, content_text FROM documents ORDER BY id"
         )))

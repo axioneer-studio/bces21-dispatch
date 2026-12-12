@@ -242,11 +242,7 @@ impl AutopsyReportData {
             ("patient_cid", &mut self.patient_cid, MAX_CID),
             ("beacon", &mut self.beacon, MAX_BEACON),
             ("signature", &mut self.signature, SHORT_TEXT),
-            (
-                "intervention_report",
-                &mut self.intervention_report,
-                LONG_TEXT,
-            ),
+            ("intervention_report", &mut self.intervention_report, LONG_TEXT),
             ("post_autopsy", &mut self.post_autopsy, LONG_TEXT),
             ("death_cause", &mut self.death_cause, LONG_TEXT),
             ("events_history", &mut self.events_history, LONG_TEXT),
@@ -289,11 +285,7 @@ impl AutopsyReportData {
         trim(&mut self.manner);
         checks.one_of(&["data", "manner"], &self.manner, &MANNERS);
         trim(&mut self.medical_error);
-        checks.one_of(
-            &["data", "medical_error"],
-            &self.medical_error,
-            &MEDICAL_ERRORS,
-        );
+        checks.one_of(&["data", "medical_error"], &self.medical_error, &MEDICAL_ERRORS);
 
         if checks.max_items(&["data", "staff"], &self.staff, MAX_STAFF) {
             for (index, member) in self.staff.iter_mut().enumerate() {
@@ -326,7 +318,8 @@ impl AutopsyReportData {
                         "Placez au moins un point sur le schéma.",
                         &wound.points,
                     );
-                } else if checks.max_items(&points_path, &wound.points, MAX_WOUND_POINTS) {
+                } else if checks.max_items(&points_path, &wound.points, MAX_WOUND_POINTS)
+                {
                     for (point_index, point) in wound.points.iter().enumerate() {
                         let point_index = point_index.to_string();
                         for (field, value) in [("x", point.x), ("y", point.y)] {
@@ -341,7 +334,11 @@ impl AutopsyReportData {
                             if value.is_finite() {
                                 checks.range(&path, value, 0.0, 1.0);
                             } else {
-                                checks.error(&path, "Position invalide.", value.to_string());
+                                checks.error(
+                                    &path,
+                                    "Position invalide.",
+                                    value.to_string(),
+                                );
                             }
                         }
                     }
@@ -513,7 +510,9 @@ mod tests {
     use super::*;
     use crate::extractors::parse_value;
 
-    fn parse(raw: serde_json::Value) -> Result<AutopsyReportRequest, crate::errors::AppError> {
+    fn parse(
+        raw: serde_json::Value,
+    ) -> Result<AutopsyReportRequest, crate::errors::AppError> {
         parse_value(raw)
     }
 
@@ -522,7 +521,8 @@ mod tests {
         let request = parse(json!({})).unwrap();
         assert_eq!(request.data, AutopsyReportData::default());
         assert_eq!(request.data.body, "male");
-        let partial = parse(json!({"data": {"patient_name": "  Wilson Aaron "}})).unwrap();
+        let partial =
+            parse(json!({"data": {"patient_name": "  Wilson Aaron "}})).unwrap();
         assert_eq!(partial.data.patient_name, "Wilson Aaron");
         assert_eq!(partial.data.external, AutopsyExternal::default());
     }
@@ -538,12 +538,10 @@ mod tests {
     fn limits_and_enums_are_checked() {
         let long = "a".repeat(LONG_TEXT + 1);
         let short = "a".repeat(SHORT_TEXT + 1);
-        let wounds: Vec<_> = (0..=MAX_WOUNDS)
-            .map(|_| json!({"points": [{"x": 0.5, "y": 0.5}]}))
-            .collect();
-        let points: Vec<_> = (0..=MAX_WOUND_POINTS)
-            .map(|_| json!({"x": 0.5, "y": 0.5}))
-            .collect();
+        let wounds: Vec<_> =
+            (0..=MAX_WOUNDS).map(|_| json!({"points": [{"x": 0.5, "y": 0.5}]})).collect();
+        let points: Vec<_> =
+            (0..=MAX_WOUND_POINTS).map(|_| json!({"x": 0.5, "y": 0.5})).collect();
         for data in [
             json!({"patient_name": short}),
             json!({"patient_cid": "1".repeat(MAX_CID + 1)}),
@@ -592,7 +590,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             request.data.wounds[0].points,
-            vec![AutopsyPoint { x: 0.25, y: 0.3 }]
+            vec![AutopsyPoint {
+                x: 0.25,
+                y: 0.3
+            }]
         );
         let saved = serde_json::to_value(&request.data.wounds[0]).unwrap();
         assert_eq!(
@@ -603,8 +604,7 @@ mod tests {
 
     #[test]
     fn unreadable_saved_data_is_read_field_by_field() {
-        let raw =
-            json!({"patient_name": "Wilson", "body": 3, "removed": true, "blood": {"group": "O+"}});
+        let raw = json!({"patient_name": "Wilson", "body": 3, "removed": true, "blood": {"group": "O+"}});
         let data = lenient(&raw);
         assert_eq!(data.patient_name, "Wilson");
         assert_eq!(data.body, "male");

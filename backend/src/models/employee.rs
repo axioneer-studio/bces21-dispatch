@@ -77,9 +77,7 @@ impl<'r> FromRow<'r, PgRow> for Employee {
         Ok(Self {
             id: row.try_get("id")?,
             first_name: row.try_get("first_name")?,
-            last_name: row
-                .try_get::<Option<String>, _>("last_name")?
-                .unwrap_or_default(),
+            last_name: row.try_get::<Option<String>, _>("last_name")?.unwrap_or_default(),
             display_name: row.try_get("display_name")?,
             astreinte_validated: row
                 .try_get::<Option<bool>, _>("astreinte_validated")?
@@ -150,7 +148,10 @@ impl Employee {
     }
 
     /// Employé lié au compte (actif ou non).
-    pub async fn for_user(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<Option<Self>> {
+    pub async fn for_user(
+        db: impl PgExecutor<'_>,
+        user_id: i32,
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{} WHERE e.account_user_id = $1 LIMIT 1",
             select_employees()
@@ -199,7 +200,10 @@ impl Employee {
     }
 
     /// Le compte a une tuile active d'un grade de la Direction.
-    pub async fn user_is_direction(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<bool> {
+    pub async fn user_is_direction(
+        db: impl PgExecutor<'_>,
+        user_id: i32,
+    ) -> sqlx::Result<bool> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM employees e JOIN grades g ON g.id = e.grade_id \
              WHERE e.account_user_id = $1 AND e.is_active IS TRUE AND g.is_direction IS TRUE)",
@@ -209,7 +213,10 @@ impl Employee {
         .await
     }
 
-    pub async fn user_has_active_tile(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<bool> {
+    pub async fn user_has_active_tile(
+        db: impl PgExecutor<'_>,
+        user_id: i32,
+    ) -> sqlx::Result<bool> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM employees WHERE account_user_id = $1 AND is_active IS TRUE)",
         )
@@ -256,7 +263,10 @@ impl Employee {
     }
 
     /// Autres tuiles actives (pour vérifier qu'un nom affiché est libre).
-    pub async fn other_active(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Vec<Self>> {
+    pub async fn other_active(
+        db: impl PgExecutor<'_>,
+        id: i32,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{} WHERE e.is_active IS TRUE AND e.id <> $1",
             select_employees()
@@ -292,7 +302,10 @@ impl Employee {
         .await
     }
 
-    pub async fn insert(db: impl PgExecutor<'_>, f: &EmployeeFields) -> sqlx::Result<i32> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        f: &EmployeeFields,
+    ) -> sqlx::Result<i32> {
         sqlx::query_scalar(
             "INSERT INTO employees (first_name, last_name, display_name, astreinte_validated, phone, email, arrival_date, \
              gender, birth_date, diploma, boat_license, boat_license_date, helicopter_license, helicopter_license_date, \
@@ -360,12 +373,14 @@ impl Employee {
         id: i32,
         name: Option<&str>,
     ) -> sqlx::Result<()> {
-        sqlx::query("UPDATE employees SET display_name = $2, updated_at = now() WHERE id = $1")
-            .bind(id)
-            .bind(name)
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query(
+            "UPDATE employees SET display_name = $2, updated_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .bind(name)
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
     pub async fn set_astreinte_validated(
@@ -388,21 +403,29 @@ impl Employee {
         id: i32,
         user_id: Option<i32>,
     ) -> sqlx::Result<()> {
-        sqlx::query("UPDATE employees SET account_user_id = $2, updated_at = now() WHERE id = $1")
-            .bind(id)
-            .bind(user_id)
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query(
+            "UPDATE employees SET account_user_id = $2, updated_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .bind(user_id)
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
-    pub async fn set_grade(db: impl PgExecutor<'_>, id: i32, grade_id: i32) -> sqlx::Result<()> {
-        sqlx::query("UPDATE employees SET grade_id = $2, updated_at = now() WHERE id = $1")
-            .bind(id)
-            .bind(grade_id)
-            .execute(db)
-            .await
-            .map(|_| ())
+    pub async fn set_grade(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        grade_id: i32,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "UPDATE employees SET grade_id = $2, updated_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .bind(grade_id)
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
     pub async fn set_arrival_date(
@@ -410,12 +433,14 @@ impl Employee {
         id: i32,
         arrival: Option<chrono::NaiveDate>,
     ) -> sqlx::Result<()> {
-        sqlx::query("UPDATE employees SET arrival_date = $2, updated_at = now() WHERE id = $1")
-            .bind(id)
-            .bind(arrival)
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query(
+            "UPDATE employees SET arrival_date = $2, updated_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .bind(arrival)
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
     /// Active ou désactive la tuile liée au compte ; `true` si une tuile existe.
@@ -447,12 +472,14 @@ impl Employee {
         id: i32,
         competencies: &[String],
     ) -> sqlx::Result<()> {
-        sqlx::query("UPDATE employees SET competencies = $1, updated_at = $2 WHERE id = $3")
-            .bind(crate::utils::json::py_dumps_unicode(competencies))
-            .bind(Utc::now())
-            .bind(id)
-            .execute(db)
-            .await?;
+        sqlx::query(
+            "UPDATE employees SET competencies = $1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(crate::utils::json::py_dumps_unicode(competencies))
+        .bind(Utc::now())
+        .bind(id)
+        .execute(db)
+        .await?;
         Ok(())
     }
 }

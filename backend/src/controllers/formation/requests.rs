@@ -14,14 +14,8 @@ use crate::utils::checks::{Checks, Input};
 use crate::utils::fields::clean_required;
 use crate::utils::patch::Patch;
 
-pub const MODULE_CATEGORIES: [&str; 6] = [
-    "basics",
-    "tools",
-    "interventions",
-    "injuries",
-    "mandatory",
-    "optional",
-];
+pub const MODULE_CATEGORIES: [&str; 6] =
+    ["basics", "tools", "interventions", "injuries", "mandatory", "optional"];
 pub const STAGES: [&str; 2] = ["trial", "training"];
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -139,13 +133,16 @@ pub struct InternThresholdsUpdate {
 impl Input for InternThresholdsUpdate {
     fn prepare(&mut self, checks: &mut Checks) {
         for (key, value) in self.ints() {
-            let max = if key == "warning_days" { 365 } else { 100 };
+            let max = if key == "warning_days" {
+                365
+            } else {
+                100
+            };
             checks.range(&[key], value, 0, max);
         }
-        for (key, value) in [
-            ("average", self.average),
-            ("resident_simulation", self.resident_simulation),
-        ] {
+        for (key, value) in
+            [("average", self.average), ("resident_simulation", self.resident_simulation)]
+        {
             if let Some(value) = value {
                 checks.range(&[key], value, 0.0, 20.0);
             }

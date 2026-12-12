@@ -7,8 +7,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 
 use self::requests::{
-    DirectionRadioCreateRequest, DirectionRadioUpdateRequest, FrequencySettingUpdateRequest,
-    GradeCreateRequest, GradeUpdateRequest, SuperAdminUpdateRequest,
+    DirectionRadioCreateRequest, DirectionRadioUpdateRequest,
+    FrequencySettingUpdateRequest, GradeCreateRequest, GradeUpdateRequest,
+    SuperAdminUpdateRequest,
 };
 use crate::errors::{AppError, AppResult, ErrorBody, ValidationIssue};
 use crate::extractors::{Path, ValidJson};
@@ -18,13 +19,16 @@ use crate::services::dispatch_settings::FREQUENCY_KINDS;
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
 use crate::views::direction::{
-    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeOut, PermissionOption,
+    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeOut,
+    PermissionOption,
 };
 
 /// Permissions de grade proposées.
 #[utoipa::path(get, path = "/api/direction/permissions", tag = "direction", security(("session" = [])),
     responses((status = 200, body = Vec<PermissionOption>), (status = 403, body = ErrorBody)))]
-pub async fn list_grade_permissions(_: Require<DirectionPage>) -> Json<Vec<PermissionOption>> {
+pub async fn list_grade_permissions(
+    _: Require<DirectionPage>,
+) -> Json<Vec<PermissionOption>> {
     Json(
         direction::permission_catalog()
             .into_iter()
@@ -63,10 +67,7 @@ pub async fn create_grade(
         is_trial: Some(p.is_trial),
         is_training: Some(p.is_training),
     };
-    Ok((
-        StatusCode::CREATED,
-        Json(direction::create_grade(&state, changes).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(direction::create_grade(&state, changes).await?)))
 }
 
 #[utoipa::path(patch, path = "/api/direction/grades/{grade_id}", tag = "direction", security(("session" = [])),
@@ -97,9 +98,7 @@ pub async fn update_grade(
         is_trial: p.is_trial.into_value(),
         is_training: p.is_training.into_value(),
     };
-    Ok(Json(
-        direction::update_grade(&state, grade_id, changes).await?,
-    ))
+    Ok(Json(direction::update_grade(&state, grade_id, changes).await?))
 }
 
 async fn direction_grade_exists(state: &AppState, grade_id: i32) -> AppResult<()> {
@@ -139,10 +138,7 @@ pub async fn create_radio(
     _: Require<DirectionPage>,
     ValidJson(p): ValidJson<DirectionRadioCreateRequest>,
 ) -> AppResult<(StatusCode, Json<DirectionRadioOut>)> {
-    Ok((
-        StatusCode::CREATED,
-        Json(direction::create_radio(&state, &p.serial).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(direction::create_radio(&state, &p.serial).await?)))
 }
 
 #[utoipa::path(patch, path = "/api/direction/radios/{radio_id}", tag = "direction", security(("session" = [])),
@@ -154,9 +150,7 @@ pub async fn update_radio(
     Path(radio_id): Path<i32>,
     ValidJson(p): ValidJson<DirectionRadioUpdateRequest>,
 ) -> AppResult<Json<DirectionRadioOut>> {
-    Ok(Json(
-        direction::update_radio(&state, radio_id, p.serial).await?,
-    ))
+    Ok(Json(direction::update_radio(&state, radio_id, p.serial).await?))
 }
 
 #[utoipa::path(delete, path = "/api/direction/radios/{radio_id}", tag = "direction", security(("session" = [])),
@@ -197,9 +191,7 @@ pub async fn update_frequency(
             kind.into(),
         )]));
     }
-    Ok(Json(
-        direction::update_frequency(&state, &kind, p.min, p.max, p.current).await?,
-    ))
+    Ok(Json(direction::update_frequency(&state, &kind, p.min, p.max, p.current).await?))
 }
 
 /// Comptes validés et leur statut super-admin (Direction et super-admins).

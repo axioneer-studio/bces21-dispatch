@@ -34,9 +34,7 @@ fn card_title(category: &str) -> Option<&'static str> {
 
 fn person(employee: &Employee) -> OnDutyPerson {
     OnDutyPerson {
-        name: format!("{} {}", employee.first_name, employee.last_name)
-            .trim()
-            .to_owned(),
+        name: format!("{} {}", employee.first_name, employee.last_name).trim().to_owned(),
         grade: employee.grade.as_ref().map(|g| g.name.clone()),
         grade_color: employee.grade.as_ref().map(|g| g.color.clone()),
         is_temporary: employee.is_temporary,
@@ -62,20 +60,19 @@ pub async fn on_duty(state: &AppState) -> AppResult<OnDutyOut> {
         let mut conn = state.db.acquire().await?;
         SlotWithAssignments::all(&mut conn).await?
     };
-    let employee_ids: Vec<i32> = slots
-        .iter()
-        .flat_map(|s| s.assignments.iter().map(|a| a.employee_id))
-        .collect();
+    let employee_ids: Vec<i32> =
+        slots.iter().flat_map(|s| s.assignments.iter().map(|a| a.employee_id)).collect();
     let employees: HashMap<i32, Employee> = Employee::by_ids(&state.db, &employee_ids)
         .await?
         .into_iter()
         .map(|e| (e.id, e))
         .collect();
-    let statuses: HashMap<String, InterventionStatus> = InterventionStatus::all(&state.db)
-        .await?
-        .into_iter()
-        .map(|s| (s.key.clone(), s))
-        .collect();
+    let statuses: HashMap<String, InterventionStatus> =
+        InterventionStatus::all(&state.db)
+            .await?
+            .into_iter()
+            .map(|s| (s.key.clone(), s))
+            .collect();
     let card_order = read_card_order(&state.db).await?;
     let room_labels: HashMap<String, String> = consultation_rooms(&state.db)
         .await?
@@ -114,11 +111,7 @@ pub async fn on_duty(state: &AppState) -> AppResult<OnDutyOut> {
             .and_then(|s| statuses.get(s));
         let mut parts = Vec::new();
         if let Some(status) = status {
-            parts.push(
-                format!("{} {}", status.emoji, status.label)
-                    .trim()
-                    .to_owned(),
-            );
+            parts.push(format!("{} {}", status.emoji, status.label).trim().to_owned());
         }
         if status.is_some_and(|s| s.kind == "consultation") {
             if let Some(room) = slot
@@ -145,10 +138,7 @@ pub async fn on_duty(state: &AppState) -> AppResult<OnDutyOut> {
     interventions.sort_by_key(|s| {
         let cat = category(s);
         (
-            card_order
-                .iter()
-                .position(|c| *c == cat)
-                .unwrap_or(card_order.len()),
+            card_order.iter().position(|c| *c == cat).unwrap_or(card_order.len()),
             s.slot.order,
             s.slot.id,
         )
@@ -156,29 +146,23 @@ pub async fn on_duty(state: &AppState) -> AppResult<OnDutyOut> {
 
     let mut groups = Vec::new();
     let mut seen = HashSet::new();
-    let mut add = |kind: &str, label: String, employees: Vec<&Employee>, detail: Option<String>| {
-        let mut fresh: Vec<&Employee> = employees
-            .into_iter()
-            .filter(|e| !seen.contains(&e.id))
-            .collect();
-        seen.extend(fresh.iter().map(|e| e.id));
-        if !fresh.is_empty() {
-            sort_people(&mut fresh);
-            groups.push(OnDutyGroup {
-                kind: kind.to_owned(),
-                label,
-                detail,
-                people: fresh.into_iter().map(person).collect(),
-            });
-        }
-    };
+    let mut add =
+        |kind: &str, label: String, employees: Vec<&Employee>, detail: Option<String>| {
+            let mut fresh: Vec<&Employee> =
+                employees.into_iter().filter(|e| !seen.contains(&e.id)).collect();
+            seen.extend(fresh.iter().map(|e| e.id));
+            if !fresh.is_empty() {
+                sort_people(&mut fresh);
+                groups.push(OnDutyGroup {
+                    kind: kind.to_owned(),
+                    label,
+                    detail,
+                    people: fresh.into_iter().map(person).collect(),
+                });
+            }
+        };
     if let Some(centrale) = by_kind.get("centrale") {
-        add(
-            "centrale",
-            "Centrale".into(),
-            people(centrale),
-            status_detail(centrale),
-        );
+        add("centrale", "Centrale".into(), people(centrale), status_detail(centrale));
     }
     let mut counts: HashMap<String, usize> = HashMap::new();
     for slot in interventions {
@@ -194,5 +178,8 @@ pub async fn on_duty(state: &AppState) -> AppResult<OnDutyOut> {
         }
     }
     let count = seen.len();
-    Ok(OnDutyOut { count, groups })
+    Ok(OnDutyOut {
+        count,
+        groups,
+    })
 }

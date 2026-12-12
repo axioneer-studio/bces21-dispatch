@@ -31,13 +31,19 @@ impl ApplicationSetting {
         db: impl PgExecutor<'_>,
         prefix: &str,
     ) -> sqlx::Result<Vec<(String, String)>> {
-        sqlx::query_as("SELECT key, value FROM application_settings WHERE starts_with(key, $1)")
-            .bind(prefix)
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT key, value FROM application_settings WHERE starts_with(key, $1)",
+        )
+        .bind(prefix)
+        .fetch_all(db)
+        .await
     }
 
-    pub async fn set(db: impl PgExecutor<'_>, key: &str, value: &str) -> sqlx::Result<()> {
+    pub async fn set(
+        db: impl PgExecutor<'_>,
+        key: &str,
+        value: &str,
+    ) -> sqlx::Result<()> {
         sqlx::query(
             "INSERT INTO application_settings (key, value, updated_at) VALUES ($1, $2, $3) \
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at",

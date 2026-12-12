@@ -55,15 +55,35 @@ impl EmployeeOut {
             display_name: e.display_name.clone(),
             astreinte_validated: e.astreinte_validated,
             phone: e.phone.clone(),
-            email: if hr { e.email.clone() } else { None },
+            email: if hr {
+                e.email.clone()
+            } else {
+                None
+            },
             arrival_date: e.arrival_date,
-            gender: if hr { e.gender.clone() } else { None },
-            birth_date: if hr { e.birth_date } else { None },
+            gender: if hr {
+                e.gender.clone()
+            } else {
+                None
+            },
+            birth_date: if hr {
+                e.birth_date
+            } else {
+                None
+            },
             diploma: hr && e.diploma,
             boat_license: hr && e.boat_license,
-            boat_license_date: if hr { e.boat_license_date } else { None },
+            boat_license_date: if hr {
+                e.boat_license_date
+            } else {
+                None
+            },
             helicopter_license: hr && e.helicopter_license,
-            helicopter_license_date: if hr { e.helicopter_license_date } else { None },
+            helicopter_license_date: if hr {
+                e.helicopter_license_date
+            } else {
+                None
+            },
             competencies: e.competency_list(),
             is_active: e.is_active,
             is_temporary: e.is_temporary,

@@ -14,7 +14,9 @@ fn default_color() -> String {
 }
 
 fn is_hex_color(value: &str) -> bool {
-    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+    value.len() == 7
+        && value.starts_with('#')
+        && value[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 fn check_grade_name(checks: &mut Checks, name: &mut String) {
@@ -119,11 +121,7 @@ impl Input for GradeUpdateRequest {
 fn clean_serial(checks: &mut Checks, serial: &mut String) {
     let trimmed = serial.trim().to_owned();
     if trimmed.is_empty() {
-        checks.error(
-            &["serial"],
-            "Le numéro de série est obligatoire.",
-            serial.as_str(),
-        );
+        checks.error(&["serial"], "Le numéro de série est obligatoire.", serial.as_str());
     }
     *serial = trimmed;
 }
@@ -172,11 +170,9 @@ pub struct FrequencySettingUpdateRequest {
 impl Input for FrequencySettingUpdateRequest {
     fn prepare(&mut self, checks: &mut Checks) {
         let mut ok = true;
-        for (field, value) in [
-            ("min", self.min),
-            ("current", self.current),
-            ("max", self.max),
-        ] {
+        for (field, value) in
+            [("min", self.min), ("current", self.current), ("max", self.max)]
+        {
             if let Some(value) = value {
                 ok &= checks.range(&[field], value, 0, 99999);
             }

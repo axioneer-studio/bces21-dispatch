@@ -15,8 +15,8 @@ use super::{add_cookie, clear_session_cookie};
 use crate::errors::{AppError, AppResult, ErrorBody};
 use crate::extractors::{Query, ValidJson};
 use crate::services::auth::{
-    self as login, LoginError, LoginOutcome, PENDING_TTL_SECONDS, frontend_redirect, new_state,
-    state_cookie_name, state_matches, status_target,
+    self as login, LoginError, LoginOutcome, PENDING_TTL_SECONDS, frontend_redirect,
+    new_state, state_cookie_name, state_matches, status_target,
 };
 use crate::services::discord;
 use crate::services::session::issue_token;
@@ -36,7 +36,11 @@ fn redirect(location: &str, cookies: Vec<String>) -> Response {
     (StatusCode::FOUND, headers).into_response()
 }
 
-fn session_cookie(state: &AppState, token: &str, expires: chrono::DateTime<chrono::Utc>) -> String {
+fn session_cookie(
+    state: &AppState,
+    token: &str,
+    expires: chrono::DateTime<chrono::Utc>,
+) -> String {
     set_cookie(
         &state.config,
         &state.config.session_cookie_name,
@@ -55,12 +59,7 @@ fn state_cookie(state: &AppState, value: &str) -> String {
 }
 
 fn clear_state_cookie(state: &AppState, value: &str) -> String {
-    set_cookie(
-        &state.config,
-        &state_cookie_name(value),
-        "",
-        CookieLife::Delete,
-    )
+    set_cookie(&state.config, &state_cookie_name(value), "", CookieLife::Delete)
 }
 
 fn misconfigured() -> AppError {
@@ -122,11 +121,12 @@ pub async fn discord_exchange(
     jar: CookieJar,
     ValidJson(payload): ValidJson<DiscordExchangeRequest>,
 ) -> AppResult<Response> {
-    let cookie = jar
-        .get(&state_cookie_name(&payload.state))
-        .map(|c| c.value().to_owned());
+    let cookie =
+        jar.get(&state_cookie_name(&payload.state)).map(|c| c.value().to_owned());
     if !state_matches(&payload.state, cookie.as_deref()) {
-        tracing::warn!("Discord OAuth exchange rejected: state cookie is missing or invalid.");
+        tracing::warn!(
+            "Discord OAuth exchange rejected: state cookie is missing or invalid."
+        );
         return Err(AppError::bad_request("Session OAuth expirée ou invalide."));
     }
     let outcome = match login::login_with_code(&state, &payload.code).await {
@@ -197,14 +197,13 @@ async fn handle_callback(
 ) -> AppResult<(String, Vec<String>)> {
     let home = |params: &[(&str, Option<&str>)]| frontend_redirect(state, "/", params);
     if !state_matches(value, cookie) {
-        tracing::warn!("Discord OAuth callback rejected: state cookie is missing or invalid.");
+        tracing::warn!(
+            "Discord OAuth callback rejected: state cookie is missing or invalid."
+        );
         return Ok((
             home(&[
                 ("error", Some("invalid_state")),
-                (
-                    "error_description",
-                    Some("Session OAuth expirée ou invalide."),
-                ),
+                ("error_description", Some("Session OAuth expirée ou invalide.")),
             ]),
             Vec::new(),
         ));
@@ -284,10 +283,7 @@ pub async fn discord_callback(
                 Vec::new(),
             )
         } else {
-            match (
-                params.code.as_deref().filter(|c| !c.is_empty()),
-                value.as_deref(),
-            ) {
+            match (params.code.as_deref().filter(|c| !c.is_empty()), value.as_deref()) {
                 (Some(code), Some(value)) => {
                     handle_callback(&state, code, value, cookie.as_deref()).await?
                 }

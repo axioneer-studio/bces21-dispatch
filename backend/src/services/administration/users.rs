@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::{accounts, ensure_another_admin_remains, ensure_unlocked, is_app_admin, refuse_locked};
+use super::{
+    accounts, ensure_another_admin_remains, ensure_unlocked, is_app_admin, refuse_locked,
+};
 use crate::errors::{AppError, AppResult};
 use crate::models::employee::Employee;
 use crate::models::role::Role;
@@ -21,7 +23,11 @@ fn user_not_found() -> AppError {
     AppError::not_found("Utilisateur introuvable.")
 }
 
-fn admin_user_out(state: &AppState, account: &CurrentUser, chiefs: &HashSet<i32>) -> AdminUserOut {
+fn admin_user_out(
+    state: &AppState,
+    account: &CurrentUser,
+    chiefs: &HashSet<i32>,
+) -> AdminUserOut {
     let u = &account.user;
     AdminUserOut {
         id: u.id,
@@ -35,19 +41,18 @@ fn admin_user_out(state: &AppState, account: &CurrentUser, chiefs: &HashSet<i32>
         super_admin_enabled: u.super_admin_enabled,
         is_service_chief: chiefs.contains(&u.id),
         is_dev: state.config.discord_dev_user_ids.contains(&u.discord_id),
-        is_staff_21: state
-            .config
-            .discord_staff_21_user_ids
-            .contains(&u.discord_id),
+        is_staff_21: state.config.discord_staff_21_user_ids.contains(&u.discord_id),
         created_at: u.created_at,
     }
 }
 
 /// Compte cible tel que vu par les contrôles (Direction : seulement le compte connecté).
-async fn target(state: &AppState, current: &CurrentUser, id: i32) -> AppResult<CurrentUser> {
-    let loaded = UserWithRoles::load(&state.db, id)
-        .await?
-        .ok_or_else(user_not_found)?;
+async fn target(
+    state: &AppState,
+    current: &CurrentUser,
+    id: i32,
+) -> AppResult<CurrentUser> {
+    let loaded = UserWithRoles::load(&state.db, id).await?.ok_or_else(user_not_found)?;
     Ok(CurrentUser {
         is_service_chief: id == current.id() && current.is_service_chief,
         user: loaded.user,
@@ -55,7 +60,10 @@ async fn target(state: &AppState, current: &CurrentUser, id: i32) -> AppResult<C
     })
 }
 
-pub async fn list_users(state: &AppState, current: &CurrentUser) -> AppResult<Vec<AdminUserOut>> {
+pub async fn list_users(
+    state: &AppState,
+    current: &CurrentUser,
+) -> AppResult<Vec<AdminUserOut>> {
     let chiefs: HashSet<i32> = chief_employees(&state.db)
         .await?
         .into_iter()
@@ -172,7 +180,11 @@ pub async fn set_user_activation(
     User::set_status(
         &state.db,
         user_id,
-        if is_active { "active" } else { "disabled" },
+        if is_active {
+            "active"
+        } else {
+            "disabled"
+        },
     )
     .await?;
     if !is_active {
@@ -185,7 +197,11 @@ pub async fn set_user_activation(
     })
 }
 
-pub async fn delete_user(state: &AppState, user_id: i32, current: &CurrentUser) -> AppResult<()> {
+pub async fn delete_user(
+    state: &AppState,
+    user_id: i32,
+    current: &CurrentUser,
+) -> AppResult<()> {
     let target = target(state, current, user_id).await?;
     if target.id() == current.id() {
         return Err(AppError::conflict(
@@ -225,7 +241,11 @@ pub async fn decide_registration(
     User::set_status(
         &mut *tx,
         user_id,
-        if approve { "active" } else { "rejected" },
+        if approve {
+            "active"
+        } else {
+            "rejected"
+        },
     )
     .await?;
     let has_tile = Employee::set_active_for_account(&mut *tx, user_id, approve).await?;

@@ -19,9 +19,7 @@ impl From<&Employee> for CrisisEmployeeOut {
     fn from(e: &Employee) -> Self {
         Self {
             id: e.id,
-            name: format!("{} {}", e.first_name, e.last_name)
-                .trim()
-                .to_owned(),
+            name: format!("{} {}", e.first_name, e.last_name).trim().to_owned(),
         }
     }
 }

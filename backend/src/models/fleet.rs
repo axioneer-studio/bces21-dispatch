@@ -35,16 +35,19 @@ fn casefold(value: &str) -> String {
 impl Vehicle {
     /// Par nom, plaque puis id (ordre du snapshot du Dispatch).
     pub async fn all_by_name(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT id, name, plate, model FROM vehicles ORDER BY name, plate, id")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, name, plate, model FROM vehicles ORDER BY name, plate, id",
+        )
+        .fetch_all(db)
+        .await
     }
 
     /// Par modèle puis plaque (A → Z) ; sans modèle ou sans plaque en dernier.
     pub async fn all_by_model(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        let mut vehicles: Vec<Self> = sqlx::query_as("SELECT id, name, plate, model FROM vehicles")
-            .fetch_all(db)
-            .await?;
+        let mut vehicles: Vec<Self> =
+            sqlx::query_as("SELECT id, name, plate, model FROM vehicles")
+                .fetch_all(db)
+                .await?;
         vehicles.sort_by_key(|v| {
             (
                 v.model.is_none(),
@@ -157,12 +160,18 @@ impl ParkingSpot {
         .await
     }
 
-    pub async fn rename(db: impl PgExecutor<'_>, id: i32, name: &str) -> sqlx::Result<Self> {
-        sqlx::query_as("UPDATE parking_spots SET name = $2 WHERE id = $1 RETURNING id, name")
-            .bind(id)
-            .bind(name)
-            .fetch_one(db)
-            .await
+    pub async fn rename(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        name: &str,
+    ) -> sqlx::Result<Self> {
+        sqlx::query_as(
+            "UPDATE parking_spots SET name = $2 WHERE id = $1 RETURNING id, name",
+        )
+        .bind(id)
+        .bind(name)
+        .fetch_one(db)
+        .await
     }
 
     pub async fn delete(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<()> {
@@ -248,7 +257,10 @@ impl FleetEntry {
     }
 
     /// Retire les véhicules des lignes (véhicules supprimés).
-    pub async fn clear_vehicles(db: impl PgExecutor<'_>, vehicle_ids: &[i32]) -> sqlx::Result<()> {
+    pub async fn clear_vehicles(
+        db: impl PgExecutor<'_>,
+        vehicle_ids: &[i32],
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE dispatch_fleet_entries SET vehicle_id = NULL, updated_at = now() WHERE vehicle_id = ANY($1)")
             .bind(vehicle_ids)
             .execute(db)

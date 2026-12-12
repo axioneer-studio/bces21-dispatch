@@ -15,7 +15,8 @@ pub struct Role {
     pub created_at: DateTime<Utc>,
 }
 
-pub const ROLE_COLUMNS: &str = "r.id, r.name, r.pages, r.permissions, r.read_only, r.created_at";
+pub const ROLE_COLUMNS: &str =
+    "r.id, r.name, r.pages, r.permissions, r.read_only, r.created_at";
 
 impl Role {
     pub fn page_list(&self) -> Vec<String> {
@@ -44,7 +45,10 @@ impl Role {
     }
 
     /// Rôles d'un compte, par nom.
-    pub async fn for_user(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<Vec<Self>> {
+    pub async fn for_user(
+        db: impl PgExecutor<'_>,
+        user_id: i32,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ROLE_COLUMNS} FROM roles r JOIN user_roles ur ON ur.role_id = r.id \
              WHERE ur.user_id = $1 ORDER BY r.name"
@@ -72,10 +76,7 @@ impl Role {
         .bind(user_ids)
         .fetch_all(db)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|row| (row.user_id, row.role))
-            .collect())
+        Ok(rows.into_iter().map(|row| (row.user_id, row.role)).collect())
     }
 
     pub async fn by_ids(db: impl PgExecutor<'_>, ids: &[i32]) -> sqlx::Result<Vec<Self>> {

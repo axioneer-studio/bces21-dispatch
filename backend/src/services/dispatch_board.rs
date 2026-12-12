@@ -11,8 +11,8 @@ use crate::models::dispatch::{
 use crate::models::employee::Employee;
 use crate::models::intervention_status::InterventionStatus;
 use crate::services::dispatch::{
-    FIXED_SLOT_KINDS, SheetsScope, current_snapshot, push_employees_changed, push_snapshot,
-    spawn_sheets_sync,
+    FIXED_SLOT_KINDS, SheetsScope, current_snapshot, push_employees_changed,
+    push_snapshot, spawn_sheets_sync,
 };
 use crate::services::{crisis_link, hospital_places};
 use crate::state::AppState;
@@ -107,9 +107,7 @@ pub async fn update_slot(
     tx.commit().await?;
     push_snapshot(state).await;
     let mut conn = state.db.acquire().await?;
-    SlotWithAssignments::find(&mut conn, slot_id)
-        .await?
-        .ok_or_else(slot_not_found)
+    SlotWithAssignments::find(&mut conn, slot_id).await?.ok_or_else(slot_not_found)
 }
 
 pub async fn delete_slot(state: &AppState, slot_id: i32) -> AppResult<()> {
@@ -160,10 +158,13 @@ pub async fn assign(
         None => DispatchAssignment::insert(&mut *tx, slot.id, employee.id).await?,
         Some(existing) if existing.slot_id != slot.id => {
             let previous = DispatchSlot::find(&mut *tx, existing.slot_id).await?;
-            let from_astreinte = previous.is_some_and(|previous| previous.kind == "astreinte")
+            let from_astreinte = previous
+                .is_some_and(|previous| previous.kind == "astreinte")
                 && slot.kind == "astreinte-fin";
-            crisis_link::employee_left_slot(&mut tx, Some(existing.slot_id), employee.id).await?;
-            DispatchAssignment::move_to(&mut *tx, existing.id, slot.id, from_astreinte).await?;
+            crisis_link::employee_left_slot(&mut tx, Some(existing.slot_id), employee.id)
+                .await?;
+            DispatchAssignment::move_to(&mut *tx, existing.id, slot.id, from_astreinte)
+                .await?;
         }
         Some(_) => {}
     }
@@ -178,9 +179,7 @@ pub async fn assign(
     push_snapshot(state).await;
     spawn_sheets_sync(state, SheetsScope::Employee);
     let mut conn = state.db.acquire().await?;
-    SlotWithAssignments::find(&mut conn, slot_id)
-        .await?
-        .ok_or_else(slot_not_found)
+    SlotWithAssignments::find(&mut conn, slot_id).await?.ok_or_else(slot_not_found)
 }
 
 pub async fn unassign(
@@ -189,9 +188,7 @@ pub async fn unassign(
     employee_id: i32,
 ) -> AppResult<SlotWithAssignments> {
     let mut tx = state.db.begin().await?;
-    DispatchSlot::find_for_update(&mut tx, slot_id)
-        .await?
-        .ok_or_else(slot_not_found)?;
+    DispatchSlot::find_for_update(&mut tx, slot_id).await?.ok_or_else(slot_not_found)?;
     if DispatchAssignment::delete(&mut *tx, slot_id, employee_id).await? {
         DispatchRadio::switch_off_of_employee(&mut *tx, employee_id).await?;
         crisis_link::employee_left_slot(&mut tx, Some(slot_id), employee_id).await?;

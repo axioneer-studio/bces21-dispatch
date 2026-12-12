@@ -7,7 +7,12 @@ use crate::utils::checks::{Checks, Input};
 use crate::utils::patch::Patch;
 
 /// Texte obligatoire : espaces retirés, vide refusé.
-pub fn clean_required(checks: &mut Checks, path: &[&str], value: &mut String, label: &str) {
+pub fn clean_required(
+    checks: &mut Checks,
+    path: &[&str],
+    value: &mut String,
+    label: &str,
+) {
     let trimmed = value.trim().to_owned();
     if trimmed.is_empty() {
         checks.error(path, &format!("{label} est obligatoire."), value.as_str());
@@ -17,9 +22,7 @@ pub fn clean_required(checks: &mut Checks, path: &[&str], value: &mut String, la
 
 /// Plaque en majuscules, vide = aucune.
 pub fn clean_plate(value: Option<String>) -> Option<String> {
-    value
-        .map(|v| v.trim().to_uppercase())
-        .filter(|v| !v.is_empty())
+    value.map(|v| v.trim().to_uppercase()).filter(|v| !v.is_empty())
 }
 
 pub fn clean_optional(value: Option<String>) -> Option<String> {
@@ -37,8 +40,9 @@ pub struct VehicleCreateRequest {
 
 impl VehicleCreateRequest {
     fn check(&mut self, checks: &mut Checks, prefix: &[&str]) {
-        let path =
-            |field: &'static str| -> Vec<&str> { prefix.iter().copied().chain([field]).collect() };
+        let path = |field: &'static str| -> Vec<&str> {
+            prefix.iter().copied().chain([field]).collect()
+        };
         if checks.length(&path("name"), &self.name, 1, 64) {
             clean_required(checks, &path("name"), &mut self.name, "Le nom du véhicule");
         }

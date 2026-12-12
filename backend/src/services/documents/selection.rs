@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use super::{
-    Rights, delete_tree, descendant_ids, drop_objects, folder, name_conflict, rights, user_names,
+    Rights, delete_tree, descendant_ids, drop_objects, folder, name_conflict, rights,
+    user_names,
 };
 use crate::errors::{AppError, AppResult};
 use crate::models::document::{Document, DocumentFolder};
@@ -32,27 +33,22 @@ pub async fn select(
     }
     let folders = DocumentFolder::all(&mut *conn).await?;
     let mut seen = HashSet::new();
-    let unique_folders: Vec<i32> = folder_ids
-        .iter()
-        .copied()
-        .filter(|id| seen.insert(*id))
-        .collect();
+    let unique_folders: Vec<i32> =
+        folder_ids.iter().copied().filter(|id| seen.insert(*id)).collect();
     let chosen_folders: Vec<DocumentFolder> = unique_folders
         .iter()
         .filter_map(|id| folders.iter().find(|f| f.id == *id).cloned())
         .collect();
-    let unique_documents: Vec<i32> = document_ids
-        .iter()
-        .copied()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let unique_documents: Vec<i32> =
+        document_ids.iter().copied().collect::<HashSet<_>>().into_iter().collect();
     let documents = if unique_documents.is_empty() {
         Vec::new()
     } else {
         Document::by_ids(&mut *conn, &unique_documents).await?
     };
-    if chosen_folders.len() != unique_folders.len() || documents.len() != unique_documents.len() {
+    if chosen_folders.len() != unique_folders.len()
+        || documents.len() != unique_documents.len()
+    {
         return Err(AppError::not_found(GONE));
     }
     Ok(Selection {
@@ -75,10 +71,7 @@ fn require_editable(rights: &Rights, selection: &Selection) -> AppResult<()> {
         rights.require_edit_folder(&selection.folders, chosen)?;
     }
     for document in &selection.documents {
-        if document
-            .folder_id
-            .is_some_and(|id| rights.hidden().contains(&id))
-        {
+        if document.folder_id.is_some_and(|id| rights.hidden().contains(&id)) {
             return Err(AppError::not_found(GONE));
         }
         rights.require_edit_in(document.folder_id)?;
@@ -117,15 +110,19 @@ pub async fn bulk_move(
     require_editable(&rights, &selection)?;
     rights.require_edit_in(destination)?;
     for chosen in &selection.chosen_folders {
-        if destination.is_some_and(|d| descendant_ids(&selection.folders, chosen.id).contains(&d)) {
+        if destination
+            .is_some_and(|d| descendant_ids(&selection.folders, chosen.id).contains(&d))
+        {
             return Err(AppError::unprocessable(format!(
                 "« {} » ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.",
                 chosen.name
             )));
         }
     }
-    let moving_folders: HashSet<i32> = selection.chosen_folders.iter().map(|f| f.id).collect();
-    let moving_documents: HashSet<i32> = selection.documents.iter().map(|d| d.id).collect();
+    let moving_folders: HashSet<i32> =
+        selection.chosen_folders.iter().map(|f| f.id).collect();
+    let moving_documents: HashSet<i32> =
+        selection.documents.iter().map(|d| d.id).collect();
     // Noms déjà pris dans la destination (hors éléments déplacés), puis ceux
     // des éléments qui y arrivent.
     let mut conflicts: Vec<String> = Vec::new();
@@ -181,21 +178,13 @@ pub async fn bulk_move(
     let names = user_names(
         &state.db,
         folders.iter().map(|f| f.created_by_user_id).chain(
-            documents
-                .iter()
-                .flat_map(|d| [d.created_by_user_id, d.updated_by_user_id]),
+            documents.iter().flat_map(|d| [d.created_by_user_id, d.updated_by_user_id]),
         ),
     )
     .await?;
     Ok(DocumentBulkMoveOut {
-        folders: folders
-            .iter()
-            .map(|f| DocumentFolderOut::new(f, &names))
-            .collect(),
-        documents: documents
-            .iter()
-            .map(|d| DocumentOut::new(d, &names))
-            .collect(),
+        folders: folders.iter().map(|f| DocumentFolderOut::new(f, &names)).collect(),
+        documents: documents.iter().map(|d| DocumentOut::new(d, &names)).collect(),
     })
 }
 
@@ -230,13 +219,21 @@ pub async fn bulk_delete(
     drop_objects(state, &keys).await;
     let count = selection.chosen_folders.len() + selection.documents.len();
     let files = all_documents.len();
-    let plural = if count > 1 { "s" } else { "" };
+    let plural = if count > 1 {
+        "s"
+    } else {
+        ""
+    };
     let detail = if selection.chosen_folders.is_empty() {
         String::new()
     } else {
         format!(
             " ({files} fichier{} au total)",
-            if files > 1 { "s" } else { "" }
+            if files > 1 {
+                "s"
+            } else {
+                ""
+            }
         )
     };
     Ok(format!("{count} élément{plural} supprimé{plural}{detail}."))
@@ -248,14 +245,9 @@ mod tests {
 
     #[test]
     fn long_lists_are_shortened() {
-        let names: Vec<String> = ["a", "b", "c", "d", "e", "f"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
-        assert_eq!(
-            quoted_list(&names),
-            "« a », « b », « c », « d » et 2 autre(s)"
-        );
+        let names: Vec<String> =
+            ["a", "b", "c", "d", "e", "f"].iter().map(|s| (*s).to_owned()).collect();
+        assert_eq!(quoted_list(&names), "« a », « b », « c », « d » et 2 autre(s)");
         assert_eq!(quoted_list(&names[..1]), "« a »");
     }
 }

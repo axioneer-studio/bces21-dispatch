@@ -143,7 +143,10 @@ impl RoomWithBeds {
             .into_iter()
             .map(|room| {
                 let beds = by_room.remove(&room.id).unwrap_or_default();
-                Self { room, beds }
+                Self {
+                    room,
+                    beds,
+                }
             })
             .collect())
     }
@@ -156,7 +159,10 @@ impl RoomWithBeds {
             return Ok(None);
         };
         let beds = HospitalBed::of_room(db, id).await?;
-        Ok(Some(Self { room, beds }))
+        Ok(Some(Self {
+            room,
+            beds,
+        }))
     }
 }
 
@@ -170,7 +176,10 @@ impl HospitalBed {
         .await
     }
 
-    pub async fn of_room(db: impl PgExecutor<'_>, room_id: i32) -> sqlx::Result<Vec<Self>> {
+    pub async fn of_room(
+        db: impl PgExecutor<'_>,
+        room_id: i32,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {BED_COLUMNS} FROM hospital_beds WHERE room_id = $1 ORDER BY id"
         )))
@@ -206,7 +215,11 @@ impl HospitalBed {
         Ok(found.is_some())
     }
 
-    pub async fn insert(db: impl PgExecutor<'_>, room_id: i32, label: &str) -> sqlx::Result<Self> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        room_id: i32,
+        label: &str,
+    ) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "INSERT INTO hospital_beds (room_id, label, is_place, is_consultation, accident, care_done, police_status, \
              reason, created_at, updated_at) VALUES ($1, $2, false, false, '', false, 'none', '', now(), now()) \

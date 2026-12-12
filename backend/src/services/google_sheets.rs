@@ -111,7 +111,12 @@ impl GoogleSheets {
     }
 
     /// Client pour un classeur et un onglet.
-    pub fn sheet(&self, spreadsheet_id: &str, sheet_name: &str, s3_key: &str) -> SheetClient {
+    pub fn sheet(
+        &self,
+        spreadsheet_id: &str,
+        sheet_name: &str,
+        s3_key: &str,
+    ) -> SheetClient {
         SheetClient {
             sheets: self.clone(),
             spreadsheet_id: spreadsheet_id.to_owned(),
@@ -139,11 +144,12 @@ impl GoogleSheets {
                     "Impossible de récupérer les credentials depuis S3 (clé={s3_key})."
                 ))
             })?;
-        let account: ServiceAccount = serde_json::from_slice(&content).map_err(|error| {
-            SheetsError(format!(
-                "Le JSON du compte de service sur S3 est invalide : {error}"
-            ))
-        })?;
+        let account: ServiceAccount =
+            serde_json::from_slice(&content).map_err(|error| {
+                SheetsError(format!(
+                    "Le JSON du compte de service sur S3 est invalide : {error}"
+                ))
+            })?;
         self.accounts
             .lock()
             .await
@@ -151,8 +157,12 @@ impl GoogleSheets {
         Ok(account)
     }
 
-    async fn access_token(&self, account: &ServiceAccount) -> Result<String, SheetsError> {
-        if let Some((expires, token)) = self.tokens.lock().await.get(&account.client_email)
+    async fn access_token(
+        &self,
+        account: &ServiceAccount,
+    ) -> Result<String, SheetsError> {
+        if let Some((expires, token)) =
+            self.tokens.lock().await.get(&account.client_email)
             && Instant::now() + Duration::from_secs(60) < *expires
         {
             return Ok(token.clone());
@@ -168,8 +178,9 @@ impl GoogleSheets {
         let now = chrono::Utc::now().timestamp();
         let mut header = Header::new(Algorithm::RS256);
         header.kid = account.private_key_id.clone();
-        let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())
-            .map_err(|error| SheetsError(format!("Erreur d'authentification : {error}")))?;
+        let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes()).map_err(
+            |error| SheetsError(format!("Erreur d'authentification : {error}")),
+        )?;
         let assertion = encode(
             &header,
             &Claims {
@@ -215,10 +226,9 @@ impl GoogleSheets {
                 _ => SheetsError(format!("Erreur d'authentification : HTTP {status}")),
             });
         }
-        let token: TokenResponse = response
-            .json()
-            .await
-            .map_err(|error| SheetsError(format!("Erreur d'authentification : {error}")))?;
+        let token: TokenResponse = response.json().await.map_err(|error| {
+            SheetsError(format!("Erreur d'authentification : {error}"))
+        })?;
         self.tokens.lock().await.insert(
             account.client_email.clone(),
             (
@@ -242,8 +252,12 @@ fn without_url(error: &reqwest::Error) -> String {
 fn http_error(status: u16, quota_hint: bool) -> SheetsError {
     let message = match status {
         404 => "Spreadsheet introuvable ou accès refusé.".to_owned(),
-        401 | 403 => "Credentials du compte de service invalides ou insuffisants.".to_owned(),
-        429 if quota_hint => "Quota Google Sheets dépassé, réessayez plus tard.".to_owned(),
+        401 | 403 => {
+            "Credentials du compte de service invalides ou insuffisants.".to_owned()
+        }
+        429 if quota_hint => {
+            "Quota Google Sheets dépassé, réessayez plus tard.".to_owned()
+        }
         429 => "Quota Google Sheets dépassé.".to_owned(),
         other => format!("Erreur API Google Sheets (HTTP {other})."),
     };
@@ -309,16 +323,16 @@ impl SheetClient {
             }
             match request.send().await {
                 Ok(response) if response.status().is_success() => {
-                    return response
-                        .json::<Value>()
-                        .await
-                        .map_err(|e| CallError::Other(format!("Erreur inattendue : {e}")));
+                    return response.json::<Value>().await.map_err(|e| {
+                        CallError::Other(format!("Erreur inattendue : {e}"))
+                    });
                 }
                 Ok(response) => {
                     let status = response.status().as_u16();
                     if (status == 429 || status >= 500) && attempt < 2 {
                         attempt += 1;
-                        tokio::time::sleep(Duration::from_millis(500 * (1 << attempt))).await;
+                        tokio::time::sleep(Duration::from_millis(500 * (1 << attempt)))
+                            .await;
                         continue;
                     }
                     return Err(CallError::Http(status));
@@ -345,7 +359,9 @@ impl SheetClient {
         body: Option<&Value>,
         timeout_message: String,
     ) -> Result<Value, SheetsError> {
-        match tokio::time::timeout(CALL_TIMEOUT, self.call(method, url, query, body)).await {
+        match tokio::time::timeout(CALL_TIMEOUT, self.call(method, url, query, body))
+            .await
+        {
             Err(_) => {
                 tracing::warn!(message = %timeout_message, "délai Google Sheets dépassé");
                 Err(SheetsError(timeout_message))
@@ -413,7 +429,9 @@ impl SheetClient {
             .map(|sheets| {
                 sheets
                     .iter()
-                    .filter_map(|s| s.pointer("/properties/title").and_then(Value::as_str))
+                    .filter_map(|s| {
+                        s.pointer("/properties/title").and_then(Value::as_str)
+                    })
                     .filter(|t| !t.is_empty())
                     .map(str::to_owned)
                     .collect()
@@ -460,10 +478,7 @@ impl SheetClient {
             )
             .await?;
         Ok(serde_json::from_value(
-            result
-                .get("values")
-                .cloned()
-                .unwrap_or(Value::Array(vec![])),
+            result.get("values").cloned().unwrap_or(Value::Array(vec![])),
         )
         .unwrap_or_default())
     }
@@ -521,10 +536,7 @@ impl SheetClient {
         self.timed(
             reqwest::Method::POST,
             self.values_url(range, ":append"),
-            &[
-                ("valueInputOption", "USER_ENTERED"),
-                ("insertDataOption", "INSERT_ROWS"),
-            ],
+            &[("valueInputOption", "USER_ENTERED"), ("insertDataOption", "INSERT_ROWS")],
             Some(&json!({ "values": values })),
             format!("Délai dépassé lors de l'ajout Google Sheets ({range})."),
         )
@@ -556,10 +568,7 @@ pub struct SheetsSettings {
 }
 
 pub fn truthy(value: &str) -> bool {
-    matches!(
-        value.trim().to_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
+    matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on")
 }
 
 impl SheetsSettings {
@@ -583,15 +592,10 @@ impl SheetsSettings {
             "google_sheets_write_info_text",
             "google_sheets_write_info_auto_text",
         ];
-        let stored: HashMap<String, String> = ApplicationSetting::get_many(db, &keys)
-            .await?
-            .into_iter()
-            .collect();
+        let stored: HashMap<String, String> =
+            ApplicationSetting::get_many(db, &keys).await?.into_iter().collect();
         let get = |key: &str, default: &str| {
-            stored
-                .get(key)
-                .cloned()
-                .unwrap_or_else(|| default.to_owned())
+            stored.get(key).cloned().unwrap_or_else(|| default.to_owned())
         };
         let or = |value: String, default: &str| {
             if value.is_empty() {
@@ -648,10 +652,7 @@ mod tests {
 
     #[test]
     fn http_errors_have_french_messages() {
-        assert_eq!(
-            http_error(404, false).0,
-            "Spreadsheet introuvable ou accès refusé."
-        );
+        assert_eq!(http_error(404, false).0, "Spreadsheet introuvable ou accès refusé.");
         assert_eq!(
             http_error(403, false).0,
             "Credentials du compte de service invalides ou insuffisants."
@@ -661,10 +662,7 @@ mod tests {
             http_error(429, true).0,
             "Quota Google Sheets dépassé, réessayez plus tard."
         );
-        assert_eq!(
-            http_error(500, false).0,
-            "Erreur API Google Sheets (HTTP 500)."
-        );
+        assert_eq!(http_error(500, false).0, "Erreur API Google Sheets (HTTP 500).");
     }
 
     #[tokio::test]

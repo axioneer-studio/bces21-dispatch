@@ -65,16 +65,22 @@ impl Realtime {
         }
         let link = async {
             let client = redis::Client::open(url)?;
-            let mut connection = redis::aio::ConnectionManager::new(client.clone()).await?;
+            let mut connection =
+                redis::aio::ConnectionManager::new(client.clone()).await?;
             let _: String = redis::cmd("PING").query_async(&mut connection).await?;
-            Ok::<_, redis::RedisError>(RedisLink { client, connection })
+            Ok::<_, redis::RedisError>(RedisLink {
+                client,
+                connection,
+            })
         };
         match tokio::time::timeout(Duration::from_secs(5), link).await {
             Ok(Ok(link)) => {
                 tracing::info!("temps réel branché sur Redis");
                 realtime.redis = Some(link);
             }
-            Ok(Err(error)) => tracing::warn!(%error, "Redis injoignable : temps réel en mémoire"),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "Redis injoignable : temps réel en mémoire")
+            }
             Err(_) => tracing::warn!("Redis ne répond pas : temps réel en mémoire"),
         }
         realtime
@@ -157,10 +163,7 @@ impl Realtime {
             return false;
         };
         let mut connection = link.connection.clone();
-        match connection
-            .publish::<_, _, i64>(CHANNEL, dumps(envelope).as_ref())
-            .await
-        {
+        match connection.publish::<_, _, i64>(CHANNEL, dumps(envelope).as_ref()).await {
             Ok(_) => true,
             Err(error) => {
                 tracing::warn!(%error, "publication Redis impossible, envoi direct");
@@ -171,27 +174,19 @@ impl Realtime {
 
     /// Envoie à tous les écrans, de tous les processus.
     pub async fn broadcast(&self, message: Value) {
-        if self
-            .publish(&json!({"kind": "broadcast", "message": message}))
-            .await
-        {
+        if self.publish(&json!({"kind": "broadcast", "message": message})).await {
             return;
         }
         self.hub.deliver(dumps(&message)).await;
     }
 
     async fn revoke_local(&self, user_id: i32) {
-        self.hub
-            .revoke(user_id, dumps(&json!({"type": "account_revoked"})))
-            .await;
+        self.hub.revoke(user_id, dumps(&json!({"type": "account_revoked"}))).await;
     }
 
     /// Déconnecte un compte partout.
     pub async fn revoke_user(&self, user_id: i32) {
-        if self
-            .publish(&json!({"kind": "revoke", "user_id": user_id}))
-            .await
-        {
+        if self.publish(&json!({"kind": "revoke", "user_id": user_id})).await {
             return;
         }
         self.revoke_local(user_id).await;
@@ -200,8 +195,7 @@ impl Realtime {
     /// Changement fait hors requête HTTP : les pages ouvertes se mettent à jour.
     pub async fn notify_data_changed(&self, path: &str) {
         self.invalidate_snapshot().await;
-        self.broadcast(json!({"type": "data_changed", "path": path}))
-            .await;
+        self.broadcast(json!({"type": "data_changed", "path": path})).await;
     }
 
     // --- État du Dispatch en cache ---
@@ -210,7 +204,9 @@ impl Realtime {
     pub async fn invalidate_snapshot(&self) {
         self.local_version.fetch_add(1, Ordering::SeqCst);
         *self.local_snapshot.lock().await = None;
-        let Some(link) = &self.redis else { return };
+        let Some(link) = &self.redis else {
+            return;
+        };
         let mut connection = link.connection.clone();
         let result: redis::RedisResult<()> = redis::pipe()
             .atomic()
@@ -240,15 +236,18 @@ impl Realtime {
     pub async fn cached_snapshot(&self) -> Option<Value> {
         if let Some(link) = &self.redis {
             let mut connection = link.connection.clone();
-            let result: redis::RedisResult<(Option<u64>, Option<String>)> = redis::cmd("MGET")
-                .arg(VERSION_KEY)
-                .arg(SNAPSHOT_KEY)
-                .query_async(&mut connection)
-                .await;
+            let result: redis::RedisResult<(Option<u64>, Option<String>)> =
+                redis::cmd("MGET")
+                    .arg(VERSION_KEY)
+                    .arg(SNAPSHOT_KEY)
+                    .query_async(&mut connection)
+                    .await;
             match result {
                 Ok((version, Some(raw))) => {
                     let stored: Value = serde_json::from_str(&raw).ok()?;
-                    if stored.get("v").and_then(Value::as_u64) == Some(version.unwrap_or(0)) {
+                    if stored.get("v").and_then(Value::as_u64)
+                        == Some(version.unwrap_or(0))
+                    {
                         return stored.get("data").cloned();
                     }
                 }
@@ -259,7 +258,9 @@ impl Realtime {
         }
         let guard = self.local_snapshot.lock().await;
         match &*guard {
-            Some((version, snapshot)) if *version == self.local_version.load(Ordering::SeqCst) => {
+            Some((version, snapshot))
+                if *version == self.local_version.load(Ordering::SeqCst) =>
+            {
                 Some(snapshot.clone())
             }
             _ => None,
@@ -282,7 +283,9 @@ impl Realtime {
                     }
                 }
                 Ok(_) => {}
-                Err(error) => tracing::warn!(%error, "écriture du cache Redis impossible"),
+                Err(error) => {
+                    tracing::warn!(%error, "écriture du cache Redis impossible")
+                }
             }
             return;
         }
@@ -313,9 +316,7 @@ mod tests {
     async fn broadcast_without_redis_is_local() {
         let realtime = Realtime::in_memory();
         let mut client = realtime.hub.register(None).await;
-        realtime
-            .broadcast(json!({"type": "data_changed", "path": "/api/x"}))
-            .await;
+        realtime.broadcast(json!({"type": "data_changed", "path": "/api/x"})).await;
         match client.receiver.recv().await {
             Some(hub::Outgoing::Text(text)) => {
                 assert_eq!(&*text, r#"{"type":"data_changed","path":"/api/x"}"#)
@@ -326,9 +327,6 @@ mod tests {
 
     #[test]
     fn dumps_is_compact_and_utf8() {
-        assert_eq!(
-            &*dumps(&json!({"a": "é", "b": [1, 2]})),
-            r#"{"a":"é","b":[1,2]}"#
-        );
+        assert_eq!(&*dumps(&json!({"a": "é", "b": [1, 2]})), r#"{"a":"é","b":[1,2]}"#);
     }
 }

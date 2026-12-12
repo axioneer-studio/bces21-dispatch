@@ -30,7 +30,9 @@ pub struct Storage {
 
 fn error_code<E: ProvideErrorMetadata, R>(error: &SdkError<E, R>) -> String {
     match error {
-        SdkError::ServiceError(service) => service.err().code().unwrap_or("Unknown").to_owned(),
+        SdkError::ServiceError(service) => {
+            service.err().code().unwrap_or("Unknown").to_owned()
+        }
         other => other.to_string(),
     }
 }
@@ -76,7 +78,9 @@ impl Storage {
             key => match Fernet::new(key) {
                 Ok(fernet) => Some(fernet),
                 Err(_) => {
-                    tracing::error!("GOOGLE_SA_ENCRYPTION_KEY n'est pas une clé Fernet valide");
+                    tracing::error!(
+                        "GOOGLE_SA_ENCRYPTION_KEY n'est pas une clé Fernet valide"
+                    );
                     None
                 }
             },
@@ -99,24 +103,24 @@ impl Storage {
 
     fn client(&self) -> Result<&Client, StorageError> {
         self.client.as_ref().ok_or_else(|| {
-            StorageError("Stockage S3 non configuré (variables d'environnement manquantes).".into())
+            StorageError(
+                "Stockage S3 non configuré (variables d'environnement manquantes)."
+                    .into(),
+            )
         })
     }
 
     fn fernet(&self) -> Result<&Fernet, StorageError> {
         self.fernet.as_ref().ok_or_else(|| {
-            StorageError("Clé de chiffrement non configurée (GOOGLE_SA_ENCRYPTION_KEY).".into())
+            StorageError(
+                "Clé de chiffrement non configurée (GOOGLE_SA_ENCRYPTION_KEY).".into(),
+            )
         })
     }
 
     /// Adresse publique d'un objet : `endpoint/bucket/clé`.
     pub fn public_url(&self, key: &str) -> String {
-        format!(
-            "{}/{}/{}",
-            self.endpoint.trim_end_matches('/'),
-            self.bucket,
-            key
-        )
+        format!("{}/{}/{}", self.endpoint.trim_end_matches('/'), self.bucket, key)
     }
 
     // --- Compte de service Google (chiffré) ---
@@ -146,7 +150,10 @@ impl Storage {
         Ok(key.to_owned())
     }
 
-    pub async fn download_service_account(&self, key: &str) -> Result<Vec<u8>, StorageError> {
+    pub async fn download_service_account(
+        &self,
+        key: &str,
+    ) -> Result<Vec<u8>, StorageError> {
         let client = self.client()?;
         let fernet = self.fernet()?;
         let response = client
@@ -168,11 +175,13 @@ impl Storage {
             .body
             .collect()
             .await
-            .map_err(|error| StorageError(format!("Échec du téléchargement depuis S3 : {error}")))?
+            .map_err(|error| {
+                StorageError(format!("Échec du téléchargement depuis S3 : {error}"))
+            })?
             .into_bytes();
-        fernet
-            .decrypt(&body)
-            .map_err(|_| StorageError("Échec du déchiffrement du compte de service.".into()))
+        fernet.decrypt(&body).map_err(|_| {
+            StorageError("Échec du déchiffrement du compte de service.".into())
+        })
     }
 
     pub async fn delete_service_account(&self, key: &str) -> Result<(), StorageError> {
@@ -188,8 +197,7 @@ impl Storage {
         content: Vec<u8>,
         content_type: &str,
     ) -> Result<(), StorageError> {
-        self.put_stream(key, ByteStream::from(content), content_type, None)
-            .await
+        self.put_stream(key, ByteStream::from(content), content_type, None).await
     }
 
     pub async fn put_stream(
@@ -237,15 +245,12 @@ impl Storage {
     }
 
     /// Objet en flux (téléchargement des Documents), ou `None` s'il n'existe pas.
-    pub async fn get_stream(&self, key: &str) -> Result<Option<StoredObject>, StorageError> {
+    pub async fn get_stream(
+        &self,
+        key: &str,
+    ) -> Result<Option<StoredObject>, StorageError> {
         let client = self.client()?;
-        match client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .send()
-            .await
-        {
+        match client.get_object().bucket(&self.bucket).key(key).send().await {
             Ok(output) => Ok(Some(StoredObject {
                 content_length: output.content_length,
                 content_type: output.content_type.clone(),
@@ -255,46 +260,32 @@ impl Storage {
             Err(error) => {
                 let code = error_code(&error);
                 tracing::error!(key, code, "échec S3 get");
-                Err(StorageError(format!(
-                    "Échec de la lecture depuis S3 : {code}"
-                )))
+                Err(StorageError(format!("Échec de la lecture depuis S3 : {code}")))
             }
         }
     }
 
     pub async fn delete_key(&self, key: &str) -> Result<(), StorageError> {
         let client = self.client()?;
-        client
-            .delete_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .send()
-            .await
-            .map_err(|error| {
+        client.delete_object().bucket(&self.bucket).key(key).send().await.map_err(
+            |error| {
                 let code = error_code(&error);
                 tracing::error!(key, code, "échec S3 delete");
                 StorageError(format!("Échec de la suppression depuis S3 : {code}"))
-            })?;
+            },
+        )?;
         Ok(())
     }
 
     pub async fn object_exists(&self, key: &str) -> Result<bool, StorageError> {
         let client = self.client()?;
-        match client
-            .head_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .send()
-            .await
-        {
+        match client.head_object().bucket(&self.bucket).key(key).send().await {
             Ok(_) => Ok(true),
             Err(error) if is_not_found(&error) => Ok(false),
             Err(error) => {
                 let code = error_code(&error);
                 tracing::error!(key, code, "échec S3 head_object");
-                Err(StorageError(format!(
-                    "Échec de la vérification S3 : {code}"
-                )))
+                Err(StorageError(format!("Échec de la vérification S3 : {code}")))
             }
         }
     }

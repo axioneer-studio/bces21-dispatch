@@ -20,7 +20,10 @@ const QUEUE_CAPACITY: usize = 256;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outgoing {
     Text(Arc<str>),
-    Close { code: u16, reason: &'static str },
+    Close {
+        code: u16,
+        reason: &'static str,
+    },
 }
 
 struct Client {
@@ -48,11 +51,17 @@ impl Hub {
     pub async fn register(&self, user_id: Option<i32>) -> Registration {
         let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.clients
-            .write()
-            .await
-            .insert(id, Client { sender, user_id });
-        Registration { id, receiver }
+        self.clients.write().await.insert(
+            id,
+            Client {
+                sender,
+                user_id,
+            },
+        );
+        Registration {
+            id,
+            receiver,
+        }
     }
 
     pub async fn unregister(&self, id: u64) {
@@ -76,7 +85,12 @@ impl Hub {
         }
     }
 
-    async fn push(&self, id: u64, sender: &mpsc::Sender<Outgoing>, message: Outgoing) -> bool {
+    async fn push(
+        &self,
+        id: u64,
+        sender: &mpsc::Sender<Outgoing>,
+        message: Outgoing,
+    ) -> bool {
         match sender.try_send(message) {
             Ok(()) => true,
             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -157,8 +171,7 @@ mod tests {
         let hub = Hub::new();
         let mut a = hub.register(Some(1)).await;
         let mut b = hub.register(Some(2)).await;
-        hub.revoke(1, Arc::from("{\"type\":\"account_revoked\"}"))
-            .await;
+        hub.revoke(1, Arc::from("{\"type\":\"account_revoked\"}")).await;
         assert_eq!(
             a.receiver.recv().await,
             Some(Outgoing::Text(Arc::from("{\"type\":\"account_revoked\"}")))

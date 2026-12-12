@@ -162,7 +162,10 @@ impl StockLocation {
 
 impl BloodBagBatch {
     /// Lots non périmés au jour donné, avec des poches, par date.
-    pub async fn usable_from(db: impl PgExecutor<'_>, today: NaiveDate) -> sqlx::Result<Vec<Self>> {
+    pub async fn usable_from(
+        db: impl PgExecutor<'_>,
+        today: NaiveDate,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(
             "SELECT id, expires_on, quantity FROM blood_bag_batches \
              WHERE expires_on >= $1 AND quantity > 0 ORDER BY expires_on",
@@ -173,13 +176,18 @@ impl BloodBagBatch {
     }
 
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT id, expires_on, quantity FROM blood_bag_batches ORDER BY expires_on")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, expires_on, quantity FROM blood_bag_batches ORDER BY expires_on",
+        )
+        .fetch_all(db)
+        .await
     }
 
     /// Lots périmés (avant ce jour), les plus anciens d'abord.
-    pub async fn expired(db: impl PgExecutor<'_>, today: NaiveDate) -> sqlx::Result<Vec<Self>> {
+    pub async fn expired(
+        db: impl PgExecutor<'_>,
+        today: NaiveDate,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as("SELECT id, expires_on, quantity FROM blood_bag_batches WHERE expires_on < $1 ORDER BY expires_on")
             .bind(today)
             .fetch_all(db)
@@ -187,10 +195,12 @@ impl BloodBagBatch {
     }
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as("SELECT id, expires_on, quantity FROM blood_bag_batches WHERE id = $1")
-            .bind(id)
-            .fetch_optional(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, expires_on, quantity FROM blood_bag_batches WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(db)
+        .await
     }
 
     pub async fn on_date(
@@ -210,13 +220,18 @@ impl BloodBagBatch {
 
     /// Total des poches (périmées comprises).
     pub async fn total(db: impl PgExecutor<'_>) -> sqlx::Result<i64> {
-        sqlx::query_scalar("SELECT COALESCE(sum(quantity), 0)::bigint FROM blood_bag_batches")
-            .fetch_one(db)
-            .await
+        sqlx::query_scalar(
+            "SELECT COALESCE(sum(quantity), 0)::bigint FROM blood_bag_batches",
+        )
+        .fetch_one(db)
+        .await
     }
 
     /// Poches encore en stock avant cette date.
-    pub async fn total_before(db: impl PgExecutor<'_>, date: NaiveDate) -> sqlx::Result<i64> {
+    pub async fn total_before(
+        db: impl PgExecutor<'_>,
+        date: NaiveDate,
+    ) -> sqlx::Result<i64> {
         sqlx::query_scalar(
             "SELECT COALESCE(sum(quantity), 0)::bigint FROM blood_bag_batches WHERE expires_on < $1 AND quantity > 0",
         )
@@ -264,19 +279,26 @@ impl BloodBagBatch {
 
 impl StockCompany {
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT id, name, logo_url, orderable FROM stock_companies ORDER BY name")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, name, logo_url, orderable FROM stock_companies ORDER BY name",
+        )
+        .fetch_all(db)
+        .await
     }
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as("SELECT id, name, logo_url, orderable FROM stock_companies WHERE id = $1")
-            .bind(id)
-            .fetch_optional(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, name, logo_url, orderable FROM stock_companies WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(db)
+        .await
     }
 
-    pub async fn by_name(db: impl PgExecutor<'_>, name: &str) -> sqlx::Result<Option<Self>> {
+    pub async fn by_name(
+        db: impl PgExecutor<'_>,
+        name: &str,
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as("SELECT id, name, logo_url, orderable FROM stock_companies WHERE lower(name) = lower($1) LIMIT 1")
             .bind(name)
             .fetch_optional(db)
@@ -380,7 +402,11 @@ impl StockPriceGroup {
         Ok(found.is_some())
     }
 
-    pub async fn insert(db: impl PgExecutor<'_>, name: &str, threshold: i32) -> sqlx::Result<Self> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        name: &str,
+        threshold: i32,
+    ) -> sqlx::Result<Self> {
         sqlx::query_as("INSERT INTO stock_price_groups (name, threshold) VALUES ($1, $2) RETURNING id, name, threshold")
             .bind(name)
             .bind(threshold)
@@ -443,7 +469,10 @@ impl StockItem {
     }
 
     /// Premier article dont le nom (sans casse) est l'un de `names`.
-    pub async fn named(db: impl PgExecutor<'_>, names: &[String]) -> sqlx::Result<Option<Self>> {
+    pub async fn named(
+        db: impl PgExecutor<'_>,
+        names: &[String],
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ITEM_COLUMNS} FROM stock_items i WHERE lower(i.name) = ANY($1) ORDER BY i.id LIMIT 1"
         )))
@@ -453,7 +482,10 @@ impl StockItem {
     }
 
     /// Articles d'un emplacement (hors « Perfusion sanguine »), dans l'ordre.
-    pub async fn of_location(db: impl PgExecutor<'_>, location: &str) -> sqlx::Result<Vec<Self>> {
+    pub async fn of_location(
+        db: impl PgExecutor<'_>,
+        location: &str,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ITEM_COLUMNS} FROM stock_items i WHERE i.location = $1 AND i.is_blood IS FALSE \
              ORDER BY i.position, i.name"
@@ -542,7 +574,11 @@ impl StockItem {
     }
 
     /// Place l'article (date de modification touchée seulement s'il bouge).
-    pub async fn set_position(db: impl PgExecutor<'_>, id: i32, position: i32) -> sqlx::Result<()> {
+    pub async fn set_position(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        position: i32,
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE stock_items SET position = $2, updated_at = now() WHERE id = $1 AND position <> $2")
             .bind(id)
             .bind(position)
@@ -591,8 +627,7 @@ impl BloodBagSettings {
     }
 }
 
-const DESTRUCTION_COLUMNS: &str =
-    "id, company_id, company_name, quantity, unit_price, destroyed_by, status, created_at";
+const DESTRUCTION_COLUMNS: &str = "id, company_id, company_name, quantity, unit_price, destroyed_by, status, created_at";
 
 impl BloodBagDestruction {
     pub async fn latest(db: impl PgExecutor<'_>, limit: i64) -> sqlx::Result<Vec<Self>> {
@@ -640,14 +675,12 @@ impl BloodBagDestruction {
 
     /// `true` si la ligne existait.
     pub async fn delete(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<bool> {
-        Ok(
-            sqlx::query("DELETE FROM blood_bag_destructions WHERE id = $1")
-                .bind(id)
-                .execute(db)
-                .await?
-                .rows_affected()
-                > 0,
-        )
+        Ok(sqlx::query("DELETE FROM blood_bag_destructions WHERE id = $1")
+            .bind(id)
+            .execute(db)
+            .await?
+            .rows_affected()
+            > 0)
     }
 }
 
@@ -701,13 +734,11 @@ impl StockOrder {
     }
 
     pub async fn delete(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<bool> {
-        Ok(
-            sqlx::query("DELETE FROM stock_company_orders WHERE id = $1")
-                .bind(id)
-                .execute(db)
-                .await?
-                .rows_affected()
-                > 0,
-        )
+        Ok(sqlx::query("DELETE FROM stock_company_orders WHERE id = $1")
+            .bind(id)
+            .execute(db)
+            .await?
+            .rows_affected()
+            > 0)
     }
 }

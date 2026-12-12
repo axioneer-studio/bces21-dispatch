@@ -26,7 +26,9 @@ pub fn bed_place_key(bed_id: i32) -> String {
 }
 
 /// Chaque chambre suivie de ses lits, dans l'ordre de la page Hôpital.
-fn walk(rooms: &[RoomWithBeds]) -> impl Iterator<Item = (&HospitalRoom, Option<&HospitalBed>)> {
+fn walk(
+    rooms: &[RoomWithBeds],
+) -> impl Iterator<Item = (&HospitalRoom, Option<&HospitalBed>)> {
     rooms.iter().flat_map(|entry| {
         std::iter::once((&entry.room, None))
             .chain(entry.beds.iter().map(move |bed| (&entry.room, Some(bed))))

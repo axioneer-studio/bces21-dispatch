@@ -69,9 +69,7 @@ fn fold(text: &str) -> String {
 }
 
 pub async fn reload(state: &AppState, id: i32) -> AppResult<Employee> {
-    Employee::find(&state.db, id)
-        .await?
-        .ok_or_else(employee_not_found)
+    Employee::find(&state.db, id).await?.ok_or_else(employee_not_found)
 }
 
 // --- Tuile du compte connecté ---
@@ -96,10 +94,7 @@ pub async fn update_my_tile(
     {
         let shown = shown_name(&employee.first_name, Some(name));
         let others = Employee::other_active(&state.db, employee.id).await?;
-        if others
-            .iter()
-            .any(|other| fold(&tile_name(other)) == fold(&shown))
-        {
+        if others.iter().any(|other| fold(&tile_name(other)) == fold(&shown)) {
             return Err(AppError::conflict(format!(
                 "« {shown} » est déjà affiché sur une autre tuile. Choisissez un autre nom."
             )));
@@ -117,11 +112,13 @@ pub async fn update_my_profile_message(
     user_id: i32,
     message: Option<String>,
 ) -> AppResult<Option<String>> {
-    sqlx::query("UPDATE users SET profile_message = $2, updated_at = now() WHERE id = $1")
-        .bind(user_id)
-        .bind(&message)
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "UPDATE users SET profile_message = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(user_id)
+    .bind(&message)
+    .execute(&state.db)
+    .await?;
     Ok(message)
 }
 
@@ -129,9 +126,7 @@ pub async fn update_my_profile_message(
 
 fn age(state: &AppState, birth: Option<chrono::NaiveDate>) -> Option<i32> {
     let birth = birth?;
-    let today = Utc::now()
-        .with_timezone(&state.config.timezone)
-        .date_naive();
+    let today = Utc::now().with_timezone(&state.config.timezone).date_naive();
     let before_birthday = (today.month(), today.day()) < (birth.month(), birth.day());
     Some(today.year() - birth.year() - i32::from(before_birthday))
 }
@@ -150,14 +145,12 @@ async fn profile_trainings(
     .await?
     .into_iter()
     .collect();
-    let owned: HashSet<String> = employee
-        .competency_list()
-        .iter()
-        .map(|item| emoji_key(item))
-        .collect();
+    let owned: HashSet<String> =
+        employee.competency_list().iter().map(|item| emoji_key(item)).collect();
     let mut trainings = Training::general(&state.db).await?;
     trainings.sort_by(|a, b| {
-        (a.category.as_str(), a.name.as_str()).cmp(&(b.category.as_str(), b.name.as_str()))
+        (a.category.as_str(), a.name.as_str())
+            .cmp(&(b.category.as_str(), b.name.as_str()))
     });
     Ok(trainings
         .into_iter()
@@ -166,7 +159,9 @@ async fn profile_trainings(
                 training
                     .emoji
                     .as_deref()
-                    .filter(|emoji| !emoji.is_empty() && owned.contains(&emoji_key(emoji)))
+                    .filter(|emoji| {
+                        !emoji.is_empty() && owned.contains(&emoji_key(emoji))
+                    })
                     .map(|_| "validated".to_owned())
             })?;
             Some(ProfileTrainingOut {
@@ -237,7 +232,10 @@ pub async fn employee_profile(
 
 // --- Modération ---
 
-pub async fn revoke_display_name(state: &AppState, employee_id: i32) -> AppResult<Employee> {
+pub async fn revoke_display_name(
+    state: &AppState,
+    employee_id: i32,
+) -> AppResult<Employee> {
     let employee = reload(state, employee_id).await?;
     if employee.display_name.is_none() {
         return Ok(employee);
@@ -286,17 +284,16 @@ pub async fn validate_astreinte(
     let own = Employee::for_user(&state.db, current.id())
         .await?
         .ok_or_else(|| AppError::forbidden("Votre compte n'est lié à aucun employé."))?;
-    let centrale: Option<i32> =
-        sqlx::query_scalar("SELECT id FROM dispatch_slots WHERE kind = 'centrale' LIMIT 1")
-            .fetch_optional(&state.db)
-            .await?;
+    let centrale: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM dispatch_slots WHERE kind = 'centrale' LIMIT 1",
+    )
+    .fetch_optional(&state.db)
+    .await?;
     if centrale.is_none() {
         return Err(AppError::forbidden("Aucun slot Centrale trouvé."));
     }
     if !is_in_centrale(state, own.id).await? {
-        return Err(AppError::forbidden(
-            "Seul Centrale peut valider une astreinte.",
-        ));
+        return Err(AppError::forbidden("Seul Centrale peut valider une astreinte."));
     }
     let target = reload(state, employee_id).await?;
     let slot = match DispatchAssignment::of_employee(&state.db, target.id).await? {
@@ -339,7 +336,8 @@ async fn validate_account_link(
     if user.status.as_deref() != Some("active") {
         return Err(AppError::conflict("Ce compte n’est pas actif."));
     }
-    if Employee::account_linked_elsewhere(&state.db, account_user_id, employee_id).await? {
+    if Employee::account_linked_elsewhere(&state.db, account_user_id, employee_id).await?
+    {
         return Err(AppError::conflict("Ce compte est déjà lié à un employé."));
     }
     Ok(())
@@ -428,9 +426,7 @@ pub async fn update_employee(
             .await?
             .is_some_and(|u| u.status.as_deref() == Some("pending"))
     {
-        return Err(AppError::conflict(
-            "Le compte lié est en attente de validation.",
-        ));
+        return Err(AppError::conflict("Le compte lié est en attente de validation."));
     }
     if matches!(c.is_active, Patch::Value(false))
         && Employee::on_dispatch(&state.db, employee_id).await?

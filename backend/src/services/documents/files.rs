@@ -2,15 +2,17 @@
 //! suppression.
 
 use super::{
-    MAX_FILES_PER_UPLOAD, clean_name, content_type, document, document_names, drop_objects,
-    ensure_storage, folder, free_name, indexing, keep_extension, name_conflict, rights, same_name,
-    store, user_names,
+    MAX_FILES_PER_UPLOAD, clean_name, content_type, document, document_names,
+    drop_objects, ensure_storage, folder, free_name, indexing, keep_extension,
+    name_conflict, rights, same_name, store, user_names,
 };
 use crate::errors::{AppError, AppResult};
 use crate::extractors::UploadedFile;
 use crate::models::document::{Document, DocumentContent};
 use crate::services::access::CurrentUser;
-use crate::services::document_search::{Extracted, extension_of, extract_text, needs_ocr};
+use crate::services::document_search::{
+    Extracted, extension_of, extract_text, needs_ocr,
+};
 use crate::state::AppState;
 use crate::utils::patch::Patch;
 use crate::views::documents::DocumentOut;
@@ -60,10 +62,7 @@ pub async fn upload(
         )));
     }
     folder(&state.db, folder_id).await?;
-    rights(&state.db, user)
-        .await?
-        .0
-        .require_edit_in(folder_id)?;
+    rights(&state.db, user).await?.0.require_edit_in(folder_id)?;
     let mut taken = document_names(&state.db, folder_id, None).await?;
     let mut stored_keys: Vec<String> = Vec::new();
     let result: AppResult<Vec<Document>> = async {
@@ -113,17 +112,10 @@ pub async fn upload(
     };
     indexing::schedule(
         state,
-        created
-            .iter()
-            .filter(|d| d.ocr_pending)
-            .map(|d| d.id)
-            .collect(),
+        created.iter().filter(|d| d.ocr_pending).map(|d| d.id).collect(),
     );
     let names = user_names(&state.db, [Some(user.id())]).await?;
-    Ok(created
-        .iter()
-        .map(|d| DocumentOut::new(d, &names))
-        .collect())
+    Ok(created.iter().map(|d| DocumentOut::new(d, &names)).collect())
 }
 
 /// Nouvelle version du fichier : même nom et même dossier. L'extension du nom
@@ -142,11 +134,10 @@ pub async fn replace_content(
     // Extension inhabituelle (très longue…) : extension_of n'en voit pas, le
     // nom reste tel quel.
     if !new_ext.is_empty() && new_ext != extension_of(&name) {
-        let stem = name
-            .rsplit_once('.')
-            .map_or(name.as_str(), |(stem, _)| stem)
-            .to_owned();
-        let taken = document_names(&state.db, current.folder_id, Some(current.id)).await?;
+        let stem =
+            name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem).to_owned();
+        let taken =
+            document_names(&state.db, current.folder_id, Some(current.id)).await?;
         name = free_name(&clean_name(&format!("{stem}.{new_ext}"), 200)?, &taken);
     }
     let kind = content_type(&name, file.content_type.as_deref(), &file.data);
@@ -163,22 +154,22 @@ pub async fn replace_content(
         content_indexed: extracted.indexed,
         ocr_pending: pending,
     };
-    let saved = match Document::replace_content(&state.db, current.id, &content, user.id()).await {
-        Ok(saved) => saved,
-        Err(error) => {
-            drop_objects(state, std::slice::from_ref(&key)).await;
-            return Err(name_conflict(error));
-        }
-    };
+    let saved =
+        match Document::replace_content(&state.db, current.id, &content, user.id()).await
+        {
+            Ok(saved) => saved,
+            Err(error) => {
+                drop_objects(state, std::slice::from_ref(&key)).await;
+                return Err(name_conflict(error));
+            }
+        };
     drop_objects(state, &[current.object_key]).await;
     if saved.ocr_pending {
         indexing::schedule(state, vec![saved.id]);
     }
-    let names = user_names(
-        &state.db,
-        [saved.created_by_user_id, saved.updated_by_user_id],
-    )
-    .await?;
+    let names =
+        user_names(&state.db, [saved.created_by_user_id, saved.updated_by_user_id])
+            .await?;
     Ok(DocumentOut::new(&saved, &names))
 }
 
@@ -201,10 +192,9 @@ pub async fn update_document(
     folder(&state.db, folder_id).await?;
     rights.require_edit_in(folder_id)?;
     let name = match name {
-        Some(name) => clean_name(
-            &keep_extension(&clean_name(&name, 200)?, &current.name),
-            200,
-        )?,
+        Some(name) => {
+            clean_name(&keep_extension(&clean_name(&name, 200)?, &current.name), 200)?
+        }
         None => current.name.clone(),
     };
     let taken = document_names(&state.db, folder_id, Some(current.id)).await?;
@@ -216,11 +206,9 @@ pub async fn update_document(
     let saved = Document::rename(&state.db, current.id, &name, folder_id, user.id())
         .await
         .map_err(name_conflict)?;
-    let names = user_names(
-        &state.db,
-        [saved.created_by_user_id, saved.updated_by_user_id],
-    )
-    .await?;
+    let names =
+        user_names(&state.db, [saved.created_by_user_id, saved.updated_by_user_id])
+            .await?;
     Ok(DocumentOut::new(&saved, &names))
 }
 

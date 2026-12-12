@@ -11,7 +11,10 @@ use chrono_tz::Tz;
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("variable {name} invalide : {reason}")]
-    Invalid { name: &'static str, reason: String },
+    Invalid {
+        name: &'static str,
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -93,7 +96,10 @@ pub fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
-fn number<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, ConfigError> {
+fn number<T: std::str::FromStr>(
+    name: &'static str,
+    default: T,
+) -> Result<T, ConfigError> {
     match var(name) {
         None => Ok(default),
         Some(value) => value.trim().parse().map_err(|_| ConfigError::Invalid {
@@ -116,11 +122,9 @@ pub fn csv(value: &str) -> Vec<String> {
 /// Accepte les URL SQLAlchemy (`postgresql+asyncpg://`) et `postgres://`.
 pub fn normalize_database_url(url: &str) -> String {
     let url = url.trim();
-    for prefix in [
-        "postgresql+asyncpg://",
-        "postgresql+psycopg://",
-        "postgres+asyncpg://",
-    ] {
+    for prefix in
+        ["postgresql+asyncpg://", "postgresql+psycopg://", "postgres+asyncpg://"]
+    {
         if let Some(rest) = url.strip_prefix(prefix) {
             return format!("postgres://{rest}");
         }
@@ -177,8 +181,13 @@ impl Config {
             s3_bucket: string("s3_bucket", ""),
             s3_access_key: string("s3_access_key", ""),
             s3_secret_key: string("s3_secret_key", ""),
-            google_sa_encryption_key: string("google_sa_encryption_key", "").trim().to_owned(),
-            cors_allow_origins: csv(&string("cors_allow_origins", "http://localhost:3000")),
+            google_sa_encryption_key: string("google_sa_encryption_key", "")
+                .trim()
+                .to_owned(),
+            cors_allow_origins: csv(&string(
+                "cors_allow_origins",
+                "http://localhost:3000",
+            )),
             redis_url: string("redis_url", "").trim().to_owned(),
         })
     }
@@ -187,7 +196,8 @@ impl Config {
     /// (production) : sinon n'importe qui fabriquerait une session.
     pub fn ensure_secure(&self) -> Result<(), String> {
         if self.session_cookie_secure
-            && (self.session_secret.len() < 32 || self.session_secret.starts_with("change-me"))
+            && (self.session_secret.len() < 32
+                || self.session_secret.starts_with("change-me"))
         {
             return Err(
                 "SESSION_SECRET absent ou trop faible : générez-en un (openssl rand -hex 32)."
@@ -213,10 +223,7 @@ impl Config {
         if filled(prenom_rp) && filled(nom_rp) {
             return false;
         }
-        !self
-            .discord_staff_21_user_ids
-            .iter()
-            .any(|id| id == discord_id)
+        !self.discord_staff_21_user_ids.iter().any(|id| id == discord_id)
     }
 
     pub fn s3_configured(&self) -> bool {
@@ -286,10 +293,7 @@ mod tests {
             normalize_database_url("postgresql+asyncpg://u:p@h/db"),
             "postgres://u:p@h/db"
         );
-        assert_eq!(
-            normalize_database_url("postgres://u@h/db"),
-            "postgres://u@h/db"
-        );
+        assert_eq!(normalize_database_url("postgres://u@h/db"), "postgres://u@h/db");
     }
 
     #[test]

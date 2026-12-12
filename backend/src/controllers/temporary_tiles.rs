@@ -8,10 +8,14 @@ use utoipa::ToSchema;
 
 use crate::errors::{AppError, AppResult, ErrorBody, ValidationIssue};
 use crate::extractors::{Path, ValidJson};
-use crate::middleware::auth::{DispatchPage, ManageFrequencies, ManageTemporary, Require};
+use crate::middleware::auth::{
+    DispatchPage, ManageFrequencies, ManageTemporary, Require,
+};
 use crate::models::dispatch::DispatchState;
 use crate::services::dispatch::push_snapshot;
-use crate::services::dispatch_settings::{FREQUENCY_KINDS, frequency_label, read_all_bounds};
+use crate::services::dispatch_settings::{
+    FREQUENCY_KINDS, frequency_label, read_all_bounds,
+};
 use crate::services::temporary_tiles::{self, TileData};
 use crate::state::AppState;
 use crate::utils::checks::{Checks, Input};
@@ -75,10 +79,7 @@ pub async fn create_tile(
     ValidJson(payload): ValidJson<TemporaryTileRequest>,
 ) -> AppResult<(StatusCode, Json<EmployeeOut>)> {
     let employee = temporary_tiles::create_tile(&state, payload.into()).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(EmployeeOut::new(&employee, false)),
-    ))
+    Ok((StatusCode::CREATED, Json(EmployeeOut::new(&employee, false))))
 }
 
 #[utoipa::path(get, path = "/api/dispatch/temporary-tiles/emojis", tag = "dispatch", security(("session" = [])),
@@ -113,7 +114,8 @@ pub async fn update_tile(
     Path(employee_id): Path<i32>,
     ValidJson(payload): ValidJson<TemporaryTileRequest>,
 ) -> AppResult<Json<EmployeeOut>> {
-    let employee = temporary_tiles::update_tile(&state, employee_id, payload.into()).await?;
+    let employee =
+        temporary_tiles::update_tile(&state, employee_id, payload.into()).await?;
     Ok(Json(EmployeeOut::new(&employee, false)))
 }
 
@@ -144,7 +146,11 @@ pub fn random_frequency(low: i64, high: i64, current: Option<&str>) -> i64 {
     match current {
         Some(value) if high != low && (low..=high).contains(&value) => {
             let drawn = rand::random_range(low..high);
-            if drawn >= value { drawn + 1 } else { drawn }
+            if drawn >= value {
+                drawn + 1
+            } else {
+                drawn
+            }
         }
         _ => rand::random_range(low..=high),
     }
@@ -168,10 +174,7 @@ pub async fn randomize_frequency(
             kind.into(),
         )]));
     }
-    let bounds = read_all_bounds(&state.db)
-        .await?
-        .remove(&kind)
-        .unwrap_or_default();
+    let bounds = read_all_bounds(&state.db).await?.remove(&kind).unwrap_or_default();
     let (Some(low), Some(high)) = (bounds.min, bounds.max) else {
         return Err(AppError::conflict(format!(
             "Réglez d’abord les bornes de la « {} » dans Direction → Fréquences.",

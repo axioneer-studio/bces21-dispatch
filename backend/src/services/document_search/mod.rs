@@ -28,11 +28,14 @@ pub use extract::{Extracted, extract_text, needs_ocr};
 pub const MAX_INDEXED_CHARS: usize = 300_000;
 const SNIPPET_RADIUS: usize = 70;
 
-static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new("[a-z0-9]+").expect("motif valide"));
-static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("motif valide"));
+static WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new("[a-z0-9]+").expect("motif valide"));
+static SPACES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s+").expect("motif valide"));
 static PHRASE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""([^"]+)""#).expect("motif valide"));
-static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*""#).expect("motif valide"));
+static QUOTED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#""[^"]*""#).expect("motif valide"));
 
 /// Espaces réduits : texte d'origine gardé pour les extraits.
 pub fn collapse(text: &str) -> String {
@@ -91,11 +94,13 @@ pub fn extension_of(name: &str) -> String {
     };
     let ext = ext.to_lowercase();
     let valid = (1..=10).contains(&ext.chars().count())
-        && ext
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && ext.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
         && ext.chars().any(|c| c.is_ascii_lowercase());
-    if valid { ext } else { String::new() }
+    if valid {
+        ext
+    } else {
+        String::new()
+    }
 }
 
 const IMAGE_SIGNATURES: [(&[u8], &str); 7] = [
@@ -156,10 +161,9 @@ pub fn parse_query(raw: &str) -> Query {
             }
             continue;
         }
-        query.words.extend(
-            WORD.find_iter(&normalize(token))
-                .map(|m| m.as_str().to_owned()),
-        );
+        query
+            .words
+            .extend(WORD.find_iter(&normalize(token)).map(|m| m.as_str().to_owned()));
     }
     query
 }
@@ -187,10 +191,7 @@ pub struct Match {
 /// Mots d'un texte, sans doublon, dans leur ordre d'apparition.
 fn words_of(text: &str) -> Vec<&str> {
     let mut seen = HashSet::new();
-    WORD.find_iter(text)
-        .map(|m| m.as_str())
-        .filter(|w| seen.insert(*w))
-        .collect()
+    WORD.find_iter(text).map(|m| m.as_str()).filter(|w| seen.insert(*w)).collect()
 }
 
 /// Mot proche (une faute de frappe), pour les mots d'au moins 4 lettres.
@@ -202,7 +203,9 @@ fn fuzzy(word: &str, candidates: &[&str]) -> Option<String> {
     let first = word.chars().next();
     let (mut best, mut best_ratio) = (None, 0.0);
     for candidate in candidates {
-        if candidate.chars().count().abs_diff(length) > 2 || candidate.chars().next() != first {
+        if candidate.chars().count().abs_diff(length) > 2
+            || candidate.chars().next() != first
+        {
             continue;
         }
         let ratio = difflib::ratio(word, candidate);
@@ -211,11 +214,20 @@ fn fuzzy(word: &str, candidates: &[&str]) -> Option<String> {
             best_ratio = ratio;
         }
     }
-    let threshold = if length < 7 { 0.8 } else { 0.75 };
+    let threshold = if length < 7 {
+        0.8
+    } else {
+        0.75
+    };
     best.filter(|_| best_ratio >= threshold).map(str::to_owned)
 }
 
-fn word_score(word: &str, words: &[&str], text: &str, weight: f64) -> (f64, Option<String>) {
+fn word_score(
+    word: &str,
+    words: &[&str],
+    text: &str,
+    weight: f64,
+) -> (f64, Option<String>) {
     if words.contains(&word) {
         return (3.0 * weight, Some(word.to_owned()));
     }
@@ -263,9 +275,17 @@ fn snippet(content: &str, needles: &[String], original: &str) -> Option<String> 
     let text: String = source[start..end].iter().collect();
     Some(format!(
         "{}{}{}",
-        if start > 0 { "…" } else { "" },
+        if start > 0 {
+            "…"
+        } else {
+            ""
+        },
         text.trim(),
-        if end < source.len() { "…" } else { "" }
+        if end < source.len() {
+            "…"
+        } else {
+            ""
+        }
     ))
 }
 
@@ -288,13 +308,17 @@ impl<'q> CompiledQuery<'q> {
                 )
             })
             .collect();
-        Self { query, patterns }
+        Self {
+            query,
+            patterns,
+        }
     }
 
     /// Score de pertinence, ou `None` si un mot (ou une expression) manque.
     pub fn score(&self, candidate: &Candidate<'_>) -> Option<Match> {
         let query = self.query;
-        if !query.extensions.is_empty() && !query.extensions.contains(candidate.extension) {
+        if !query.extensions.is_empty() && !query.extensions.contains(candidate.extension)
+        {
             return None;
         }
         let name = normalize(candidate.name);
@@ -335,13 +359,16 @@ impl<'q> CompiledQuery<'q> {
                             (3.0 * weight, Some(word.clone()))
                         } else if start.is_match(text) {
                             (2.0 * weight, Some(word.clone()))
-                        } else if word.chars().count() >= 3 && text.contains(word.as_str()) {
+                        } else if word.chars().count() >= 3
+                            && text.contains(word.as_str())
+                        {
                             (1.2 * weight, Some(word.clone()))
                         } else {
                             if best > 0.0 {
                                 continue;
                             }
-                            let words = content_words.get_or_insert_with(|| words_of(text));
+                            let words =
+                                content_words.get_or_insert_with(|| words_of(text));
                             match fuzzy(word, words) {
                                 Some(near) => (*weight, Some(near)),
                                 None => (0.0, None),
@@ -362,7 +389,10 @@ impl<'q> CompiledQuery<'q> {
                 matched.push(hit);
             }
         }
-        if !query.extensions.is_empty() && query.words.is_empty() && query.phrases.is_empty() {
+        if !query.extensions.is_empty()
+            && query.words.is_empty()
+            && query.phrases.is_empty()
+        {
             total = 1.0;
         }
         // Plus le contenu cite les mots, mieux c'est (plafonné).

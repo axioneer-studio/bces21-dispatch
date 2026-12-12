@@ -20,7 +20,11 @@ fn longest_match(
         let mut current = vec![0usize; bhi + 1];
         for j in blo..bhi {
             if a[i] == b[j] {
-                let size = if j > blo { previous[j] } else { 0 } + 1;
+                let size = if j > blo {
+                    previous[j]
+                } else {
+                    0
+                } + 1;
                 current[j + 1] = size;
                 if size > best_size {
                     best_i = i + 1 - size;

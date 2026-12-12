@@ -157,7 +157,8 @@ pub struct StormSettingsUpdateRequest {
 
 impl Input for StormSettingsUpdateRequest {
     fn prepare(&mut self, checks: &mut Checks) {
-        let valid = NaiveTime::parse_from_str(&self.time, "%H:%M").is_ok() && self.time.len() == 5;
+        let valid = NaiveTime::parse_from_str(&self.time, "%H:%M").is_ok()
+            && self.time.len() == 5;
         checks.pattern(&["time"], &self.time, r"^([01]\d|2[0-3]):[0-5]\d$", valid);
     }
 }
@@ -218,11 +219,7 @@ pub struct GoogleSheetsConfigUpdateRequest {
 impl Input for GoogleSheetsConfigUpdateRequest {
     fn prepare(&mut self, checks: &mut Checks) {
         checks.max_len(&["write_info_auto_text"], &self.write_info_auto_text, 500);
-        checks.max_len(
-            &["read_lses_central_cell"],
-            &self.read_lses_central_cell,
-            32,
-        );
+        checks.max_len(&["read_lses_central_cell"], &self.read_lses_central_cell, 32);
     }
 }
 

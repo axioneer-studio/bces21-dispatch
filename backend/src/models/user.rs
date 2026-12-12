@@ -65,9 +65,7 @@ impl User {
     }
 
     pub async fn count(db: impl PgExecutor<'_>) -> sqlx::Result<i64> {
-        sqlx::query_scalar("SELECT COUNT(*) FROM users")
-            .fetch_one(db)
-            .await
+        sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(db).await
     }
 
     /// Premier compte créé (le fondateur).
@@ -201,7 +199,14 @@ impl User {
                     .filter(|part| !part.is_empty())
                     .collect::<Vec<_>>()
                     .join(" ");
-                (id, if name.is_empty() { username } else { name })
+                (
+                    id,
+                    if name.is_empty() {
+                        username
+                    } else {
+                        name
+                    },
+                )
             })
             .collect())
     }
@@ -214,7 +219,11 @@ impl User {
         .await
     }
 
-    pub async fn set_status(db: impl PgExecutor<'_>, id: i32, status: &str) -> sqlx::Result<()> {
+    pub async fn set_status(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        status: &str,
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE users SET status = $2, updated_at = now() WHERE id = $1")
             .bind(id)
             .bind(status)
@@ -255,12 +264,14 @@ impl User {
         id: i32,
         enabled: bool,
     ) -> sqlx::Result<()> {
-        sqlx::query("UPDATE users SET super_admin_enabled = $1, updated_at = $2 WHERE id = $3")
-            .bind(enabled)
-            .bind(Utc::now())
-            .bind(id)
-            .execute(db)
-            .await?;
+        sqlx::query(
+            "UPDATE users SET super_admin_enabled = $1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(enabled)
+        .bind(Utc::now())
+        .bind(id)
+        .execute(db)
+        .await?;
         Ok(())
     }
 }
@@ -278,6 +289,9 @@ impl UserWithRoles {
             return Ok(None);
         };
         let roles = Role::for_user(db, id).await?;
-        Ok(Some(Self { user, roles }))
+        Ok(Some(Self {
+            user,
+            roles,
+        }))
     }
 }

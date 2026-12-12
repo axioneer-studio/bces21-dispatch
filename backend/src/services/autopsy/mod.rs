@@ -40,14 +40,13 @@ pub const MAX_MAP_BYTES: usize = 10 * 1024 * 1024;
 /// Capture de la carte : 40 millions de pixels au plus (Typst la décode en
 /// entier à chaque PDF).
 const MAX_MAP_PIXELS: u64 = 40_000_000;
-const MAP_UNREADABLE: &str = "Image illisible ou trop grande (40 millions de pixels au plus).";
+const MAP_UNREADABLE: &str =
+    "Image illisible ou trop grande (40 millions de pixels au plus).";
 const MAP_PREFIX: &str = "autopsy/";
 const MAP_FORMATS: &str = "Format non pris en charge : PNG, JPEG ou WebP.";
 
 fn today(state: &AppState) -> NaiveDate {
-    Utc::now()
-        .with_timezone(&state.config.timezone)
-        .date_naive()
+    Utc::now().with_timezone(&state.config.timezone).date_naive()
 }
 
 // --- Lecture ------------------------------------------------------------------
@@ -73,7 +72,11 @@ pub fn split_identity(identity: &str) -> (String, Option<String>) {
 }
 
 /// Formulaire d'un rapport jamais enregistré.
-pub fn prefill(entry: &MorgueEntry, user: &CurrentUser, today: NaiveDate) -> AutopsyReportData {
+pub fn prefill(
+    entry: &MorgueEntry,
+    user: &CurrentUser,
+    today: NaiveDate,
+) -> AutopsyReportData {
     let name = user.display_name();
     let lower = name.to_lowercase();
     let doctor = if lower.starts_with("dr.") || lower.starts_with("dr ") {
@@ -127,11 +130,9 @@ async fn out(
         Some(id) => Document::find(&state.db, id).await?,
         None => None,
     };
-    let names = user_names(
-        &state.db,
-        [report.generated_by_user_id, report.updated_by_user_id],
-    )
-    .await?;
+    let names =
+        user_names(&state.db, [report.generated_by_user_id, report.updated_by_user_id])
+            .await?;
     let name_of = |id: Option<i32>| id.and_then(|id| names.get(&id).cloned());
     Ok(AutopsyReportOut {
         entry_id: entry.id,
@@ -167,7 +168,8 @@ pub async fn save(
     data: AutopsyReportData,
 ) -> AppResult<AutopsyReportOut> {
     let entry = get_entry(state, entry_id).await?;
-    let report = AutopsyReport::upsert_data(&state.db, entry_id, &data, user.id()).await?;
+    let report =
+        AutopsyReport::upsert_data(&state.db, entry_id, &data, user.id()).await?;
     out(state, &entry, user, Some(&report)).await
 }
 
@@ -217,16 +219,17 @@ fn map_extension(content_type: &str) -> Option<&'static str> {
 
 /// L'image se décode entièrement, dans la limite de pixels.
 fn readable_map(data: &[u8]) -> bool {
-    let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()
+    let Ok(mut reader) =
+        image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format()
     else {
         return false;
     };
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_MAP_PIXELS * 4);
     reader.limits(limits);
-    reader
-        .decode()
-        .is_ok_and(|image| u64::from(image.width()) * u64::from(image.height()) <= MAX_MAP_PIXELS)
+    reader.decode().is_ok_and(|image| {
+        u64::from(image.width()) * u64::from(image.height()) <= MAX_MAP_PIXELS
+    })
 }
 
 /// Remplace la capture de la carte (type lu dans les octets) ; l'ancienne
@@ -248,10 +251,11 @@ pub async fn set_map(
         .ok_or_else(|| AppError::unsupported_media_type(MAP_FORMATS))?;
     let extension = map_extension(kind).unwrap_or("png");
     // Une image abîmée ou démesurée ferait échouer chaque aperçu et chaque PDF.
-    let file = tokio::task::spawn_blocking(move || readable_map(&file.data).then_some(file))
-        .await
-        .map_err(AppError::internal)?
-        .ok_or_else(|| AppError::unprocessable(MAP_UNREADABLE))?;
+    let file =
+        tokio::task::spawn_blocking(move || readable_map(&file.data).then_some(file))
+            .await
+            .map_err(AppError::internal)?
+            .ok_or_else(|| AppError::unprocessable(MAP_UNREADABLE))?;
     let entry = get_entry(state, entry_id).await?;
     ensure_storage(state)?;
     let key = format!("{MAP_PREFIX}{}.{extension}", uuid::Uuid::new_v4().simple());
@@ -277,7 +281,9 @@ pub async fn set_map(
         }
     };
     let saved =
-        match AutopsyReport::set_map(&state.db, report.id, Some((&key, kind)), user.id()).await {
+        match AutopsyReport::set_map(&state.db, report.id, Some((&key, kind)), user.id())
+            .await
+        {
             Ok(saved) => saved,
             Err(error) => {
                 drop_objects(state, std::slice::from_ref(&key)).await;
@@ -311,11 +317,15 @@ pub async fn delete_map(
 }
 
 /// Capture enregistrée, lue sur le S3 (`None` : aucune).
-async fn load_map(state: &AppState, report: Option<&AutopsyReport>) -> AppResult<Option<MapImage>> {
+async fn load_map(
+    state: &AppState,
+    report: Option<&AutopsyReport>,
+) -> AppResult<Option<MapImage>> {
     let Some(report) = report else {
         return Ok(None);
     };
-    let (Some(key), Some(kind)) = (&report.map_object_key, &report.map_content_type) else {
+    let (Some(key), Some(kind)) = (&report.map_object_key, &report.map_content_type)
+    else {
         return Ok(None);
     };
     ensure_storage(state)?;
@@ -333,7 +343,10 @@ async fn load_map(state: &AppState, report: Option<&AutopsyReport>) -> AppResult
         .and_then(map_extension)
         .or_else(|| map_extension(kind))
         .unwrap_or("png");
-    Ok(Some(MapImage { data, extension }))
+    Ok(Some(MapImage {
+        data,
+        extension,
+    }))
 }
 
 /// L'image de la carte, servie par l'API.
@@ -342,7 +355,8 @@ pub async fn map(state: &AppState, entry_id: i32) -> AppResult<Response> {
     let report = AutopsyReport::find_by_entry(&state.db, entry_id).await?;
     let missing = || AppError::not_found("Aucune capture de la carte.");
     let report = report.ok_or_else(missing)?;
-    let (Some(key), Some(kind)) = (&report.map_object_key, &report.map_content_type) else {
+    let (Some(key), Some(kind)) = (&report.map_object_key, &report.map_content_type)
+    else {
         return Err(missing());
     };
     ensure_storage(state)?;
@@ -357,14 +371,8 @@ pub async fn map(state: &AppState, entry_id: i32) -> AppResult<Response> {
         header::CONTENT_TYPE,
         HeaderValue::from_str(kind).map_err(AppError::internal)?,
     );
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     Ok((headers, Body::from(data)).into_response())
 }
 
@@ -373,27 +381,16 @@ pub async fn map(state: &AppState, entry_id: i32) -> AppResult<Response> {
 /// Réponse PDF ouverte dans le navigateur.
 pub fn pdf_response(name: &str, data: Vec<u8>) -> AppResult<Response> {
     let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/pdf"),
-    );
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
     headers.insert(
         header::CONTENT_DISPOSITION,
-        HeaderValue::from_str(&content_disposition("inline", name)).map_err(AppError::internal)?,
+        HeaderValue::from_str(&content_disposition("inline", name))
+            .map_err(AppError::internal)?,
     );
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     // Visionneuse de la page : affichage dans un cadre du même site seulement.
-    headers.insert(
-        header::X_FRAME_OPTIONS,
-        HeaderValue::from_static("SAMEORIGIN"),
-    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
     Ok((headers, Body::from(data)).into_response())
 }
 
@@ -426,12 +423,15 @@ pub async fn generate(
     // Deux générations simultanées : la seconde attend et remplace le PDF
     // de la première au lieu d'en créer un autre.
     let lock = lock_report(state, entry_id).await?;
-    let report = AutopsyReport::upsert_data(&state.db, entry_id, &data, user.id()).await?;
+    let report =
+        AutopsyReport::upsert_data(&state.db, entry_id, &data, user.id()).await?;
     let map = load_map(state, Some(&report)).await?;
     let name = pdf::file_name(&data, today(state));
     let bytes = pdf::render(data, map).await?;
-    let document = storage::store_document(state, user, report.document_id, &name, bytes).await?;
-    let report = AutopsyReport::set_document(&state.db, report.id, document.id, user.id()).await?;
+    let document =
+        storage::store_document(state, user, report.document_id, &name, bytes).await?;
+    let report =
+        AutopsyReport::set_document(&state.db, report.id, document.id, user.id()).await?;
     // Écriture ciblée sur la fiche relue en base : un changement fait pendant
     // la génération (cercueil, CID…) n'est pas écrasé.
     let examiner_id = employee.filter(|_| is_forensic).map(|employee| employee.id);
@@ -461,13 +461,9 @@ mod tests {
             ("Wilson Aaron".to_owned(), Some("829-10462".to_owned()))
         );
         // Pas un CID : nom gardé tel quel.
-        for text in [
-            "Urbain Max",
-            "Inconnu (homme)",
-            "Doe (12345)",
-            "(526-10919)",
-            "X (526-)",
-        ] {
+        for text in
+            ["Urbain Max", "Inconnu (homme)", "Doe (12345)", "(526-10919)", "X (526-)"]
+        {
             assert_eq!(split(text), (text.trim().to_owned(), None), "{text}");
         }
     }

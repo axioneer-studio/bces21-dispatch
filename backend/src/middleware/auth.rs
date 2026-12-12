@@ -27,22 +27,17 @@ use crate::state::AppState;
 
 /// Seules écritures qui passent le mode spectateur (« Prendre en charge les
 /// blessés », vérifiée par chaque route).
-static SPECTATOR_WRITES: LazyLock<[(&'static [&'static str], Regex); 3]> = LazyLock::new(|| {
-    [
-        (
-            &["PATCH"],
-            Regex::new(r"^/api/crisis/victims/\d+$").unwrap(),
-        ),
-        (
-            &["PUT", "DELETE"],
-            Regex::new(r"^/api/hospital/beds/\d+/patient$").unwrap(),
-        ),
-        (
-            &["PATCH"],
-            Regex::new(r"^/api/hospital/beds/\d+/flags$").unwrap(),
-        ),
-    ]
-});
+static SPECTATOR_WRITES: LazyLock<[(&'static [&'static str], Regex); 3]> =
+    LazyLock::new(|| {
+        [
+            (&["PATCH"], Regex::new(r"^/api/crisis/victims/\d+$").unwrap()),
+            (
+                &["PUT", "DELETE"],
+                Regex::new(r"^/api/hospital/beds/\d+/patient$").unwrap(),
+            ),
+            (&["PATCH"], Regex::new(r"^/api/hospital/beds/\d+/flags$").unwrap()),
+        ]
+    });
 
 fn is_read_method(method: &Method) -> bool {
     matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
@@ -54,9 +49,9 @@ pub fn spectator_may(method: &Method, path: &str) -> bool {
     is_read_method(method)
         || path.starts_with("/api/auth/")
         || path == "/api/me/super-admin"
-        || SPECTATOR_WRITES
-            .iter()
-            .any(|(methods, pattern)| methods.contains(&method.as_str()) && pattern.is_match(path))
+        || SPECTATOR_WRITES.iter().any(|(methods, pattern)| {
+            methods.contains(&method.as_str()) && pattern.is_match(path)
+        })
 }
 
 /// Jeton de session du cookie, s'il y en a un.
@@ -91,9 +86,7 @@ pub async fn load_current_user(
         is_service_chief,
     };
     if current.is_spectator() && !spectator_may(method, path) {
-        return Err(AppError::forbidden(
-            "Compte spectateur : consultation seule.",
-        ));
+        return Err(AppError::forbidden("Compte spectateur : consultation seule."));
     }
     Ok(current)
 }
@@ -114,7 +107,8 @@ impl FromRequestParts<AppState> for Auth {
         }
         let token = session_cookie(parts, &state.config.session_cookie_name)
             .ok_or_else(|| AppError::unauthorized("Non authentifié."))?;
-        let current = load_current_user(state, &token, &parts.method, parts.uri.path()).await?;
+        let current =
+            load_current_user(state, &token, &parts.method, parts.uri.path()).await?;
         parts.extensions.insert(current.clone());
         Ok(Self(current))
     }
@@ -122,7 +116,10 @@ impl FromRequestParts<AppState> for Auth {
 
 /// Règle d'accès vérifiée après l'authentification.
 pub trait Rule: Send + Sync + 'static {
-    fn check(state: &AppState, user: &CurrentUser) -> impl Future<Output = AppResult<()>> + Send;
+    fn check(
+        state: &AppState,
+        user: &CurrentUser,
+    ) -> impl Future<Output = AppResult<()>> + Send;
 }
 
 /// Compte connecté qui respecte la règle `R`.
@@ -154,10 +151,7 @@ fn page_denied() -> AppError {
 /// Accès à au moins une des pages.
 pub fn require_any_page(user: &CurrentUser, wanted: &[&str]) -> AppResult<()> {
     debug_assert!(wanted.iter().all(|page| pages::is_known_page(page)));
-    if wanted
-        .iter()
-        .any(|page| pages::user_has_page_access(user, page))
-    {
+    if wanted.iter().any(|page| pages::user_has_page_access(user, page)) {
         Ok(())
     } else {
         Err(page_denied())
@@ -220,9 +214,7 @@ impl Rule for SuperAdminManager {
         if user.is_service_chief || user.has_super_admin_rights() {
             Ok(())
         } else {
-            Err(AppError::forbidden(
-                "Réservé à la Direction et aux super-admins.",
-            ))
+            Err(AppError::forbidden("Réservé à la Direction et aux super-admins."))
         }
     }
 }
@@ -271,9 +263,7 @@ impl Rule for FormationManager {
         if crate::services::formation::user_manages_formation(&state.db, user).await? {
             Ok(())
         } else {
-            Err(AppError::forbidden(
-                crate::services::formation::MANAGER_DENIED,
-            ))
+            Err(AppError::forbidden(crate::services::formation::MANAGER_DENIED))
         }
     }
 }
@@ -297,9 +287,7 @@ impl Rule for ProfileModerator {
         if profile_moderation::user_can_moderate_profiles(&state.db, user).await? {
             Ok(())
         } else {
-            Err(AppError::forbidden(
-                profile_moderation::PROFILE_MODERATOR_DENIED,
-            ))
+            Err(AppError::forbidden(profile_moderation::PROFILE_MODERATOR_DENIED))
         }
     }
 }
@@ -390,16 +378,10 @@ mod tests {
         assert!(spectator_may(&Method::PATCH, "/api/me/super-admin"));
         assert!(spectator_may(&Method::PATCH, "/api/crisis/victims/12"));
         assert!(spectator_may(&Method::PUT, "/api/hospital/beds/3/patient"));
-        assert!(spectator_may(
-            &Method::DELETE,
-            "/api/hospital/beds/3/patient"
-        ));
+        assert!(spectator_may(&Method::DELETE, "/api/hospital/beds/3/patient"));
         assert!(spectator_may(&Method::PATCH, "/api/hospital/beds/3/flags"));
         assert!(!spectator_may(&Method::POST, "/api/crisis/victims"));
-        assert!(!spectator_may(
-            &Method::PATCH,
-            "/api/hospital/beds/3/patient"
-        ));
+        assert!(!spectator_may(&Method::PATCH, "/api/hospital/beds/3/patient"));
         assert!(!spectator_may(&Method::DELETE, "/api/crisis/victims/12"));
     }
 }

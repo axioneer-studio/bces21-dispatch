@@ -48,9 +48,9 @@ pub async fn sync_crisis_from_slot(
     let linked = primo_slot(db, Some(&state)).await?;
     let newly_linked = linked.is_none()
         && match &slot.status {
-            Some(status) => InterventionStatus::primo_keys(&mut *db)
-                .await?
-                .contains(status),
+            Some(status) => {
+                InterventionStatus::primo_keys(&mut *db).await?.contains(status)
+            }
             None => false,
         };
     let linked_id = if newly_linked {
@@ -67,7 +67,9 @@ pub async fn sync_crisis_from_slot(
         return Ok(());
     }
     if newly_linked {
-        for employee_id in DispatchAssignment::employee_ids_by_arrival(&mut *db, slot.id).await? {
+        for employee_id in
+            DispatchAssignment::employee_ids_by_arrival(&mut *db, slot.id).await?
+        {
             add_member(db, employee_id).await?;
         }
     } else if let Some(employee_id) = joined_id {
@@ -95,11 +97,12 @@ pub async fn employee_left_slot(
     if !member.is_primo {
         return Ok(());
     }
-    let remaining: Vec<i32> = DispatchAssignment::employee_ids_by_arrival(&mut *db, slot_id)
-        .await?
-        .into_iter()
-        .filter(|other| *other != employee_id)
-        .collect();
+    let remaining: Vec<i32> =
+        DispatchAssignment::employee_ids_by_arrival(&mut *db, slot_id)
+            .await?
+            .into_iter()
+            .filter(|other| *other != employee_id)
+            .collect();
     let Some(successor) = remaining.first().copied() else {
         return Ok(());
     };
@@ -116,7 +119,8 @@ pub async fn slot_emptied(db: &mut PgConnection, slot_id: i32) -> sqlx::Result<(
     if Some(slot_id) != linked_slot_id(db).await? {
         return Ok(());
     }
-    let employee_ids = DispatchAssignment::employee_ids_by_arrival(&mut *db, slot_id).await?;
+    let employee_ids =
+        DispatchAssignment::employee_ids_by_arrival(&mut *db, slot_id).await?;
     if !employee_ids.is_empty() {
         CrisisMember::delete_many(db, &employee_ids).await?;
     }

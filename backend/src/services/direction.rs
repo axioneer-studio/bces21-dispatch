@@ -8,15 +8,22 @@ use crate::models::employee::Employee;
 use crate::models::grade::Grade;
 use crate::models::user::User;
 use crate::services::access::CurrentUser;
-use crate::services::access::grade_permissions::{GRADE_PERMISSION_CATALOG, is_grade_permission};
+use crate::services::access::grade_permissions::{
+    GRADE_PERMISSION_CATALOG, is_grade_permission,
+};
 use crate::services::access::service_chief::chief_employees;
-use crate::services::dispatch::{push_employees_changed, push_snapshot, sync_google_sheets_now};
-use crate::services::dispatch_settings::{FREQUENCY_KINDS, read_all_bounds, write_bounds};
+use crate::services::dispatch::{
+    push_employees_changed, push_snapshot, sync_google_sheets_now,
+};
+use crate::services::dispatch_settings::{
+    FREQUENCY_KINDS, read_all_bounds, write_bounds,
+};
 use crate::state::AppState;
 use crate::utils::fields::casefold;
 use crate::utils::json::py_dumps;
 use crate::views::direction::{
-    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeOut, SuperAdminAccountOut,
+    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeOut,
+    SuperAdminAccountOut,
 };
 
 const GRADE_EXISTS: &str = "Ce grade existe déjà.";
@@ -50,11 +57,7 @@ pub fn validated_permissions(permissions: &[String]) -> AppResult<Vec<String>> {
         )));
     }
     let mut seen = HashSet::new();
-    Ok(permissions
-        .iter()
-        .filter(|p| seen.insert(p.as_str()))
-        .cloned()
-        .collect())
+    Ok(permissions.iter().filter(|p| seen.insert(p.as_str())).cloned().collect())
 }
 
 /// Période d'essai ou formation, pas les deux.
@@ -68,9 +71,7 @@ fn check_training_flags(grade: &Grade) -> AppResult<()> {
 }
 
 fn unique_violation(error: &sqlx::Error) -> bool {
-    error
-        .as_database_error()
-        .is_some_and(|e| e.code().as_deref() == Some("23505"))
+    error.as_database_error().is_some_and(|e| e.code().as_deref() == Some("23505"))
 }
 
 pub fn permission_catalog() -> Vec<(&'static str, &'static str)> {
@@ -86,7 +87,10 @@ pub async fn list_grades(state: &AppState) -> AppResult<Vec<GradeOut>> {
         .collect())
 }
 
-pub async fn create_grade(state: &AppState, changes: GradeChanges) -> AppResult<GradeOut> {
+pub async fn create_grade(
+    state: &AppState,
+    changes: GradeChanges,
+) -> AppResult<GradeOut> {
     let name = changes.name.unwrap_or_default();
     if Grade::name_taken(&state.db, &name, None).await? {
         return Err(AppError::conflict(GRADE_EXISTS));
@@ -112,7 +116,11 @@ pub async fn create_grade(state: &AppState, changes: GradeChanges) -> AppResult<
     Ok(GradeOut::new(&grade, 0))
 }
 
-pub async fn update_grade(state: &AppState, id: i32, changes: GradeChanges) -> AppResult<GradeOut> {
+pub async fn update_grade(
+    state: &AppState,
+    id: i32,
+    changes: GradeChanges,
+) -> AppResult<GradeOut> {
     let mut grade = Grade::find(&state.db, id)
         .await?
         .ok_or_else(|| AppError::not_found("Grade introuvable."))?;
@@ -121,11 +129,8 @@ pub async fn update_grade(state: &AppState, id: i32, changes: GradeChanges) -> A
     {
         return Err(AppError::conflict(GRADE_EXISTS));
     }
-    let permissions = changes
-        .permissions
-        .as_deref()
-        .map(validated_permissions)
-        .transpose()?;
+    let permissions =
+        changes.permissions.as_deref().map(validated_permissions).transpose()?;
     let sheets_changed = changes
         .google_sheets_info_enabled
         .is_some_and(|v| v != grade.google_sheets_info_enabled)
@@ -160,7 +165,9 @@ pub async fn update_grade(state: &AppState, id: i32, changes: GradeChanges) -> A
     check_training_flags(&grade)?;
     let grade = match grade.save(&state.db).await {
         Ok(grade) => grade,
-        Err(error) if unique_violation(&error) => return Err(AppError::conflict(GRADE_EXISTS)),
+        Err(error) if unique_violation(&error) => {
+            return Err(AppError::conflict(GRADE_EXISTS));
+        }
         Err(error) => return Err(error.into()),
     };
     push_employees_changed(state).await;
@@ -199,13 +206,17 @@ fn joined_name(parts: &[Option<&str>]) -> String {
         .join(" ")
 }
 
-fn radio_out(radio: &DispatchRadio, employees: &HashMap<i32, Employee>) -> DirectionRadioOut {
+fn radio_out(
+    radio: &DispatchRadio,
+    employees: &HashMap<i32, Employee>,
+) -> DirectionRadioOut {
     let employee = radio.employee_id.and_then(|id| employees.get(&id));
     DirectionRadioOut {
         id: radio.id,
         serial: radio.serial.clone(),
         employee_id: radio.employee_id,
-        employee_name: employee.map(|e| joined_name(&[Some(&e.first_name), Some(&e.last_name)])),
+        employee_name: employee
+            .map(|e| joined_name(&[Some(&e.first_name), Some(&e.last_name)])),
         is_on: radio.is_on,
         is_loading: radio.is_loading,
         is_direction: employee.is_some_and(Employee::is_direction),
@@ -217,14 +228,13 @@ async fn radio_owners(
     radios: &[DispatchRadio],
 ) -> AppResult<HashMap<i32, Employee>> {
     let ids: Vec<i32> = radios.iter().filter_map(|r| r.employee_id).collect();
-    Ok(Employee::by_ids(&state.db, &ids)
-        .await?
-        .into_iter()
-        .map(|e| (e.id, e))
-        .collect())
+    Ok(Employee::by_ids(&state.db, &ids).await?.into_iter().map(|e| (e.id, e)).collect())
 }
 
-async fn one_radio_out(state: &AppState, radio: &DispatchRadio) -> AppResult<DirectionRadioOut> {
+async fn one_radio_out(
+    state: &AppState,
+    radio: &DispatchRadio,
+) -> AppResult<DirectionRadioOut> {
     let owners = radio_owners(state, std::slice::from_ref(radio)).await?;
     Ok(radio_out(radio, &owners))
 }
@@ -234,7 +244,8 @@ pub async fn list_radios(state: &AppState) -> AppResult<Vec<DirectionRadioOut>> 
     let mut radios = DispatchRadio::all(&state.db).await?;
     sort_radios(&mut radios);
     let owners = radio_owners(state, &radios).await?;
-    let mut out: Vec<DirectionRadioOut> = radios.iter().map(|r| radio_out(r, &owners)).collect();
+    let mut out: Vec<DirectionRadioOut> =
+        radios.iter().map(|r| radio_out(r, &owners)).collect();
     out.sort_by_key(|r| {
         if r.is_direction {
             0
@@ -253,14 +264,15 @@ async fn ensure_serial_available(
     except: Option<i32>,
 ) -> AppResult<()> {
     if DispatchRadio::serial_taken(&state.db, serial, except).await? {
-        return Err(AppError::conflict(
-            "Une radio porte déjà ce numéro de série.",
-        ));
+        return Err(AppError::conflict("Une radio porte déjà ce numéro de série."));
     }
     Ok(())
 }
 
-pub async fn create_radio(state: &AppState, serial: &str) -> AppResult<DirectionRadioOut> {
+pub async fn create_radio(
+    state: &AppState,
+    serial: &str,
+) -> AppResult<DirectionRadioOut> {
     ensure_serial_available(state, serial, None).await?;
     let radio = DispatchRadio::insert(&state.db, serial, 0).await?;
     push_snapshot(state).await;
@@ -331,13 +343,12 @@ pub async fn update_frequency(
 ) -> AppResult<FrequencySettingOut> {
     let mut tx = state.db.begin().await?;
     let mut dispatch = DispatchState::get(&mut *tx).await?;
-    let existing = read_all_bounds(&mut *tx)
-        .await?
-        .remove(kind)
-        .unwrap_or_default();
+    let existing = read_all_bounds(&mut *tx).await?.remove(kind).unwrap_or_default();
     let (mut low, mut high) = (existing.min, existing.max);
     if min.is_some() || max.is_some() {
-        let (Some(new_low), Some(new_high)) = (min.or(existing.min), max.or(existing.max)) else {
+        let (Some(new_low), Some(new_high)) =
+            (min.or(existing.min), max.or(existing.max))
+        else {
             return Err(AppError::unprocessable(
                 "Renseignez les deux bornes de la fréquence.",
             ));
@@ -358,7 +369,8 @@ pub async fn list_super_admins(
     current: &CurrentUser,
 ) -> AppResult<DirectionSuperAdminsOut> {
     let chiefs = chief_employees(&state.db).await?;
-    let chief_ids: HashSet<i32> = chiefs.iter().filter_map(|e| e.account_user_id).collect();
+    let chief_ids: HashSet<i32> =
+        chiefs.iter().filter_map(|e| e.account_user_id).collect();
     let users = User::active(&state.db).await?;
     let employees: HashMap<i32, Employee> =
         Employee::list_where(&state.db, "e.account_user_id IS NOT NULL", "e.id")
@@ -429,9 +441,11 @@ mod tests {
 
     #[test]
     fn permissions_are_checked_and_deduplicated() {
-        let ok =
-            validated_permissions(&["dispatch.manage_note".into(), "dispatch.manage_note".into()])
-                .unwrap();
+        let ok = validated_permissions(&[
+            "dispatch.manage_note".into(),
+            "dispatch.manage_note".into(),
+        ])
+        .unwrap();
         assert_eq!(ok, vec!["dispatch.manage_note".to_owned()]);
         assert!(validated_permissions(&["z".into(), "a".into()]).is_err());
     }

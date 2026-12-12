@@ -7,8 +7,8 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 
 use super::{
-    MAX_SEARCH_RESULTS, MAX_UPLOAD_BYTES, Rights, document, ensure_storage, hidden_folder_ids,
-    not_found_if_hidden, user_names,
+    MAX_SEARCH_RESULTS, MAX_UPLOAD_BYTES, Rights, document, ensure_storage,
+    hidden_folder_ids, not_found_if_hidden, user_names,
 };
 use crate::errors::{AppError, AppResult};
 use crate::models::document::{Document, DocumentFolder};
@@ -32,10 +32,8 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<DocumentsPa
     let folders = DocumentFolder::all(&state.db).await?;
     let rights = Rights::load(&state.db, user, &folders).await?;
     let hidden = rights.hidden();
-    let folders: Vec<DocumentFolder> = folders
-        .into_iter()
-        .filter(|f| !hidden.contains(&f.id))
-        .collect();
+    let folders: Vec<DocumentFolder> =
+        folders.into_iter().filter(|f| !hidden.contains(&f.id)).collect();
     let documents: Vec<Document> = Document::all(&state.db)
         .await?
         .into_iter()
@@ -54,21 +52,15 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<DocumentsPa
     let names = user_names(
         &state.db,
         folders.iter().map(|f| f.created_by_user_id).chain(
-            documents
-                .iter()
-                .flat_map(|d| [d.created_by_user_id, d.updated_by_user_id]),
+            documents.iter().flat_map(|d| [d.created_by_user_id, d.updated_by_user_id]),
         ),
     )
     .await?;
-    let mut folder_views: Vec<DocumentFolderOut> = folders
-        .iter()
-        .map(|f| DocumentFolderOut::new(f, &names))
-        .collect();
+    let mut folder_views: Vec<DocumentFolderOut> =
+        folders.iter().map(|f| DocumentFolderOut::new(f, &names)).collect();
     folder_views.sort_by_cached_key(|f| casefold(&f.name));
-    let mut document_views: Vec<DocumentOut> = documents
-        .iter()
-        .map(|d| DocumentOut::new(d, &names))
-        .collect();
+    let mut document_views: Vec<DocumentOut> =
+        documents.iter().map(|d| DocumentOut::new(d, &names)).collect();
     document_views.sort_by_cached_key(|d| casefold(&d.name));
     Ok(DocumentsPageOut {
         folders: folder_views,
@@ -106,20 +98,20 @@ pub async fn download(
         .ok_or_else(|| AppError::not_found("Fichier introuvable sur le stockage."))?;
     let show = inline && previewable(&document.content_type);
     let mut headers = HeaderMap::new();
-    let disposition =
-        content_disposition(if show { "inline" } else { "attachment" }, &document.name);
+    let disposition = content_disposition(
+        if show {
+            "inline"
+        } else {
+            "attachment"
+        },
+        &document.name,
+    );
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disposition).map_err(AppError::internal)?,
     );
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     if show && document.content_type != "application/pdf" {
         // Ouvert dans le navigateur : aucun script, même si le fichier en
         // contenait. Pas pour le PDF : Chrome refuse d'afficher un PDF « sandbox ».
@@ -132,10 +124,7 @@ pub async fn download(
     }
     if show {
         // Visionneuse de la page : affichage dans un cadre du même site seulement.
-        headers.insert(
-            header::X_FRAME_OPTIONS,
-            HeaderValue::from_static("SAMEORIGIN"),
-        );
+        headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("SAMEORIGIN"));
     }
     let media_type = if show {
         document.content_type.as_str()
@@ -156,11 +145,16 @@ pub async fn download(
 }
 
 /// Dossiers parents, de la racine au dossier `folder_id`.
-fn path_of(by_id: &HashMap<i32, &DocumentFolder>, mut folder_id: Option<i32>) -> Vec<String> {
+fn path_of(
+    by_id: &HashMap<i32, &DocumentFolder>,
+    mut folder_id: Option<i32>,
+) -> Vec<String> {
     let mut path = Vec::new();
     let mut seen = std::collections::HashSet::new();
     while let Some(id) = folder_id {
-        let Some(folder) = by_id.get(&id) else { break };
+        let Some(folder) = by_id.get(&id) else {
+            break;
+        };
         if !seen.insert(id) {
             break;
         }
@@ -186,11 +180,10 @@ pub async fn search(
     let compiled = CompiledQuery::new(&query);
     let all_folders = DocumentFolder::all(&state.db).await?;
     let hidden = hidden_folder_ids(&state.db, user, &all_folders).await?;
-    let folders: Vec<&DocumentFolder> = all_folders
-        .iter()
-        .filter(|f| !hidden.contains(&f.id))
-        .collect();
-    let by_id: HashMap<i32, &DocumentFolder> = folders.iter().map(|f| (f.id, *f)).collect();
+    let folders: Vec<&DocumentFolder> =
+        all_folders.iter().filter(|f| !hidden.contains(&f.id)).collect();
+    let by_id: HashMap<i32, &DocumentFolder> =
+        folders.iter().map(|f| (f.id, *f)).collect();
     let mut results: Vec<DocumentSearchResult> = Vec::new();
     if query.extensions.is_empty() {
         for folder in &folders {
@@ -219,11 +212,7 @@ pub async fn search(
     let documents = Document::all_with_text(&state.db).await?;
     let mut matched = Vec::new();
     for item in &documents {
-        if item
-            .document
-            .folder_id
-            .is_some_and(|id| hidden.contains(&id))
-        {
+        if item.document.folder_id.is_some_and(|id| hidden.contains(&id)) {
             continue;
         }
         let parents = path_of(&by_id, item.document.folder_id);
@@ -242,9 +231,7 @@ pub async fn search(
     }
     let names = user_names(
         &state.db,
-        matched
-            .iter()
-            .flat_map(|(d, _, _)| [d.created_by_user_id, d.updated_by_user_id]),
+        matched.iter().flat_map(|(d, _, _)| [d.created_by_user_id, d.updated_by_user_id]),
     )
     .await?;
     for (document, found, parents) in matched {

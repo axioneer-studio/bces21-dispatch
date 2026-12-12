@@ -7,11 +7,17 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::utils::checks::Checks;
 
-static HEX_COLOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#[0-9a-fA-F]{6}$").unwrap());
+static HEX_COLOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^#[0-9a-fA-F]{6}$").unwrap());
 static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
 
 /// Texte obligatoire : espaces retirés, `{label} est obligatoire.` s'il est vide.
-pub fn clean_required(checks: &mut Checks, path: &[&str], value: &mut String, label: &str) {
+pub fn clean_required(
+    checks: &mut Checks,
+    path: &[&str],
+    value: &mut String,
+    label: &str,
+) {
     let trimmed = value.trim().to_owned();
     if trimmed.is_empty() {
         checks.error(path, &format!("{label} est obligatoire."), value.as_str());
@@ -21,16 +27,14 @@ pub fn clean_required(checks: &mut Checks, path: &[&str], value: &mut String, la
 
 /// Couleur facultative `#rrggbb` (en minuscules) ; vide = aucune.
 pub fn optional_color(checks: &mut Checks, path: &[&str], value: &mut Option<String>) {
-    let Some(raw) = value.as_ref() else { return };
+    let Some(raw) = value.as_ref() else {
+        return;
+    };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         *value = None;
     } else if !HEX_COLOR.is_match(trimmed) {
-        checks.error(
-            path,
-            "La couleur doit être au format #rrggbb.",
-            raw.as_str(),
-        );
+        checks.error(path, "La couleur doit être au format #rrggbb.", raw.as_str());
     } else {
         *value = Some(trimmed.to_lowercase());
     }
@@ -89,10 +93,7 @@ mod tests {
 
     #[test]
     fn slug_matches_python() {
-        assert_eq!(
-            slug("Évacuation sanitaire", 28, "statut"),
-            "evacuation_sanitaire"
-        );
+        assert_eq!(slug("Évacuation sanitaire", 28, "statut"), "evacuation_sanitaire");
         assert_eq!(slug("🚑", 28, "statut"), "statut");
         assert_eq!(slug("  A--B  ", 28, "x"), "a_b");
         assert_eq!(slug(&"a".repeat(40), 28, "x").len(), 28);

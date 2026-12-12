@@ -16,13 +16,13 @@ use crate::services::formation::{self, catalog, records};
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
 use crate::views::formation::{
-    InternModuleOut, InternQuestionOut, InternRecordOut, InternThresholdsOut, InternsPageOut,
-    SimulationCriterionOut,
+    InternModuleOut, InternQuestionOut, InternRecordOut, InternThresholdsOut,
+    InternsPageOut, SimulationCriterionOut,
 };
 use requests::{
     InternAnswerRequest, InternLevelRequest, InternModuleRequest, InternPassageRequest,
-    InternQuestionRequest, InternRecordUpdate, InternThresholdsUpdate, SimulationCriterionCreate,
-    SimulationCriterionUpdate,
+    InternQuestionRequest, InternRecordUpdate, InternThresholdsUpdate,
+    SimulationCriterionCreate, SimulationCriterionUpdate,
 };
 
 #[utoipa::path(get, path = "/api/formation", tag = "formation", security(("session" = [])),
@@ -45,10 +45,7 @@ pub async fn create_module(
     _: Require<FormationManager>,
     ValidJson(p): ValidJson<InternModuleRequest>,
 ) -> AppResult<(StatusCode, Json<InternModuleOut>)> {
-    Ok((
-        StatusCode::CREATED,
-        Json(catalog::create_module(&state, p.into()).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(catalog::create_module(&state, p.into()).await?)))
 }
 
 #[utoipa::path(patch, path = "/api/formation/modules/{module_id}", tag = "formation", security(("session" = [])),
@@ -62,9 +59,7 @@ pub async fn update_module(
     Path(module_id): Path<i32>,
     ValidJson(p): ValidJson<InternModuleRequest>,
 ) -> AppResult<Json<InternModuleOut>> {
-    Ok(Json(
-        catalog::update_module(&state, module_id, p.into()).await?,
-    ))
+    Ok(Json(catalog::update_module(&state, module_id, p.into()).await?))
 }
 
 #[utoipa::path(delete, path = "/api/formation/modules/{module_id}", tag = "formation", security(("session" = [])),
@@ -107,9 +102,7 @@ pub async fn update_question(
     Path(question_id): Path<i32>,
     ValidJson(p): ValidJson<InternQuestionRequest>,
 ) -> AppResult<Json<InternQuestionOut>> {
-    Ok(Json(
-        catalog::update_question(&state, question_id, &p.question, &p.answer).await?,
-    ))
+    Ok(Json(catalog::update_question(&state, question_id, &p.question, &p.answer).await?))
 }
 
 #[utoipa::path(delete, path = "/api/formation/questions/{question_id}", tag = "formation", security(("session" = [])),
@@ -152,9 +145,7 @@ pub async fn update_criterion(
     Path(criterion_id): Path<i32>,
     ValidJson(p): ValidJson<SimulationCriterionUpdate>,
 ) -> AppResult<Json<SimulationCriterionOut>> {
-    Ok(Json(
-        catalog::update_criterion(&state, criterion_id, &p.label).await?,
-    ))
+    Ok(Json(catalog::update_criterion(&state, criterion_id, &p.label).await?))
 }
 
 #[utoipa::path(delete, path = "/api/formation/criteria/{criterion_id}", tag = "formation", security(("session" = [])),
@@ -195,9 +186,7 @@ pub async fn update_record(
     Path(employee_id): Path<i32>,
     ValidJson(p): ValidJson<InternRecordUpdate>,
 ) -> AppResult<Json<InternRecordOut>> {
-    Ok(Json(
-        records::update_record(&state, employee_id, p.into()).await?,
-    ))
+    Ok(Json(records::update_record(&state, employee_id, p.into()).await?))
 }
 
 #[utoipa::path(put, path = "/api/formation/{employee_id}/modules/{module_id}", tag = "formation", security(("session" = [])),
@@ -210,9 +199,7 @@ pub async fn set_module_level(
     Path((employee_id, module_id)): Path<(i32, i32)>,
     ValidJson(p): ValidJson<InternLevelRequest>,
 ) -> AppResult<Json<InternRecordOut>> {
-    Ok(Json(
-        records::set_module_level(&state, employee_id, module_id, p.level).await?,
-    ))
+    Ok(Json(records::set_module_level(&state, employee_id, module_id, p.level).await?))
 }
 
 #[utoipa::path(put, path = "/api/formation/{employee_id}/questions/{question_id}", tag = "formation", security(("session" = [])),
@@ -225,9 +212,7 @@ pub async fn set_answer(
     Path((employee_id, question_id)): Path<(i32, i32)>,
     ValidJson(p): ValidJson<InternAnswerRequest>,
 ) -> AppResult<Json<InternRecordOut>> {
-    Ok(Json(
-        records::set_answer(&state, employee_id, question_id, p.correct).await?,
-    ))
+    Ok(Json(records::set_answer(&state, employee_id, question_id, p.correct).await?))
 }
 
 // --- Passages de grade ---
@@ -243,9 +228,7 @@ pub async fn pass_training_grade(
     OptionalJson(p): OptionalJson<InternPassageRequest>,
 ) -> AppResult<Json<InternRecordOut>> {
     let force = p.is_some_and(|p| p.force);
-    Ok(Json(
-        records::pass_training_grade(&state, employee_id, force, &user).await?,
-    ))
+    Ok(Json(records::pass_training_grade(&state, employee_id, force, &user).await?))
 }
 
 #[utoipa::path(delete, path = "/api/formation/{employee_id}/resident", tag = "formation", security(("session" = [])),
@@ -257,9 +240,7 @@ pub async fn cancel_training_grade(
     _: Require<Trainer>,
     Path(employee_id): Path<i32>,
 ) -> AppResult<Json<InternRecordOut>> {
-    Ok(Json(
-        records::cancel_training_grade(&state, employee_id).await?,
-    ))
+    Ok(Json(records::cancel_training_grade(&state, employee_id).await?))
 }
 
 #[utoipa::path(post, path = "/api/formation/{employee_id}/complete", tag = "formation", security(("session" = [])),
@@ -273,9 +254,7 @@ pub async fn complete_formation(
     OptionalJson(p): OptionalJson<InternPassageRequest>,
 ) -> AppResult<Json<InternRecordOut>> {
     let force = p.is_some_and(|p| p.force);
-    Ok(Json(
-        records::complete_formation(&state, employee_id, force, &user).await?,
-    ))
+    Ok(Json(records::complete_formation(&state, employee_id, force, &user).await?))
 }
 
 #[utoipa::path(delete, path = "/api/formation/{employee_id}/complete", tag = "formation", security(("session" = [])),

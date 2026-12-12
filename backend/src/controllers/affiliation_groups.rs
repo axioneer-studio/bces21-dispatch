@@ -34,7 +34,11 @@ impl Input for AffiliationGroupRequest {
     }
 }
 
-async fn ensure_name_available(state: &AppState, name: &str, except: Option<i32>) -> AppResult<()> {
+async fn ensure_name_available(
+    state: &AppState,
+    name: &str,
+    except: Option<i32>,
+) -> AppResult<()> {
     if AffiliationGroup::name_taken(&state.db, name, except).await? {
         return Err(AppError::conflict("Ce groupe existe déjà."));
     }
@@ -82,7 +86,9 @@ pub async fn update_group(
 ) -> AppResult<Json<AffiliationGroupOut>> {
     let group = get_group(&state, group_id).await?;
     ensure_name_available(&state, &p.name, Some(group.id)).await?;
-    let group = AffiliationGroup::update(&state.db, group.id, &p.name, p.color.as_deref()).await?;
+    let group =
+        AffiliationGroup::update(&state.db, group.id, &p.name, p.color.as_deref())
+            .await?;
     Ok(Json(AffiliationGroupOut::from(&group)))
 }
 

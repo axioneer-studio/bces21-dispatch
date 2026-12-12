@@ -17,25 +17,16 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(a::list_app_permissions))
         .routes(routes!(a::role_locks))
         .routes(routes!(a::update_role, a::delete_role))
-        .routes(routes!(
-            a::get_application_settings,
-            a::update_application_settings
-        ))
+        .routes(routes!(a::get_application_settings, a::update_application_settings))
         .routes(routes!(a::get_storm_settings, a::update_storm_settings))
-        .routes(routes!(
-            a::get_google_sheets_config,
-            a::update_google_sheets_config
-        ))
+        .routes(routes!(a::get_google_sheets_config, a::update_google_sheets_config))
         .routes(routes!(
             a::upload_google_service_account,
             a::delete_google_service_account
         ))
         .routes(routes!(a::test_google_sheets_connection))
         .routes(routes!(a::get_google_sheets_status))
-        .routes(routes!(
-            a::get_blood_sheet_config,
-            a::update_blood_sheet_config
-        ))
+        .routes(routes!(a::get_blood_sheet_config, a::update_blood_sheet_config))
         .routes(routes!(a::sync_blood_sheet))
         .routes(routes!(a::approve_registration))
         .routes(routes!(a::reject_registration))

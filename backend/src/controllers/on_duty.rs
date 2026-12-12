@@ -14,7 +14,10 @@ use crate::views::on_duty::{AgentListResponse, AgentSummary, OnDutyOut};
 /// Qui est en service et où (comptes connectés seulement).
 #[utoipa::path(get, path = "/api/on-duty/details", tag = "on-duty", security(("session" = [])),
     responses((status = 200, body = OnDutyOut), (status = 401, body = ErrorBody)))]
-pub async fn on_duty_details(State(state): State<AppState>, _: Auth) -> AppResult<Json<OnDutyOut>> {
+pub async fn on_duty_details(
+    State(state): State<AppState>,
+    _: Auth,
+) -> AppResult<Json<OnDutyOut>> {
     Ok(Json(on_duty::on_duty(&state).await?))
 }
 

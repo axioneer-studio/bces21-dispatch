@@ -20,18 +20,12 @@ pub fn is_app_permission(key: &str) -> bool {
 }
 
 pub fn app_permission_label(key: &str) -> Option<&'static str> {
-    APP_PERMISSION_CATALOG
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, label)| *label)
+    APP_PERMISSION_CATALOG.iter().find(|(k, _)| *k == key).map(|(_, label)| *label)
 }
 
 /// Permissions connues d'une colonne JSON.
 pub fn parse_app_permissions(value: Option<&str>) -> Vec<String> {
-    string_list(value)
-        .into_iter()
-        .filter(|p| is_app_permission(p))
-        .collect()
+    string_list(value).into_iter().filter(|p| is_app_permission(p)).collect()
 }
 
 /// Permissions de l'ensemble des rôles du compte, sans doublon.

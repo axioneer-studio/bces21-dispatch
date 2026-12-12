@@ -14,9 +14,11 @@ pub struct AffiliationGroup {
 impl AffiliationGroup {
     /// Groupes triés par nom (sans tenir compte de la casse).
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT id, name, color FROM affiliation_groups ORDER BY lower(name)")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, name, color FROM affiliation_groups ORDER BY lower(name)",
+        )
+        .fetch_all(db)
+        .await
     }
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {

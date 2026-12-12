@@ -23,8 +23,8 @@ use crate::services::formation::stages::{ModuleEmojis, module_emojis_by_stage};
 use crate::state::AppState;
 use crate::utils::json::py_dumps;
 use crate::views::training::{
-    TrainingEmployeeOut, TrainingMemberOut, TrainingOut, TrainingPageOut, TrainingPermissionOption,
-    in_formation,
+    TrainingEmployeeOut, TrainingMemberOut, TrainingOut, TrainingPageOut,
+    TrainingPermissionOption, in_formation,
 };
 
 /// Formation demandée (nom, emoji, catégorie, droits), déjà nettoyée.
@@ -54,11 +54,7 @@ pub fn granted_permissions(permissions: &[String]) -> AppResult<Vec<String>> {
         )));
     }
     let mut seen = HashSet::new();
-    Ok(permissions
-        .iter()
-        .filter(|p| seen.insert(p.as_str()))
-        .cloned()
-        .collect())
+    Ok(permissions.iter().filter(|p| seen.insert(p.as_str())).cloned().collect())
 }
 
 /// Employés actifs, du plus haut grade au plus bas.
@@ -94,7 +90,10 @@ pub async fn get_training_of_kind(
 }
 
 /// L'emoji vaut validation du pôle (il ne vient pas d'un module de l'étape).
-fn pole_holder<'a>(emoji: &'a str, modules: &'a ModuleEmojis) -> impl Fn(&Employee) -> bool + 'a {
+fn pole_holder<'a>(
+    emoji: &'a str,
+    modules: &'a ModuleEmojis,
+) -> impl Fn(&Employee) -> bool + 'a {
     move |employee| !from_stage_module(employee, emoji, modules)
 }
 
@@ -127,7 +126,9 @@ async fn ensure_can_edit_roster(
     let current = TrainingMember::find(&mut *db, training.id, employee_id)
         .await?
         .map_or_else(|| "validated".to_owned(), |m| m.status);
-    if !allowed.contains(&current.as_str()) || new_status.is_some_and(|s| !allowed.contains(&s)) {
+    if !allowed.contains(&current.as_str())
+        || new_status.is_some_and(|s| !allowed.contains(&s))
+    {
         return Err(AppError::forbidden(if own.as_deref() == Some("lead") {
             "Seule la Direction nomme ou retire le Responsable d’une formation."
         } else {
@@ -137,7 +138,10 @@ async fn ensure_can_edit_roster(
     Ok(())
 }
 
-pub async fn training_page(state: &AppState, user: &CurrentUser) -> AppResult<TrainingPageOut> {
+pub async fn training_page(
+    state: &AppState,
+    user: &CurrentUser,
+) -> AppResult<TrainingPageOut> {
     let mut conn = state.db.acquire().await?;
     let mut trainings = Training::general(&mut *conn).await?;
     trainings.sort_by_key(|a| (a.name.to_lowercase(), a.id));
@@ -166,9 +170,13 @@ pub async fn training_page(state: &AppState, user: &CurrentUser) -> AppResult<Tr
     })
 }
 
-pub async fn create_training(state: &AppState, data: TrainingData) -> AppResult<TrainingOut> {
+pub async fn create_training(
+    state: &AppState,
+    data: TrainingData,
+) -> AppResult<TrainingOut> {
     let mut tx = state.db.begin().await?;
-    competencies::ensure_training_emoji_available(&mut tx, data.emoji.as_deref(), None).await?;
+    competencies::ensure_training_emoji_available(&mut tx, data.emoji.as_deref(), None)
+        .await?;
     let permissions = granted_permissions(&data.permissions)?;
     let training = Training::insert(
         &mut *tx,
@@ -205,9 +213,13 @@ pub async fn update_training(
     match (training.emoji.clone(), data.emoji.as_deref()) {
         (Some(old), Some(new)) => {
             let modules = module_emojis_by_stage(&mut *tx).await?;
-            changed =
-                competencies::replace_everywhere(&mut tx, &old, new, pole_holder(&old, &modules))
-                    .await?;
+            changed = competencies::replace_everywhere(
+                &mut tx,
+                &old,
+                new,
+                pole_holder(&old, &modules),
+            )
+            .await?;
         }
         (Some(old), None) => {
             let modules = module_emojis_by_stage(&mut *tx).await?;
@@ -218,7 +230,13 @@ pub async fn update_training(
                     continue;
                 }
                 if !with_row.contains(&employee.id) {
-                    TrainingMember::upsert(&mut *tx, training.id, employee.id, "validated").await?;
+                    TrainingMember::upsert(
+                        &mut *tx,
+                        training.id,
+                        employee.id,
+                        "validated",
+                    )
+                    .await?;
                 }
                 changed |= competencies::take(&mut tx, &mut employee, &old).await?;
             }
@@ -234,7 +252,8 @@ pub async fn update_training(
                     changed |= competencies::give(&mut tx, &mut employee, new).await?;
                 }
             }
-            TrainingMember::delete_with_status(&mut *tx, training.id, "validated").await?;
+            TrainingMember::delete_with_status(&mut *tx, training.id, "validated")
+                .await?;
         }
         (None, None) => {}
     }
@@ -259,7 +278,8 @@ pub async fn delete_training(state: &AppState, id: i32) -> AppResult<()> {
     if let Some(emoji) = &training.emoji {
         let modules = module_emojis_by_stage(&mut *tx).await?;
         changed =
-            competencies::remove_everywhere(&mut tx, emoji, pole_holder(emoji, &modules)).await?;
+            competencies::remove_everywhere(&mut tx, emoji, pole_holder(emoji, &modules))
+                .await?;
     }
     Training::delete(&mut *tx, training.id).await?;
     tx.commit().await?;
@@ -280,7 +300,8 @@ pub async fn validate_training(
 ) -> AppResult<TrainingEmployeeOut> {
     let mut tx = state.db.begin().await?;
     let training = get_training_of_kind(&mut tx, training_id, &["general"]).await?;
-    ensure_can_edit_roster(state, &mut tx, user, &training, employee_id, Some(status)).await?;
+    ensure_can_edit_roster(state, &mut tx, user, &training, employee_id, Some(status))
+        .await?;
     let mut employee = get_active_employee(&mut tx, employee_id).await?;
     if let Some(grade) = employee.grade.as_ref().filter(|_| in_formation(&employee)) {
         return Err(AppError::conflict(format!(
@@ -302,9 +323,7 @@ pub async fn validate_training(
         };
     }
     let modules = module_emojis_by_stage(&mut *tx).await?;
-    let employee = Employee::find(&mut *tx, employee.id)
-        .await?
-        .unwrap_or(employee);
+    let employee = Employee::find(&mut *tx, employee.id).await?.unwrap_or(employee);
     tx.commit().await?;
     if changed {
         push_employees_changed(state).await;
@@ -332,9 +351,7 @@ pub async fn unvalidate_training(
     {
         changed = competencies::take(&mut tx, &mut employee, emoji).await?;
     }
-    let employee = Employee::find(&mut *tx, employee.id)
-        .await?
-        .unwrap_or(employee);
+    let employee = Employee::find(&mut *tx, employee.id).await?.unwrap_or(employee);
     tx.commit().await?;
     if changed {
         push_employees_changed(state).await;

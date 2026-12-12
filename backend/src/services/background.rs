@@ -63,7 +63,8 @@ pub async fn purge_uncompleted_accounts(state: &AppState) -> anyhow::Result<u64>
     if ids.is_empty() {
         return Ok(0);
     }
-    let (avatar_keys, tile_unlinked) = account_cleanup::detach_accounts(&mut tx, &ids).await?;
+    let (avatar_keys, tile_unlinked) =
+        account_cleanup::detach_accounts(&mut tx, &ids).await?;
     let count = sqlx::query("DELETE FROM users WHERE id = ANY($1)")
         .bind(&ids)
         .execute(&mut *tx)
@@ -154,11 +155,7 @@ pub struct SheetStatuses {
 
 /// Texte de la cellule « centrale » : espaces retirés, longueur bornée.
 pub fn clean_central(raw: Option<&str>) -> String {
-    raw.unwrap_or("")
-        .trim()
-        .chars()
-        .take(LSES_CENTRAL_MAX)
-        .collect()
+    raw.unwrap_or("").trim().chars().take(LSES_CENTRAL_MAX).collect()
 }
 
 pub fn map_lses(raw: Option<&str>) -> &'static str {
@@ -184,8 +181,12 @@ pub fn map_safd(raw: Option<&str>) -> &'static str {
     let value = raw.unwrap_or("").trim();
     let lower = value.to_lowercase();
     match lower.as_str() {
-        "disponibles" | "disponible" | "oui" | "yes" | "true" | "1" => return "disponible",
-        "indisponibles" | "indisponible" | "non" | "no" | "false" | "0" => return "indisponible",
+        "disponibles" | "disponible" | "oui" | "yes" | "true" | "1" => {
+            return "disponible";
+        }
+        "indisponibles" | "indisponible" | "non" | "no" | "false" | "0" => {
+            return "indisponible";
+        }
         "" => return "bug",
         _ => {}
     }
@@ -197,7 +198,9 @@ pub fn map_safd(raw: Option<&str>) -> &'static str {
 }
 
 /// (statuts, délai avant le prochain essai).
-async fn fetch_statuses(state: &AppState) -> anyhow::Result<(Option<SheetStatuses>, u64)> {
+async fn fetch_statuses(
+    state: &AppState,
+) -> anyhow::Result<(Option<SheetStatuses>, u64)> {
     let settings = SheetsSettings::load(&state.db).await?;
     if !settings.read_enabled
         || settings.read_spreadsheet_id.is_empty()
@@ -312,12 +315,19 @@ pub async fn read_storm_schedule(db: &sqlx::PgPool) -> sqlx::Result<StormSchedul
     })
 }
 
-pub async fn write_storm_schedule(state: &AppState, schedule: StormSchedule) -> sqlx::Result<()> {
+pub async fn write_storm_schedule(
+    state: &AppState,
+    schedule: StormSchedule,
+) -> sqlx::Result<()> {
     let mut tx = state.db.begin().await?;
     ApplicationSetting::set(
         &mut *tx,
         STORM_ENABLED_KEY,
-        if schedule.enabled { "true" } else { "false" },
+        if schedule.enabled {
+            "true"
+        } else {
+            "false"
+        },
     )
     .await?;
     ApplicationSetting::set(
@@ -336,21 +346,18 @@ pub async fn write_storm_schedule(state: &AppState, schedule: StormSchedule) -> 
 /// qui n'existe pas (passage à l'heure d'été) tombe une heure plus tard.
 pub fn next_storm(now: chrono::DateTime<Tz>, at: NaiveTime) -> chrono::DateTime<Tz> {
     let tz = now.timezone();
-    let at = at
-        .with_second(0)
-        .and_then(|t| t.with_nanosecond(0))
-        .unwrap_or(at);
+    let at = at.with_second(0).and_then(|t| t.with_nanosecond(0)).unwrap_or(at);
     let resolve = |day: chrono::NaiveDate| {
         let naive = day.and_time(at);
         tz.from_local_datetime(&naive).earliest().or_else(|| {
-            tz.from_local_datetime(&(naive + chrono::Duration::hours(1)))
-                .earliest()
+            tz.from_local_datetime(&(naive + chrono::Duration::hours(1))).earliest()
         })
     };
     let today = now.date_naive();
     match resolve(today) {
         Some(target) if target > now => target,
-        _ => resolve(today + chrono::Duration::days(1)).unwrap_or(now + chrono::Duration::days(1)),
+        _ => resolve(today + chrono::Duration::days(1))
+            .unwrap_or(now + chrono::Duration::days(1)),
     }
 }
 
@@ -410,10 +417,8 @@ async fn storm_loop(state: AppState) {
                 }
                 break;
             }
-            let wait = remaining
-                .to_std()
-                .unwrap_or(Duration::from_secs(1))
-                .min(STORM_MAX_WAIT);
+            let wait =
+                remaining.to_std().unwrap_or(Duration::from_secs(1)).min(STORM_MAX_WAIT);
             let changed = tokio::select! {
                 () = state.shutdown.cancelled() => return,
                 () = state.storm_changed.notified() => true,
@@ -473,9 +478,6 @@ mod tests {
         // Passage à l'heure d'été : 2 h 30 n'existe pas le 29 mars 2026.
         let spring = tz.with_ymd_and_hms(2026, 3, 29, 1, 0, 0).unwrap();
         let next = next_storm(spring, NaiveTime::from_hms_opt(2, 30, 0).unwrap());
-        assert_eq!(
-            next.naive_local().time(),
-            NaiveTime::from_hms_opt(3, 30, 0).unwrap()
-        );
+        assert_eq!(next.naive_local().time(), NaiveTime::from_hms_opt(3, 30, 0).unwrap());
     }
 }

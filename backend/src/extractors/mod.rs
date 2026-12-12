@@ -32,9 +32,9 @@ where
     type Rejection = AppError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let bytes = Bytes::from_request(request, state)
-            .await
-            .map_err(|_| AppError::payload_too_large("Corps de requête trop volumineux."))?;
+        let bytes = Bytes::from_request(request, state).await.map_err(|_| {
+            AppError::payload_too_large("Corps de requête trop volumineux.")
+        })?;
         parse_json(&bytes).map(ValidJson)
     }
 }
@@ -50,9 +50,9 @@ where
     type Rejection = AppError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let bytes = Bytes::from_request(request, state)
-            .await
-            .map_err(|_| AppError::payload_too_large("Corps de requête trop volumineux."))?;
+        let bytes = Bytes::from_request(request, state).await.map_err(|_| {
+            AppError::payload_too_large("Corps de requête trop volumineux.")
+        })?;
         if bytes.iter().all(u8::is_ascii_whitespace) {
             return Ok(Self(None));
         }
@@ -75,7 +75,8 @@ pub fn parse_json<T: Input>(bytes: &[u8]) -> Result<T, AppError> {
             Value::Null,
         )]));
     }
-    let raw: Value = serde_json::from_slice(bytes).map_err(|error| json_error(bytes, &error))?;
+    let raw: Value =
+        serde_json::from_slice(bytes).map_err(|error| json_error(bytes, &error))?;
     parse_value(raw)
 }
 
@@ -104,7 +105,9 @@ fn json_error(bytes: &[u8], error: &serde_json::Error) -> AppError {
 pub fn parse_value<T: Input>(raw: Value) -> Result<T, AppError> {
     let mut value: T = match serde_path_to_error::deserialize(&raw) {
         Ok(value) => value,
-        Err(error) => return Err(AppError::Validation(deserialize_issues::<T>(&raw, &error))),
+        Err(error) => {
+            return Err(AppError::Validation(deserialize_issues::<T>(&raw, &error)));
+        }
     };
     let mut checks = Checks::new();
     value.prepare(&mut checks);
@@ -165,7 +168,12 @@ fn deserialize_issues<T: DeserializeOwned>(
                 let parent = lookup(raw, &path[..path.len().saturating_sub(1)])
                     .cloned()
                     .unwrap_or(Value::Null);
-                ValidationIssue::new("missing", issue.loc.clone(), "Field required", parent)
+                ValidationIssue::new(
+                    "missing",
+                    issue.loc.clone(),
+                    "Field required",
+                    parent,
+                )
             } else {
                 deserialize_issue(raw, &error)
             });
@@ -178,11 +186,12 @@ fn deserialize_issues<T: DeserializeOwned>(
 
 /// Remplace la valeur à `path` par la valeur provisoire suivante ; `false`
 /// quand toutes ont été essayées.
-fn fill(probe: &mut Value, filled: &mut Vec<(Vec<Value>, usize)>, path: &[Value]) -> bool {
-    let rank = match filled
-        .iter_mut()
-        .find(|(filled_path, _)| filled_path == path)
-    {
+fn fill(
+    probe: &mut Value,
+    filled: &mut Vec<(Vec<Value>, usize)>,
+    path: &[Value],
+) -> bool {
+    let rank = match filled.iter_mut().find(|(filled_path, _)| filled_path == path) {
         Some((_, rank)) => {
             *rank += 1;
             *rank
@@ -203,16 +212,15 @@ fn fill(probe: &mut Value, filled: &mut Vec<(Vec<Value>, usize)>, path: &[Value]
             parent.insert(name.clone(), placeholder());
             true
         }
-        (Some(Value::Array(items)), Value::Number(index)) => match index
-            .as_u64()
-            .and_then(|index| items.get_mut(index as usize))
-        {
-            Some(slot) => {
-                *slot = placeholder();
-                true
+        (Some(Value::Array(items)), Value::Number(index)) => {
+            match index.as_u64().and_then(|index| items.get_mut(index as usize)) {
+                Some(slot) => {
+                    *slot = placeholder();
+                    true
+                }
+                None => false,
             }
-            None => false,
-        },
+        }
         _ => false,
     }
 }
@@ -228,9 +236,15 @@ fn lookup_mut<'a>(raw: &'a mut Value, path: &[Value]) -> Option<&'a mut Value> {
 fn segment_value(segment: &serde_path_to_error::Segment) -> Option<Value> {
     use serde_path_to_error::Segment;
     match segment {
-        Segment::Seq { index } => Some(Value::from(*index)),
-        Segment::Map { key } => Some(Value::from(key.as_str())),
-        Segment::Enum { variant } => Some(Value::from(variant.as_str())),
+        Segment::Seq {
+            index,
+        } => Some(Value::from(*index)),
+        Segment::Map {
+            key,
+        } => Some(Value::from(key.as_str())),
+        Segment::Enum {
+            variant,
+        } => Some(Value::from(variant.as_str())),
         Segment::Unknown => None,
     }
 }
@@ -256,11 +270,7 @@ fn deserialize_issue(
 ) -> ValidationIssue {
     let mut path: Vec<Value> = error.path().iter().filter_map(segment_value).collect();
     let message = error.inner().to_string();
-    let message = message
-        .split(" at line ")
-        .next()
-        .unwrap_or(&message)
-        .to_owned();
+    let message = message.split(" at line ").next().unwrap_or(&message).to_owned();
     let mut loc = vec![Value::from("body")];
     if message.starts_with("missing field") {
         let parent = lookup(raw, &path).cloned().unwrap_or(Value::Null);
@@ -308,13 +318,15 @@ fn expected_type(expected: &str, input: &Value) -> (&'static str, String) {
         if input.is_string() {
             return (
                 "int_parsing",
-                "Input should be a valid integer, unable to parse string as an integer".into(),
+                "Input should be a valid integer, unable to parse string as an integer"
+                    .into(),
             );
         }
         if input.as_f64().is_some_and(|f| f.fract() != 0.0) {
             return (
                 "int_from_float",
-                "Input should be a valid integer, got a number with a fractional part".into(),
+                "Input should be a valid integer, got a number with a fractional part"
+                    .into(),
             );
         }
         return ("int_type", "Input should be a valid integer".into());
@@ -378,7 +390,10 @@ where
 {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
         match axum::extract::Path::<T>::from_request_parts(parts, state).await {
             Ok(axum::extract::Path(value)) => Ok(Self(value)),
             Err(rejection) => Err(path_rejection(rejection)),
@@ -391,11 +406,20 @@ fn path_rejection(rejection: PathRejection) -> AppError {
     match rejection {
         PathRejection::FailedToDeserializePathParams(error) => {
             let (key, value) = match error.kind() {
-                ErrorKind::ParseErrorAtKey { key, value, .. } => (key.clone(), value.clone()),
-                ErrorKind::ParseErrorAtIndex { index, value, .. } => {
-                    (index.to_string(), value.clone())
-                }
-                ErrorKind::ParseError { value, .. } => (String::new(), value.clone()),
+                ErrorKind::ParseErrorAtKey {
+                    key,
+                    value,
+                    ..
+                } => (key.clone(), value.clone()),
+                ErrorKind::ParseErrorAtIndex {
+                    index,
+                    value,
+                    ..
+                } => (index.to_string(), value.clone()),
+                ErrorKind::ParseError {
+                    value,
+                    ..
+                } => (String::new(), value.clone()),
                 _ => (String::new(), String::new()),
             };
             AppError::Validation(vec![ValidationIssue::new(
@@ -419,7 +443,10 @@ where
 {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
         match axum::extract::Query::<T>::from_request_parts(parts, state).await {
             Ok(axum::extract::Query(value)) => Ok(Self(value)),
             Err(QueryRejection::FailedToDeserializeQueryString(error)) => {
@@ -491,21 +518,18 @@ mod tests {
         assert!(
             found
                 .iter()
-                .all(|issue| issue.kind == "missing" && issue.input == serde_json::json!({}))
+                .all(|issue| issue.kind == "missing"
+                    && issue.input == serde_json::json!({}))
         );
         let found = issues::<Many>(r#"{"title": "x", "level": "abc"}"#);
-        let kinds: Vec<(&str, &Value)> = found
-            .iter()
-            .map(|issue| (issue.kind.as_str(), &issue.loc[1]))
-            .collect();
+        let kinds: Vec<(&str, &Value)> =
+            found.iter().map(|issue| (issue.kind.as_str(), &issue.loc[1])).collect();
         assert!(kinds.contains(&("missing", &Value::from("starts_at"))));
         assert!(kinds.contains(&("missing", &Value::from("tags"))));
         assert!(kinds.contains(&("int_parsing", &Value::from("level"))));
         let found = issues::<Body>(r#"{"extra": 1, "other": 2}"#);
-        let kinds: Vec<(&str, &Value)> = found
-            .iter()
-            .map(|issue| (issue.kind.as_str(), &issue.loc[1]))
-            .collect();
+        let kinds: Vec<(&str, &Value)> =
+            found.iter().map(|issue| (issue.kind.as_str(), &issue.loc[1])).collect();
         assert_eq!(kinds.len(), 3, "{kinds:?}");
     }
 
@@ -539,9 +563,11 @@ mod tests {
                 ("datetime_type".to_owned(), Value::Null)
             ]
         );
-        let found = kinds(r#"{"day": "2026-01-01", "at": "2026-01-01T00:00:00Z", "kind": null}"#);
+        let found =
+            kinds(r#"{"day": "2026-01-01", "at": "2026-01-01T00:00:00Z", "kind": null}"#);
         assert_eq!(found, [("literal_error".to_owned(), Value::Null)]);
-        let found = kinds(r#"{"day": "2026-01-01", "at": "2026-01-01T00:00:00Z", "kind": 3}"#);
+        let found =
+            kinds(r#"{"day": "2026-01-01", "at": "2026-01-01T00:00:00Z", "kind": 3}"#);
         assert_eq!(found, [("literal_error".to_owned(), Value::from(3))]);
     }
 

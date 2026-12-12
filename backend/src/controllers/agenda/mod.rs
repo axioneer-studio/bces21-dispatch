@@ -70,11 +70,9 @@ pub async fn create_calendar(
     if AgendaCalendar::name_taken(&state.db, &payload.name, None).await? {
         return Err(name_taken());
     }
-    let calendar = AgendaCalendar::insert(&state.db, &payload.name, &payload.color).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(AgendaCalendarOut::new(&calendar, 0)),
-    ))
+    let calendar =
+        AgendaCalendar::insert(&state.db, &payload.name, &payload.color).await?;
+    Ok((StatusCode::CREATED, Json(AgendaCalendarOut::new(&calendar, 0))))
 }
 
 #[utoipa::path(patch, path = "/api/agenda/calendars/{calendar_id}", tag = "agenda", security(("session" = [])),
@@ -123,9 +121,7 @@ pub async fn delete_calendar(
         ));
     }
     if AgendaCalendar::count(&state.db).await? <= 1 {
-        return Err(AppError::conflict(
-            "Gardez au moins un agenda pour les événements.",
-        ));
+        return Err(AppError::conflict("Gardez au moins un agenda pour les événements."));
     }
     AgendaCalendar::delete(&state.db, calendar_id).await?;
     Ok(Json(MessageResponse::new("Agenda supprimé.")))
@@ -194,10 +190,7 @@ pub async fn create_event(
     _: Require<AgendaPage>,
     ValidJson(payload): ValidJson<AgendaEventCreate>,
 ) -> AppResult<(StatusCode, Json<AgendaEventOut>)> {
-    if payload
-        .ends_at
-        .is_some_and(|end| end.0 < payload.starts_at.0)
-    {
+    if payload.ends_at.is_some_and(|end| end.0 < payload.starts_at.0) {
         return Err(ends_before_start());
     }
     let calendar = agenda::check_calendar(&state, payload.calendar_id).await?;
@@ -243,9 +236,8 @@ pub async fn update_event(
     Path(event_id): Path<i32>,
     ValidJson(payload): ValidJson<AgendaEventUpdate>,
 ) -> AppResult<Json<AgendaEventOut>> {
-    let mut event = AgendaEvent::find(&state.db, event_id)
-        .await?
-        .ok_or_else(event_not_found)?;
+    let mut event =
+        AgendaEvent::find(&state.db, event_id).await?.ok_or_else(event_not_found)?;
     if let Some(calendar_id) = payload.calendar_id.into_option() {
         event.calendar_id = Some(agenda::check_calendar(&state, calendar_id).await?.id);
     }
@@ -302,9 +294,7 @@ pub async fn delete_event(
     _: Require<AgendaPage>,
     Path(event_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
-    AgendaEvent::find(&state.db, event_id)
-        .await?
-        .ok_or_else(event_not_found)?;
+    AgendaEvent::find(&state.db, event_id).await?.ok_or_else(event_not_found)?;
     AgendaEvent::delete(&state.db, event_id).await?;
     Ok(Json(MessageResponse::new("Événement supprimé.")))
 }

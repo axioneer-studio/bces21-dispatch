@@ -7,10 +7,12 @@ pub struct RevokedSession;
 
 impl RevokedSession {
     pub async fn exists(db: impl PgExecutor<'_>, token_hash: &str) -> sqlx::Result<bool> {
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM revoked_sessions WHERE token_hash = $1)")
-            .bind(token_hash)
-            .fetch_one(db)
-            .await
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM revoked_sessions WHERE token_hash = $1)",
+        )
+        .bind(token_hash)
+        .fetch_one(db)
+        .await
     }
 
     /// Enregistre la révocation ; un doublon (deux déconnexions simultanées) est ignoré.
@@ -30,13 +32,14 @@ impl RevokedSession {
     }
 
     /// Purge les révocations expirées.
-    pub async fn purge_expired(db: impl PgExecutor<'_>, now: DateTime<Utc>) -> sqlx::Result<u64> {
-        Ok(
-            sqlx::query("DELETE FROM revoked_sessions WHERE expires_at <= $1")
-                .bind(now)
-                .execute(db)
-                .await?
-                .rows_affected(),
-        )
+    pub async fn purge_expired(
+        db: impl PgExecutor<'_>,
+        now: DateTime<Utc>,
+    ) -> sqlx::Result<u64> {
+        Ok(sqlx::query("DELETE FROM revoked_sessions WHERE expires_at <= $1")
+            .bind(now)
+            .execute(db)
+            .await?
+            .rows_affected())
     }
 }

@@ -7,8 +7,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 
 use self::requests::{
-    FleetEntryUpdateRequest, ParkingSpotRequest, VehicleCreateRequest, VehicleImportRequest,
-    VehicleUpdateRequest,
+    FleetEntryUpdateRequest, ParkingSpotRequest, VehicleCreateRequest,
+    VehicleImportRequest, VehicleUpdateRequest,
 };
 use crate::errors::{AppResult, ErrorBody};
 use crate::extractors::{Path, ValidJson};
@@ -16,7 +16,9 @@ use crate::middleware::auth::{Admin, DispatchPage, Require};
 use crate::services::fleet::{self, VehicleData};
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
-use crate::views::dispatch::{FleetEntryOut, ParkingSpotOut, VehicleImportResult, VehicleOut};
+use crate::views::dispatch::{
+    FleetEntryOut, ParkingSpotOut, VehicleImportResult, VehicleOut,
+};
 
 impl From<VehicleCreateRequest> for VehicleData {
     fn from(r: VehicleCreateRequest) -> Self {
@@ -108,11 +110,7 @@ pub async fn import_vehicles(
 ) -> AppResult<Json<VehicleImportResult>> {
     let summary = fleet::import_vehicles(
         &state,
-        payload
-            .vehicles
-            .into_iter()
-            .map(VehicleData::from)
-            .collect(),
+        payload.vehicles.into_iter().map(VehicleData::from).collect(),
     )
     .await?;
     Ok(Json(VehicleImportResult {

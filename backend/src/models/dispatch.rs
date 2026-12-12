@@ -44,8 +44,7 @@ pub struct SlotWithAssignments {
     pub assignments: Vec<DispatchAssignment>,
 }
 
-pub const RADIO_COLUMNS: &str =
-    "id, serial, doctor_id, employee_id, is_on, is_loading, is_direction, \"order\", updated_at";
+pub const RADIO_COLUMNS: &str = "id, serial, doctor_id, employee_id, is_on, is_loading, is_direction, \"order\", updated_at";
 
 #[derive(Clone, Debug, FromRow)]
 pub struct DispatchRadio {
@@ -88,7 +87,10 @@ impl DispatchSlot {
         .await
     }
 
-    pub async fn find_for_update(db: &mut PgConnection, id: i32) -> sqlx::Result<Option<Self>> {
+    pub async fn find_for_update(
+        db: &mut PgConnection,
+        id: i32,
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {SLOT_COLUMNS} FROM dispatch_slots WHERE id = $1 FOR UPDATE"
         )))
@@ -149,7 +151,10 @@ impl DispatchSlot {
     }
 
     /// Première case de ce type (la plus ancienne).
-    pub async fn first_of_kind(db: impl PgExecutor<'_>, kind: &str) -> sqlx::Result<Option<Self>> {
+    pub async fn first_of_kind(
+        db: impl PgExecutor<'_>,
+        kind: &str,
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {SLOT_COLUMNS} FROM dispatch_slots WHERE kind = $1 ORDER BY id LIMIT 1"
         )))
@@ -168,10 +173,12 @@ impl DispatchSlot {
 
     /// Supprime les interventions et consultations (Tempête).
     pub async fn delete_interventions(db: impl PgExecutor<'_>) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM dispatch_slots WHERE kind IN ('intervention', 'consultation')")
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query(
+            "DELETE FROM dispatch_slots WHERE kind IN ('intervention', 'consultation')",
+        )
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
     /// Vide la case Centrale (Tempête avec suppression des interventions).
@@ -228,7 +235,10 @@ impl SlotWithAssignments {
             .into_iter()
             .map(|slot| {
                 let assignments = by_slot.remove(&slot.id).unwrap_or_default();
-                Self { slot, assignments }
+                Self {
+                    slot,
+                    assignments,
+                }
             })
             .collect())
     }
@@ -238,12 +248,17 @@ impl SlotWithAssignments {
             return Ok(None);
         };
         let assignments = DispatchAssignment::of_slot(&mut *db, id).await?;
-        Ok(Some(Self { slot, assignments }))
+        Ok(Some(Self {
+            slot,
+            assignments,
+        }))
     }
 }
 
 impl DispatchAssignment {
-    async fn all_by_slot(db: impl PgExecutor<'_>) -> sqlx::Result<HashMap<i32, Vec<Self>>> {
+    async fn all_by_slot(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<HashMap<i32, Vec<Self>>> {
         let rows: Vec<Self> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ASSIGNMENT_COLUMNS} FROM dispatch_employee_assignments ORDER BY \"order\", id"
         )))
@@ -256,7 +271,10 @@ impl DispatchAssignment {
         Ok(map)
     }
 
-    pub async fn of_slot(db: impl PgExecutor<'_>, slot_id: i32) -> sqlx::Result<Vec<Self>> {
+    pub async fn of_slot(
+        db: impl PgExecutor<'_>,
+        slot_id: i32,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ASSIGNMENT_COLUMNS} FROM dispatch_employee_assignments WHERE slot_id = $1 ORDER BY \"order\", id"
         )))
@@ -371,11 +389,13 @@ impl DispatchAssignment {
         db: impl PgExecutor<'_>,
         employee_ids: &[i32],
     ) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM dispatch_employee_assignments WHERE employee_id = ANY($1)")
-            .bind(employee_ids)
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query(
+            "DELETE FROM dispatch_employee_assignments WHERE employee_id = ANY($1)",
+        )
+        .bind(employee_ids)
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
     /// Renumérote 0, 1, 2… par ordre d'arrivée.
@@ -393,7 +413,9 @@ impl DispatchAssignment {
     }
 
     /// Employés affectés à une case, quelle qu'elle soit.
-    pub async fn assigned_employee_ids(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<i32>> {
+    pub async fn assigned_employee_ids(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<Vec<i32>> {
         sqlx::query_scalar("SELECT employee_id FROM dispatch_employee_assignments")
             .fetch_all(db)
             .await
@@ -461,7 +483,11 @@ impl DispatchRadio {
         .await
     }
 
-    pub async fn insert(db: impl PgExecutor<'_>, serial: &str, order: i32) -> sqlx::Result<Self> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        serial: &str,
+        order: i32,
+    ) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "INSERT INTO dispatch_radios (serial, is_on, is_loading, is_direction, \"order\", updated_at) \
              VALUES ($1, false, false, false, $2, now()) RETURNING {RADIO_COLUMNS}"
@@ -543,7 +569,11 @@ impl DispatchRadio {
 /// Ordre par numéro de série, sans tenir compte de la casse.
 pub fn sort_radios(radios: &mut [DispatchRadio]) {
     radios.sort_by(|a, b| {
-        (casefold(&a.serial), &a.serial, a.id).cmp(&(casefold(&b.serial), &b.serial, b.id))
+        (casefold(&a.serial), &a.serial, a.id).cmp(&(
+            casefold(&b.serial),
+            &b.serial,
+            b.id,
+        ))
     });
 }
 
@@ -618,12 +648,10 @@ pub struct DispatchNote;
 
 impl DispatchNote {
     pub async fn content(db: impl PgExecutor<'_>) -> sqlx::Result<String> {
-        Ok(
-            sqlx::query_scalar("SELECT content FROM dispatch_notes WHERE id = 1")
-                .fetch_optional(db)
-                .await?
-                .unwrap_or_default(),
-        )
+        Ok(sqlx::query_scalar("SELECT content FROM dispatch_notes WHERE id = 1")
+            .fetch_optional(db)
+            .await?
+            .unwrap_or_default())
     }
 
     pub async fn set(db: impl PgExecutor<'_>, content: &str) -> sqlx::Result<()> {
@@ -693,9 +721,6 @@ mod tests {
         };
         let mut radios = vec![radio(1, "b2"), radio(2, "B1"), radio(3, "a9")];
         sort_radios(&mut radios);
-        assert_eq!(
-            radios.iter().map(|r| r.id).collect::<Vec<_>>(),
-            vec![3, 2, 1]
-        );
+        assert_eq!(radios.iter().map(|r| r.id).collect::<Vec<_>>(), vec![3, 2, 1]);
     }
 }

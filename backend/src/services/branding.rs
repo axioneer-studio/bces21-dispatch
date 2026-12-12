@@ -60,7 +60,11 @@ fn max_bytes(kind: &str) -> usize {
 }
 
 fn max_side(kind: &str) -> u32 {
-    if kind == "logo" { 512 } else { 2560 }
+    if kind == "logo" {
+        512
+    } else {
+        2560
+    }
 }
 
 fn key_setting(kind: &str) -> String {
@@ -93,9 +97,8 @@ pub async fn branding(state: &AppState) -> AppResult<BrandingOut> {
     };
     let (logo_url, logo_custom) = describe("logo").await?;
     let (background_url, background_custom) = describe("background").await?;
-    let name = ApplicationSetting::get(&state.db, NAME_SETTING)
-        .await?
-        .filter(|n| !n.is_empty());
+    let name =
+        ApplicationSetting::get(&state.db, NAME_SETTING).await?.filter(|n| !n.is_empty());
     Ok(BrandingOut {
         name: name.unwrap_or_else(|| DEFAULT_NAME.into()),
         logo_url,
@@ -115,9 +118,9 @@ fn decode(data: &[u8]) -> Result<DynamicImage, image::ImageError> {
     reader.limits(limits);
     let image = reader.decode()?;
     if u64::from(image.width()) * u64::from(image.height()) > MAX_PIXELS {
-        return Err(image::ImageError::Limits(
-            image::error::LimitError::from_kind(image::error::LimitErrorKind::DimensionError),
-        ));
+        return Err(image::ImageError::Limits(image::error::LimitError::from_kind(
+            image::error::LimitErrorKind::DimensionError,
+        )));
     }
     Ok(image)
 }
@@ -148,12 +151,14 @@ pub fn compress(data: &[u8], kind: &str) -> AppResult<Vec<u8>> {
             return Ok(encoded.to_vec());
         }
     }
-    Err(AppError::payload_too_large(
-        "Image trop lourde, même après compression.",
-    ))
+    Err(AppError::payload_too_large("Image trop lourde, même après compression."))
 }
 
-pub async fn upload(state: &AppState, kind: &str, data: Vec<u8>) -> AppResult<BrandingOut> {
+pub async fn upload(
+    state: &AppState,
+    kind: &str,
+    data: Vec<u8>,
+) -> AppResult<BrandingOut> {
     ensure_storage(state)?;
     if data.is_empty() {
         return Err(AppError::unprocessable("Aucune image reçue."));
@@ -254,9 +259,7 @@ pub fn render_icon(logo: &[u8], size: u32) -> Result<Vec<u8>, image::ImageError>
     let side = (f64::from(size) * LOGO_RATIO).round() as u32;
     // Comme `thumbnail` : réduit seulement, en gardant les proportions.
     let logo = if logo.width() > side || logo.height() > side {
-        DynamicImage::ImageRgba8(logo)
-            .resize(side, side, FilterType::Lanczos3)
-            .to_rgba8()
+        DynamicImage::ImageRgba8(logo).resize(side, side, FilterType::Lanczos3).to_rgba8()
     } else {
         logo
     };
@@ -265,23 +268,23 @@ pub fn render_icon(logo: &[u8], size: u32) -> Result<Vec<u8>, image::ImageError>
     let (x, y) = ((size - logo.width()) / 2, (size - logo.height()) / 2);
     image::imageops::overlay(&mut icon, &logo, i64::from(x), i64::from(y));
     let mut out = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(icon)
-        .to_rgb8()
-        .write_to(&mut out, ImageFormat::Png)?;
+    DynamicImage::ImageRgba8(icon).to_rgb8().write_to(&mut out, ImageFormat::Png)?;
     Ok(out.into_inner())
 }
 
-async fn icon_for(state: &AppState, key: Option<&str>, size: u32) -> anyhow::Result<Vec<u8>> {
+async fn icon_for(
+    state: &AppState,
+    key: Option<&str>,
+    size: u32,
+) -> anyhow::Result<Vec<u8>> {
     let cache_key = (key.map(str::to_owned), size);
     if let Some(icon) = ICONS.lock().ok().and_then(|c| c.get(&cache_key).cloned()) {
         return Ok(icon);
     }
     let logo = match key {
-        Some(key) => state
-            .storage
-            .get_bytes(key)
-            .await?
-            .unwrap_or_else(|| DEFAULT_LOGO.to_vec()),
+        Some(key) => {
+            state.storage.get_bytes(key).await?.unwrap_or_else(|| DEFAULT_LOGO.to_vec())
+        }
         None => DEFAULT_LOGO.to_vec(),
     };
     let icon = tokio::task::spawn_blocking(move || render_icon(&logo, size)).await??;
@@ -335,9 +338,7 @@ mod tests {
             Rgba([(x % 256) as u8, (y % 256) as u8, ((x * y) % 256) as u8, 255])
         });
         let mut png = Cursor::new(Vec::new());
-        DynamicImage::ImageRgba8(image)
-            .write_to(&mut png, ImageFormat::Png)
-            .unwrap();
+        DynamicImage::ImageRgba8(image).write_to(&mut png, ImageFormat::Png).unwrap();
         let out = compress(png.get_ref(), "logo").unwrap();
         assert_eq!(sniff_image_type(&out).map(|t| t.0), Some("image/webp"));
         assert!(out.len() <= max_bytes("logo"));

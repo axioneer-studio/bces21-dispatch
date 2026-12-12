@@ -16,14 +16,16 @@ use crate::services::stock;
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
 use crate::views::stock::{
-    BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut, StockItemOut,
-    StockLocationOut, StockOrderOut, StockPageOut, StockPriceGroupOut, StockStaleOut,
+    BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut,
+    StockItemOut, StockLocationOut, StockOrderOut, StockPageOut, StockPriceGroupOut,
+    StockStaleOut,
 };
 use requests::{
-    BloodBagBatchRequest, BloodDestroyerRequest, BloodDestructionCreate, BloodDonationRequest,
-    BloodWindowRequest, LOCATIONS, StockCompanyRequest, StockCurrentRequest, StockItemRequest,
-    StockLocationRequest, StockOrderCreate, StockOrderStatusRequest, StockPriceGroupRequest,
-    StockReorderRequest, StockSortRequest,
+    BloodBagBatchRequest, BloodDestroyerRequest, BloodDestructionCreate,
+    BloodDonationRequest, BloodWindowRequest, LOCATIONS, StockCompanyRequest,
+    StockCurrentRequest, StockItemRequest, StockLocationRequest, StockOrderCreate,
+    StockOrderStatusRequest, StockPriceGroupRequest, StockReorderRequest,
+    StockSortRequest,
 };
 
 /// Clé d'emplacement en chemin (`Literal["frigo", "placard", "sang"]`).
@@ -85,9 +87,7 @@ pub async fn update_price_group(
     Path(group_id): Path<i32>,
     ValidJson(p): ValidJson<StockPriceGroupRequest>,
 ) -> AppResult<Json<StockPriceGroupOut>> {
-    Ok(Json(
-        stock::update_price_group(&state, group_id, &p.name, p.threshold).await?,
-    ))
+    Ok(Json(stock::update_price_group(&state, group_id, &p.name, p.threshold).await?))
 }
 
 #[utoipa::path(delete, path = "/api/stock/price-groups/{group_id}", tag = "stock", security(("session" = [])),
@@ -99,9 +99,7 @@ pub async fn delete_price_group(
     Path(group_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
     stock::delete_price_group(&state, group_id).await?;
-    Ok(Json(MessageResponse::new(
-        "Groupe de prix de gros supprimé.",
-    )))
+    Ok(Json(MessageResponse::new("Groupe de prix de gros supprimé.")))
 }
 
 // --- Entreprises ---
@@ -132,7 +130,8 @@ pub async fn update_company(
     ValidJson(p): ValidJson<StockCompanyRequest>,
 ) -> AppResult<Json<StockCompanyOut>> {
     Ok(Json(
-        stock::update_company(&state, company_id, &p.name, &p.logo_url, p.orderable).await?,
+        stock::update_company(&state, company_id, &p.name, &p.logo_url, p.orderable)
+            .await?,
     ))
 }
 
@@ -159,10 +158,7 @@ pub async fn create_item(
     Require(user, ..): Require<StockManager>,
     ValidJson(p): ValidJson<StockItemRequest>,
 ) -> AppResult<(StatusCode, Json<StockItemOut>)> {
-    Ok((
-        StatusCode::CREATED,
-        Json(stock::create_item(&state, p.into(), &user).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(stock::create_item(&state, p.into(), &user).await?)))
 }
 
 /// Nouvel ordre des articles d'un emplacement.
@@ -189,9 +185,7 @@ pub async fn sort_items(
     ValidJson(p): ValidJson<StockSortRequest>,
 ) -> AppResult<Json<MessageResponse>> {
     stock::sort_items(&state, &p.location).await?;
-    Ok(Json(MessageResponse::new(
-        "Articles triés par ordre alphabétique.",
-    )))
+    Ok(Json(MessageResponse::new("Articles triés par ordre alphabétique.")))
 }
 
 #[utoipa::path(put, path = "/api/stock/items/{item_id}", tag = "stock", security(("session" = [])),
@@ -204,9 +198,7 @@ pub async fn update_item(
     Path(item_id): Path<i32>,
     ValidJson(p): ValidJson<StockItemRequest>,
 ) -> AppResult<Json<StockItemOut>> {
-    Ok(Json(
-        stock::update_item(&state, item_id, p.into(), &user).await?,
-    ))
+    Ok(Json(stock::update_item(&state, item_id, p.into(), &user).await?))
 }
 
 #[utoipa::path(delete, path = "/api/stock/items/{item_id}", tag = "stock", security(("session" = [])),
@@ -232,9 +224,7 @@ pub async fn set_current_stock(
     Path(item_id): Path<i32>,
     ValidJson(p): ValidJson<StockCurrentRequest>,
 ) -> AppResult<Json<StockItemOut>> {
-    Ok(Json(
-        stock::set_current_stock(&state, item_id, p.current_stock, &user).await?,
-    ))
+    Ok(Json(stock::set_current_stock(&state, item_id, p.current_stock, &user).await?))
 }
 
 // --- Emplacements ---
@@ -250,9 +240,7 @@ pub async fn update_location(
     ValidJson(p): ValidJson<StockLocationRequest>,
 ) -> AppResult<Json<StockLocationOut>> {
     check_location_key(&key)?;
-    Ok(Json(
-        stock::update_location(&state, &key, p.capacity_kg).await?,
-    ))
+    Ok(Json(stock::update_location(&state, &key, p.capacity_kg).await?))
 }
 
 /// Note l'heure du dernier inventaire de l'emplacement.
@@ -265,9 +253,7 @@ pub async fn mark_location_updated(
     Path(key): Path<String>,
 ) -> AppResult<Json<StockLocationOut>> {
     check_location_key(&key)?;
-    Ok(Json(
-        stock::mark_location_updated(&state, &key, &user).await?,
-    ))
+    Ok(Json(stock::mark_location_updated(&state, &key, &user).await?))
 }
 
 // --- Poches de sang ---
@@ -280,9 +266,7 @@ pub async fn upsert_blood_batch(
     Require(user, ..): Require<StockPage>,
     ValidJson(p): ValidJson<BloodBagBatchRequest>,
 ) -> AppResult<Json<BloodBagBatchOut>> {
-    Ok(Json(
-        stock::upsert_blood_batch(&state, p.expires_on, p.quantity, &user).await?,
-    ))
+    Ok(Json(stock::upsert_blood_batch(&state, p.expires_on, p.quantity, &user).await?))
 }
 
 #[utoipa::path(put, path = "/api/stock/blood-batches/{batch_id}", tag = "stock", security(("session" = [])),
@@ -295,7 +279,8 @@ pub async fn update_blood_batch(
     ValidJson(p): ValidJson<BloodBagBatchRequest>,
 ) -> AppResult<Json<BloodBagBatchOut>> {
     Ok(Json(
-        stock::update_blood_batch(&state, batch_id, p.expires_on, p.quantity, &user).await?,
+        stock::update_blood_batch(&state, batch_id, p.expires_on, p.quantity, &user)
+            .await?,
     ))
 }
 
@@ -332,9 +317,7 @@ pub async fn set_blood_destroyer(
     _: Require<StockManager>,
     ValidJson(p): ValidJson<BloodDestroyerRequest>,
 ) -> AppResult<Json<BloodSettingsOut>> {
-    Ok(Json(
-        stock::set_blood_destroyer(&state, p.company_id, p.price_per_bag).await?,
-    ))
+    Ok(Json(stock::set_blood_destroyer(&state, p.company_id, p.price_per_bag).await?))
 }
 
 /// Seuil de dons au LSES.
@@ -375,9 +358,7 @@ pub async fn set_blood_destruction_status(
     Path(entry_id): Path<i32>,
     ValidJson(p): ValidJson<StockOrderStatusRequest>,
 ) -> AppResult<Json<BloodDestructionOut>> {
-    Ok(Json(
-        stock::set_blood_destruction_status(&state, entry_id, &p.status).await?,
-    ))
+    Ok(Json(stock::set_blood_destruction_status(&state, entry_id, &p.status).await?))
 }
 
 /// Retire la destruction de l'historique (les poches ne reviennent pas en stock).
@@ -390,9 +371,7 @@ pub async fn delete_blood_destruction(
     Path(entry_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
     stock::delete_blood_destruction(&state, entry_id).await?;
-    Ok(Json(MessageResponse::new(
-        "Destruction retirée de l’historique.",
-    )))
+    Ok(Json(MessageResponse::new("Destruction retirée de l’historique.")))
 }
 
 // --- Commandes ---
@@ -409,7 +388,10 @@ pub async fn create_order(
     let lines = p.order_lines();
     Ok((
         StatusCode::CREATED,
-        Json(stock::create_order(&state, p.company_id, lines, p.destroy_blood, &user).await?),
+        Json(
+            stock::create_order(&state, p.company_id, lines, p.destroy_blood, &user)
+                .await?,
+        ),
     ))
 }
 
@@ -423,9 +405,7 @@ pub async fn set_order_status(
     Path(order_id): Path<i32>,
     ValidJson(p): ValidJson<StockOrderStatusRequest>,
 ) -> AppResult<Json<StockOrderOut>> {
-    Ok(Json(
-        stock::set_order_status(&state, order_id, &p.status).await?,
-    ))
+    Ok(Json(stock::set_order_status(&state, order_id, &p.status).await?))
 }
 
 #[utoipa::path(delete, path = "/api/stock/orders/{order_id}", tag = "stock", security(("session" = [])),

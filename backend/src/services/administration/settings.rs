@@ -20,8 +20,8 @@ use crate::services::dispatch_settings::{
 use crate::services::google_sheets::{CREDENTIALS_PREFIX, SheetsSettings};
 use crate::state::AppState;
 use crate::views::administration::{
-    ApplicationSettingsOut, BloodSheetConfigOut, GoogleSheetsConfigOut, GoogleSheetsTestResponse,
-    StormSettingsOut,
+    ApplicationSettingsOut, BloodSheetConfigOut, GoogleSheetsConfigOut,
+    GoogleSheetsTestResponse, StormSettingsOut,
 };
 
 const REGISTRATION_KEY: &str = "registration_open";
@@ -58,7 +58,11 @@ pub async fn update_application_settings(
     ApplicationSetting::set(
         &mut *tx,
         REGISTRATION_KEY,
-        if registration_open { "true" } else { "false" },
+        if registration_open {
+            "true"
+        } else {
+            "false"
+        },
     )
     .await?;
     write_astreinte_alerts(&mut tx, &alerts).await?;
@@ -75,9 +79,9 @@ fn storm_out(state: &AppState, schedule: StormSchedule) -> StormSettingsOut {
         enabled: schedule.enabled,
         time: schedule.at.format("%H:%M").to_string(),
         timezone: state.config.app_timezone.clone(),
-        next_storm_at: schedule
-            .enabled
-            .then(|| next_storm(Utc::now().with_timezone(&tz), schedule.at).fixed_offset()),
+        next_storm_at: schedule.enabled.then(|| {
+            next_storm(Utc::now().with_timezone(&tz), schedule.at).fixed_offset()
+        }),
     }
 }
 
@@ -90,7 +94,10 @@ pub async fn update_storm_settings(
     enabled: bool,
     at: NaiveTime,
 ) -> AppResult<StormSettingsOut> {
-    let schedule = StormSchedule { enabled, at };
+    let schedule = StormSchedule {
+        enabled,
+        at,
+    };
     write_storm_schedule(state, schedule).await?;
     Ok(storm_out(state, schedule))
 }
@@ -118,11 +125,12 @@ pub struct SheetsChanges {
 }
 
 /// État de la configuration ; `test` lance aussi un test de connexion (5 s).
-pub async fn sheets_config(state: &AppState, test: bool) -> AppResult<GoogleSheetsConfigOut> {
+pub async fn sheets_config(
+    state: &AppState,
+    test: bool,
+) -> AppResult<GoogleSheetsConfigOut> {
     let s = SheetsSettings::load(&state.db).await?;
-    let client = state
-        .sheets
-        .sheet(&s.spreadsheet_id, &s.sheet_name, &s.s3_key);
+    let client = state.sheets.sheet(&s.spreadsheet_id, &s.sheet_name, &s.s3_key);
     let configured = client.configured().await;
     let service_account_configured = state
         .storage
@@ -136,22 +144,26 @@ pub async fn sheets_config(state: &AppState, test: bool) -> AppResult<GoogleShee
     } else if s.sheet_name.is_empty() {
         connection_error = Some("Nom d'onglet manquant.".to_owned());
     } else if !service_account_configured {
-        connection_error = Some("Credentials du compte de service introuvables sur S3.".to_owned());
+        connection_error =
+            Some("Credentials du compte de service introuvables sur S3.".to_owned());
     } else {
         connection_status = "connecté".to_owned();
         if test {
-            match tokio::time::timeout(STATUS_TEST_TIMEOUT, client.test_connection()).await {
+            match tokio::time::timeout(STATUS_TEST_TIMEOUT, client.test_connection())
+                .await
+            {
                 Ok(result) if result.connected => {}
                 Ok(result) => {
                     connection_status = "erreur".to_owned();
-                    connection_error = Some(
-                        result
-                            .error
-                            .unwrap_or_else(|| "Erreur de connexion inconnue.".to_owned()),
-                    );
+                    connection_error =
+                        Some(result.error.unwrap_or_else(|| {
+                            "Erreur de connexion inconnue.".to_owned()
+                        }));
                 }
                 Err(_) => {
-                    tracing::warn!("Test de connexion Google Sheets dépassé (timeout 5s).");
+                    tracing::warn!(
+                        "Test de connexion Google Sheets dépassé (timeout 5s)."
+                    );
                     connection_status = "erreur".to_owned();
                     connection_error =
                         Some("Connexion Google Sheets dépassée (timeout).".to_owned());
@@ -185,7 +197,12 @@ pub async fn sheets_config(state: &AppState, test: bool) -> AppResult<GoogleShee
 
 /// Délai d'appel : 0 ou absent → 15 s, au moins 1 s.
 pub fn effective_timeout(value: i64) -> i64 {
-    (if value == 0 { 15 } else { value }).max(1)
+    (if value == 0 {
+        15
+    } else {
+        value
+    })
+    .max(1)
 }
 
 fn spawn_sheets_resync(state: &AppState) {
@@ -219,7 +236,14 @@ pub async fn update_sheets_config(
         || current.write_info_cell != c.write_info_cell
         || current.write_info_text != c.write_info_text
         || current.write_info_auto_text != c.write_info_auto_text;
-    let flag = |value: bool| if value { "true" } else { "false" }.to_owned();
+    let flag = |value: bool| {
+        if value {
+            "true"
+        } else {
+            "false"
+        }
+        .to_owned()
+    };
     let values = [
         ("google_sheets_spreadsheet_id", c.spreadsheet_id),
         ("google_sheets_sheet_name", c.sheet_name),
@@ -298,7 +322,9 @@ fn strip_prefix<'a>(message: &'a str, prefix: &str) -> &'a str {
     message.strip_prefix(prefix).unwrap_or(message)
 }
 
-pub async fn test_sheets_connection(state: &AppState) -> AppResult<GoogleSheetsTestResponse> {
+pub async fn test_sheets_connection(
+    state: &AppState,
+) -> AppResult<GoogleSheetsTestResponse> {
     let s = SheetsSettings::load(&state.db).await?;
     let test = state
         .sheets
@@ -316,15 +342,14 @@ pub async fn test_sheets_connection(state: &AppState) -> AppResult<GoogleSheetsT
 
 // --- Poches de sang → Google Sheets ---
 
-static SPREADSHEET_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"/spreadsheets/d/([a-zA-Z0-9_-]+)").expect("motif valide"));
+static SPREADSHEET_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"/spreadsheets/d/([a-zA-Z0-9_-]+)").expect("motif valide")
+});
 
 /// Accepte l'ID ou le lien complet du Google Sheets.
 pub fn spreadsheet_id(value: &str) -> String {
     let text = value.trim();
-    SPREADSHEET_URL
-        .captures(text)
-        .map_or_else(|| text.to_owned(), |c| c[1].to_owned())
+    SPREADSHEET_URL.captures(text).map_or_else(|| text.to_owned(), |c| c[1].to_owned())
 }
 
 pub async fn blood_sheet_out(state: &AppState) -> AppResult<BloodSheetConfigOut> {
@@ -381,7 +406,9 @@ pub async fn update_blood_sheet(
     changes: BloodSheetChanges,
 ) -> AppResult<BloodSheetConfigOut> {
     let config = blood_sheet_config(changes).map_err(AppError::unprocessable)?;
-    if config.enabled && (config.spreadsheet_id.is_empty() || config.sheet_name.is_empty()) {
+    if config.enabled
+        && (config.spreadsheet_id.is_empty() || config.sheet_name.is_empty())
+    {
         return Err(AppError::unprocessable(
             "Renseignez le Spreadsheet ID et le nom de l'onglet.",
         ));
@@ -398,9 +425,7 @@ pub async fn update_blood_sheet(
 /// « Envoyer maintenant » : réécrit la feuille, même sans changement.
 pub async fn sync_blood_sheet(state: &AppState) -> AppResult<BloodSheetConfigOut> {
     if !blood_sheet::read_config(&state.db).await?.enabled {
-        return Err(AppError::bad_request(
-            "Activez d'abord l'envoi des poches de sang.",
-        ));
+        return Err(AppError::bad_request("Activez d'abord l'envoi des poches de sang."));
     }
     sync_blood_now(state).await?;
     blood_sheet_out(state).await

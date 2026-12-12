@@ -34,7 +34,11 @@ pub fn state_matches(received: &str, cookie: Option<&str>) -> bool {
 }
 
 /// Adresse du site avec ses paramètres.
-pub fn frontend_redirect(state: &AppState, path: &str, params: &[(&str, Option<&str>)]) -> String {
+pub fn frontend_redirect(
+    state: &AppState,
+    path: &str,
+    params: &[(&str, Option<&str>)],
+) -> String {
     let base = state.config.frontend_base_url.trim_end_matches('/');
     let query = urlencode(params.iter().copied());
     if query.is_empty() {
@@ -56,10 +60,7 @@ pub fn status_target(state: &AppState, user: &User) -> (&'static str, Option<Str
     ) {
         return ("/dispatch", None);
     }
-    (
-        "/complete-profile",
-        user.rp_name_deadline.as_ref().map(py_isoformat),
-    )
+    ("/complete-profile", user.rp_name_deadline.as_ref().map(py_isoformat))
 }
 
 /// Issue d'une connexion Discord.
@@ -101,24 +102,22 @@ async fn is_guild_member(
 ) -> AppResult<bool> {
     let config = &state.config;
     if config.required_discord_guild_id.is_empty()
-        || config
-            .discord_bypass_user_ids
-            .iter()
-            .any(|id| id == discord_id)
+        || config.discord_bypass_user_ids.iter().any(|id| id == discord_id)
     {
         return Ok(true);
     }
     let guilds = discord::fetch_guild_ids(&state.http, access_token)
         .await
         .map_err(AppError::internal)?;
-    Ok(guilds
-        .iter()
-        .any(|id| *id == config.required_discord_guild_id))
+    Ok(guilds.iter().any(|id| *id == config.required_discord_guild_id))
 }
 
 /// Échange le code, vérifie le compte et l'appartenance au serveur, puis
 /// crée ou met à jour le compte.
-pub async fn login_with_code(state: &AppState, code: &str) -> Result<LoginOutcome, LoginError> {
+pub async fn login_with_code(
+    state: &AppState,
+    code: &str,
+) -> Result<LoginOutcome, LoginError> {
     let access_token = discord::exchange_code(&state.http, &state.config, code)
         .await
         .map_err(LoginError::Discord)?;
@@ -132,9 +131,7 @@ pub async fn login_with_code(state: &AppState, code: &str) -> Result<LoginOutcom
     let existing = User::find_by_discord_id(&state.db, &discord_id).await?;
     match &existing {
         None => {
-            if ApplicationSetting::get(&state.db, "registration_open")
-                .await?
-                .as_deref()
+            if ApplicationSetting::get(&state.db, "registration_open").await?.as_deref()
                 == Some("false")
             {
                 return Ok(LoginOutcome::RegistrationClosed);
@@ -166,8 +163,8 @@ pub async fn login_with_code(state: &AppState, code: &str) -> Result<LoginOutcom
             let is_staff_21 = config.discord_staff_21_user_ids.contains(&discord_id);
             let is_dev_or_staff_21 =
                 is_staff_21 || config.discord_dev_user_ids.contains(&discord_id);
-            let deadline =
-                (!is_staff_21).then(|| now + Duration::seconds(config.profile_deadline_seconds));
+            let deadline = (!is_staff_21)
+                .then(|| now + Duration::seconds(config.profile_deadline_seconds));
             let username = profile
                 .username
                 .as_deref()
@@ -233,11 +230,7 @@ mod tests {
     fn state_is_token_urlsafe_24() {
         let state = new_state();
         assert_eq!(state.len(), 32);
-        assert!(
-            state
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        );
+        assert!(state.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         assert_ne!(state, new_state());
     }
 

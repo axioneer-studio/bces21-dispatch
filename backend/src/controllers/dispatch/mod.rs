@@ -14,7 +14,8 @@ use self::requests::{
 use crate::errors::{AppError, AppResult, ErrorBody};
 use crate::extractors::{Path, ValidJson};
 use crate::middleware::auth::{
-    DispatchPage, ManageAssignments, ManageNote, ManageRadios, ManageSlots, ManageState, Require,
+    DispatchPage, ManageAssignments, ManageNote, ManageRadios, ManageSlots, ManageState,
+    Require,
 };
 use crate::services::access::grade_permissions::{
     MANAGE_ASSIGNMENTS, MANAGE_SLOTS, user_has_grade_permission,
@@ -44,9 +45,7 @@ pub async fn update_note(
     _: Require<DispatchPage>,
     ValidJson(payload): ValidJson<DispatchNoteUpdateRequest>,
 ) -> AppResult<Json<Value>> {
-    Ok(Json(
-        dispatch_board::update_note(&state, &payload.content).await?,
-    ))
+    Ok(Json(dispatch_board::update_note(&state, &payload.content).await?))
 }
 
 /// Tempête : retire les affectations, éteint les radios, ferme l'hôpital et,
@@ -71,9 +70,7 @@ pub async fn reset_assignments(
             "Votre grade ne vous autorise pas à supprimer les interventions.",
         ));
     }
-    Ok(Json(
-        dispatch::reset_dispatch(&state, payload.delete_interventions).await?,
-    ))
+    Ok(Json(dispatch::reset_dispatch(&state, payload.delete_interventions).await?))
 }
 
 /// Nouvelle intervention ou consultation.
@@ -173,7 +170,11 @@ pub async fn update_state(
     _: Require<DispatchPage>,
     ValidJson(payload): ValidJson<StateUpdateRequest>,
 ) -> AppResult<Json<StateOut>> {
-    let current =
-        dispatch_board::update_state(&state, payload.hospital_status, payload.radio_codes).await?;
+    let current = dispatch_board::update_state(
+        &state,
+        payload.hospital_status,
+        payload.radio_codes,
+    )
+    .await?;
     Ok(Json(StateOut::from(&current)))
 }

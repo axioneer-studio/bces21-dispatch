@@ -57,7 +57,9 @@ impl ModuleEmojis {
     }
 }
 
-pub async fn module_emojis_by_stage(db: impl PgExecutor<'_>) -> sqlx::Result<ModuleEmojis> {
+pub async fn module_emojis_by_stage(
+    db: impl PgExecutor<'_>,
+) -> sqlx::Result<ModuleEmojis> {
     let mut emojis = ModuleEmojis::default();
     for module in InternModule::with_emoji(db).await? {
         if let Some(emoji) = module.emoji.clone() {

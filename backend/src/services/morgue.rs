@@ -35,9 +35,7 @@ pub struct MorgueChanges {
 }
 
 fn employee_name(employee: &Employee) -> String {
-    format!("{} {}", employee.first_name, employee.last_name)
-        .trim()
-        .to_owned()
+    format!("{} {}", employee.first_name, employee.last_name).trim().to_owned()
 }
 
 pub async fn group_choices(state: &AppState) -> AppResult<Vec<AffiliationGroupOut>> {
@@ -124,7 +122,10 @@ pub async fn morgue(state: &AppState, user: &CurrentUser) -> AppResult<MorgueOut
     })
 }
 
-pub async fn create_entry(state: &AppState, entry: NewMorgueEntry) -> AppResult<MorgueEntryOut> {
+pub async fn create_entry(
+    state: &AppState,
+    entry: NewMorgueEntry,
+) -> AppResult<MorgueEntryOut> {
     let id = MorgueEntry::insert(&state.db, &entry).await?;
     Ok(MorgueEntryOut::from(&get_entry(state, id).await?))
 }

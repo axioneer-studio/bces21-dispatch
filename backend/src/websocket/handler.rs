@@ -62,9 +62,8 @@ async fn authenticate(
     if user.status() != "active" {
         return Err("Compte non autorisé");
     }
-    let roles = Role::for_user(&state.db, user.id)
-        .await
-        .map_err(|_| "Session invalide")?;
+    let roles =
+        Role::for_user(&state.db, user.id).await.map_err(|_| "Session invalide")?;
     let is_service_chief = service_chief::is_service_chief(&state.db, user.id)
         .await
         .map_err(|_| "Session invalide")?;
@@ -102,8 +101,13 @@ async fn serve(state: AppState, user: CurrentUser, socket: WebSocket) {
     let writer = tokio::spawn(async move {
         while let Some(outgoing) = receiver.recv().await {
             let (message, last) = match outgoing {
-                Outgoing::Text(text) => (Message::Text(Utf8Bytes::from(text.as_ref())), false),
-                Outgoing::Close { code, reason } => (
+                Outgoing::Text(text) => {
+                    (Message::Text(Utf8Bytes::from(text.as_ref())), false)
+                }
+                Outgoing::Close {
+                    code,
+                    reason,
+                } => (
                     Message::Close(Some(CloseFrame {
                         code,
                         reason: Utf8Bytes::from_static(reason),

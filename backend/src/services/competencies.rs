@@ -72,7 +72,11 @@ pub async fn save(
 }
 
 /// Ajoute l'emoji chez un employé et l'enregistre ; `Ok(true)` s'il n'y était pas.
-pub async fn give(db: &mut PgConnection, employee: &mut Employee, emoji: &str) -> AppResult<bool> {
+pub async fn give(
+    db: &mut PgConnection,
+    employee: &mut Employee,
+    emoji: &str,
+) -> AppResult<bool> {
     let mut list = employee.competency_list();
     if !add_emoji(&mut list, emoji)? {
         return Ok(false);
@@ -155,14 +159,13 @@ pub async fn ensure_training_emoji_available(
     emoji: Option<&str>,
     training_id: Option<i32>,
 ) -> AppResult<()> {
-    let Some(emoji) = emoji else { return Ok(()) };
+    let Some(emoji) = emoji else {
+        return Ok(());
+    };
     let key = emoji_key(emoji);
     for training in Training::all(db).await? {
         if Some(training.id) != training_id
-            && training
-                .emoji
-                .as_deref()
-                .is_some_and(|e| emoji_key(e) == key)
+            && training.emoji.as_deref().is_some_and(|e| emoji_key(e) == key)
         {
             return Err(AppError::conflict(format!(
                 "L’emoji {emoji} est déjà celui de la formation « {} ».",
@@ -188,7 +191,8 @@ mod tests {
 
     #[test]
     fn limit_is_enforced() {
-        let mut list: Vec<String> = (0..MAX_COMPETENCIES).map(|i| i.to_string()).collect();
+        let mut list: Vec<String> =
+            (0..MAX_COMPETENCIES).map(|i| i.to_string()).collect();
         assert!(add_emoji(&mut list, "🚑").is_err());
     }
 }

@@ -8,8 +8,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 
 use self::requests::{
-    EmployeeAccountLinkRequest, EmployeeCreateRequest, EmployeeUpdateRequest, MyTileUpdateRequest,
-    ProfileMessageUpdateRequest,
+    EmployeeAccountLinkRequest, EmployeeCreateRequest, EmployeeUpdateRequest,
+    MyTileUpdateRequest, ProfileMessageUpdateRequest,
 };
 use crate::errors::{AppResult, ErrorBody};
 use crate::extractors::{Path, ValidJson};
@@ -42,9 +42,7 @@ pub async fn employee_profile(
     Require(user, ..): Require<DispatchPage>,
     Path(employee_id): Path<i32>,
 ) -> AppResult<Json<EmployeeProfileOut>> {
-    Ok(Json(
-        employees::employee_profile(&state, employee_id, &user).await?,
-    ))
+    Ok(Json(employees::employee_profile(&state, employee_id, &user).await?))
 }
 
 /// La tuile revient au prénom (Direction ou super-admin).
@@ -136,13 +134,7 @@ pub async fn list_employee_grade_options(
     State(state): State<AppState>,
     _: Require<HrAccess>,
 ) -> AppResult<Json<Vec<GradeOption>>> {
-    Ok(Json(
-        Grade::all(&state.db)
-            .await?
-            .iter()
-            .map(GradeOption::from)
-            .collect(),
-    ))
+    Ok(Json(Grade::all(&state.db).await?.iter().map(GradeOption::from).collect()))
 }
 
 #[utoipa::path(post, path = "/api/employees", tag = "human resources", security(("session" = [])),
@@ -217,7 +209,8 @@ pub async fn link_employee_account(
     Path(employee_id): Path<i32>,
     ValidJson(p): ValidJson<EmployeeAccountLinkRequest>,
 ) -> AppResult<Json<EmployeeOut>> {
-    let employee = employees::link_account(&state, employee_id, p.account_user_id).await?;
+    let employee =
+        employees::link_account(&state, employee_id, p.account_user_id).await?;
     Ok(Json(EmployeeOut::new(&employee, true)))
 }
 
@@ -241,9 +234,7 @@ pub async fn my_tile(
     Auth(user): Auth,
 ) -> AppResult<Json<Option<EmployeeOut>>> {
     Ok(Json(
-        employees::my_tile(&state, user.id())
-            .await?
-            .map(|e| EmployeeOut::new(&e, false)),
+        employees::my_tile(&state, user.id()).await?.map(|e| EmployeeOut::new(&e, false)),
     ))
 }
 
@@ -267,7 +258,8 @@ pub async fn update_my_profile_message(
     Auth(user): Auth,
     ValidJson(p): ValidJson<ProfileMessageUpdateRequest>,
 ) -> AppResult<Json<ProfileMessageOut>> {
-    let message = employees::update_my_profile_message(&state, user.id(), p.message).await?;
+    let message =
+        employees::update_my_profile_message(&state, user.id(), p.message).await?;
     Ok(Json(ProfileMessageOut {
         profile_message: message,
     }))

@@ -46,10 +46,7 @@ async fn every_legacy_route_is_served() {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .filter(|route| !served.contains(&normalize(route)))
         .collect();
-    assert!(
-        missing.is_empty(),
-        "routes de l'ancienne API absentes : {missing:#?}"
-    );
+    assert!(missing.is_empty(), "routes de l'ancienne API absentes : {missing:#?}");
 }
 
 #[tokio::test]
@@ -59,9 +56,7 @@ async fn every_operation_is_documented() {
     for (path, item) in spec["paths"].as_object().unwrap() {
         for (method, operation) in item.as_object().unwrap() {
             assert!(
-                operation["responses"]
-                    .as_object()
-                    .is_some_and(|r| !r.is_empty()),
+                operation["responses"].as_object().is_some_and(|r| !r.is_empty()),
                 "{method} {path} : aucune réponse documentée"
             );
             assert!(
@@ -81,10 +76,7 @@ async fn swagger_ui_is_served_at_docs() {
     let router = app::build(state_without_database());
     let reply = call(&router, get("/docs/", None)).await;
     assert_eq!(reply.status, StatusCode::OK);
-    assert!(
-        String::from_utf8_lossy(&reply.bytes).contains("swagger"),
-        "page Swagger UI"
-    );
+    assert!(String::from_utf8_lossy(&reply.bytes).contains("swagger"), "page Swagger UI");
 }
 
 #[tokio::test]
@@ -97,21 +89,14 @@ async fn health_and_root_keep_their_shape() {
     assert!(health.json["version"].is_string());
     let root = call(&router, get("/", None)).await;
     assert_eq!(root.json["message"], "BCES Dispatch API");
-    assert!(
-        health.headers.contains_key("x-request-id"),
-        "identifiant de requête"
-    );
+    assert!(health.headers.contains_key("x-request-id"), "identifiant de requête");
 }
 
 #[tokio::test]
 async fn protected_routes_answer_401_with_a_detail_message() {
     let router = app::build(state_without_database());
-    for uri in [
-        "/api/me",
-        "/api/dispatch/snapshot",
-        "/api/admin/users",
-        "/api/documents",
-    ] {
+    for uri in ["/api/me", "/api/dispatch/snapshot", "/api/admin/users", "/api/documents"]
+    {
         let reply = call(&router, get(uri, None)).await;
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{uri}");
         assert!(reply.json["detail"].is_string(), "{uri} : {:?}", reply.json);
@@ -121,11 +106,8 @@ async fn protected_routes_answer_401_with_a_detail_message() {
 #[tokio::test]
 async fn a_forged_session_is_refused() {
     let router = app::build(state_without_database());
-    let reply = call(
-        &router,
-        get("/api/me", Some("eyJhbGciOiJIUzI1NiJ9.e30.invalid")),
-    )
-    .await;
+    let reply =
+        call(&router, get("/api/me", Some("eyJhbGciOiJIUzI1NiJ9.e30.invalid"))).await;
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 }
 
@@ -141,10 +123,7 @@ async fn cors_allows_the_frontend_with_credentials_only() {
             .unwrap()
     };
     let allowed = call(&router, preflight("http://localhost:3000")).await;
-    assert_eq!(
-        allowed.headers["access-control-allow-origin"],
-        "http://localhost:3000"
-    );
+    assert_eq!(allowed.headers["access-control-allow-origin"], "http://localhost:3000");
     assert_eq!(allowed.headers["access-control-allow-credentials"], "true");
     let refused = call(&router, preflight("https://evil.example")).await;
     assert!(!refused.headers.contains_key("access-control-allow-origin"));

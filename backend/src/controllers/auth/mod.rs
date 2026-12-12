@@ -17,7 +17,9 @@ use crate::extractors::ValidJson;
 use crate::middleware::auth::{Admin, Auth, Require};
 use crate::models::user::User;
 use crate::services::auth as login;
-use crate::services::session::{SESSION_TOKEN, authenticate_token, issue_ws_ticket, revoke_token};
+use crate::services::session::{
+    SESSION_TOKEN, authenticate_token, issue_ws_ticket, revoke_token,
+};
 use crate::state::AppState;
 use crate::utils::cookies::{CookieLife, set_cookie};
 use crate::views::auth::{
@@ -32,12 +34,7 @@ fn add_cookie(headers: &mut HeaderMap, cookie: String) {
 }
 
 fn clear_session_cookie(state: &AppState) -> String {
-    set_cookie(
-        &state.config,
-        &state.config.session_cookie_name,
-        "",
-        CookieLife::Delete,
-    )
+    set_cookie(&state.config, &state.config.session_cookie_name, "", CookieLife::Delete)
 }
 
 /// Nom et prénom RP ; le compte passe ensuite en attente de validation.
@@ -50,7 +47,8 @@ pub async fn complete_profile(
     ValidJson(payload): ValidJson<ProfileUpdateRequest>,
 ) -> AppResult<Json<UserResponse>> {
     let user =
-        login::complete_profile(&state, &current.user, &payload.prenomRP, &payload.nomRP).await?;
+        login::complete_profile(&state, &current.user, &payload.prenomRP, &payload.nomRP)
+            .await?;
     // Réponse lue sur le compte seul, comme l'ancienne API (`response_model`
     // appliqué au modèle) : les accès calculés gardent leur valeur par défaut.
     let mut response = UserResponse::base(&user);
@@ -61,7 +59,10 @@ pub async fn complete_profile(
 
 /// Termine la session (jeton révoqué) et retire le cookie.
 #[utoipa::path(post, path = "/api/auth/logout", tag = "auth", responses((status = 200, body = MessageResponse)))]
-pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> AppResult<Response> {
+pub async fn logout(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> AppResult<Response> {
     if let Some(token) = jar
         .get(&state.config.session_cookie_name)
         .map(|c| c.value().to_owned())
@@ -112,7 +113,8 @@ pub async fn account_status(
         .map(|c| c.value().to_owned())
         .filter(|t| !t.is_empty())
         .ok_or_else(|| AppError::unauthorized("Non authentifié."))?;
-    let user = authenticate_token(&state.db, &state.config, &token, SESSION_TOKEN).await?;
+    let user =
+        authenticate_token(&state.db, &state.config, &token, SESSION_TOKEN).await?;
     let user = User::find(&state.db, user.id)
         .await?
         .ok_or_else(|| AppError::unauthorized("Session invalide."))?;

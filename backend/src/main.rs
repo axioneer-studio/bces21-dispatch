@@ -21,12 +21,9 @@ async fn main() -> anyhow::Result<()> {
     config.ensure_secure().map_err(anyhow::Error::msg)?;
 
     tracing::info!("initialisation de la base de données…");
-    let db = database::connect(&config)
-        .await
-        .context("connexion PostgreSQL impossible")?;
-    database::init(&db)
-        .await
-        .context("initialisation de la base de données")?;
+    let db =
+        database::connect(&config).await.context("connexion PostgreSQL impossible")?;
+    database::init(&db).await.context("initialisation de la base de données")?;
     let realtime = Realtime::connect(&config.redis_url).await;
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port)
@@ -46,23 +43,17 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("écoute sur {addr} impossible"))?;
     let shutdown = state.shutdown.clone();
     let router = app::build(state.clone());
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        shutdown_signal().await;
-        tracing::info!("arrêt demandé");
-        shutdown.cancel();
-    })
-    .await?;
+    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            tracing::info!("arrêt demandé");
+            shutdown.cancel();
+        })
+        .await?;
 
     state.shutdown.cancel();
     for task in tasks {
-        if tokio::time::timeout(Duration::from_secs(5), task)
-            .await
-            .is_err()
-        {
+        if tokio::time::timeout(Duration::from_secs(5), task).await.is_err() {
             tracing::warn!("tâche de fond arrêtée après le délai");
         }
     }
@@ -78,13 +69,13 @@ fn init_tracing(config: &Config) {
     };
     let filter = EnvFilter::try_from_env("RUST_LOG")
         .or_else(|_| {
-            EnvFilter::try_new(std::env::var("LOG_LEVEL").unwrap_or_else(|_| default.into()))
+            EnvFilter::try_new(
+                std::env::var("LOG_LEVEL").unwrap_or_else(|_| default.into()),
+            )
         })
         .unwrap_or_else(|_| EnvFilter::new("info"));
     let json = std::env::var("LOG_FORMAT").is_ok_and(|v| v.eq_ignore_ascii_case("json"));
-    let builder = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(true);
+    let builder = tracing_subscriber::fmt().with_env_filter(filter).with_target(true);
     if json {
         builder.json().init()
     } else {

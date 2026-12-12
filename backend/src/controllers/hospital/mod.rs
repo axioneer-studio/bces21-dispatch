@@ -29,9 +29,7 @@ use crate::views::hospital::{
 /// Patient d'un lit : un spectateur a besoin de « Prendre en charge les blessés ».
 pub fn ensure_can_admit(user: &CurrentUser) -> AppResult<()> {
     if user.is_spectator() && !user_has_app_permission(user, ADMIT_PATIENTS) {
-        return Err(AppError::forbidden(
-            "Compte spectateur : consultation seule.",
-        ));
+        return Err(AppError::forbidden("Compte spectateur : consultation seule."));
     }
     Ok(())
 }
@@ -218,10 +216,7 @@ pub async fn create_reason(
     ValidJson(p): ValidJson<HospitalBedReasonRequest>,
 ) -> AppResult<(StatusCode, Json<HospitalBedReasonOut>)> {
     let reason = hospital_rooms::create_reason(&state, &p.name).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(HospitalBedReasonOut::from(&reason)),
-    ))
+    Ok((StatusCode::CREATED, Json(HospitalBedReasonOut::from(&reason))))
 }
 
 /// Supprime une raison (comme l'ancienne API : la page Hôpital suffit).

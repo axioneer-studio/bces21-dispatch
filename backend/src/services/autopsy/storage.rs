@@ -11,7 +11,8 @@ use crate::services::access::CurrentUser;
 use crate::services::access::training_rights::FORENSIC;
 use crate::services::document_search::{extract_text, needs_ocr};
 use crate::services::documents::{
-    self, clean_name, document_names, drop_objects, free_name, indexing, name_conflict, same_name,
+    self, clean_name, document_names, drop_objects, free_name, indexing, name_conflict,
+    same_name,
 };
 use crate::state::AppState;
 
@@ -38,21 +39,21 @@ async fn reports_folder(state: &AppState, user: &CurrentUser) -> AppResult<i32> 
         return Ok(id);
     }
     let existing = |folders: Vec<DocumentFolder>| {
-        folders
-            .into_iter()
-            .find(|folder| same_name(&folder.name, FOLDER_NAME))
+        folders.into_iter().find(|folder| same_name(&folder.name, FOLDER_NAME))
     };
     let folder = match existing(DocumentFolder::children(&state.db, None).await?) {
         Some(folder) => folder,
-        None => match DocumentFolder::insert(&state.db, FOLDER_NAME, None, user.id()).await {
-            Ok(folder) => folder,
-            // Créé au même moment par une autre génération.
-            Err(error) if crate::errors::is_unique_violation(&error) => {
-                existing(DocumentFolder::children(&state.db, None).await?)
-                    .ok_or_else(|| AppError::from(error))?
+        None => {
+            match DocumentFolder::insert(&state.db, FOLDER_NAME, None, user.id()).await {
+                Ok(folder) => folder,
+                // Créé au même moment par une autre génération.
+                Err(error) if crate::errors::is_unique_violation(&error) => {
+                    existing(DocumentFolder::children(&state.db, None).await?)
+                        .ok_or_else(|| AppError::from(error))?
+                }
+                Err(error) => return Err(error.into()),
             }
-            Err(error) => return Err(error.into()),
-        },
+        }
     };
     // Nouveau dossier, ou dossier du même nom repris alors qu'il est ouvert à
     // tous : les rapports ne doivent pas devenir visibles de tout le service.
@@ -79,16 +80,13 @@ fn folder_is_open(folder: &DocumentFolder) -> bool {
 
 /// Réserve le dossier aux pôles de légistes et aux rôles qui ont la page
 /// Direction (Direction, EM), qui peuvent aussi en modifier le contenu.
-async fn restrict_to_autopsy(state: &AppState, mut folder: DocumentFolder) -> AppResult<i32> {
-    let poles = Training::general(&state.db)
-        .await?
-        .into_iter()
-        .filter(|training| {
-            training
-                .permission_list()
-                .iter()
-                .any(|permission| permission == FORENSIC)
-        });
+async fn restrict_to_autopsy(
+    state: &AppState,
+    mut folder: DocumentFolder,
+) -> AppResult<i32> {
+    let poles = Training::general(&state.db).await?.into_iter().filter(|training| {
+        training.permission_list().iter().any(|permission| permission == FORENSIC)
+    });
     let roles = Role::all(&state.db)
         .await?
         .into_iter()
@@ -116,7 +114,8 @@ pub(super) async fn store_document(
     };
     let (folder_id, name) = match &current {
         Some(document) => {
-            let taken = document_names(&state.db, document.folder_id, Some(document.id)).await?;
+            let taken =
+                document_names(&state.db, document.folder_id, Some(document.id)).await?;
             let name = if taken.iter().any(|existing| same_name(existing, &wanted)) {
                 document.name.clone()
             } else {

@@ -152,7 +152,9 @@ fn issue(kind: &str, loc: Vec<Value>, message: &str, input: Value) -> Validation
 
 /// Booléen d'un paramètre, comme pydantic (`true`, `1`, `yes`, `on`…).
 pub fn query_bool(name: &str, value: Option<&str>) -> AppResult<bool> {
-    let Some(value) = value else { return Ok(false) };
+    let Some(value) = value else {
+        return Ok(false);
+    };
     match value.to_lowercase().as_str() {
         "true" | "1" | "yes" | "on" | "t" | "y" => Ok(true),
         "false" | "0" | "no" | "off" | "f" | "n" => Ok(false),
@@ -263,7 +265,8 @@ mod tests {
 
     #[test]
     fn archive_parameters_repeat() {
-        let params = ArchiveParams::parse(Some("folders=1&folders=2&files=3&check=true")).unwrap();
+        let params =
+            ArchiveParams::parse(Some("folders=1&folders=2&files=3&check=true")).unwrap();
         assert_eq!(
             (params.folders, params.files, params.check),
             (vec![1, 2], vec![3], true)
@@ -282,14 +285,8 @@ mod tests {
     #[test]
     fn form_folder_ids_accept_empty_values() {
         assert_eq!(form_folder_id(&[]).unwrap(), None);
-        assert_eq!(
-            form_folder_id(&[("folder_id".into(), String::new())]).unwrap(),
-            None
-        );
-        assert_eq!(
-            form_folder_id(&[("folder_id".into(), "7".into())]).unwrap(),
-            Some(7)
-        );
+        assert_eq!(form_folder_id(&[("folder_id".into(), String::new())]).unwrap(), None);
+        assert_eq!(form_folder_id(&[("folder_id".into(), "7".into())]).unwrap(), Some(7));
         assert!(form_folder_id(&[("folder_id".into(), "x".into())]).is_err());
         assert!(query_bool("inline", Some("YES")).unwrap());
     }

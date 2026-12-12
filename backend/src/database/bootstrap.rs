@@ -98,9 +98,7 @@ async fn users(tx: &mut Tx<'_>) -> sqlx::Result<()> {
 
 async fn roles(tx: &mut Tx<'_>) -> sqlx::Result<()> {
     // Seules les pages encore à cocher restent dans les rôles.
-    let rows = sqlx::query("SELECT id, pages FROM roles")
-        .fetch_all(&mut **tx)
-        .await?;
+    let rows = sqlx::query("SELECT id, pages FROM roles").fetch_all(&mut **tx).await?;
     for row in rows {
         let id: i32 = row.get("id");
         let raw: Option<String> = row.get("pages");
@@ -157,15 +155,15 @@ async fn employees(tx: &mut Tx<'_>) -> sqlx::Result<()> {
 async fn grade_permissions(
     tx: &mut Tx<'_>,
 ) -> sqlx::Result<Vec<(i32, Option<Vec<serde_json::Value>>)>> {
-    let rows = sqlx::query("SELECT id, permissions FROM grades")
-        .fetch_all(&mut **tx)
-        .await?;
+    let rows =
+        sqlx::query("SELECT id, permissions FROM grades").fetch_all(&mut **tx).await?;
     Ok(rows
         .into_iter()
         .map(|row| {
             let raw: Option<String> = row.get("permissions");
             let parsed =
-                serde_json::from_str::<serde_json::Value>(raw.as_deref().unwrap_or("[]")).ok();
+                serde_json::from_str::<serde_json::Value>(raw.as_deref().unwrap_or("[]"))
+                    .ok();
             let list = match parsed {
                 Some(serde_json::Value::Array(items)) => Some(items),
                 _ => None,
@@ -261,9 +259,8 @@ async fn agenda(tx: &mut Tx<'_>) -> sqlx::Result<()> {
         .fetch_one(&mut **tx)
         .await?;
     if count == 0 {
-        for (position, (name, color)) in [("Événements", "#58ad7b"), ("Congés", "#5b8def")]
-            .iter()
-            .enumerate()
+        for (position, (name, color)) in
+            [("Événements", "#58ad7b"), ("Congés", "#5b8def")].iter().enumerate()
         {
             sqlx::query("INSERT INTO agenda_calendars (name, color, position, created_at) VALUES ($1, $2, $3, CURRENT_TIMESTAMP)")
                 .bind(name)
@@ -288,10 +285,11 @@ async fn agenda(tx: &mut Tx<'_>) -> sqlx::Result<()> {
     )
     .execute(&mut **tx)
     .await?;
-    let first: Option<i32> =
-        sqlx::query_scalar("SELECT id FROM agenda_calendars ORDER BY position, id LIMIT 1")
-            .fetch_optional(&mut **tx)
-            .await?;
+    let first: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM agenda_calendars ORDER BY position, id LIMIT 1",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
     sqlx::query("UPDATE agenda_events SET calendar_id = $1 WHERE calendar_id IS NULL")
         .bind(first)
         .execute(&mut **tx)
@@ -301,9 +299,11 @@ async fn agenda(tx: &mut Tx<'_>) -> sqlx::Result<()> {
 
 async fn documents(tx: &mut Tx<'_>) -> sqlx::Result<()> {
     if !column_exists(tx, "documents", "ocr_pending").await? {
-        sqlx::query("ALTER TABLE documents ADD COLUMN ocr_pending BOOLEAN DEFAULT false NOT NULL")
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(
+            "ALTER TABLE documents ADD COLUMN ocr_pending BOOLEAN DEFAULT false NOT NULL",
+        )
+        .execute(&mut **tx)
+        .await?;
         // Une seule fois : fichiers envoyés avant l'OCR, peut-être des images ou des scans.
         sqlx::query(
             "UPDATE documents SET ocr_pending = true \
@@ -325,9 +325,7 @@ async fn documents(tx: &mut Tx<'_>) -> sqlx::Result<()> {
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_documents_name ON documents (COALESCE(folder_id, 0), lower(name))",
         ),
     ] {
-        sqlx::query("SAVEPOINT document_index")
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query("SAVEPOINT document_index").execute(&mut **tx).await?;
         match sqlx::query(statement).execute(&mut **tx).await {
             Ok(_) => {
                 sqlx::query("RELEASE SAVEPOINT document_index")
@@ -371,10 +369,7 @@ async fn intervention_statuses(tx: &mut Tx<'_>) -> sqlx::Result<()> {
     let mut orders = std::collections::HashMap::<&str, i32>::new();
     let now = Utc::now();
     for (key, label, emoji, is_primo, kind) in &INTERVENTION.statuses {
-        let order = orders
-            .entry(kind.as_str())
-            .and_modify(|o| *o += 1)
-            .or_insert(0);
+        let order = orders.entry(kind.as_str()).and_modify(|o| *o += 1).or_insert(0);
         sqlx::query(
             r#"INSERT INTO intervention_statuses (key, label, emoji, color, is_primo, kind, "order", created_at)
                VALUES ($1, $2, $3, NULL, $4, $5, $6, $7)"#,
@@ -432,10 +427,12 @@ async fn formation(tx: &mut Tx<'_>) -> sqlx::Result<()> {
     seed_modules(tx, "resident_defaults_seeded", &FORMATION.resident_modules).await?;
     // Modules créés avant la case « Obligatoire ».
     if !setting_exists(tx, "intern_required_seeded").await? {
-        sqlx::query("UPDATE intern_modules SET is_required = TRUE WHERE category = ANY($1)")
-            .bind(&FORMATION.required_categories)
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(
+            "UPDATE intern_modules SET is_required = TRUE WHERE category = ANY($1)",
+        )
+        .bind(&FORMATION.required_categories)
+        .execute(&mut **tx)
+        .await?;
         mark_setting(tx, "intern_required_seeded").await?;
     }
     if !setting_exists(tx, "intern_criteria_seeded").await? {
@@ -471,15 +468,17 @@ async fn backfill_employees(tx: &mut Tx<'_>) -> sqlx::Result<()> {
         )
         .fetch_all(&mut **tx)
         .await?;
-        let mut assigned: std::collections::HashSet<i32> =
-            sqlx::query_scalar::<_, i32>("SELECT employee_id FROM dispatch_employee_assignments")
-                .fetch_all(&mut **tx)
-                .await?
-                .into_iter()
-                .collect();
+        let mut assigned: std::collections::HashSet<i32> = sqlx::query_scalar::<_, i32>(
+            "SELECT employee_id FROM dispatch_employee_assignments",
+        )
+        .fetch_all(&mut **tx)
+        .await?
+        .into_iter()
+        .collect();
         for row in legacy {
             let user_id: Option<i32> = row.try_get("user_id").ok();
-            let Some(employee_id) = user_id.and_then(|id| by_user.get(&id).copied()) else {
+            let Some(employee_id) = user_id.and_then(|id| by_user.get(&id).copied())
+            else {
                 continue;
             };
             if !assigned.insert(employee_id) {
@@ -525,11 +524,12 @@ pub fn frequency_value(value: Option<&str>) -> Option<String> {
     let value = value?;
     let trimmed = value.trim_end();
     let cut = trimmed.len().saturating_sub(3);
-    let without = if trimmed.is_char_boundary(cut) && trimmed[cut..].eq_ignore_ascii_case("mhz") {
-        &trimmed[..cut]
-    } else {
-        trimmed
-    };
+    let without =
+        if trimmed.is_char_boundary(cut) && trimmed[cut..].eq_ignore_ascii_case("mhz") {
+            &trimmed[..cut]
+        } else {
+            trimmed
+        };
     let cleaned = without.trim();
     (!cleaned.is_empty()).then(|| cleaned.to_owned())
 }
@@ -548,10 +548,8 @@ async fn singletons(tx: &mut Tx<'_>) -> sqlx::Result<()> {
             .fetch_optional(&mut **tx)
             .await?;
     if let Some((bces, shared)) = frequencies {
-        let (new_bces, new_shared) = (
-            frequency_value(bces.as_deref()),
-            frequency_value(shared.as_deref()),
-        );
+        let (new_bces, new_shared) =
+            (frequency_value(bces.as_deref()), frequency_value(shared.as_deref()));
         if new_bces != bces || new_shared != shared {
             sqlx::query("UPDATE dispatch_state SET freq_bces = $1, freq_shared = $2, updated_at = $3 WHERE id = 1")
                 .bind(new_bces)
@@ -572,10 +570,7 @@ async fn singletons(tx: &mut Tx<'_>) -> sqlx::Result<()> {
         );
         // Point de sauvegarde : un échec ici ne doit pas bloquer la transaction.
         let mut savepoint = tx.begin().await?;
-        match sqlx::query(sqlx::AssertSqlSafe(statement))
-            .execute(&mut *savepoint)
-            .await
-        {
+        match sqlx::query(sqlx::AssertSqlSafe(statement)).execute(&mut *savepoint).await {
             Ok(_) => savepoint.commit().await?,
             Err(error) => {
                 tracing::warn!(table, %error, "séquence d'identifiants non ajustée");
@@ -585,11 +580,12 @@ async fn singletons(tx: &mut Tx<'_>) -> sqlx::Result<()> {
     }
 
     for (kind, title, order) in DEFAULT_SLOTS {
-        let found: Option<i32> =
-            sqlx::query_scalar("SELECT id FROM dispatch_slots WHERE kind = $1 ORDER BY id LIMIT 1")
-                .bind(kind)
-                .fetch_optional(&mut **tx)
-                .await?;
+        let found: Option<i32> = sqlx::query_scalar(
+            "SELECT id FROM dispatch_slots WHERE kind = $1 ORDER BY id LIMIT 1",
+        )
+        .bind(kind)
+        .fetch_optional(&mut **tx)
+        .await?;
         match found {
             Some(id) => {
                 // Ordre normalisé des lignes créées avant cette table.

@@ -92,8 +92,7 @@ fn write_string(out: &mut String, text: &str, ascii: bool) {
 
 /// Lit une colonne JSON ; valeur par défaut si elle est vide ou illisible.
 pub fn parse_or_default<T: DeserializeOwned + Default>(raw: Option<&str>) -> T {
-    raw.and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or_default()
+    raw.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default()
 }
 
 /// Liste de chaînes d'une colonne JSON : les éléments qui ne sont pas des

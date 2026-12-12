@@ -68,11 +68,8 @@ mod tests {
         assert_eq!(INTERVENTION.place_kind, "place");
         assert!(!INTERVENTION.places.is_empty());
         assert!(!FORMATION.intern_modules.is_empty());
-        let stages: Vec<&str> = FORMATION
-            .criteria
-            .iter()
-            .map(|(stage, _)| stage.as_str())
-            .collect();
+        let stages: Vec<&str> =
+            FORMATION.criteria.iter().map(|(stage, _)| stage.as_str()).collect();
         assert_eq!(stages, ["trial", "training"], "ordre de l'ancienne API");
     }
 }

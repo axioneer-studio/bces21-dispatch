@@ -10,7 +10,9 @@ use sqlx::PgPool;
 use super::CurrentUser;
 use crate::models::employee::Employee;
 use crate::models::training::{Training, TrainingMember};
-use crate::services::formation::stages::{ModuleEmojis, employee_stage, module_emojis_by_stage};
+use crate::services::formation::stages::{
+    ModuleEmojis, employee_stage, module_emojis_by_stage,
+};
 use crate::utils::json::string_list;
 
 pub const TRAINER: &str = "training.validate";
@@ -30,10 +32,7 @@ pub const TRAINING_PERMISSION_CATALOG: [(&str, &str); 4] = [
 pub const IN_PROGRESS_STATUS: &str = "in_progress";
 
 pub fn training_permission_label(key: &str) -> Option<&'static str> {
-    TRAINING_PERMISSION_CATALOG
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, label)| *label)
+    TRAINING_PERMISSION_CATALOG.iter().find(|(k, _)| *k == key).map(|(_, label)| *label)
 }
 
 /// Message de refus d'une route réservée à un droit de formation.
@@ -57,7 +56,11 @@ pub fn parse_training_permissions(value: Option<&str>) -> Vec<String> {
 }
 
 /// L'emoji vient d'un module de l'étape de l'employé (pas d'un pôle).
-pub fn from_stage_module(employee: &Employee, emoji: &str, modules: &ModuleEmojis) -> bool {
+pub fn from_stage_module(
+    employee: &Employee,
+    emoji: &str,
+    modules: &ModuleEmojis,
+) -> bool {
     let Some(stage) = employee_stage(employee) else {
         return false;
     };
@@ -88,11 +91,9 @@ pub async fn in_progress_trainings(
     employee_id: Option<i32>,
 ) -> sqlx::Result<HashMap<i32, HashSet<i32>>> {
     let mut result: HashMap<i32, HashSet<i32>> = HashMap::new();
-    for member in TrainingMember::with_status(db, IN_PROGRESS_STATUS, employee_id).await? {
-        result
-            .entry(member.employee_id)
-            .or_default()
-            .insert(member.training_id);
+    for member in TrainingMember::with_status(db, IN_PROGRESS_STATUS, employee_id).await?
+    {
+        result.entry(member.employee_id).or_default().insert(member.training_id);
     }
     Ok(result)
 }
@@ -105,10 +106,8 @@ pub fn followed_trainings<'a>(
     modules: &ModuleEmojis,
     in_progress: Option<&HashSet<i32>>,
 ) -> Vec<&'a Training> {
-    let owned: HashSet<String> = pole_competencies(employee, modules)
-        .iter()
-        .map(|c| emoji_key(c))
-        .collect();
+    let owned: HashSet<String> =
+        pole_competencies(employee, modules).iter().map(|c| emoji_key(c)).collect();
     trainings
         .iter()
         .filter(|training| {
@@ -153,13 +152,8 @@ pub async fn employees_with_training_permission(
     Ok(employees
         .into_iter()
         .filter(|employee| {
-            permissions_of(
-                employee,
-                &trainings,
-                &modules,
-                in_progress.get(&employee.id),
-            )
-            .contains(permission)
+            permissions_of(employee, &trainings, &modules, in_progress.get(&employee.id))
+                .contains(permission)
         })
         .collect())
 }
@@ -203,7 +197,10 @@ pub async fn user_training_permissions(
 
 /// Pôles (formations générales) de l'employé lié au compte. Vide pour un
 /// spectateur, un compte sans employé ou un employé inactif.
-pub async fn user_pole_ids(db: &PgPool, user: &CurrentUser) -> sqlx::Result<HashSet<i32>> {
+pub async fn user_pole_ids(
+    db: &PgPool,
+    user: &CurrentUser,
+) -> sqlx::Result<HashSet<i32>> {
     if user.is_spectator() {
         return Ok(HashSet::new());
     }
@@ -231,10 +228,7 @@ pub async fn user_has_training_permission(
     user: &CurrentUser,
     permission: &str,
 ) -> sqlx::Result<bool> {
-    Ok(user_training_permissions(db, user)
-        .await?
-        .iter()
-        .any(|p| p == permission))
+    Ok(user_training_permissions(db, user).await?.iter().any(|p| p == permission))
 }
 
 /// Page Ressources humaines : droit RH (formation ou Direction).

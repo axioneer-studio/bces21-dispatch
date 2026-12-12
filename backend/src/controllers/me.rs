@@ -48,7 +48,10 @@ pub async fn toggle_own_super_admin(
     let user = User::find(&state.db, current.id())
         .await?
         .ok_or_else(|| AppError::unauthorized("Session invalide."))?;
-    let current = CurrentUser { user, ..current };
+    let current = CurrentUser {
+        user,
+        ..current
+    };
     Ok(Json(me_response(&state, &current).await?))
 }
 
@@ -100,7 +103,9 @@ pub async fn delete_my_avatar(
     Auth(current): Auth,
 ) -> AppResult<Json<AvatarOut>> {
     avatars::delete_user_avatar(&state, current.id()).await?;
-    Ok(Json(AvatarOut { avatar_url: None }))
+    Ok(Json(AvatarOut {
+        avatar_url: None,
+    }))
 }
 
 /// Ancienne adresse : renvoie vers l'objet sur le S3.

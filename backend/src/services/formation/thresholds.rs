@@ -55,7 +55,9 @@ fn apply(t: &mut InternThresholdsOut, key: &str, raw: &str) {
         "average" => t.average = value,
         "resident_simulation" => t.resident_simulation = value,
         _ => {
-            let Some(int) = int() else { return };
+            let Some(int) = int() else {
+                return;
+            };
             match key {
                 "basics" => t.basics = int,
                 "tools" => t.tools = int,
@@ -71,7 +73,9 @@ fn apply(t: &mut InternThresholdsOut, key: &str, raw: &str) {
     }
 }
 
-pub async fn read_thresholds(db: impl PgExecutor<'_>) -> sqlx::Result<InternThresholdsOut> {
+pub async fn read_thresholds(
+    db: impl PgExecutor<'_>,
+) -> sqlx::Result<InternThresholdsOut> {
     let mut thresholds = DEFAULT_THRESHOLDS;
     for (key, value) in ApplicationSetting::with_prefix(db, PREFIX).await? {
         apply(&mut thresholds, key.trim_start_matches(PREFIX), &value);
@@ -85,7 +89,8 @@ pub async fn write_thresholds(
     values: &[(&str, Threshold)],
 ) -> sqlx::Result<()> {
     for (key, value) in values {
-        ApplicationSetting::set(&mut *db, &format!("{PREFIX}{key}"), &value.stored()).await?;
+        ApplicationSetting::set(&mut *db, &format!("{PREFIX}{key}"), &value.stored())
+            .await?;
     }
     Ok(())
 }

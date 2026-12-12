@@ -58,7 +58,10 @@ pub fn authorize_url(config: &Config, state: &str) -> String {
     format!("{AUTHORIZE_URL}?{query}")
 }
 
-async fn read_json(response: reqwest::Response, what: &str) -> Result<Value, DiscordError> {
+async fn read_json(
+    response: reqwest::Response,
+    what: &str,
+) -> Result<Value, DiscordError> {
     let status = response.status();
     let text = response
         .text()
@@ -90,20 +93,17 @@ pub async fn exchange_code(
     let response = http
         .post(TOKEN_URL)
         .timeout(TIMEOUT)
-        .header(
-            reqwest::header::CONTENT_TYPE,
-            "application/x-www-form-urlencoded",
-        )
+        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body)
         .send()
         .await
-        .map_err(|error| DiscordError(format!("Échange du code OAuth échoué: {error}")))?;
+        .map_err(|error| {
+            DiscordError(format!("Échange du code OAuth échoué: {error}"))
+        })?;
     let payload = read_json(response, "Échange du code OAuth").await?;
-    payload
-        .get("access_token")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| DiscordError("Réponse OAuth Discord invalide (pas d'access_token).".into()))
+    payload.get("access_token").and_then(Value::as_str).map(str::to_owned).ok_or_else(
+        || DiscordError("Réponse OAuth Discord invalide (pas d'access_token).".into()),
+    )
 }
 
 pub async fn fetch_me(
@@ -136,9 +136,7 @@ pub async fn fetch_guild_ids(
         .send()
         .await
         .map_err(|error| {
-            DiscordError(format!(
-                "Récupération des serveurs Discord échouée: {error}"
-            ))
+            DiscordError(format!("Récupération des serveurs Discord échouée: {error}"))
         })?;
     let payload = read_json(response, "Récupération des serveurs Discord").await?;
     Ok(payload
@@ -164,7 +162,8 @@ mod tests {
     fn authorize_url_matches_python() {
         let mut config = Config::for_tests();
         config.discord_client_id = "123".into();
-        config.discord_redirect_uri = "http://localhost:8000/api/auth/discord/callback".into();
+        config.discord_redirect_uri =
+            "http://localhost:8000/api/auth/discord/callback".into();
         config.discord_scopes = "identify,guilds".into();
         assert_eq!(
             authorize_url(&config, "abc"),
@@ -174,7 +173,9 @@ mod tests {
 
     #[test]
     fn rate_limit_detection() {
-        assert!(DiscordError("x (429): You are being rate limited.".into()).is_rate_limited());
+        assert!(
+            DiscordError("x (429): You are being rate limited.".into()).is_rate_limited()
+        );
         assert!(!DiscordError("x (400): invalid_grant".into()).is_rate_limited());
     }
 }

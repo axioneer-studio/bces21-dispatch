@@ -26,8 +26,8 @@ use crate::utils::url::content_disposition;
 pub const MAX_ARCHIVE_BYTES: u64 = 500 * 1024 * 1024;
 /// Déjà compressés : rangés tels quels dans le ZIP (plus rapide, pas plus lourd).
 const STORED_EXTENSIONS: [&str; 20] = [
-    "jpg", "jpeg", "png", "gif", "webp", "zip", "7z", "rar", "gz", "mp3", "mp4", "webm", "ogg",
-    "docx", "xlsx", "pptx", "odt", "ods", "odp", "pdf",
+    "jpg", "jpeg", "png", "gif", "webp", "zip", "7z", "rar", "gz", "mp3", "mp4", "webm",
+    "ogg", "docx", "xlsx", "pptx", "odt", "ods", "odp", "pdf",
 ];
 
 /// Contenu du ZIP : fichiers (chemin, clé S3, taille) et dossiers vides.
@@ -49,12 +49,11 @@ impl Paths {
         let siblings: Vec<String> = self
             .0
             .iter()
-            .filter(|existing| existing.rsplit_once('/').map_or("", |(dir, _)| dir) == directory)
+            .filter(|existing| {
+                existing.rsplit_once('/').map_or("", |(dir, _)| dir) == directory
+            })
             .map(|existing| {
-                existing
-                    .rsplit_once('/')
-                    .map_or(existing.as_str(), |(_, n)| n)
-                    .to_owned()
+                existing.rsplit_once('/').map_or(existing.as_str(), |(_, n)| n).to_owned()
             })
             .collect();
         let name = free_name(name, &siblings);
@@ -74,12 +73,15 @@ fn plan(
     documents: &[Document],
     inside: &HashMap<i32, Vec<Document>>,
 ) -> Plan {
-    let by_id: HashMap<i32, &DocumentFolder> = folders.iter().map(|f| (f.id, f)).collect();
+    let by_id: HashMap<i32, &DocumentFolder> =
+        folders.iter().map(|f| (f.id, f)).collect();
     let chosen: HashSet<i32> = chosen_folders.iter().map(|f| f.id).collect();
     let has_chosen_ancestor = |mut folder_id: Option<i32>| {
         let mut seen = HashSet::new();
         while let Some(id) = folder_id {
-            let Some(folder) = by_id.get(&id) else { break };
+            let Some(folder) = by_id.get(&id) else {
+                break;
+            };
             if chosen.contains(&id) {
                 return true;
             }
@@ -92,12 +94,11 @@ fn plan(
     };
     let mut paths = Paths::default();
     let mut result = Plan::default();
-    let tops: Vec<&DocumentFolder> = chosen_folders
-        .iter()
-        .filter(|f| !has_chosen_ancestor(f.parent_id))
-        .collect();
+    let tops: Vec<&DocumentFolder> =
+        chosen_folders.iter().filter(|f| !has_chosen_ancestor(f.parent_id)).collect();
     for top in &tops {
-        let mut folder_paths: Vec<(i32, String)> = vec![(top.id, paths.unique(&top.name))];
+        let mut folder_paths: Vec<(i32, String)> =
+            vec![(top.id, paths.unique(&top.name))];
         let mut pending: Vec<i32> = descendant_ids(folders, top.id)
             .into_iter()
             .filter(|id| *id != top.id)
@@ -114,8 +115,10 @@ fn plan(
                     .map(|(_, p)| p.clone());
                 match parent {
                     Some(parent) => {
-                        folder_paths
-                            .push((*id, paths.unique(&format!("{parent}/{}", folder.name))));
+                        folder_paths.push((
+                            *id,
+                            paths.unique(&format!("{parent}/{}", folder.name)),
+                        ));
                         false
                     }
                     None => true,
@@ -169,10 +172,7 @@ struct Sink(Arc<Mutex<Vec<u8>>>);
 impl Sink {
     fn take(&self) -> Vec<u8> {
         std::mem::take(
-            &mut *self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            &mut *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
         )
     }
 }
@@ -198,7 +198,8 @@ async fn produce(state: AppState, plan: Plan, mut sender: mpsc::Sender<Chunk>) {
     let deflated = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(6));
-    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let stored =
+        SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     for (path, key, _) in plan.entries {
         let data = match state.storage.get_bytes(&key).await {
             Ok(Some(data)) => data,
@@ -270,12 +271,10 @@ pub async fn archive(
     check: bool,
 ) -> AppResult<Response> {
     ensure_storage(state)?;
-    let selection = select(&mut *state.db.acquire().await?, folder_ids, document_ids).await?;
+    let selection =
+        select(&mut *state.db.acquire().await?, folder_ids, document_ids).await?;
     let hidden = hidden_folder_ids(&state.db, user, &selection.folders).await?;
-    if selection
-        .chosen_folders
-        .iter()
-        .any(|f| hidden.contains(&f.id))
+    if selection.chosen_folders.iter().any(|f| hidden.contains(&f.id))
         || selection
             .documents
             .iter()
@@ -284,11 +283,8 @@ pub async fn archive(
         return Err(AppError::not_found(GONE));
     }
     // Les sous-dossiers réservés à d'autres grades, rôles ou pôles restent hors du ZIP.
-    let folders: Vec<DocumentFolder> = selection
-        .folders
-        .into_iter()
-        .filter(|f| !hidden.contains(&f.id))
-        .collect();
+    let folders: Vec<DocumentFolder> =
+        selection.folders.into_iter().filter(|f| !hidden.contains(&f.id)).collect();
     let mut tree: HashSet<i32> = HashSet::new();
     for chosen in &selection.chosen_folders {
         tree.extend(descendant_ids(&folders, chosen.id));
@@ -303,12 +299,7 @@ pub async fn archive(
             }
         }
     }
-    let plan = plan(
-        &folders,
-        &selection.chosen_folders,
-        &selection.documents,
-        &inside,
-    );
+    let plan = plan(&folders, &selection.chosen_folders, &selection.documents, &inside);
     let total: u64 = plan.entries.iter().map(|(_, _, size)| size).sum();
     if total > MAX_ARCHIVE_BYTES {
         return Err(AppError::payload_too_large(format!(
@@ -320,23 +311,14 @@ pub async fn archive(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/zip"),
-    );
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&content_disposition("attachment", &plan.name))
             .map_err(AppError::internal)?,
     );
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     let (sender, receiver) = mpsc::channel::<Chunk>(2);
     tokio::spawn(produce(state.clone(), plan, sender));
     Ok((headers, Body::from_stream(receiver)).into_response())
@@ -392,19 +374,13 @@ mod tests {
             (3, vec![document(11, "b.pdf", Some(3))]),
         ]);
         let chosen = vec![folders[0].clone(), folders[2].clone()];
-        let loose = vec![
-            document(12, "Protocoles", None),
-            document(10, "a.pdf", Some(1)),
-        ];
+        let loose =
+            vec![document(12, "Protocoles", None), document(10, "a.pdf", Some(1))];
         let plan = plan(&folders, &chosen, &loose, &inside);
         let paths: Vec<&str> = plan.entries.iter().map(|(p, _, _)| p.as_str()).collect();
         assert_eq!(
             paths,
-            vec![
-                "Protocoles/a.pdf",
-                "Protocoles/Sous/b.pdf",
-                "Protocoles (2)"
-            ]
+            vec!["Protocoles/a.pdf", "Protocoles/Sous/b.pdf", "Protocoles (2)"]
         );
         assert_eq!(plan.directories, vec!["Protocoles/Vide"]);
         assert_eq!(plan.name, "Documents.zip");
@@ -416,19 +392,16 @@ mod tests {
     async fn the_stream_is_a_valid_zip() {
         let sink = Sink::default();
         let mut writer = ZipWriter::new_stream(sink.clone());
-        writer
-            .start_file("a.txt", SimpleFileOptions::default())
-            .unwrap();
+        writer.start_file("a.txt", SimpleFileOptions::default()).unwrap();
         writer.write_all(b"bonjour").unwrap();
-        writer
-            .add_directory("vide/", SimpleFileOptions::default())
-            .unwrap();
+        writer.add_directory("vide/", SimpleFileOptions::default()).unwrap();
         writer.finish().unwrap();
         let bytes = sink.take();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(archive.len(), 2);
         let mut text = String::new();
-        std::io::Read::read_to_string(&mut archive.by_name("a.txt").unwrap(), &mut text).unwrap();
+        std::io::Read::read_to_string(&mut archive.by_name("a.txt").unwrap(), &mut text)
+            .unwrap();
         assert_eq!(text, "bonjour");
     }
 }

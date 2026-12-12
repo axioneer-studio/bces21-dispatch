@@ -21,22 +21,13 @@ pub const GRADE_PERMISSION_CATALOG: [(&str, &str); 8] = [
         MANAGE_SLOTS,
         "Gérer les interventions : les créer, les supprimer, leur ZIP et leur statut",
     ),
-    (
-        MANAGE_ASSIGNMENTS,
-        "Déplacer les tuiles (affecter et retirer les employés)",
-    ),
+    (MANAGE_ASSIGNMENTS, "Déplacer les tuiles (affecter et retirer les employés)"),
     (MANAGE_RADIOS, "Affecter les radios"),
     (MANAGE_STATE, "Changer le statut de l’hôpital"),
-    (
-        MANAGE_FREQUENCIES,
-        "Changer les fréquences radio du service",
-    ),
+    (MANAGE_FREQUENCIES, "Changer les fréquences radio du service"),
     (MANAGE_NOTE, "Modifier la prise de note centrale"),
     (MANAGE_TEMPORARY, "Gérer les tuiles temporaires (LSES)"),
-    (
-        MANAGE_AGENDA,
-        "Créer, modifier et supprimer les événements de l’agenda",
-    ),
+    (MANAGE_AGENDA, "Créer, modifier et supprimer les événements de l’agenda"),
 ];
 
 pub const GRADE_PERMISSION_DENIED: &str =
@@ -47,10 +38,7 @@ pub fn is_grade_permission(key: &str) -> bool {
 }
 
 pub fn parse_grade_permissions(value: Option<&str>) -> Vec<String> {
-    string_list(value)
-        .into_iter()
-        .filter(|p| is_grade_permission(p))
-        .collect()
+    string_list(value).into_iter().filter(|p| is_grade_permission(p)).collect()
 }
 
 pub async fn user_has_grade_permission(
@@ -65,9 +53,7 @@ pub async fn user_has_grade_permission(
         return Ok(false);
     }
     let permissions = Grade::permissions_of_user(db, user.id()).await?;
-    Ok(parse_grade_permissions(permissions.as_deref())
-        .iter()
-        .any(|p| p == permission))
+    Ok(parse_grade_permissions(permissions.as_deref()).iter().any(|p| p == permission))
 }
 
 #[cfg(test)]

@@ -5,7 +5,9 @@
 //! ouvertes avant la migration restent donc valides.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
-use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use jsonwebtoken::{
+    Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -53,7 +55,8 @@ fn encode_token(
     let token = encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(config.session_secret.as_bytes()).map_err(AppError::internal)?,
+        &EncodingKey::from_secret(config.session_secret.as_bytes())
+            .map_err(AppError::internal)?,
     )
     .map_err(AppError::internal)?;
     Ok((token, expires))
@@ -75,8 +78,8 @@ pub fn decode_claims(config: &Config, token: &str) -> AppResult<Claims> {
     validation.validate_aud = false;
     validation.required_spec_claims = Default::default();
     validation.validate_exp = true;
-    let key =
-        DecodingKey::from_secret(config.session_secret.as_bytes()).map_err(AppError::internal)?;
+    let key = DecodingKey::from_secret(config.session_secret.as_bytes())
+        .map_err(AppError::internal)?;
     match decode::<Claims>(token, &key, &validation) {
         Ok(data) => Ok(data.claims),
         Err(error)
@@ -140,16 +143,11 @@ pub async fn authenticate_token(
         .and_then(|text| text.trim().parse().ok())
         .ok_or_else(invalid_session)?;
     if kind == SESSION_TOKEN && RevokedSession::exists(db, &token_digest(token)).await? {
-        return Err(AppError::unauthorized(
-            "Session terminée : reconnectez-vous.",
-        ));
+        return Err(AppError::unauthorized("Session terminée : reconnectez-vous."));
     }
     let user = User::find(db, user_id).await?.ok_or_else(invalid_session)?;
-    let discord_id = claims
-        .did
-        .as_ref()
-        .and_then(value_text)
-        .filter(|did| !did.is_empty());
+    let discord_id =
+        claims.did.as_ref().and_then(value_text).filter(|did| !did.is_empty());
     match discord_id {
         Some(did) => {
             if !bool::from(user.discord_id.as_bytes().ct_eq(did.as_bytes())) {

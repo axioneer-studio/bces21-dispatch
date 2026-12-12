@@ -15,7 +15,9 @@ use crate::models::intervention_status::InterventionStatus;
 use crate::services::access::CurrentUser;
 use crate::services::access::hospital::linked_employee;
 use crate::services::crisis_link::primo_slot;
-use crate::services::dispatch::{FIXED_SLOT_KINDS, SheetsScope, push_snapshot, spawn_sheets_sync};
+use crate::services::dispatch::{
+    FIXED_SLOT_KINDS, SheetsScope, push_snapshot, spawn_sheets_sync,
+};
 use crate::services::morgue::group_choices;
 use crate::state::AppState;
 use crate::views::crisis::{CrisisBedOut, CrisisEmployeeOut, CrisisOut, CrisisVictimOut};
@@ -92,7 +94,10 @@ async fn user_display_name(state: &AppState, user: &CurrentUser) -> AppResult<St
 }
 
 /// Retire le blessé de son lit : le lit redevient libre.
-async fn release_bed(db: &mut PgConnection, victim: &mut CrisisVictim) -> sqlx::Result<()> {
+async fn release_bed(
+    db: &mut PgConnection,
+    victim: &mut CrisisVictim,
+) -> sqlx::Result<()> {
     let Some(bed_id) = victim.bed_id.take() else {
         return Ok(());
     };
@@ -126,11 +131,8 @@ async fn install_in_bed(
     bed.clear_patient();
     bed.patient_name = Some(bed_patient_name(victim));
     bed.accident = bed_accident(&victim.injuries);
-    bed.arrival_date = Some(
-        Utc::now()
-            .with_timezone(&state.config.timezone)
-            .date_naive(),
-    );
+    bed.arrival_date =
+        Some(Utc::now().with_timezone(&state.config.timezone).date_naive());
     bed.reason = reason.name;
     bed.save(&mut *db).await?;
     victim.bed_id = Some(bed.id);
@@ -142,7 +144,8 @@ async fn central_slot_of(
     db: &mut PgConnection,
     employee_id: i32,
 ) -> sqlx::Result<Option<DispatchSlot>> {
-    let Some(assignment) = DispatchAssignment::of_employee(&mut *db, employee_id).await? else {
+    let Some(assignment) = DispatchAssignment::of_employee(&mut *db, employee_id).await?
+    else {
         return Ok(None);
     };
     Ok(DispatchSlot::find(&mut *db, assignment.slot_id)
@@ -154,13 +157,14 @@ async fn central_slot_of(
 /// avec le code postal de la crise et le premier statut « Primo Inter ».
 /// Un Primo à la Centrale y reste : c'est la case Centrale qui devient celle
 /// de la crise (statut « Primo Inter » et code postal de la crise).
-async fn assign_primo_on_dispatch(db: &mut PgConnection, employee_id: i32) -> sqlx::Result<()> {
+async fn assign_primo_on_dispatch(
+    db: &mut PgConnection,
+    employee_id: i32,
+) -> sqlx::Result<()> {
     let mut crisis = CrisisState::get(&mut *db).await?.unwrap_or_default();
     if let Some(mut central) = central_slot_of(db, employee_id).await? {
-        central.status = InterventionStatus::primo_keys(&mut *db)
-            .await?
-            .into_iter()
-            .next();
+        central.status =
+            InterventionStatus::primo_keys(&mut *db).await?.into_iter().next();
         if crisis.zip_code.is_some() {
             central.zip_code = crisis.zip_code.clone();
         }
@@ -174,11 +178,10 @@ async fn assign_primo_on_dispatch(db: &mut PgConnection, employee_id: i32) -> sq
         None => {
             let order = DispatchSlot::next_order(&mut *db).await?;
             let mut slot =
-                DispatchSlot::insert(&mut *db, "intervention", "Intervention", order).await?;
-            slot.status = InterventionStatus::primo_keys(&mut *db)
-                .await?
-                .into_iter()
-                .next();
+                DispatchSlot::insert(&mut *db, "intervention", "Intervention", order)
+                    .await?;
+            slot.status =
+                InterventionStatus::primo_keys(&mut *db).await?.into_iter().next();
             slot.zip_code = crisis.zip_code.clone();
             let slot = slot.save(&mut *db).await?;
             crisis.slot_id = Some(slot.id);
@@ -449,9 +452,11 @@ pub async fn reset_crisis(state: &AppState) -> AppResult<()> {
     let primo = CrisisMember::primo_id(&mut *tx).await?;
     let hospital = DispatchSlot::first_of_kind(&mut *tx, "hopital").await?;
     let primo_stays = match (primo, &slot) {
-        (Some(primo), Some(slot)) if slot.kind == CENTRAL_KIND => central_slot_of(&mut tx, primo)
-            .await?
-            .is_some_and(|central| central.id == slot.id),
+        (Some(primo), Some(slot)) if slot.kind == CENTRAL_KIND => {
+            central_slot_of(&mut tx, primo)
+                .await?
+                .is_some_and(|central| central.id == slot.id)
+        }
         _ => false,
     };
     if let Some(primo) = primo.filter(|_| !primo_stays) {

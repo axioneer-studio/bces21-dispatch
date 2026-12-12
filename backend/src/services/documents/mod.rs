@@ -38,8 +38,7 @@ pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_FILES_PER_UPLOAD: usize = 20;
 pub const MAX_SEARCH_RESULTS: usize = 60;
 const OBJECT_PREFIX: &str = "documents/";
-const MANAGE_DENIED: &str =
-    "Seuls les super-admins et les rôles « Gérer l’hôpital » peuvent faire cette modification.";
+const MANAGE_DENIED: &str = "Seuls les super-admins et les rôles « Gérer l’hôpital » peuvent faire cette modification.";
 const EDIT_DENIED: &str = "Vous ne pouvez pas modifier ce dossier : demandez à un gestionnaire \
      (« Gérer l’hôpital ») d’autoriser ses membres à le modifier.";
 const HIDDEN_INSIDE: &str = "Ce dossier contient des sous-dossiers que vous ne voyez pas : \
@@ -80,15 +79,10 @@ async fn membership(
     folders: &[DocumentFolder],
 ) -> AppResult<Membership> {
     Ok(Membership {
-        grade_id: linked_employee(db, user)
-            .await?
-            .and_then(|employee| employee.grade_id),
+        grade_id: linked_employee(db, user).await?.and_then(|employee| employee.grade_id),
         role_ids: user.roles.iter().map(|role| role.id).collect(),
         // Les pôles coûtent plusieurs requêtes : seulement s'ils servent.
-        pole_ids: if folders
-            .iter()
-            .any(|folder| !folder_pole_ids(folder).is_empty())
-        {
+        pole_ids: if folders.iter().any(|folder| !folder_pole_ids(folder).is_empty()) {
             user_pole_ids(db, user).await?
         } else {
             HashSet::new()
@@ -115,7 +109,10 @@ fn hidden_for(folders: &[DocumentFolder], membership: &Membership) -> HashSet<i3
 }
 
 /// Dossiers pour lesquels `test` est vrai pour eux ou un de leurs parents.
-fn by_ancestry(folders: &[DocumentFolder], test: impl Fn(&DocumentFolder) -> bool) -> HashSet<i32> {
+fn by_ancestry(
+    folders: &[DocumentFolder],
+    test: impl Fn(&DocumentFolder) -> bool,
+) -> HashSet<i32> {
     let by_id: HashMap<i32, &DocumentFolder> =
         folders.iter().map(|folder| (folder.id, folder)).collect();
     let mut known: HashMap<i32, bool> = HashMap::new();
@@ -144,11 +141,7 @@ fn by_ancestry(folders: &[DocumentFolder], test: impl Fn(&DocumentFolder) -> boo
             known.insert(id, result);
         }
     }
-    known
-        .into_iter()
-        .filter(|(_, answer)| *answer)
-        .map(|(id, _)| id)
-        .collect()
+    known.into_iter().filter(|(_, answer)| *answer).map(|(id, _)| id).collect()
 }
 
 /// Ce que le compte peut modifier sur la page Documents.
@@ -236,10 +229,7 @@ impl Rights {
             return Ok(());
         }
         self.require_edit_in(folder.parent_id)?;
-        if descendant_ids(folders, folder.id)
-            .iter()
-            .any(|id| self.hidden.contains(id))
-        {
+        if descendant_ids(folders, folder.id).iter().any(|id| self.hidden.contains(id)) {
             return Err(AppError::forbidden(HIDDEN_INSIDE));
         }
         Ok(())
@@ -247,7 +237,10 @@ impl Rights {
 }
 
 /// Droits d'un compte, avec tous les dossiers (relus).
-pub async fn rights(db: &PgPool, user: &CurrentUser) -> AppResult<(Rights, Vec<DocumentFolder>)> {
+pub async fn rights(
+    db: &PgPool,
+    user: &CurrentUser,
+) -> AppResult<(Rights, Vec<DocumentFolder>)> {
     let folders = DocumentFolder::all(db).await?;
     Ok((Rights::load(db, user, &folders).await?, folders))
 }
@@ -271,9 +264,7 @@ pub fn ensure_storage(state: &AppState) -> AppResult<()> {
     if state.storage.configured() {
         Ok(())
     } else {
-        Err(AppError::service_unavailable(
-            "Stockage des documents (S3) non configuré.",
-        ))
+        Err(AppError::service_unavailable("Stockage des documents (S3) non configuré."))
     }
 }
 
@@ -284,9 +275,7 @@ pub fn clean_name(raw: &str, max_length: usize) -> AppResult<String> {
         return Err(AppError::unprocessable("Le nom est vide."));
     }
     if name.chars().any(|c| c < '\u{20}' || c == '/' || c == '\\') {
-        return Err(AppError::unprocessable(
-            "Le nom ne peut pas contenir / ni \\.",
-        ));
+        return Err(AppError::unprocessable("Le nom ne peut pas contenir / ni \\."));
     }
     if name.chars().count() > max_length {
         return Err(AppError::unprocessable(format!(
@@ -305,13 +294,8 @@ pub fn content_type(name: &str, declared: Option<&str>, data: &[u8]) -> String {
     {
         guessed = Some(sniffed.to_owned());
     }
-    let declared = declared
-        .unwrap_or("")
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_owned();
+    let declared =
+        declared.unwrap_or("").split(';').next().unwrap_or("").trim().to_owned();
     let value = guessed.unwrap_or(if declared.is_empty() {
         "application/octet-stream".to_owned()
     } else {
@@ -336,7 +320,8 @@ pub fn same_name(a: &str, b: &str) -> bool {
 
 /// « rapport.pdf » déjà pris : « rapport (2).pdf », « rapport (3).pdf »…
 pub fn free_name(name: &str, taken: &[String]) -> String {
-    let lowered: HashSet<String> = taken.iter().map(|existing| casefold(existing)).collect();
+    let lowered: HashSet<String> =
+        taken.iter().map(|existing| casefold(existing)).collect();
     if !lowered.contains(&casefold(name)) {
         return name.to_owned();
     }
@@ -368,7 +353,9 @@ pub async fn folder(
     db: impl sqlx::PgExecutor<'_>,
     folder_id: Option<i32>,
 ) -> AppResult<Option<DocumentFolder>> {
-    let Some(id) = folder_id else { return Ok(None) };
+    let Some(id) = folder_id else {
+        return Ok(None);
+    };
     DocumentFolder::find(db, id)
         .await?
         .map(Some)
@@ -385,7 +372,10 @@ pub async fn existing_folder(
         .ok_or_else(|| AppError::not_found("Dossier introuvable."))
 }
 
-pub async fn document(db: impl sqlx::PgExecutor<'_>, document_id: i32) -> AppResult<Document> {
+pub async fn document(
+    db: impl sqlx::PgExecutor<'_>,
+    document_id: i32,
+) -> AppResult<Document> {
     Document::find(db, document_id)
         .await?
         .ok_or_else(|| AppError::not_found("Document introuvable."))
@@ -409,12 +399,8 @@ pub async fn user_names(
     db: &PgPool,
     ids: impl IntoIterator<Item = Option<i32>>,
 ) -> AppResult<HashMap<i32, String>> {
-    let wanted: Vec<i32> = ids
-        .into_iter()
-        .flatten()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let wanted: Vec<i32> =
+        ids.into_iter().flatten().collect::<HashSet<_>>().into_iter().collect();
     if wanted.is_empty() {
         return Ok(HashMap::new());
     }
@@ -425,10 +411,7 @@ pub async fn user_names(
 pub fn descendant_ids(folders: &[DocumentFolder], root: i32) -> HashSet<i32> {
     let mut children: HashMap<Option<i32>, Vec<i32>> = HashMap::new();
     for folder in folders {
-        children
-            .entry(folder.parent_id)
-            .or_default()
-            .push(folder.id);
+        children.entry(folder.parent_id).or_default().push(folder.id);
     }
     let mut found = HashSet::new();
     let mut stack = vec![root];
@@ -477,7 +460,11 @@ pub async fn delete_tree(
 }
 
 /// Envoie le fichier sous un nom unique.
-pub async fn store(state: &AppState, data: Vec<u8>, content_type: &str) -> AppResult<String> {
+pub async fn store(
+    state: &AppState,
+    data: Vec<u8>,
+    content_type: &str,
+) -> AppResult<String> {
     let key = format!("{OBJECT_PREFIX}{}", uuid::Uuid::new_v4().simple());
     state
         .storage
@@ -572,10 +559,7 @@ mod tests {
             content_type("photo.png", Some("image/png"), b"\xff\xd8\xff\xe0"),
             "image/jpeg"
         );
-        assert_eq!(
-            content_type("Ticket", None, b"\x89PNG\r\n\x1a\n"),
-            "image/png"
-        );
+        assert_eq!(content_type("Ticket", None, b"\x89PNG\r\n\x1a\n"), "image/png");
         assert_eq!(
             content_type("rapport.pdf", Some("text/plain"), b"%PDF-"),
             "application/pdf"
@@ -584,10 +568,7 @@ mod tests {
             content_type("inconnu", Some("application/x-truc; charset=x"), b""),
             "application/x-truc"
         );
-        assert_eq!(
-            content_type("inconnu", None, b""),
-            "application/octet-stream"
-        );
+        assert_eq!(content_type("inconnu", None, b""), "application/octet-stream");
     }
 
     #[test]
@@ -602,10 +583,7 @@ mod tests {
             hidden_for(&folders, &member(Some(5), &[], &[])),
             HashSet::from([1, 2])
         );
-        assert_eq!(
-            hidden_for(&folders, &member(Some(2), &[], &[])),
-            HashSet::from([4])
-        );
+        assert_eq!(hidden_for(&folders, &member(Some(2), &[], &[])), HashSet::from([4]));
         assert_eq!(
             hidden_for(&folders, &Membership::default()),
             HashSet::from([1, 2, 4])
@@ -636,10 +614,7 @@ mod tests {
             hidden_for(&folders, &member(None, &[], &[200, 100])),
             HashSet::from([2, 3])
         );
-        assert_eq!(
-            hidden_for(&folders, &member(Some(1), &[20], &[200])),
-            HashSet::new()
-        );
+        assert_eq!(hidden_for(&folders, &member(Some(1), &[20], &[200])), HashSet::new());
         // Aucun accès : seul le dossier ouvert reste visible.
         assert_eq!(
             hidden_for(&folders, &member(Some(9), &[99], &[999])),
@@ -665,10 +640,7 @@ mod tests {
         assert!(rights.can_edit_in(Some(1)) && rights.can_edit_in(Some(2)));
         assert!(!rights.can_edit_in(Some(3)) && !rights.can_edit_in(Some(4)));
         assert!(!rights.can_edit_in(Some(5)));
-        assert!(
-            !rights.can_edit_in(None),
-            "la racine reste aux gestionnaires"
-        );
+        assert!(!rights.can_edit_in(None), "la racine reste aux gestionnaires");
         // Le dossier du pôle lui-même : son parent (la racine) n'est pas modifiable.
         assert!(rights.require_edit_folder(&folders, &folders[0]).is_err());
         assert!(rights.require_edit_folder(&folders, &folders[1]).is_ok());
@@ -684,10 +656,7 @@ mod tests {
         let rights = Rights::member(&folders, &member(None, &[], &[100]));
         assert!(rights.can_edit_in(Some(6)));
         assert_eq!(
-            rights
-                .require_edit_folder(&folders, &folders[5])
-                .unwrap_err()
-                .detail(),
+            rights.require_edit_folder(&folders, &folders[5]).unwrap_err().detail(),
             Some(HIDDEN_INSIDE)
         );
 

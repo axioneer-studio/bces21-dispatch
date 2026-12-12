@@ -51,10 +51,8 @@ pub fn missing_field(name: &str) -> AppError {
 
 async fn read_limited(mut field: Field<'_>, limit: usize) -> Result<Vec<u8>, AppError> {
     let mut data = Vec::new();
-    while let Some(chunk) = field
-        .chunk()
-        .await
-        .map_err(|_| AppError::bad_request("Envoi interrompu."))?
+    while let Some(chunk) =
+        field.chunk().await.map_err(|_| AppError::bad_request("Envoi interrompu."))?
     {
         let room = (limit + 1).saturating_sub(data.len());
         data.extend_from_slice(&chunk[..chunk.len().min(room)]);
@@ -135,10 +133,11 @@ impl Form {
     }
 
     /// Le fichier obligatoire `file_field`.
-    pub async fn file(self, file_field: &str, limit: usize) -> Result<UploadedFile, AppError> {
-        self.read(file_field, limit)
-            .await?
-            .0
-            .ok_or_else(|| missing_field(file_field))
+    pub async fn file(
+        self,
+        file_field: &str,
+        limit: usize,
+    ) -> Result<UploadedFile, AppError> {
+        self.read(file_field, limit).await?.0.ok_or_else(|| missing_field(file_field))
     }
 }

@@ -39,7 +39,8 @@ pub async fn index_pending(state: &AppState, document_ids: Option<Vec<i32>>) -> 
 /// lu qu'une fois. Sans Tesseract ni S3, rien n'est fait : ils restent en
 /// attente pour le prochain démarrage.
 async fn run(state: &AppState, document_ids: Option<&[i32]>) -> anyhow::Result<usize> {
-    if !state.storage.configured() || !tokio::task::spawn_blocking(ocr::available).await? {
+    if !state.storage.configured() || !tokio::task::spawn_blocking(ocr::available).await?
+    {
         return Ok(0);
     }
     let rows = Document::pending_ocr(&state.db, document_ids).await?;
@@ -68,10 +69,7 @@ async fn run(state: &AppState, document_ids: Option<&[i32]>) -> anyhow::Result<u
                     return (None, None);
                 }
                 let extracted = extract_text(&name, &data, true);
-                (
-                    Some(content_type(&name, Some(&declared), &data)),
-                    Some(extracted),
-                )
+                (Some(content_type(&name, Some(&declared), &data)), Some(extracted))
             })
             .await?;
             kind = detected;

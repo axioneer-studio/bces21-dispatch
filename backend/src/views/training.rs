@@ -6,7 +6,9 @@ use utoipa::ToSchema;
 
 use crate::models::employee::Employee;
 use crate::models::training::{Training, TrainingMember};
-use crate::services::access::training_rights::{parse_training_permissions, pole_competencies};
+use crate::services::access::training_rights::{
+    parse_training_permissions, pole_competencies,
+};
 use crate::services::formation::stages::ModuleEmojis;
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -53,10 +55,7 @@ pub struct TrainingEmployeeOut {
 
 /// Grade « Période d'essai » ou « En formation ».
 pub fn in_formation(employee: &Employee) -> bool {
-    employee
-        .grade
-        .as_ref()
-        .is_some_and(|g| g.is_trial || g.is_training)
+    employee.grade.as_ref().is_some_and(|g| g.is_trial || g.is_training)
 }
 
 impl TrainingEmployeeOut {

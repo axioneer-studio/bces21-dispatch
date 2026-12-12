@@ -24,7 +24,8 @@ pub struct TrainingMember {
     pub created_at: DateTime<Utc>,
 }
 
-pub const TRAINING_COLUMNS: &str = "id, name, emoji, kind, category, permissions, created_at";
+pub const TRAINING_COLUMNS: &str =
+    "id, name, emoji, kind, category, permissions, created_at";
 
 impl Training {
     pub fn permission_list(&self) -> Vec<String> {
@@ -136,9 +137,11 @@ impl TrainingMember {
     }
 
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT training_id, employee_id, status, created_at FROM training_members")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT training_id, employee_id, status, created_at FROM training_members",
+        )
+        .fetch_all(db)
+        .await
     }
 
     /// Par ordre d'arrivée dans l'équipe.
@@ -148,7 +151,10 @@ impl TrainingMember {
             .await
     }
 
-    pub async fn of_training(db: impl PgExecutor<'_>, training_id: i32) -> sqlx::Result<Vec<Self>> {
+    pub async fn of_training(
+        db: impl PgExecutor<'_>,
+        training_id: i32,
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as("SELECT training_id, employee_id, status, created_at FROM training_members WHERE training_id = $1")
             .bind(training_id)
             .fetch_all(db)
@@ -194,12 +200,14 @@ impl TrainingMember {
         training_id: i32,
         employee_id: i32,
     ) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM training_members WHERE training_id = $1 AND employee_id = $2")
-            .bind(training_id)
-            .bind(employee_id)
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query(
+            "DELETE FROM training_members WHERE training_id = $1 AND employee_id = $2",
+        )
+        .bind(training_id)
+        .bind(employee_id)
+        .execute(db)
+        .await
+        .map(|_| ())
     }
 
     pub async fn delete_with_status(

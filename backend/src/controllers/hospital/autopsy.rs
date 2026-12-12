@@ -118,7 +118,5 @@ pub async fn generate(
     Path(entry_id): Path<i32>,
     ValidJson(p): ValidJson<AutopsyReportRequest>,
 ) -> AppResult<Json<AutopsyReportOut>> {
-    Ok(Json(
-        autopsy::generate(&state, &user, entry_id, p.data).await?,
-    ))
+    Ok(Json(autopsy::generate(&state, &user, entry_id, p.data).await?))
 }

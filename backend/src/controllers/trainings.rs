@@ -20,7 +20,11 @@ pub const CATEGORIES: [&str; 2] = ["pole", "specialty"];
 pub const MEMBER_STATUSES: [&str; 4] = ["lead", "second", "validated", "in_progress"];
 
 /// Nom (obligatoire) et emoji (facultatif, sans virgule) d'une formation.
-pub fn check_training_fields(checks: &mut Checks, name: &mut String, emoji: &mut Option<String>) {
+pub fn check_training_fields(
+    checks: &mut Checks,
+    name: &mut String,
+    emoji: &mut Option<String>,
+) {
     check_name_and_emoji(checks, name, emoji, "Le nom de la formation");
 }
 
@@ -124,10 +128,7 @@ pub async fn create_training(
     _: Require<HospitalManager>,
     ValidJson(p): ValidJson<TrainingRequest>,
 ) -> AppResult<(StatusCode, Json<TrainingOut>)> {
-    Ok((
-        StatusCode::CREATED,
-        Json(trainings::create_training(&state, p.into()).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(trainings::create_training(&state, p.into()).await?)))
 }
 
 /// Modifie la formation sans faire perdre la validation à personne.
@@ -141,9 +142,7 @@ pub async fn update_training(
     Path(training_id): Path<i32>,
     ValidJson(p): ValidJson<TrainingRequest>,
 ) -> AppResult<Json<TrainingOut>> {
-    Ok(Json(
-        trainings::update_training(&state, training_id, p.into()).await?,
-    ))
+    Ok(Json(trainings::update_training(&state, training_id, p.into()).await?))
 }
 
 #[utoipa::path(delete, path = "/api/trainings/{training_id}", tag = "trainings", security(("session" = [])),
@@ -172,7 +171,8 @@ pub async fn validate_training(
 ) -> AppResult<Json<TrainingEmployeeOut>> {
     let status = p.map_or_else(default_status, |p| p.status);
     Ok(Json(
-        trainings::validate_training(&state, training_id, employee_id, &status, &user).await?,
+        trainings::validate_training(&state, training_id, employee_id, &status, &user)
+            .await?,
     ))
 }
 

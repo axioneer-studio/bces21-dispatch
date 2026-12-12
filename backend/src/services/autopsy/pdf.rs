@@ -20,7 +20,8 @@ use typst_layout::PagedDocument;
 
 use crate::errors::{AppError, AppResult};
 use crate::models::autopsy::{
-    AutopsyBlood, AutopsyExternal, AutopsyReportData, AutopsySystems, parse_date, parse_datetime,
+    AutopsyBlood, AutopsyExternal, AutopsyReportData, AutopsySystems, parse_date,
+    parse_datetime,
 };
 
 const TEMPLATE: &str = include_str!("../../../assets/autopsy/report.typ");
@@ -216,10 +217,8 @@ struct Resources {
 }
 
 static RESOURCES: LazyLock<Resources> = LazyLock::new(|| {
-    let fonts: Vec<Font> = FONTS
-        .iter()
-        .flat_map(|data| Font::iter(Bytes::new(*data)))
-        .collect();
+    let fonts: Vec<Font> =
+        FONTS.iter().flat_map(|data| Font::iter(Bytes::new(*data))).collect();
     Resources {
         library: LazyHash::new(Library::default()),
         book: LazyHash::new(FontBook::from_fonts(&fonts)),
@@ -247,7 +246,11 @@ impl ReportWorld {
             resources: &RESOURCES,
             main: Source::new(file_id("report.typ"), TEMPLATE.to_owned()),
             data: Bytes::new(data),
-            body: Bytes::new(if female { BODY_FEMALE } else { BODY_MALE }),
+            body: Bytes::new(if female {
+                BODY_FEMALE
+            } else {
+                BODY_MALE
+            }),
             map: map.map(|(name, bytes)| (name, Bytes::new(bytes))),
         }
     }
@@ -311,7 +314,10 @@ fn describe(diagnostics: &[SourceDiagnostic]) -> String {
 }
 
 /// Compile le rapport (appel bloquant : quelques centaines de millisecondes).
-pub fn render_blocking(data: &AutopsyReportData, map: Option<MapImage>) -> anyhow::Result<Vec<u8>> {
+pub fn render_blocking(
+    data: &AutopsyReportData,
+    map: Option<MapImage>,
+) -> anyhow::Result<Vec<u8>> {
     let map = map.map(|image| (format!("map.{}", image.extension), image.data));
     let printed = printed(data, map.as_ref().map(|(name, _)| name.clone()));
     let json = serde_json::to_vec(&printed)?;
@@ -324,8 +330,9 @@ pub fn render_blocking(data: &AutopsyReportData, map: Option<MapImage>) -> anyho
         .output
         .map_err(|errors| anyhow::anyhow!("compilation Typst : {}", describe(&errors)))
         .and_then(|document| {
-            typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
-                .map_err(|errors| anyhow::anyhow!("export PDF Typst : {}", describe(&errors)))
+            typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()).map_err(
+                |errors| anyhow::anyhow!("export PDF Typst : {}", describe(&errors)),
+            )
         });
     // Typst garde ses calculs en cache : on n'en conserve que les plus récents.
     typst::comemo::evict(10);
@@ -334,7 +341,10 @@ pub fn render_blocking(data: &AutopsyReportData, map: Option<MapImage>) -> anyho
 
 /// Compile le rapport hors des fils de l'exécuteur ; une erreur est
 /// journalisée et devient une 500.
-pub async fn render(data: AutopsyReportData, map: Option<MapImage>) -> AppResult<Vec<u8>> {
+pub async fn render(
+    data: AutopsyReportData,
+    map: Option<MapImage>,
+) -> AppResult<Vec<u8>> {
     tokio::task::spawn_blocking(move || render_blocking(&data, map))
         .await
         .map_err(AppError::internal)?
@@ -446,10 +456,7 @@ mod tests {
             "BCES Rapport d'autopsie DoeJohn X 11_12_2026.pdf"
         );
         data.patient_name = String::new();
-        assert_eq!(
-            file_name(&data, today),
-            "BCES Rapport d'autopsie 11_12_2026.pdf"
-        );
+        assert_eq!(file_name(&data, today), "BCES Rapport d'autopsie 11_12_2026.pdf");
     }
 
     #[test]
@@ -458,10 +465,7 @@ mod tests {
         let printed = printed(&data, None);
         assert_eq!(printed.patient, "Wilson Aaron (829-10462)");
         assert_eq!(printed.autopsy_at, "30/08/2026 à 15h00");
-        assert_eq!(
-            printed.staff[0],
-            "Dr. Warren Snow Gagné - Médecin sur intervention"
-        );
+        assert_eq!(printed.staff[0], "Dr. Warren Snow Gagné - Médecin sur intervention");
         assert_eq!(printed.beacon_line, "Balise 1087 le 27/08/2026 à 17h20.");
         assert_eq!(printed.manner, "Les raisons du décès semblent criminelles.");
         assert_eq!(beacon_line("", ""), "");

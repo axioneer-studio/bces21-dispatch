@@ -42,17 +42,14 @@ pub async fn update_entry(
     location: Patch<String>,
     note: Patch<String>,
 ) -> AppResult<FleetEntry> {
-    let mut entry = FleetEntry::find(&state.db, entry_id)
-        .await?
-        .ok_or_else(entry_not_found)?;
+    let mut entry =
+        FleetEntry::find(&state.db, entry_id).await?.ok_or_else(entry_not_found)?;
     if let Some(id) = vehicle_id.value() {
         if Vehicle::find(&state.db, *id).await?.is_none() {
             return Err(AppError::not_found("Véhicule introuvable."));
         }
         if FleetEntry::vehicle_used_elsewhere(&state.db, *id, entry_id).await? {
-            return Err(AppError::conflict(
-                "Ce véhicule figure déjà dans la flotte.",
-            ));
+            return Err(AppError::conflict("Ce véhicule figure déjà dans la flotte."));
         }
     }
     if let Some(value) = vehicle_id.into_option() {
@@ -70,9 +67,7 @@ pub async fn update_entry(
 }
 
 pub async fn delete_entry(state: &AppState, entry_id: i32) -> AppResult<()> {
-    FleetEntry::find(&state.db, entry_id)
-        .await?
-        .ok_or_else(entry_not_found)?;
+    FleetEntry::find(&state.db, entry_id).await?.ok_or_else(entry_not_found)?;
     FleetEntry::delete(&state.db, entry_id).await?;
     push_snapshot(state).await;
     Ok(())
@@ -124,19 +119,13 @@ pub async fn import_vehicles(
     let by_plate: HashMap<String, &Vehicle> = existing
         .iter()
         .filter_map(|v| {
-            v.plate
-                .as_ref()
-                .filter(|p| !p.is_empty())
-                .map(|p| (p.to_uppercase(), v))
+            v.plate.as_ref().filter(|p| !p.is_empty()).map(|p| (p.to_uppercase(), v))
         })
         .collect();
     let mut without_plate: HashMap<&str, Vec<&Vehicle>> = HashMap::new();
     for vehicle in &existing {
         if vehicle.plate.as_deref().is_none_or(str::is_empty) {
-            without_plate
-                .entry(vehicle.name.as_str())
-                .or_default()
-                .push(vehicle);
+            without_plate.entry(vehicle.name.as_str()).or_default().push(vehicle);
         }
     }
     let mut kept = HashSet::new();
@@ -160,15 +149,9 @@ pub async fn import_vehicles(
             continue;
         };
         kept.insert(vehicle.id);
-        if (
-            vehicle.name.as_str(),
-            vehicle.plate.as_deref(),
-            vehicle.model.as_deref(),
-        ) != (
-            item.name.as_str(),
-            item.plate.as_deref(),
-            item.model.as_deref(),
-        ) {
+        if (vehicle.name.as_str(), vehicle.plate.as_deref(), vehicle.model.as_deref())
+            != (item.name.as_str(), item.plate.as_deref(), item.model.as_deref())
+        {
             Vehicle {
                 id: vehicle.id,
                 name: item.name.clone(),
@@ -180,11 +163,8 @@ pub async fn import_vehicles(
             updated += 1;
         }
     }
-    let removed: Vec<i32> = existing
-        .iter()
-        .filter(|v| !kept.contains(&v.id))
-        .map(|v| v.id)
-        .collect();
+    let removed: Vec<i32> =
+        existing.iter().filter(|v| !kept.contains(&v.id)).map(|v| v.id).collect();
     if !removed.is_empty() {
         FleetEntry::clear_vehicles(&mut *tx, &removed).await?;
         Vehicle::delete_many(&mut *tx, &removed).await?;
@@ -223,7 +203,12 @@ pub async fn update_vehicle(
         .await?
         .ok_or_else(|| AppError::not_found("Véhicule introuvable."))?;
     if plate.is_set() {
-        ensure_plate_available(state, plate.value().map(String::as_str), Some(vehicle.id)).await?;
+        ensure_plate_available(
+            state,
+            plate.value().map(String::as_str),
+            Some(vehicle.id),
+        )
+        .await?;
     }
     if let Some(name) = name.into_value() {
         vehicle.name = name;
@@ -273,10 +258,12 @@ fn spot_not_found() -> AppError {
     AppError::not_found("Emplacement introuvable.")
 }
 
-pub async fn rename_spot(state: &AppState, spot_id: i32, name: &str) -> AppResult<ParkingSpot> {
-    ParkingSpot::find(&state.db, spot_id)
-        .await?
-        .ok_or_else(spot_not_found)?;
+pub async fn rename_spot(
+    state: &AppState,
+    spot_id: i32,
+    name: &str,
+) -> AppResult<ParkingSpot> {
+    ParkingSpot::find(&state.db, spot_id).await?.ok_or_else(spot_not_found)?;
     ensure_spot_name_available(state, name, Some(spot_id)).await?;
     let spot = ParkingSpot::rename(&state.db, spot_id, name).await?;
     push_snapshot(state).await;
@@ -284,9 +271,7 @@ pub async fn rename_spot(state: &AppState, spot_id: i32, name: &str) -> AppResul
 }
 
 pub async fn delete_spot(state: &AppState, spot_id: i32) -> AppResult<()> {
-    ParkingSpot::find(&state.db, spot_id)
-        .await?
-        .ok_or_else(spot_not_found)?;
+    ParkingSpot::find(&state.db, spot_id).await?.ok_or_else(spot_not_found)?;
     ParkingSpot::delete(&state.db, spot_id).await?;
     push_snapshot(state).await;
     Ok(())

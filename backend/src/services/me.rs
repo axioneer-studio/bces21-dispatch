@@ -3,15 +3,22 @@
 use crate::errors::AppResult;
 use crate::models::avatar::UserAvatar;
 use crate::services::access::CurrentUser;
-use crate::services::access::app_permissions::{spectator_permissions, user_role_permissions};
+use crate::services::access::app_permissions::{
+    spectator_permissions, user_role_permissions,
+};
 use crate::services::access::grade_permissions::parse_grade_permissions;
 use crate::services::access::pages::user_role_pages;
 use crate::services::access::profile_moderation::user_can_moderate_profiles;
-use crate::services::access::training_rights::{user_has_hr_access, user_training_permissions};
+use crate::services::access::training_rights::{
+    user_has_hr_access, user_training_permissions,
+};
 use crate::state::AppState;
 use crate::views::auth::UserResponse;
 
-pub async fn me_response(state: &AppState, current: &CurrentUser) -> AppResult<UserResponse> {
+pub async fn me_response(
+    state: &AppState,
+    current: &CurrentUser,
+) -> AppResult<UserResponse> {
     let db = &state.db;
     let user = &current.user;
     let mut response = UserResponse::base(user);
@@ -50,9 +57,8 @@ pub async fn me_response(state: &AppState, current: &CurrentUser) -> AppResult<U
     response.super_admin_available = current.super_admin_available();
     response.is_service_chief = current.is_service_chief;
     response.has_tile = has_tile.is_some();
-    response.avatar_url = UserAvatar::key_of(db, user.id)
-        .await?
-        .map(|key| state.storage.public_url(&key));
+    response.avatar_url =
+        UserAvatar::key_of(db, user.id).await?.map(|key| state.storage.public_url(&key));
     response.can_moderate_profiles = user_can_moderate_profiles(db, current).await?;
     response.super_admin_enabled = user.super_admin_enabled;
     response.page_access = page_access;

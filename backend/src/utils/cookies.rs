@@ -22,18 +22,15 @@ pub fn set_cookie(config: &Config, name: &str, value: &str, life: CookieLife) ->
             value
         }
     )];
-    if let Some(domain) = config
-        .session_cookie_domain
-        .as_deref()
-        .filter(|d| !d.is_empty())
+    if let Some(domain) =
+        config.session_cookie_domain.as_deref().filter(|d| !d.is_empty())
     {
         parts.push(format!("Domain={domain}"));
     }
     match life {
-        CookieLife::Until(expires) => parts.push(format!(
-            "expires={}",
-            expires.format("%a, %d %b %Y %H:%M:%S GMT")
-        )),
+        CookieLife::Until(expires) => {
+            parts.push(format!("expires={}", expires.format("%a, %d %b %Y %H:%M:%S GMT")))
+        }
         CookieLife::MaxAge(seconds) => parts.push(format!("Max-Age={seconds}")),
         CookieLife::Delete => {
             parts.push("expires=Thu, 01 Jan 1970 00:00:00 GMT".into());

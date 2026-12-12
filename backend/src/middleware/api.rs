@@ -19,10 +19,7 @@ use crate::services::agenda as agenda_service;
 use crate::state::AppState;
 
 pub fn is_write(method: &Method) -> bool {
-    matches!(
-        *method,
-        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
-    )
+    matches!(*method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE)
 }
 
 /// POST qui ne modifie rien (aperçu d'un PDF) : ni invalidation ni diffusion.
@@ -30,7 +27,11 @@ pub fn is_read_only_post(method: &Method, path: &str) -> bool {
     *method == Method::POST && path.ends_with("/autopsy-report/preview")
 }
 
-pub async fn api_layer(State(state): State<AppState>, request: Request, next: Next) -> Response {
+pub async fn api_layer(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
     let path = request.uri().path().to_owned();
     let method = request.method().clone();
     let mut response = next.run(request).await;
@@ -38,12 +39,14 @@ pub async fn api_layer(State(state): State<AppState>, request: Request, next: Ne
         return response;
     }
     if !response.headers().contains_key(header::CACHE_CONTROL) {
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-store"),
-        );
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
-    if is_write(&method) && !is_read_only_post(&method, &path) && response.status().as_u16() < 400 {
+    if is_write(&method)
+        && !is_read_only_post(&method, &path)
+        && response.status().as_u16() < 400
+    {
         state.realtime.invalidate_snapshot().await;
         let background = state.clone();
         let changed = path.clone();
@@ -56,10 +59,7 @@ pub async fn api_layer(State(state): State<AppState>, request: Request, next: Ne
 }
 
 async fn notify_data_changed(state: AppState, path: String) {
-    state
-        .realtime
-        .broadcast(json!({"type": "data_changed", "path": path}))
-        .await;
+    state.realtime.broadcast(json!({"type": "data_changed", "path": path})).await;
     if path.starts_with("/api/agenda/") {
         match agenda_service::events_message(&state).await {
             Ok(message) => state.realtime.broadcast(message).await,

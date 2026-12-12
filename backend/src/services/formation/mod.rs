@@ -23,7 +23,9 @@ use crate::models::formation::{
 use crate::models::grade::Grade;
 use crate::models::training::Training;
 use crate::services::access::CurrentUser;
-use crate::services::access::hospital::{is_direction, linked_employee, user_can_manage_hospital};
+use crate::services::access::hospital::{
+    is_direction, linked_employee, user_can_manage_hospital,
+};
 use crate::services::access::training_rights::{
     TRAINER, employees_with_training_permission, parse_training_permissions,
 };
@@ -31,10 +33,12 @@ use crate::services::trainings::{active_employees, get_active_employee};
 use crate::state::AppState;
 use crate::utils::number::py_round;
 use crate::views::formation::{
-    FormationGradeOut, InternModuleOut, InternPersonOut, InternQuestionOut, InternRecordOut,
-    InternThresholdsOut, InternsPageOut, SimulationCriterionOut,
+    FormationGradeOut, InternModuleOut, InternPersonOut, InternQuestionOut,
+    InternRecordOut, InternThresholdsOut, InternsPageOut, SimulationCriterionOut,
 };
-use scoring::{blockers, missing_required, progress, simulation, simulation_score, status};
+use scoring::{
+    blockers, missing_required, progress, simulation, simulation_score, status,
+};
 use stages::{TRAINING, TRIAL, employee_stage};
 
 pub const MANAGER_DENIED: &str = "Seuls la Direction, « Gérer l’hôpital » et le Responsable du pôle Formation modifient \
@@ -49,9 +53,7 @@ async fn leads_trainer_pole(db: &PgPool, employee: Option<&Employee>) -> AppResu
     };
     let led = Training::where_member_status(db, employee.id, "lead").await?;
     Ok(led.iter().any(|t| {
-        parse_training_permissions(t.permissions.as_deref())
-            .iter()
-            .any(|p| p == TRAINER)
+        parse_training_permissions(t.permissions.as_deref()).iter().any(|p| p == TRAINER)
     }))
 }
 
@@ -71,7 +73,8 @@ pub async fn user_can_force_passage(db: &PgPool, user: &CurrentUser) -> AppResul
         return Ok(true);
     }
     let employee = linked_employee(db, user).await?;
-    Ok(is_direction(employee.as_ref()) || leads_trainer_pole(db, employee.as_ref()).await?)
+    Ok(is_direction(employee.as_ref())
+        || leads_trainer_pole(db, employee.as_ref()).await?)
 }
 
 // --- Grades des passages ---
@@ -83,10 +86,8 @@ fn grade_above<'a>(
     grade: Option<&Grade>,
     training_only: bool,
 ) -> Option<&'a Grade> {
-    let mut pool: Vec<&Grade> = grades
-        .iter()
-        .filter(|g| !training_only || g.is_training)
-        .collect();
+    let mut pool: Vec<&Grade> =
+        grades.iter().filter(|g| !training_only || g.is_training).collect();
     pool.sort_by(|a, b| b.level.cmp(&a.level).then(a.id.cmp(&b.id)));
     if let Some(grade) = grade {
         if let Some(above) = pool.iter().find(|g| g.level < grade.level) {
@@ -135,13 +136,14 @@ pub async fn criteria(
 ) -> sqlx::Result<(Vec<InternCriterion>, Vec<InternCriterion>)> {
     let all = InternCriterion::all(db).await?;
     let (trial, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|c| c.stage == TRIAL);
-    Ok((
-        trial,
-        rest.into_iter().filter(|c| c.stage == TRAINING).collect(),
-    ))
+    Ok((trial, rest.into_iter().filter(|c| c.stage == TRAINING).collect()))
 }
 
-pub async fn load(state: &AppState, db: &mut PgConnection, ids: &[i32]) -> AppResult<PageData> {
+pub async fn load(
+    state: &AppState,
+    db: &mut PgConnection,
+    ids: &[i32],
+) -> AppResult<PageData> {
     let modules = InternModule::all(&mut *db).await?;
     let questions = InternQuestion::all(&mut *db).await?;
     let (trial_criteria, training_criteria) = criteria(db).await?;
@@ -162,13 +164,8 @@ pub async fn load(state: &AppState, db: &mut PgConnection, ids: &[i32]) -> AppRe
     for (employee, question) in fm::answers_of(&mut *db, ids).await? {
         answers.entry(employee).or_default().insert(question);
     }
-    let mentor_ids: Vec<i32> = mentors
-        .values()
-        .flatten()
-        .copied()
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let mentor_ids: Vec<i32> =
+        mentors.values().flatten().copied().collect::<HashSet<_>>().into_iter().collect();
     let people = Employee::by_ids(&mut *db, &mentor_ids)
         .await?
         .into_iter()
@@ -185,9 +182,7 @@ pub async fn load(state: &AppState, db: &mut PgConnection, ids: &[i32]) -> AppRe
         answers,
         people,
         thresholds: thresholds::read_thresholds(&mut *db).await?,
-        today: Utc::now()
-            .with_timezone(&state.config.timezone)
-            .date_naive(),
+        today: Utc::now().with_timezone(&state.config.timezone).date_naive(),
     })
 }
 
@@ -224,22 +219,17 @@ pub fn record_out(
         .map(|a| a.intersection(&question_ids).copied().collect())
         .unwrap_or_default();
     answers.sort_unstable();
-    let trial_keys: HashSet<String> = data.trial_criteria.iter().map(|c| c.key.clone()).collect();
-    let training_keys: HashSet<String> = data
-        .training_criteria
-        .iter()
-        .map(|c| c.key.clone())
-        .collect();
-    let trial_scores = simulation(record.map_or("", |r| r.simulation.as_str()), &trial_keys);
-    let training_scores = simulation(
-        record.map_or("", |r| r.resident_simulation.as_str()),
-        &training_keys,
-    );
+    let trial_keys: HashSet<String> =
+        data.trial_criteria.iter().map(|c| c.key.clone()).collect();
+    let training_keys: HashSet<String> =
+        data.training_criteria.iter().map(|c| c.key.clone()).collect();
+    let trial_scores =
+        simulation(record.map_or("", |r| r.simulation.as_str()), &trial_keys);
+    let training_scores =
+        simulation(record.map_or("", |r| r.resident_simulation.as_str()), &training_keys);
     let grade_stage = employee_stage(employee);
     let progress = progress(&levels, &data.modules);
-    let days = employee
-        .arrival_date
-        .map(|arrival| (data.today - arrival).num_days());
+    let days = employee.arrival_date.map(|arrival| (data.today - arrival).num_days());
     let questionnaire = (!question_ids.is_empty())
         .then(|| py_round(answers.len() as f64 / question_ids.len() as f64 * 20.0, 1));
     let simulation_value =
@@ -265,14 +255,7 @@ pub fn record_out(
         } else {
             resident_value
         };
-        blockers(
-            stage,
-            &progress,
-            note,
-            &data.thresholds,
-            &missing,
-            next.is_some(),
-        )
+        blockers(stage, &progress, note, &data.thresholds, &missing, next.is_some())
     } else {
         Vec::new()
     };
@@ -288,16 +271,10 @@ pub fn record_out(
             .mentors
             .get(&employee.id)
             .map(|ids| {
-                ids.iter()
-                    .filter_map(|id| data.people.get(id))
-                    .map(person)
-                    .collect()
+                ids.iter().filter_map(|id| data.people.get(id)).map(person).collect()
             })
             .unwrap_or_default(),
-        levels: levels
-            .iter()
-            .map(|(m, v)| (*m, *v))
-            .collect::<BTreeMap<_, _>>(),
+        levels: levels.iter().map(|(m, v)| (*m, *v)).collect::<BTreeMap<_, _>>(),
         answers,
         simulation: trial_scores,
         resident_simulation: training_scores,
@@ -307,12 +284,7 @@ pub fn record_out(
         average,
         resident_simulation_score: resident_value,
         status: (stage == TRIAL).then(|| {
-            status(
-                days,
-                &progress,
-                grade_name.as_deref(),
-                data.thresholds.warning_days,
-            )
+            status(days, &progress, grade_name.as_deref(), data.thresholds.warning_days)
         }),
         progress,
         can_pass_resident: in_grade_stage && stage == TRIAL && blockers.is_empty(),
@@ -338,12 +310,7 @@ pub async fn fiche(
     let stage = employee_stage(&employee).unwrap_or(TRAINING);
     let grades = Grade::all(&mut *db).await?;
     let data = load(state, db, &[employee.id]).await?;
-    Ok(record_out(
-        &employee,
-        &data,
-        stage,
-        next_grade(&grades, &employee),
-    ))
+    Ok(record_out(&employee, &data, stage, next_grade(&grades, &employee)))
 }
 
 /// Employé actif d'un grade « Période d'essai » ou « En formation ».
@@ -360,13 +327,14 @@ pub async fn in_formation(
     Ok((employee, stage))
 }
 
-pub async fn formation_page(state: &AppState, user: &CurrentUser) -> AppResult<InternsPageOut> {
+pub async fn formation_page(
+    state: &AppState,
+    user: &CurrentUser,
+) -> AppResult<InternsPageOut> {
     let mut conn = state.db.acquire().await?;
     let active = active_employees(&mut conn).await?;
-    let completed_ids: HashSet<i32> = InternRecord::completed_employee_ids(&mut *conn)
-        .await?
-        .into_iter()
-        .collect();
+    let completed_ids: HashSet<i32> =
+        InternRecord::completed_employee_ids(&mut *conn).await?.into_iter().collect();
     let is_trial = |e: &Employee| e.grade.as_ref().is_some_and(|g| g.is_trial);
     let is_training = |e: &Employee| e.grade.as_ref().is_some_and(|g| g.is_training);
     let interns: Vec<&Employee> = active.iter().filter(|e| is_trial(e)).collect();
@@ -375,12 +343,8 @@ pub async fn formation_page(state: &AppState, user: &CurrentUser) -> AppResult<I
         .iter()
         .filter(|e| completed_ids.contains(&e.id) && employee_stage(e).is_none())
         .collect();
-    let ids: Vec<i32> = interns
-        .iter()
-        .chain(&residents)
-        .chain(&completed)
-        .map(|e| e.id)
-        .collect();
+    let ids: Vec<i32> =
+        interns.iter().chain(&residents).chain(&completed).map(|e| e.id).collect();
     let data = load(state, &mut conn, &ids).await?;
     let grades = Grade::all(&mut *conn).await?;
     drop(conn);
@@ -388,11 +352,7 @@ pub async fn formation_page(state: &AppState, user: &CurrentUser) -> AppResult<I
     Ok(InternsPageOut {
         modules: data.modules.iter().map(InternModuleOut::from).collect(),
         questions: data.questions.iter().map(InternQuestionOut::from).collect(),
-        criteria: data
-            .trial_criteria
-            .iter()
-            .map(SimulationCriterionOut::from)
-            .collect(),
+        criteria: data.trial_criteria.iter().map(SimulationCriterionOut::from).collect(),
         resident_criteria: data
             .training_criteria
             .iter()
@@ -456,23 +416,11 @@ mod tests {
             grade(4, 4, false, false),
         ];
         // Période d'essai : le grade « En formation » juste au-dessus.
-        assert_eq!(
-            grade_above(&grades, Some(&grades[0]), true).map(|g| g.id),
-            Some(2)
-        );
+        assert_eq!(grade_above(&grades, Some(&grades[0]), true).map(|g| g.id), Some(2));
         // Rien au-dessus parmi « En formation » : le plus bas d'entre eux.
-        assert_eq!(
-            grade_above(&grades, Some(&grades[3]), true).map(|g| g.id),
-            Some(2)
-        );
+        assert_eq!(grade_above(&grades, Some(&grades[3]), true).map(|g| g.id), Some(2));
         // Fin de formation : n'importe quel grade juste au-dessus.
-        assert_eq!(
-            grade_above(&grades, Some(&grades[2]), false).map(|g| g.id),
-            Some(4)
-        );
-        assert_eq!(
-            grade_above(&grades, Some(&grades[3]), false).map(|g| g.id),
-            None
-        );
+        assert_eq!(grade_above(&grades, Some(&grades[2]), false).map(|g| g.id), Some(4));
+        assert_eq!(grade_above(&grades, Some(&grades[3]), false).map(|g| g.id), None);
     }
 }

@@ -7,14 +7,19 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::errors::{AppError, AppResult};
-use crate::models::hospital::{HospitalBed, HospitalBedReason, HospitalRoom, RoomWithBeds};
+use crate::models::hospital::{
+    HospitalBed, HospitalBedReason, HospitalRoom, RoomWithBeds,
+};
 use crate::services::access::CurrentUser;
 use crate::services::dispatch::push_snapshot;
-use crate::services::hospital_places::{bed_place_key, ensure_places_unused, room_place_key};
+use crate::services::hospital_places::{
+    bed_place_key, ensure_places_unused, room_place_key,
+};
 use crate::state::AppState;
 use crate::utils::patch::Patch;
 
-static BED_LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^lit (\d+)$").unwrap());
+static BED_LABEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^lit (\d+)$").unwrap());
 
 pub fn room_not_found() -> AppError {
     AppError::not_found("Chambre introuvable.")
@@ -32,11 +37,7 @@ pub fn reason_not_found() -> AppError {
 pub fn next_bed_label(beds: &[HospitalBed]) -> String {
     let used: HashSet<u64> = beds
         .iter()
-        .filter_map(|bed| {
-            BED_LABEL
-                .captures(&bed.label)
-                .and_then(|c| c[1].parse().ok())
-        })
+        .filter_map(|bed| BED_LABEL.captures(&bed.label).and_then(|c| c[1].parse().ok()))
         .collect();
     let mut number = 1;
     while used.contains(&number) {
@@ -55,15 +56,11 @@ pub struct PlaceSettings {
 }
 
 async fn room(state: &AppState, id: i32) -> AppResult<RoomWithBeds> {
-    RoomWithBeds::find(&state.db, id)
-        .await?
-        .ok_or_else(room_not_found)
+    RoomWithBeds::find(&state.db, id).await?.ok_or_else(room_not_found)
 }
 
 pub async fn get_bed(state: &AppState, id: i32) -> AppResult<HospitalBed> {
-    HospitalBed::find(&state.db, id)
-        .await?
-        .ok_or_else(bed_not_found)
+    HospitalBed::find(&state.db, id).await?.ok_or_else(bed_not_found)
 }
 
 async fn ensure_room_name_available(
@@ -77,7 +74,10 @@ async fn ensure_room_name_available(
     Ok(())
 }
 
-pub async fn create_room(state: &AppState, settings: PlaceSettings) -> AppResult<RoomWithBeds> {
+pub async fn create_room(
+    state: &AppState,
+    settings: PlaceSettings,
+) -> AppResult<RoomWithBeds> {
     ensure_room_name_available(state, &settings.name, None).await?;
     let is_place = settings.is_place.unwrap_or(false);
     let color = if is_place {
@@ -157,15 +157,18 @@ pub async fn update_room(
     if places_changed {
         push_snapshot(state).await;
     }
-    Ok(RoomWithBeds { room: item, beds })
+    Ok(RoomWithBeds {
+        room: item,
+        beds,
+    })
 }
 
 pub async fn delete_room(state: &AppState, id: i32) -> AppResult<()> {
-    let RoomWithBeds { room: item, beds } = room(state, id).await?;
-    if beds
-        .iter()
-        .any(|bed| bed.patient_name.as_deref().is_some_and(|n| !n.is_empty()))
-    {
+    let RoomWithBeds {
+        room: item,
+        beds,
+    } = room(state, id).await?;
+    if beds.iter().any(|bed| bed.patient_name.as_deref().is_some_and(|n| !n.is_empty())) {
         return Err(AppError::conflict(
             "Libérez les lits occupés avant de supprimer la chambre.",
         ));
@@ -181,7 +184,8 @@ pub async fn delete_room(state: &AppState, id: i32) -> AppResult<()> {
         true,
     )
     .await?;
-    let was_place = item.shown_in_dispatch() || beds.iter().any(HospitalBed::shown_in_dispatch);
+    let was_place =
+        item.shown_in_dispatch() || beds.iter().any(HospitalBed::shown_in_dispatch);
     HospitalRoom::delete(&state.db, item.id).await?;
     if was_place {
         push_snapshot(state).await;
@@ -190,7 +194,10 @@ pub async fn delete_room(state: &AppState, id: i32) -> AppResult<()> {
 }
 
 pub async fn create_bed(state: &AppState, room_id: i32) -> AppResult<HospitalBed> {
-    let RoomWithBeds { room: item, beds } = room(state, room_id).await?;
+    let RoomWithBeds {
+        room: item,
+        beds,
+    } = room(state, room_id).await?;
     Ok(HospitalBed::insert(&state.db, item.id, &next_bed_label(&beds)).await?)
 }
 
@@ -203,15 +210,27 @@ pub async fn update_bed(
     let mut bed = get_bed(state, id).await?;
     let key = bed_place_key(bed.id);
     if settings.is_place == Some(false) && bed.is_place {
-        ensure_places_unused(&state.db, std::slice::from_ref(&key), "ce lit", true, false).await?;
+        ensure_places_unused(
+            &state.db,
+            std::slice::from_ref(&key),
+            "ce lit",
+            true,
+            false,
+        )
+        .await?;
     }
     if settings.is_consultation == Some(false) && bed.is_consultation {
-        ensure_places_unused(&state.db, std::slice::from_ref(&key), "ce lit", false, true).await?;
+        ensure_places_unused(
+            &state.db,
+            std::slice::from_ref(&key),
+            "ce lit",
+            false,
+            true,
+        )
+        .await?;
     }
     if HospitalBed::label_taken(&state.db, bed.room_id, &settings.name, bed.id).await? {
-        return Err(AppError::conflict(
-            "Un lit de cette chambre porte déjà ce nom.",
-        ));
+        return Err(AppError::conflict("Un lit de cette chambre porte déjà ce nom."));
     }
     let mut places_changed = bed.shown_in_dispatch();
     bed.label = settings.name;
@@ -242,7 +261,8 @@ pub async fn delete_bed(state: &AppState, id: i32) -> AppResult<()> {
     if bed.patient_name.as_deref().is_some_and(|n| !n.is_empty()) {
         return Err(AppError::conflict("Libérez ce lit avant de le supprimer."));
     }
-    ensure_places_unused(&state.db, &[bed_place_key(bed.id)], "ce lit", true, true).await?;
+    ensure_places_unused(&state.db, &[bed_place_key(bed.id)], "ce lit", true, true)
+        .await?;
     let was_place = bed.shown_in_dispatch();
     HospitalBed::delete(&state.db, bed.id).await?;
     if was_place {
@@ -341,16 +361,12 @@ pub async fn set_reason_color(
     id: i32,
     color: Option<String>,
 ) -> AppResult<HospitalBedReason> {
-    HospitalBedReason::find(&state.db, id)
-        .await?
-        .ok_or_else(reason_not_found)?;
+    HospitalBedReason::find(&state.db, id).await?.ok_or_else(reason_not_found)?;
     Ok(HospitalBedReason::set_color(&state.db, id, color.as_deref()).await?)
 }
 
 pub async fn delete_reason(state: &AppState, id: i32) -> AppResult<()> {
-    HospitalBedReason::find(&state.db, id)
-        .await?
-        .ok_or_else(reason_not_found)?;
+    HospitalBedReason::find(&state.db, id).await?.ok_or_else(reason_not_found)?;
     HospitalBedReason::delete(&state.db, id).await?;
     Ok(())
 }
@@ -380,9 +396,6 @@ mod tests {
     #[test]
     fn next_label_fills_gaps() {
         assert_eq!(next_bed_label(&[]), "Lit 1");
-        assert_eq!(
-            next_bed_label(&[bed("Lit 1"), bed("lit 3"), bed("Box")]),
-            "Lit 2"
-        );
+        assert_eq!(next_bed_label(&[bed("Lit 1"), bed("lit 3"), bed("Box")]), "Lit 2");
     }
 }

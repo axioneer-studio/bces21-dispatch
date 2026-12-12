@@ -10,11 +10,13 @@ use crate::utils::checks::{Checks, Input};
 use crate::utils::patch::Patch;
 use crate::utils::time::InputDate;
 
-static PHONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\d\-\+\(\) ]{6,20}$").unwrap());
+static PHONE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\d\-\+\(\) ]{6,20}$").unwrap());
 static EMAIL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[^@\s]+@[^@\s]+\.[^@\s]+$").unwrap());
 static TILE_NAME_FORBIDDEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("[\u{0000}-\u{001f}\u{007f}-\u{009f}\u{202a}-\u{202e}\u{2066}-\u{2069}]").unwrap()
+    Regex::new("[\u{0000}-\u{001f}\u{007f}-\u{009f}\u{202a}-\u{202e}\u{2066}-\u{2069}]")
+        .unwrap()
 });
 static PROFILE_MESSAGE_FORBIDDEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -30,7 +32,9 @@ pub const PROFILE_MESSAGE_MAX_LENGTH: usize = 255;
 
 /// Téléphone : espaces retirés, vide = aucun.
 fn clean_phone(checks: &mut Checks, value: &mut Option<String>) {
-    let Some(raw) = value.as_ref() else { return };
+    let Some(raw) = value.as_ref() else {
+        return;
+    };
     if !checks.max_len(&["phone"], raw, 20) {
         return;
     }
@@ -43,7 +47,9 @@ fn clean_phone(checks: &mut Checks, value: &mut Option<String>) {
 }
 
 fn clean_email(checks: &mut Checks, value: &mut Option<String>) {
-    let Some(raw) = value.as_ref() else { return };
+    let Some(raw) = value.as_ref() else {
+        return;
+    };
     if !checks.max_len(&["email"], raw, 254) {
         return;
     }
@@ -63,11 +69,7 @@ fn clean_competencies(checks: &mut Checks, value: &mut Vec<String>) {
         return;
     }
     let mut cleaned: Vec<String> = Vec::new();
-    for item in value
-        .iter()
-        .map(|item| item.trim())
-        .filter(|item| !item.is_empty())
-    {
+    for item in value.iter().map(|item| item.trim()).filter(|item| !item.is_empty()) {
         if item.chars().count() > 40 {
             checks.error(
                 &["competencies"],
@@ -303,10 +305,7 @@ impl Input for ProfileMessageUpdateRequest {
         if !checks.max_len(&["message"], &raw, 1024) {
             return;
         }
-        let value = raw
-            .replace("\r\n", "\n")
-            .replace('\r', "\n")
-            .replace('\t', " ");
+        let value = raw.replace("\r\n", "\n").replace('\r', "\n").replace('\t', " ");
         if PROFILE_MESSAGE_FORBIDDEN.is_match(&value) {
             checks.error(
                 &["message"],
@@ -315,11 +314,7 @@ impl Input for ProfileMessageUpdateRequest {
             );
             return;
         }
-        let joined = value
-            .split('\n')
-            .map(str::trim_end)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let joined = value.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n");
         let value = BLANK_LINES.replace_all(&joined, "\n\n").trim().to_owned();
         if value.chars().count() > PROFILE_MESSAGE_MAX_LENGTH {
             checks.error(

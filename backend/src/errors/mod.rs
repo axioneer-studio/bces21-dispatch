@@ -35,7 +35,12 @@ pub struct ValidationIssue {
 }
 
 impl ValidationIssue {
-    pub fn new(kind: &str, loc: Vec<Value>, msg: impl Into<String>, input: Value) -> Self {
+    pub fn new(
+        kind: &str,
+        loc: Vec<Value>,
+        msg: impl Into<String>,
+        input: Value,
+    ) -> Self {
         let msg = msg.into();
         let ctx = pydantic_ctx(kind, &msg);
         Self {
@@ -93,18 +98,19 @@ fn pydantic_ctx(kind: &str, msg: &str) -> Option<Value> {
             let actual = words.last().map(|n| number_in(n))?;
             Some(json!({"field_type": "List", bound: limit, "actual_length": actual}))
         }
-        "greater_than_equal" => {
-            after("Input should be greater than or equal to ").map(|n| json!({"ge": number_in(&n)}))
-        }
-        "less_than_equal" => {
-            after("Input should be less than or equal to ").map(|n| json!({"le": number_in(&n)}))
-        }
+        "greater_than_equal" => after("Input should be greater than or equal to ")
+            .map(|n| json!({"ge": number_in(&n)})),
+        "less_than_equal" => after("Input should be less than or equal to ")
+            .map(|n| json!({"le": number_in(&n)})),
         "greater_than" => {
             after("Input should be greater than ").map(|n| json!({"gt": number_in(&n)}))
         }
-        "less_than" => after("Input should be less than ").map(|n| json!({"lt": number_in(&n)})),
-        "string_pattern_mismatch" => after("String should match pattern '")
-            .map(|pattern| json!({"pattern": pattern.strip_suffix('\'').unwrap_or(&pattern)})),
+        "less_than" => {
+            after("Input should be less than ").map(|n| json!({"lt": number_in(&n)}))
+        }
+        "string_pattern_mismatch" => after("String should match pattern '").map(
+            |pattern| json!({"pattern": pattern.strip_suffix('\'').unwrap_or(&pattern)}),
+        ),
         _ => None,
     }
 }
@@ -150,7 +156,11 @@ impl AppError {
     }
 
     pub fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
-        if let Self::Http { headers, .. } = &mut self {
+        if let Self::Http {
+            headers,
+            ..
+        } = &mut self
+        {
             headers.push((name, value));
         }
         self
@@ -204,7 +214,10 @@ impl AppError {
 
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::Http { status, .. } => *status,
+            Self::Http {
+                status,
+                ..
+            } => *status,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Database(_) | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -213,7 +226,10 @@ impl AppError {
     /// Message d'une erreur métier (tests et journaux).
     pub fn detail(&self) -> Option<&str> {
         match self {
-            Self::Http { detail, .. } => Some(detail),
+            Self::Http {
+                detail,
+                ..
+            } => Some(detail),
             _ => None,
         }
     }
@@ -237,7 +253,13 @@ impl IntoResponse for AppError {
                 detail,
                 headers,
             } => {
-                let mut response = (status, Json(ErrorBody { detail })).into_response();
+                let mut response = (
+                    status,
+                    Json(ErrorBody {
+                        detail,
+                    }),
+                )
+                    .into_response();
                 let map: &mut HeaderMap = response.headers_mut();
                 for (name, value) in headers {
                     map.insert(name, value);
@@ -246,7 +268,9 @@ impl IntoResponse for AppError {
             }
             Self::Validation(issues) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ValidationErrorBody { detail: issues }),
+                Json(ValidationErrorBody {
+                    detail: issues,
+                }),
             )
                 .into_response(),
             Self::Database(error) => {
@@ -277,7 +301,9 @@ mod tests {
 
     #[test]
     fn validation_issues_carry_the_pydantic_ctx() {
-        let ctx = |kind: &str, msg: &str| ValidationIssue::new(kind, vec![], msg, Value::Null).ctx;
+        let ctx = |kind: &str, msg: &str| {
+            ValidationIssue::new(kind, vec![], msg, Value::Null).ctx
+        };
         assert_eq!(
             ctx("value_error", "Value error, x"),
             Some(serde_json::json!({"error": {}}))
@@ -287,38 +313,25 @@ mod tests {
             Some(serde_json::json!({"expected": "'radio' or 'shared'"}))
         );
         assert_eq!(
-            ctx(
-                "string_too_long",
-                "String should have at most 32 characters"
-            ),
+            ctx("string_too_long", "String should have at most 32 characters"),
             Some(serde_json::json!({"max_length": 32}))
         );
         assert_eq!(
-            ctx(
-                "string_too_short",
-                "String should have at least 1 character"
-            ),
+            ctx("string_too_short", "String should have at least 1 character"),
             Some(serde_json::json!({"min_length": 1}))
         );
         assert_eq!(
-            ctx(
-                "too_long",
-                "List should have at most 5 items after validation, not 6"
-            ),
-            Some(serde_json::json!({"field_type": "List", "max_length": 5, "actual_length": 6}))
+            ctx("too_long", "List should have at most 5 items after validation, not 6"),
+            Some(
+                serde_json::json!({"field_type": "List", "max_length": 5, "actual_length": 6})
+            )
         );
         assert_eq!(
-            ctx(
-                "greater_than_equal",
-                "Input should be greater than or equal to 0.5"
-            ),
+            ctx("greater_than_equal", "Input should be greater than or equal to 0.5"),
             Some(serde_json::json!({"ge": 0.5}))
         );
         assert_eq!(
-            ctx(
-                "less_than_equal",
-                "Input should be less than or equal to 100"
-            ),
+            ctx("less_than_equal", "Input should be less than or equal to 100"),
             Some(serde_json::json!({"le": 100}))
         );
         assert_eq!(
@@ -349,7 +362,8 @@ mod tests {
 
     #[tokio::test]
     async fn validation_error_matches_pydantic() {
-        let response = AppError::field(&["name"], "Nom requis.", Value::from("")).into_response();
+        let response =
+            AppError::field(&["name"], "Nom requis.", Value::from("")).into_response();
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             body(response).await,
@@ -365,7 +379,8 @@ mod tests {
 
     #[tokio::test]
     async fn internal_error_hides_details() {
-        let response = AppError::internal(anyhow::anyhow!("mot de passe=secret")).into_response();
+        let response =
+            AppError::internal(anyhow::anyhow!("mot de passe=secret")).into_response();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let text = body(response).await.to_string();
         assert!(!text.contains("secret"));

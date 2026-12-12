@@ -19,9 +19,17 @@ use serde_json::{Value, json};
 async fn prepared() -> Option<(TestDb, String)> {
     let db = TestDb::create().await?;
     database::init(&db.pool).await.expect("migrations");
-    let user = User::insert_from_discord(&db.pool, "1000", "admin", None, None, true, Utc::now())
-        .await
-        .expect("compte");
+    let user = User::insert_from_discord(
+        &db.pool,
+        "1000",
+        "admin",
+        None,
+        None,
+        true,
+        Utc::now(),
+    )
+    .await
+    .expect("compte");
     let config = bces_dispatch::config::Config::for_tests();
     let (token, _) = session::issue_token(&config, &user).expect("jeton");
     Some((db, token))
@@ -32,17 +40,14 @@ async fn migrations_are_idempotent_and_seed_the_legacy_defaults() {
     let Some(db) = TestDb::create().await else {
         return;
     };
-    database::init(&db.pool)
-        .await
-        .expect("première initialisation");
-    database::init(&db.pool)
-        .await
-        .expect("seconde initialisation : rien à refaire");
-    let stages: Vec<(i32, String, String)> =
-        sqlx::query_as("SELECT id, stage, key FROM intern_simulation_criteria ORDER BY id")
-            .fetch_all(&db.pool)
-            .await
-            .unwrap();
+    database::init(&db.pool).await.expect("première initialisation");
+    database::init(&db.pool).await.expect("seconde initialisation : rien à refaire");
+    let stages: Vec<(i32, String, String)> = sqlx::query_as(
+        "SELECT id, stage, key FROM intern_simulation_criteria ORDER BY id",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
     assert_eq!(stages.len(), 11, "critères par défaut, une seule fois");
     assert_eq!(
         (stages[0].1.as_str(), stages[0].2.as_str()),
@@ -69,11 +74,9 @@ async fn a_session_works_until_logout() {
     assert_eq!(me.json["discord_id"], "1000");
     assert_eq!(me.json["is_super_admin"], true);
 
-    let logout = call(
-        &router,
-        send_json("POST", "/api/auth/logout", Some(&token), &Value::Null),
-    )
-    .await;
+    let logout =
+        call(&router, send_json("POST", "/api/auth/logout", Some(&token), &Value::Null))
+            .await;
     assert_eq!(logout.status, StatusCode::OK);
     let cleared = logout
         .headers
@@ -107,10 +110,7 @@ async fn a_token_signed_like_the_python_api_is_accepted() {
         &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()).unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        call(&router, get("/api/me", Some(&token))).await.status,
-        StatusCode::OK
-    );
+    assert_eq!(call(&router, get("/api/me", Some(&token))).await.status, StatusCode::OK);
     let other_account = json!({"sub": user.0.to_string(), "did": "9999", "iat": now, "exp": now + 600, "type": "session"});
     let token = jsonwebtoken::encode(
         &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
@@ -132,11 +132,9 @@ async fn validation_errors_list_every_field_like_pydantic() {
         return;
     };
     let router = app::build(state_with(db.pool.clone()));
-    let reply = call(
-        &router,
-        send_json("POST", "/api/stock/items", Some(&token), &json!({})),
-    )
-    .await;
+    let reply =
+        call(&router, send_json("POST", "/api/stock/items", Some(&token), &json!({})))
+            .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         reply.json,
@@ -194,11 +192,7 @@ async fn creations_answer_201_and_are_listed() {
     let page = call(&router, get("/api/stock", Some(&token))).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(
-        page.json["companies"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["name"] == "Pharma")
+        page.json["companies"].as_array().unwrap().iter().any(|c| c["name"] == "Pharma")
     );
     db.drop_database().await;
 }
@@ -209,31 +203,29 @@ async fn the_websocket_sends_the_dispatch_snapshot_on_connect() {
         return;
     };
     let router = app::build(state_with(db.pool.clone()));
-    let ticket = call(&router, get("/api/auth/ws-ticket", Some(&token)))
-        .await
-        .json["ticket"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let ticket =
+        call(&router, get("/api/auth/ws-ticket", Some(&token))).await.json["ticket"]
+            .as_str()
+            .unwrap()
+            .to_owned();
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .await
-        .unwrap();
+        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+            .await
+            .unwrap();
     });
 
-    let refused = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/dispatch")).await;
+    let refused =
+        tokio_tungstenite::connect_async(format!("ws://{addr}/ws/dispatch")).await;
     assert!(refused.is_err(), "connexion sans ticket refusée");
 
-    let (mut socket, _) =
-        tokio_tungstenite::connect_async(format!("ws://{addr}/ws/dispatch?ticket={ticket}"))
-            .await
-            .expect("connexion");
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
+        "ws://{addr}/ws/dispatch?ticket={ticket}"
+    ))
+    .await
+    .expect("connexion");
     let first = tokio::time::timeout(std::time::Duration::from_secs(10), socket.next())
         .await
         .expect("message")
@@ -281,20 +273,16 @@ async fn autopsy_report_draft_preview_and_rights() {
     // Champ inconnu refusé, brouillon valide enregistré puis relu.
     let mut data = report.json["data"].clone();
     data["intrus"] = json!(true);
-    let refused = call(
-        &router,
-        send_json("PUT", &base, Some(&token), &json!({"data": data})),
-    )
-    .await;
+    let refused =
+        call(&router, send_json("PUT", &base, Some(&token), &json!({"data": data})))
+            .await;
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     let mut data = report.json["data"].clone();
     data["death_cause"] = json!("Hémorragie");
     data["wounds"] = json!([{"points": [{"x": 0.4, "y": 0.2}], "description": "Plaie"}]);
-    let saved = call(
-        &router,
-        send_json("PUT", &base, Some(&token), &json!({"data": data})),
-    )
-    .await;
+    let saved =
+        call(&router, send_json("PUT", &base, Some(&token), &json!({"data": data})))
+            .await;
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json);
     let again = call(&router, get(&base, Some(&token))).await;
     assert_eq!(again.json["saved"], true);
@@ -309,10 +297,7 @@ async fn autopsy_report_draft_preview_and_rights() {
                 .body(axum::body::Body::empty())
                 .unwrap()
         ),
-        call(
-            &router,
-            send_json("PUT", &base, Some(&token), &json!({"data": data}))
-        ),
+        call(&router, send_json("PUT", &base, Some(&token), &json!({"data": data}))),
     );
     assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK));
 

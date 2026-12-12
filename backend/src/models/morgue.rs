@@ -65,7 +65,10 @@ impl MorgueEntry {
         .await
     }
 
-    pub async fn insert(db: impl PgExecutor<'_>, entry: &NewMorgueEntry) -> sqlx::Result<i32> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        entry: &NewMorgueEntry,
+    ) -> sqlx::Result<i32> {
         sqlx::query_scalar(
             "INSERT INTO morgue_entries (death_date, identity, affiliation, info_shareable, autopsy_done, \
              emergency_contacts, recoverable, cid, created_at, updated_at) \

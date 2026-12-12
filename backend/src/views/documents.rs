@@ -92,9 +92,7 @@ impl DocumentFolderOut {
             role_ids: folder_role_ids(folder),
             pole_ids: folder_pole_ids(folder),
             members_can_edit: folder.members_can_edit,
-            created_by: folder
-                .created_by_user_id
-                .and_then(|id| names.get(&id).cloned()),
+            created_by: folder.created_by_user_id.and_then(|id| names.get(&id).cloned()),
             created_at: folder.created_at,
             updated_at: folder.updated_at,
         }

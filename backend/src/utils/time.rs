@@ -25,7 +25,10 @@ pub fn iso_offset(value: &DateTime<FixedOffset>) -> String {
     }
 }
 
-pub fn utc<S: Serializer>(value: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error> {
+pub fn utc<S: Serializer>(
+    value: &DateTime<Utc>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&iso_utc(value))
 }
 
@@ -137,7 +140,9 @@ fn string_schema(
 pub struct InputDateTime(pub DateTime<Utc>);
 
 impl<'de> serde::Deserialize<'de> for InputDateTime {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
         use serde::de::Error;
         let value = serde_json::Value::deserialize(deserializer)?;
         let parsed = match &value {
@@ -171,7 +176,9 @@ impl utoipa::ToSchema for InputDateTime {}
 pub struct InputDate(pub NaiveDate);
 
 impl<'de> serde::Deserialize<'de> for InputDate {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
         use serde::de::Error;
         let text = match serde_json::Value::deserialize(deserializer)? {
             serde_json::Value::String(text) => text,
@@ -217,15 +224,10 @@ mod parse_tests {
             1_767_261_600
         );
         assert_eq!(
-            parse_datetime("2026-01-01T11:00:00+01:00")
-                .unwrap()
-                .timestamp(),
+            parse_datetime("2026-01-01T11:00:00+01:00").unwrap().timestamp(),
             1_767_261_600
         );
-        assert_eq!(
-            parse_datetime("2026-01-01").unwrap().timestamp(),
-            1_767_225_600
-        );
+        assert_eq!(parse_datetime("2026-01-01").unwrap().timestamp(), 1_767_225_600);
         assert!(parse_datetime("demain").is_none());
     }
 }

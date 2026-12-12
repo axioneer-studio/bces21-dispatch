@@ -129,9 +129,11 @@ impl InternModule {
 
 impl InternQuestion {
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT id, question, answer, created_at FROM intern_questions ORDER BY id")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, question, answer, created_at FROM intern_questions ORDER BY id",
+        )
+        .fetch_all(db)
+        .await
     }
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
@@ -224,7 +226,11 @@ impl InternCriterion {
         .await
     }
 
-    pub async fn rename(db: impl PgExecutor<'_>, id: i32, label: &str) -> sqlx::Result<Self> {
+    pub async fn rename(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        label: &str,
+    ) -> sqlx::Result<Self> {
         sqlx::query_as(
             "UPDATE intern_simulation_criteria SET label = $2 WHERE id = $1 \
              RETURNING id, stage, key, label, created_at",
@@ -245,7 +251,10 @@ impl InternCriterion {
 }
 
 impl InternRecord {
-    pub async fn find(db: impl PgExecutor<'_>, employee_id: i32) -> sqlx::Result<Option<Self>> {
+    pub async fn find(
+        db: impl PgExecutor<'_>,
+        employee_id: i32,
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {RECORD_COLUMNS} FROM intern_records WHERE employee_id = $1"
         )))
@@ -254,7 +263,10 @@ impl InternRecord {
         .await
     }
 
-    pub async fn for_employees(db: impl PgExecutor<'_>, ids: &[i32]) -> sqlx::Result<Vec<Self>> {
+    pub async fn for_employees(
+        db: impl PgExecutor<'_>,
+        ids: &[i32],
+    ) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {RECORD_COLUMNS} FROM intern_records WHERE employee_id = ANY($1)"
         )))
@@ -272,10 +284,14 @@ impl InternRecord {
     }
 
     /// Employés dont la fin de formation a été validée depuis la page.
-    pub async fn completed_employee_ids(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<i32>> {
-        sqlx::query_scalar("SELECT employee_id FROM intern_records WHERE completed_at IS NOT NULL")
-            .fetch_all(db)
-            .await
+    pub async fn completed_employee_ids(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<Vec<i32>> {
+        sqlx::query_scalar(
+            "SELECT employee_id FROM intern_records WHERE completed_at IS NOT NULL",
+        )
+        .fetch_all(db)
+        .await
     }
 
     /// Fiche de l'employé, créée vide si besoin.
@@ -318,7 +334,10 @@ impl InternRecord {
     }
 
     /// Fiche existante ou vide (pas encore enregistrée).
-    pub async fn get_or_default(db: impl PgExecutor<'_>, employee_id: i32) -> sqlx::Result<Self> {
+    pub async fn get_or_default(
+        db: impl PgExecutor<'_>,
+        employee_id: i32,
+    ) -> sqlx::Result<Self> {
         Ok(Self::find(db, employee_id).await?.unwrap_or_else(|| Self {
             employee_id,
             simulation: "{}".into(),
@@ -333,10 +352,12 @@ pub async fn mentors_of(
     db: impl PgExecutor<'_>,
     intern_ids: &[i32],
 ) -> sqlx::Result<Vec<(i32, i32)>> {
-    sqlx::query_as("SELECT intern_id, mentor_id FROM intern_mentors WHERE intern_id = ANY($1)")
-        .bind(intern_ids)
-        .fetch_all(db)
-        .await
+    sqlx::query_as(
+        "SELECT intern_id, mentor_id FROM intern_mentors WHERE intern_id = ANY($1)",
+    )
+    .bind(intern_ids)
+    .fetch_all(db)
+    .await
 }
 
 pub async fn replace_mentors(
@@ -392,11 +413,13 @@ pub async fn set_level(
     level: i32,
 ) -> sqlx::Result<()> {
     if level == 0 {
-        sqlx::query("DELETE FROM intern_module_levels WHERE employee_id = $1 AND module_id = $2")
-            .bind(employee_id)
-            .bind(module_id)
-            .execute(db)
-            .await?;
+        sqlx::query(
+            "DELETE FROM intern_module_levels WHERE employee_id = $1 AND module_id = $2",
+        )
+        .bind(employee_id)
+        .bind(module_id)
+        .execute(db)
+        .await?;
     } else {
         sqlx::query(
             "INSERT INTO intern_module_levels (employee_id, module_id, level) VALUES ($1, $2, $3) \
@@ -439,11 +462,13 @@ pub async fn set_answer(
         .execute(db)
         .await?;
     } else {
-        sqlx::query("DELETE FROM intern_answers WHERE employee_id = $1 AND question_id = $2")
-            .bind(employee_id)
-            .bind(question_id)
-            .execute(db)
-            .await?;
+        sqlx::query(
+            "DELETE FROM intern_answers WHERE employee_id = $1 AND question_id = $2",
+        )
+        .bind(employee_id)
+        .bind(question_id)
+        .execute(db)
+        .await?;
     }
     Ok(())
 }

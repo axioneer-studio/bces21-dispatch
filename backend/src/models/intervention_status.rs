@@ -38,7 +38,10 @@ impl InterventionStatus {
         .await
     }
 
-    pub async fn kind_of(db: impl PgExecutor<'_>, key: &str) -> sqlx::Result<Option<String>> {
+    pub async fn kind_of(
+        db: impl PgExecutor<'_>,
+        key: &str,
+    ) -> sqlx::Result<Option<String>> {
         sqlx::query_scalar("SELECT kind FROM intervention_statuses WHERE key = $1")
             .bind(key)
             .fetch_optional(db)
@@ -64,11 +67,12 @@ impl InterventionStatus {
     }
 
     pub async fn next_order(db: impl PgExecutor<'_>, kind: &str) -> sqlx::Result<i32> {
-        let max: Option<i32> =
-            sqlx::query_scalar("SELECT max(\"order\") FROM intervention_statuses WHERE kind = $1")
-                .bind(kind)
-                .fetch_one(db)
-                .await?;
+        let max: Option<i32> = sqlx::query_scalar(
+            "SELECT max(\"order\") FROM intervention_statuses WHERE kind = $1",
+        )
+        .bind(kind)
+        .fetch_one(db)
+        .await?;
         Ok(max.map_or(0, |order| order + 1))
     }
 
@@ -112,7 +116,11 @@ impl InterventionStatus {
             .map(|_| ())
     }
 
-    pub async fn set_order(db: impl PgExecutor<'_>, id: i32, order: i32) -> sqlx::Result<()> {
+    pub async fn set_order(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        order: i32,
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE intervention_statuses SET \"order\" = $2 WHERE id = $1")
             .bind(id)
             .bind(order)

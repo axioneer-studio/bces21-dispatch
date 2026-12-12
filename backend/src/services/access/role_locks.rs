@@ -5,16 +5,16 @@
 use std::collections::BTreeSet;
 
 use super::CurrentUser;
-use super::app_permissions::{MANAGE_HOSPITAL, app_permission_label, user_role_permissions};
+use super::app_permissions::{
+    MANAGE_HOSPITAL, app_permission_label, user_role_permissions,
+};
 
 pub const LOCKED_PERMISSIONS: [&str; 1] = [MANAGE_HOSPITAL];
 pub const LOCKED_PAGES: [(&str, &str); 1] = [("direction", "la page Direction")];
 
 pub fn is_restricted(user: &CurrentUser) -> bool {
     !user.has_super_admin_rights()
-        && user_role_permissions(user)
-            .iter()
-            .any(|p| p == MANAGE_HOSPITAL)
+        && user_role_permissions(user).iter().any(|p| p == MANAGE_HOSPITAL)
 }
 
 pub fn locked_permissions(user: &CurrentUser) -> BTreeSet<String> {
@@ -45,10 +45,7 @@ pub fn locked_labels(
         .map(|label| format!("« {label} »"))
         .collect();
     labels.extend(pages.intersection(&locked_pages(user)).filter_map(|key| {
-        LOCKED_PAGES
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, label)| (*label).to_owned())
+        LOCKED_PAGES.iter().find(|(k, _)| k == key).map(|(_, label)| (*label).to_owned())
     }));
     labels
 }
@@ -72,7 +69,8 @@ mod tests {
 
     #[test]
     fn super_admins_are_not_restricted() {
-        let mut user = current(vec![role("Cadre", "[]", r#"["hospital.manage"]"#, false)]);
+        let mut user =
+            current(vec![role("Cadre", "[]", r#"["hospital.manage"]"#, false)]);
         user.user.is_super_admin = true;
         assert!(!is_restricted(&user));
     }

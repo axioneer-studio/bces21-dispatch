@@ -33,8 +33,9 @@ const MAX_WAIT: StdDuration = StdDuration::from_secs(3600);
 
 static CELL_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^([A-Z]{1,3})([1-9][0-9]*)$").unwrap());
-static RANGE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([A-Z]{1,3})([1-9][0-9]*):([A-Z]{1,3})([1-9][0-9]*)$").unwrap());
+static RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^([A-Z]{1,3})([1-9][0-9]*):([A-Z]{1,3})([1-9][0-9]*)$").unwrap()
+});
 
 /// Réglages de l'envoi.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,8 +80,7 @@ pub struct SyncState {
 // --- Plages A1 ---
 
 fn col_to_index(col: &str) -> u32 {
-    col.bytes()
-        .fold(0, |acc, b| acc * 26 + u32::from(b - b'A' + 1))
+    col.bytes().fold(0, |acc, b| acc * 26 + u32::from(b - b'A' + 1))
 }
 
 fn index_to_col(mut index: u32) -> String {
@@ -117,10 +117,8 @@ pub fn normalize_range(value: &str) -> Result<String, String> {
         .captures(&text)
         .ok_or_else(|| format!("« {value} » n'est pas une plage (ex. D7:E45)."))?;
     let (c1, c2) = (col_to_index(&captures[1]), col_to_index(&captures[3]));
-    let (r1, r2): (u32, u32) = (
-        captures[2].parse().unwrap_or(1),
-        captures[4].parse().unwrap_or(1),
-    );
+    let (r1, r2): (u32, u32) =
+        (captures[2].parse().unwrap_or(1), captures[4].parse().unwrap_or(1));
     let (start_col, end_col) = (c1.min(c2), c1.max(c2));
     let (start_row, end_row) = (r1.min(r2), r1.max(r2));
     let width = end_col - start_col + 1;
@@ -140,7 +138,8 @@ pub fn normalize_header_range(value: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let message =
-        "« Date | Quantité » prend deux cellules côte à côte sur une ligne, ex. D6:E6.".to_owned();
+        "« Date | Quantité » prend deux cellules côte à côte sur une ligne, ex. D6:E6."
+            .to_owned();
     let header = normalize_range(value).map_err(|_| message.clone())?;
     if range_size(&header).0 != 1 {
         return Err(message);
@@ -152,8 +151,10 @@ pub fn normalize_header_range(value: &str) -> Result<String, String> {
 fn range_size(range: &str) -> (usize, usize) {
     match RANGE_RE.captures(range) {
         Some(c) => {
-            let rows = c[4].parse::<i64>().unwrap_or(0) - c[2].parse::<i64>().unwrap_or(0) + 1;
-            let cols = i64::from(col_to_index(&c[3])) - i64::from(col_to_index(&c[1])) + 1;
+            let rows =
+                c[4].parse::<i64>().unwrap_or(0) - c[2].parse::<i64>().unwrap_or(0) + 1;
+            let cols =
+                i64::from(col_to_index(&c[3])) - i64::from(col_to_index(&c[1])) + 1;
             (rows.max(0) as usize, cols.max(0) as usize)
         }
         None => (0, 0),
@@ -185,10 +186,8 @@ pub async fn read_config(db: impl PgExecutor<'_>) -> sqlx::Result<BloodSheetConf
     ];
     let keys: Vec<String> = names.iter().map(|n| format!("{KEY_PREFIX}{n}")).collect();
     let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-    let stored: std::collections::HashMap<String, String> = ApplicationSetting::get_many(db, &refs)
-        .await?
-        .into_iter()
-        .collect();
+    let stored: std::collections::HashMap<String, String> =
+        ApplicationSetting::get_many(db, &refs).await?.into_iter().collect();
     let defaults = BloodSheetConfig::default();
     let get = |name: &str| stored.get(&format!("{KEY_PREFIX}{name}")).cloned();
     let or_default = |name: &str, default: &str| match get(name) {
@@ -196,10 +195,7 @@ pub async fn read_config(db: impl PgExecutor<'_>) -> sqlx::Result<BloodSheetConf
         _ => default.to_owned(),
     };
     let label = |name: &str, default: &str| {
-        get(name)
-            .unwrap_or_else(|| default.to_owned())
-            .trim()
-            .to_owned()
+        get(name).unwrap_or_else(|| default.to_owned()).trim().to_owned()
     };
     Ok(BloodSheetConfig {
         enabled: truthy(&get("enabled").unwrap_or_else(|| "false".into())),
@@ -217,7 +213,14 @@ pub async fn read_config(db: impl PgExecutor<'_>) -> sqlx::Result<BloodSheetConf
 
 pub async fn write_config(db: &PgPool, config: &BloodSheetConfig) -> sqlx::Result<()> {
     let values = [
-        ("enabled", if config.enabled { "true" } else { "false" }),
+        (
+            "enabled",
+            if config.enabled {
+                "true"
+            } else {
+                "false"
+            },
+        ),
         ("spreadsheet_id", config.spreadsheet_id.as_str()),
         ("sheet_name", config.sheet_name.as_str()),
         ("updated_cell", config.updated_cell.as_str()),
@@ -253,12 +256,7 @@ pub fn build_ranges(
     tz: Tz,
 ) -> (SheetRanges, usize) {
     let updated = updated_at
-        .map(|stamp| {
-            stamp
-                .with_timezone(&tz)
-                .format("%d/%m/%Y %H:%M")
-                .to_string()
-        })
+        .map(|stamp| stamp.with_timezone(&tz).format("%d/%m/%Y %H:%M").to_string())
         .unwrap_or_default();
     let (rows, width) = range_size(&config.list_range);
     let mut grid: Vec<Vec<Value>> = vec![vec![Value::from(""); width]; rows];
@@ -275,7 +273,8 @@ pub fn build_ranges(
     };
     for (index, day) in days.iter().take(capacity).enumerate() {
         // `rows` vaut 0 pour une plage vide : rien à écrire.
-        let (Some(pair), Some(row)) = (index.checked_div(rows), index.checked_rem(rows)) else {
+        let (Some(pair), Some(row)) = (index.checked_div(rows), index.checked_rem(rows))
+        else {
             break;
         };
         grid[row][pair * 2] = Value::from(day.format("%d/%m").to_string());
@@ -283,10 +282,7 @@ pub fn build_ranges(
     }
     let usable: i64 = batches.iter().map(|(_, q)| i64::from(*q)).sum();
     let mut ranges = vec![
-        (
-            config.updated_cell.clone(),
-            vec![vec![Value::from(updated)]],
-        ),
+        (config.updated_cell.clone(), vec![vec![Value::from(updated)]]),
         (config.usable_cell.clone(), vec![vec![Value::from(usable)]]),
         (config.list_range.clone(), grid),
     ];
@@ -294,14 +290,8 @@ pub fn build_ranges(
         .flat_map(|_| [Value::from(HEADER_DATE), Value::from(HEADER_QUANTITY)])
         .collect();
     let labels = [
-        (
-            &config.updated_label_cell,
-            vec![vec![Value::from(UPDATED_LABEL)]],
-        ),
-        (
-            &config.usable_label_cell,
-            vec![vec![Value::from(USABLE_LABEL)]],
-        ),
+        (&config.updated_label_cell, vec![vec![Value::from(UPDATED_LABEL)]]),
+        (&config.usable_label_cell, vec![vec![Value::from(USABLE_LABEL)]]),
         (&config.title_cell, vec![vec![Value::from(LIST_TITLE)]]),
         (&config.header_range, vec![header]),
     ];
@@ -396,10 +386,14 @@ impl BloodSheet {
         let (ranges, truncated) = build_ranges(&config, &batches, updated_at, today, tz);
         let general = SheetsSettings::load(db).await?;
         let signature = signature(&config, &ranges);
-        if !force && self.inner.last_signature.lock().await.as_deref() == Some(signature.as_str()) {
+        if !force
+            && self.inner.last_signature.lock().await.as_deref()
+                == Some(signature.as_str())
+        {
             return Ok(self.state().await);
         }
-        let client = sheets.sheet(&config.spreadsheet_id, &config.sheet_name, &general.s3_key);
+        let client =
+            sheets.sheet(&config.spreadsheet_id, &config.sheet_name, &general.s3_key);
         // RAW : « 07/12 » reste un texte, sans conversion en date.
         if let Err(error) = client.write_values_batch(ranges, "RAW").await {
             tracing::warn!(error = %error, "poches de sang → Google Sheets");

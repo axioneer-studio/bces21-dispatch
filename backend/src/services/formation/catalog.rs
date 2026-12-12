@@ -54,7 +54,10 @@ async fn ensure_module_emoji_available(
     Ok(())
 }
 
-pub async fn create_module(state: &AppState, data: ModuleData) -> AppResult<InternModuleOut> {
+pub async fn create_module(
+    state: &AppState,
+    data: ModuleData,
+) -> AppResult<InternModuleOut> {
     let mut tx = state.db.begin().await?;
     if let Some(emoji) = &data.emoji {
         ensure_module_emoji_available(&mut tx, emoji, None).await?;
@@ -80,9 +83,8 @@ pub async fn update_module(
     data: ModuleData,
 ) -> AppResult<InternModuleOut> {
     let mut tx = state.db.begin().await?;
-    let module = InternModule::find(&mut *tx, module_id)
-        .await?
-        .ok_or_else(module_not_found)?;
+    let module =
+        InternModule::find(&mut *tx, module_id).await?.ok_or_else(module_not_found)?;
     if TRIAL_CATEGORIES.contains(&data.category.as_str())
         != TRIAL_CATEGORIES.contains(&module.category.as_str())
     {
@@ -99,10 +101,13 @@ pub async fn update_module(
         (Some(old), Some(new)) => {
             competencies::replace_everywhere(&mut tx, old, new, at_stage).await?
         }
-        (Some(old), None) => competencies::remove_everywhere(&mut tx, old, at_stage).await?,
+        (Some(old), None) => {
+            competencies::remove_everywhere(&mut tx, old, at_stage).await?
+        }
         (None, Some(new)) => {
             let mut changed = false;
-            let ids = fm::employees_at_level(&mut *tx, module.id, max_level(&module)).await?;
+            let ids =
+                fm::employees_at_level(&mut *tx, module.id, max_level(&module)).await?;
             for mut employee in Employee::by_ids(&mut *tx, &ids).await? {
                 if at_stage(&employee) {
                     changed |= competencies::give(&mut tx, &mut employee, new).await?;
@@ -132,14 +137,15 @@ pub async fn update_module(
 /// des employés à son étape.
 pub async fn delete_module(state: &AppState, module_id: i32) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
-    let module = InternModule::find(&mut *tx, module_id)
-        .await?
-        .ok_or_else(module_not_found)?;
+    let module =
+        InternModule::find(&mut *tx, module_id).await?.ok_or_else(module_not_found)?;
     let stage = module_stage(&module);
     let changed = match &module.emoji {
         Some(emoji) => {
-            competencies::remove_everywhere(&mut tx, emoji, |e| employee_stage(e) == Some(stage))
-                .await?
+            competencies::remove_everywhere(&mut tx, emoji, |e| {
+                employee_stage(e) == Some(stage)
+            })
+            .await?
         }
         None => false,
     };
@@ -171,9 +177,7 @@ pub async fn update_question(
     question: &str,
     answer: &str,
 ) -> AppResult<InternQuestionOut> {
-    InternQuestion::find(&state.db, id)
-        .await?
-        .ok_or_else(question_not_found)?;
+    InternQuestion::find(&state.db, id).await?.ok_or_else(question_not_found)?;
     Ok(InternQuestionOut::from(
         &InternQuestion::update(&state.db, id, question, answer).await?,
     ))
@@ -181,9 +185,7 @@ pub async fn update_question(
 
 pub async fn delete_question(state: &AppState, id: i32) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
-    InternQuestion::find(&mut *tx, id)
-        .await?
-        .ok_or_else(question_not_found)?;
+    InternQuestion::find(&mut *tx, id).await?.ok_or_else(question_not_found)?;
     InternQuestion::delete(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
@@ -211,9 +213,7 @@ pub async fn update_criterion(
     id: i32,
     label: &str,
 ) -> AppResult<SimulationCriterionOut> {
-    InternCriterion::find(&state.db, id)
-        .await?
-        .ok_or_else(criterion_not_found)?;
+    InternCriterion::find(&state.db, id).await?.ok_or_else(criterion_not_found)?;
     Ok(SimulationCriterionOut::from(
         &InternCriterion::rename(&state.db, id, label).await?,
     ))
@@ -222,9 +222,8 @@ pub async fn update_criterion(
 /// Retire la ligne et ses notes des fiches. La simulation garde au moins une ligne.
 pub async fn delete_criterion(state: &AppState, id: i32) -> AppResult<()> {
     let mut tx = state.db.begin().await?;
-    let criterion = InternCriterion::find(&mut *tx, id)
-        .await?
-        .ok_or_else(criterion_not_found)?;
+    let criterion =
+        InternCriterion::find(&mut *tx, id).await?.ok_or_else(criterion_not_found)?;
     let (trial, training) = criteria(&mut tx).await?;
     let siblings = match criterion.stage.as_str() {
         TRIAL => trial.len(),

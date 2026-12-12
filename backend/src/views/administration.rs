@@ -153,8 +153,16 @@ impl BloodSheetConfigOut {
             title_cell: config.title_cell,
             header_range: config.header_range,
             last_synced_at,
-            last_error: if enabled { last_error } else { None },
-            truncated: if enabled { truncated } else { 0 },
+            last_error: if enabled {
+                last_error
+            } else {
+                None
+            },
+            truncated: if enabled {
+                truncated
+            } else {
+                0
+            },
         }
     }
 }

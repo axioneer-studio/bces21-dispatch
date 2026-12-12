@@ -23,7 +23,10 @@ pub fn is_app_admin(user: &CurrentUser) -> bool {
 
 /// Tous les comptes avec leurs rôles. Seul le compte connecté garde son
 /// appartenance à la Direction (calculée à la requête).
-pub async fn accounts(state: &AppState, current: &CurrentUser) -> AppResult<Vec<CurrentUser>> {
+pub async fn accounts(
+    state: &AppState,
+    current: &CurrentUser,
+) -> AppResult<Vec<CurrentUser>> {
     let users = User::all_newest_first(&state.db).await?;
     let ids: Vec<i32> = users.iter().map(|u| u.id).collect();
     let mut roles: HashMap<i32, Vec<Role>> = HashMap::new();
@@ -41,7 +44,10 @@ pub async fn accounts(state: &AppState, current: &CurrentUser) -> AppResult<Vec<
 }
 
 /// Le compte `target` doit laisser au moins un autre administrateur actif.
-pub fn ensure_another_admin_remains(all: &[CurrentUser], target: &CurrentUser) -> AppResult<()> {
+pub fn ensure_another_admin_remains(
+    all: &[CurrentUser],
+    target: &CurrentUser,
+) -> AppResult<()> {
     if !is_app_admin(target) {
         return Ok(());
     }

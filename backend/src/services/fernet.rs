@@ -34,20 +34,13 @@ pub struct Fernet {
 }
 
 fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
-    let trimmed: Vec<u8> = text
-        .iter()
-        .copied()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let trimmed: Vec<u8> =
+        text.iter().copied().filter(|b| !b.is_ascii_whitespace()).collect();
     URL_SAFE
         .decode(&trimmed)
         .or_else(|_| {
             URL_SAFE_NO_PAD.decode(
-                trimmed
-                    .iter()
-                    .copied()
-                    .filter(|b| *b != b'=')
-                    .collect::<Vec<_>>(),
+                trimmed.iter().copied().filter(|b| *b != b'=').collect::<Vec<_>>(),
             )
         })
         .ok()
@@ -111,11 +104,9 @@ impl Fernet {
         let (body, signature) = raw.split_at(raw.len() - 32);
         let mut mac = self.mac();
         mac.update(body);
-        mac.verify_slice(signature)
-            .map_err(|_| FernetError::InvalidToken)?;
-        let iv: [u8; 16] = body[9..25]
-            .try_into()
-            .map_err(|_| FernetError::InvalidToken)?;
+        mac.verify_slice(signature).map_err(|_| FernetError::InvalidToken)?;
+        let iv: [u8; 16] =
+            body[9..25].try_into().map_err(|_| FernetError::InvalidToken)?;
         let ciphertext = &body[25..];
         if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
             return Err(FernetError::InvalidToken);
@@ -164,13 +155,14 @@ mod tests {
     fn round_trip_and_tamper_detection() {
         let fernet = Fernet::new(&Fernet::generate_key()).unwrap();
         let token = fernet.encrypt(br#"{"type":"service_account"}"#);
-        assert_eq!(
-            fernet.decrypt(&token).unwrap(),
-            br#"{"type":"service_account"}"#
-        );
+        assert_eq!(fernet.decrypt(&token).unwrap(), br#"{"type":"service_account"}"#);
         let mut tampered = token.clone();
         let last = tampered.len() - 5;
-        tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
+        tampered[last] = if tampered[last] == b'A' {
+            b'B'
+        } else {
+            b'A'
+        };
         assert_eq!(fernet.decrypt(&tampered), Err(FernetError::InvalidToken));
         let other = Fernet::new(&Fernet::generate_key()).unwrap();
         assert_eq!(other.decrypt(&token), Err(FernetError::InvalidToken));

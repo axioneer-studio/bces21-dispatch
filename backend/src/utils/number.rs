@@ -21,7 +21,11 @@ pub fn py_general(value: f64) -> String {
         let exp: i32 = exp.parse().unwrap_or(0);
         return format!(
             "{mantissa}e{}{:02}",
-            if exp < 0 { '-' } else { '+' },
+            if exp < 0 {
+                '-'
+            } else {
+                '+'
+            },
             exp.abs()
         );
     }

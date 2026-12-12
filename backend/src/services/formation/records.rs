@@ -9,13 +9,17 @@ use sqlx::PgConnection;
 
 use super::scoring::{max_level, max_level_of_stage};
 use super::stages::{TRAINING, TRIAL, employee_stage, module_stage};
-use super::{criteria, fiche, in_formation, load, next_grade, record_out, user_can_force_passage};
+use super::{
+    criteria, fiche, in_formation, load, next_grade, record_out, user_can_force_passage,
+};
 use crate::errors::{AppError, AppResult};
 use crate::models::employee::Employee;
 use crate::models::formation::{self as fm, InternModule, InternQuestion, InternRecord};
 use crate::models::grade::Grade;
 use crate::services::access::CurrentUser;
-use crate::services::access::training_rights::{TRAINER, employees_with_training_permission};
+use crate::services::access::training_rights::{
+    TRAINER, employees_with_training_permission,
+};
 use crate::services::competencies;
 use crate::services::dispatch::push_employees_changed;
 use crate::services::trainings::get_active_employee;
@@ -45,10 +49,14 @@ async fn checked_scores(
         ));
     }
     let (trial, training) = criteria(db).await?;
-    let keys: HashSet<String> = if stage == TRIAL { trial } else { training }
-        .into_iter()
-        .map(|c| c.key)
-        .collect();
+    let keys: HashSet<String> = if stage == TRIAL {
+        trial
+    } else {
+        training
+    }
+    .into_iter()
+    .map(|c| c.key)
+    .collect();
     let kept: serde_json::Map<String, Value> = scores
         .iter()
         .filter(|(k, _)| keys.contains(k))
@@ -67,19 +75,24 @@ pub async fn update_record(
     let mut record = InternRecord::get_or_default(&mut *tx, employee.id).await?;
     let mut employees_changed = false;
     if changes.arrival_date.is_set() {
-        Employee::set_arrival_date(&mut *tx, employee.id, changes.arrival_date.into_value())
-            .await?;
+        Employee::set_arrival_date(
+            &mut *tx,
+            employee.id,
+            changes.arrival_date.into_value(),
+        )
+        .await?;
         employees_changed = true;
     }
     if let Some(notes) = changes.notes {
         record.notes = notes.trim().to_owned();
     }
     if let Some(ids) = changes.mentor_ids {
-        let trainers: HashSet<i32> = employees_with_training_permission(&state.db, TRAINER)
-            .await?
-            .iter()
-            .map(|e| e.id)
-            .collect();
+        let trainers: HashSet<i32> =
+            employees_with_training_permission(&state.db, TRAINER)
+                .await?
+                .iter()
+                .map(|e| e.id)
+                .collect();
         let mut mentor_ids: Vec<i32> = Vec::new();
         for id in ids {
             if !mentor_ids.contains(&id) {
@@ -96,11 +109,12 @@ pub async fn update_record(
         }
         fm::replace_mentors(&mut tx, employee.id, &mentor_ids).await?;
     }
-    for (scores, key_stage) in [
-        (changes.simulation, TRIAL),
-        (changes.resident_simulation, TRAINING),
-    ] {
-        let Some(scores) = scores else { continue };
+    for (scores, key_stage) in
+        [(changes.simulation, TRIAL), (changes.resident_simulation, TRAINING)]
+    {
+        let Some(scores) = scores else {
+            continue;
+        };
         if stage != key_stage {
             return Err(AppError::conflict(
                 "Cette simulation n’est pas celle de l’étape de l’employé.",
@@ -135,20 +149,18 @@ pub async fn set_module_level(
         .await?
         .ok_or_else(|| AppError::not_found("Module introuvable."))?;
     if module_stage(&module) != stage {
-        return Err(AppError::conflict(
-            "Ce module n’est pas de l’étape de l’employé.",
-        ));
+        return Err(AppError::conflict("Ce module n’est pas de l’étape de l’employé."));
     }
     let max = max_level(&module);
     if level > max {
-        return Err(AppError::unprocessable(format!(
-            "Ce module se note de 0 à {max}."
-        )));
+        return Err(AppError::unprocessable(format!("Ce module se note de 0 à {max}.")));
     }
     InternRecord::ensure(&mut *tx, employee.id).await?;
     fm::set_level(&mut *tx, employee.id, module.id, level).await?;
     let changed = match &module.emoji {
-        Some(emoji) if level == max => competencies::give(&mut tx, &mut employee, emoji).await?,
+        Some(emoji) if level == max => {
+            competencies::give(&mut tx, &mut employee, emoji).await?
+        }
         Some(emoji) => competencies::take(&mut tx, &mut employee, emoji).await?,
         None => false,
     };
@@ -198,7 +210,9 @@ async fn stage_emojis(
         .map(|(_, module, level)| (module, level))
         .collect();
     for module in modules.iter().filter(|m| module_stage(m) == stage) {
-        let Some(emoji) = &module.emoji else { continue };
+        let Some(emoji) = &module.emoji else {
+            continue;
+        };
         if present && levels.get(&module.id) == Some(&max_level_of_stage(stage)) {
             competencies::give(db, employee, emoji).await?;
         } else if !present {
@@ -254,9 +268,7 @@ async fn ensure_can_pass(
         )));
     }
     if fiche.next_grade_name.is_none() {
-        return Err(AppError::conflict(
-            "Aucun grade au-dessus : vérifiez Direction.",
-        ));
+        return Err(AppError::conflict("Aucun grade au-dessus : vérifiez Direction."));
     }
     Ok(())
 }
@@ -275,16 +287,12 @@ pub async fn pass_training_grade(
     let mut tx = state.db.begin().await?;
     let (mut employee, stage) = in_formation(&mut tx, employee_id).await?;
     if stage != TRIAL {
-        return Err(AppError::conflict(
-            "Cet employé n’est pas en période d’essai.",
-        ));
+        return Err(AppError::conflict("Cet employé n’est pas en période d’essai."));
     }
     let current = fiche(state, &mut tx, employee.id).await?;
     ensure_can_pass(state, user, &current, force).await?;
     let grades = Grade::all(&mut *tx).await?;
-    let target = next_grade(&grades, &employee)
-        .cloned()
-        .ok_or_else(no_grade_above)?;
+    let target = next_grade(&grades, &employee).cloned().ok_or_else(no_grade_above)?;
     let mut record = InternRecord::get_or_default(&mut *tx, employee.id).await?;
     record.previous_grade_id = employee.grade_id;
     record.resident_at = Some(Utc::now());
@@ -351,9 +359,7 @@ pub async fn complete_formation(
     let current = fiche(state, &mut tx, employee.id).await?;
     ensure_can_pass(state, user, &current, force).await?;
     let grades = Grade::all(&mut *tx).await?;
-    let target = next_grade(&grades, &employee)
-        .cloned()
-        .ok_or_else(no_grade_above)?;
+    let target = next_grade(&grades, &employee).cloned().ok_or_else(no_grade_above)?;
     let mut record = InternRecord::get_or_default(&mut *tx, employee.id).await?;
     record.completed_from_grade_id = employee.grade_id;
     record.completed_at = Some(Utc::now());
@@ -370,12 +376,15 @@ pub async fn complete_formation(
 }
 
 /// Annule la fin de formation : l'employé reprend son grade « En formation ».
-pub async fn cancel_completion(state: &AppState, employee_id: i32) -> AppResult<InternRecordOut> {
+pub async fn cancel_completion(
+    state: &AppState,
+    employee_id: i32,
+) -> AppResult<InternRecordOut> {
     let mut tx = state.db.begin().await?;
     let mut employee = get_active_employee(&mut tx, employee_id).await?;
     let record = InternRecord::find(&mut *tx, employee.id).await?;
-    let Some(mut record) =
-        record.filter(|r| r.completed_at.is_some() && employee_stage(&employee).is_none())
+    let Some(mut record) = record
+        .filter(|r| r.completed_at.is_some() && employee_stage(&employee).is_none())
     else {
         return Err(AppError::conflict(
             "Cette fin de formation n’a pas été validée depuis la page Formation.",
@@ -387,10 +396,7 @@ pub async fn cancel_completion(state: &AppState, employee_id: i32) -> AppResult<
         .and_then(|id| grades.iter().find(|g| g.id == id))
         .filter(|g| g.is_training);
     if previous.is_none() {
-        previous = grades
-            .iter()
-            .filter(|g| g.is_training)
-            .min_by_key(|g| g.level);
+        previous = grades.iter().filter(|g| g.is_training).min_by_key(|g| g.level);
     }
     let previous = previous.cloned().ok_or_else(|| {
         AppError::conflict("Aucun grade « En formation » : cochez-le dans Direction.")

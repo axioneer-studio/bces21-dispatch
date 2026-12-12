@@ -32,7 +32,8 @@ impl CurrentUser {
     /// Droits super-admin actifs (super-admin ou Direction, interrupteur allumé) :
     /// à utiliser pour tout contrôle d'accès.
     pub fn has_super_admin_rights(&self) -> bool {
-        (self.user.is_super_admin || self.is_service_chief) && self.user.super_admin_enabled
+        (self.user.is_super_admin || self.is_service_chief)
+            && self.user.super_admin_enabled
     }
 
     /// Un rôle « Spectateur » : lecture seule, sauf droits super-admin.

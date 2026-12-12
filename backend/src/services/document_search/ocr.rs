@@ -26,11 +26,8 @@ struct Tesseract {
 
 /// Langues installées parmi le français et l'anglais.
 fn list_languages(command: &str) -> Option<String> {
-    let output = Command::new(command)
-        .arg("--list-langs")
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
+    let output =
+        Command::new(command).arg("--list-langs").stdin(Stdio::null()).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -55,7 +52,9 @@ fn tesseract() -> Option<&'static Tesseract> {
         .get_or_init(|| {
             let candidates = ["tesseract", WINDOWS_TESSERACT];
             candidates.iter().find_map(|command| {
-                if *command == WINDOWS_TESSERACT && !std::path::Path::new(command).exists() {
+                if *command == WINDOWS_TESSERACT
+                    && !std::path::Path::new(command).exists()
+                {
                     return None;
                 }
                 list_languages(command).map(|languages| Tesseract {
@@ -123,9 +122,7 @@ fn recognize(image: DynamicImage) -> anyhow::Result<String> {
         std::thread::sleep(Duration::from_millis(50));
     };
     let _ = writer.join();
-    let text = reader
-        .join()
-        .map_err(|_| anyhow::anyhow!("lecture de Tesseract"))??;
+    let text = reader.join().map_err(|_| anyhow::anyhow!("lecture de Tesseract"))??;
     if !status.success() {
         bail!("Tesseract a échoué");
     }
@@ -135,9 +132,8 @@ fn recognize(image: DynamicImage) -> anyhow::Result<String> {
 /// Texte d'une image (première image d'un GIF ou d'un TIFF), redressée selon
 /// son orientation EXIF.
 pub fn image_text(data: &[u8]) -> anyhow::Result<String> {
-    let mut decoder = ImageReader::new(Cursor::new(data))
-        .with_guessed_format()?
-        .into_decoder()?;
+    let mut decoder =
+        ImageReader::new(Cursor::new(data)).with_guessed_format()?.into_decoder()?;
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
@@ -154,7 +150,9 @@ fn pdf_image(
     if filters.iter().any(|filter| filter == "DCTDecode") {
         return image::load_from_memory(image.content).ok();
     }
-    if filters.iter().any(|filter| filter != "FlateDecode") || image.bits_per_component != Some(8) {
+    if filters.iter().any(|filter| filter != "FlateDecode")
+        || image.bits_per_component != Some(8)
+    {
         return None;
     }
     let pixels = document
@@ -170,7 +168,9 @@ fn pdf_image(
         Some("DeviceGray") => {
             GrayImage::from_raw(width, height, pixels).map(DynamicImage::ImageLuma8)
         }
-        Some("DeviceRGB") => RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8),
+        Some("DeviceRGB") => {
+            RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8)
+        }
         _ => None,
     }
 }

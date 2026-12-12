@@ -51,22 +51,24 @@ impl AgendaCalendar {
     }
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as("SELECT id, name, color, position, kind FROM agenda_calendars WHERE id = $1")
-            .bind(id)
-            .fetch_optional(db)
-            .await
+        sqlx::query_as(
+            "SELECT id, name, color, position, kind FROM agenda_calendars WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(db)
+        .await
     }
 
     pub async fn first_id(db: impl PgExecutor<'_>) -> sqlx::Result<Option<i32>> {
-        sqlx::query_scalar("SELECT id FROM agenda_calendars ORDER BY position, id LIMIT 1")
-            .fetch_optional(db)
-            .await
+        sqlx::query_scalar(
+            "SELECT id FROM agenda_calendars ORDER BY position, id LIMIT 1",
+        )
+        .fetch_optional(db)
+        .await
     }
 
     pub async fn count(db: impl PgExecutor<'_>) -> sqlx::Result<i64> {
-        sqlx::query_scalar("SELECT count(*) FROM agenda_calendars")
-            .fetch_one(db)
-            .await
+        sqlx::query_scalar("SELECT count(*) FROM agenda_calendars").fetch_one(db).await
     }
 
     pub async fn name_taken(
@@ -85,18 +87,22 @@ impl AgendaCalendar {
     }
 
     /// Nombre d'événements par agenda.
-    pub async fn event_counts(db: impl PgExecutor<'_>) -> sqlx::Result<HashMap<i32, i64>> {
-        let rows: Vec<(Option<i32>, i64)> =
-            sqlx::query_as("SELECT calendar_id, count(*) FROM agenda_events GROUP BY calendar_id")
-                .fetch_all(db)
-                .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(id, count)| id.map(|id| (id, count)))
-            .collect())
+    pub async fn event_counts(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<HashMap<i32, i64>> {
+        let rows: Vec<(Option<i32>, i64)> = sqlx::query_as(
+            "SELECT calendar_id, count(*) FROM agenda_events GROUP BY calendar_id",
+        )
+        .fetch_all(db)
+        .await?;
+        Ok(rows.into_iter().filter_map(|(id, count)| id.map(|id| (id, count))).collect())
     }
 
-    pub async fn insert(db: impl PgExecutor<'_>, name: &str, color: &str) -> sqlx::Result<Self> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        name: &str,
+        color: &str,
+    ) -> sqlx::Result<Self> {
         sqlx::query_as(
             "INSERT INTO agenda_calendars (name, color, position, created_at) \
              VALUES ($1, $2, COALESCE((SELECT max(position) FROM agenda_calendars), 0) + 1, now()) \

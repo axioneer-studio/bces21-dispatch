@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
-use super::stages::{TRAINING, TRAINING_CATEGORIES, TRIAL, TRIAL_CATEGORIES, module_stage};
+use super::stages::{
+    TRAINING, TRAINING_CATEGORIES, TRIAL, TRIAL_CATEGORIES, module_stage,
+};
 use crate::models::formation::InternModule;
 use crate::utils::number::{py_general, py_round};
 use crate::views::formation::{InternProgressOut, InternStatusOut, InternThresholdsOut};
@@ -18,14 +20,16 @@ pub const TRIAL_BARS: [(&str, &str); 5] = [
     ("injuries", "Blessures"),
     ("overall", "Progression totale"),
 ];
-pub const TRAINING_BARS: [(&str, &str); 2] = [
-    ("mandatory", "Formations obligatoires"),
-    ("optional", "Formations facultatives"),
-];
+pub const TRAINING_BARS: [(&str, &str); 2] =
+    [("mandatory", "Formations obligatoires"), ("optional", "Formations facultatives")];
 
 /// Niveau le plus haut : Pratiqué en autonomie (période d'essai), Validé (formation).
 pub fn max_level_of_stage(stage: &str) -> i32 {
-    if stage == TRIAL { 3 } else { 2 }
+    if stage == TRIAL {
+        3
+    } else {
+        2
+    }
 }
 
 pub fn max_level(module: &InternModule) -> i32 {
@@ -45,15 +49,17 @@ pub fn ratio(levels: &HashMap<i32, i32>, modules: &[&InternModule]) -> f64 {
     f64::from(got) / f64::from(possible)
 }
 
-pub fn progress(levels: &HashMap<i32, i32>, modules: &[InternModule]) -> InternProgressOut {
+pub fn progress(
+    levels: &HashMap<i32, i32>,
+    modules: &[InternModule],
+) -> InternProgressOut {
     let of = |category: &str| -> f64 {
-        let items: Vec<&InternModule> = modules.iter().filter(|m| m.category == category).collect();
+        let items: Vec<&InternModule> =
+            modules.iter().filter(|m| m.category == category).collect();
         ratio(levels, &items)
     };
-    let trial: Vec<&InternModule> = modules
-        .iter()
-        .filter(|m| module_stage(m) == TRIAL)
-        .collect();
+    let trial: Vec<&InternModule> =
+        modules.iter().filter(|m| module_stage(m) == TRIAL).collect();
     debug_assert!(TRIAL_CATEGORIES.len() == 4 && TRAINING_CATEGORIES.len() == 2);
     InternProgressOut {
         basics: of("basics"),
@@ -68,7 +74,11 @@ pub fn progress(levels: &HashMap<i32, i32>, modules: &[InternModule]) -> InternP
 
 /// Notes enregistrées (objet JSON), ou rien.
 pub fn read_scores(value: &str) -> Map<String, Value> {
-    match serde_json::from_str::<Value>(if value.is_empty() { "{}" } else { value }) {
+    match serde_json::from_str::<Value>(if value.is_empty() {
+        "{}"
+    } else {
+        value
+    }) {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     }
@@ -91,15 +101,15 @@ pub fn simulation_score(
     line_count: usize,
     archived: bool,
 ) -> Option<f64> {
-    let count = if archived { scores.len() } else { line_count };
+    let count = if archived {
+        scores.len()
+    } else {
+        line_count
+    };
     if count == 0 || scores.len() != count {
         return None;
     }
-    let points: i64 = scores
-        .values()
-        .filter_map(Value::as_i64)
-        .map(|s| s - 1)
-        .sum();
+    let points: i64 = scores.values().filter_map(Value::as_i64).map(|s| s - 1).sum();
     Some(py_round(points as f64 / (4 * count) as f64 * 20.0, 1))
 }
 
@@ -195,10 +205,7 @@ pub fn blockers(
 ) -> Vec<String> {
     let mut out = Vec::new();
     if !missing.is_empty() {
-        out.push(format!(
-            "Modules obligatoires à valider : {}",
-            missing.join(", ")
-        ));
+        out.push(format!("Modules obligatoires à valider : {}", missing.join(", ")));
     }
     let bars: &[(&str, &str)] = if stage == TRIAL {
         &TRIAL_BARS
@@ -213,26 +220,16 @@ pub fn blockers(
         }
     }
     let (required, label, unscored) = if stage == TRIAL {
-        (
-            thresholds.average,
-            "Moyenne",
-            "Questionnaire et simulation à noter",
-        )
+        (thresholds.average, "Moyenne", "Questionnaire et simulation à noter")
     } else {
-        (
-            thresholds.resident_simulation,
-            "Simulation",
-            "Simulation à noter",
-        )
+        (thresholds.resident_simulation, "Simulation", "Simulation à noter")
     };
     if required > 0.0 {
         match note_value {
             None => out.push(unscored.to_owned()),
-            Some(value) if value < required => out.push(format!(
-                "{label} {} ({} requis)",
-                note(value),
-                note(required)
-            )),
+            Some(value) if value < required => {
+                out.push(format!("{label} {} ({} requis)", note(value), note(required)))
+            }
             Some(_) => {}
         }
     }
@@ -332,14 +329,7 @@ mod tests {
             overall: 0.996,
             ..Default::default()
         };
-        let b = blockers(
-            TRIAL,
-            &p,
-            Some(12.5),
-            &thresholds(),
-            &["Gaze".into()],
-            false,
-        );
+        let b = blockers(TRIAL, &p, Some(12.5), &thresholds(), &["Gaze".into()], false);
         assert_eq!(
             b,
             vec![

@@ -14,8 +14,8 @@ use super::ocr;
 use super::{MAX_INDEXED_CHARS, collapse, extension_of, image_type, normalize};
 
 const TEXT_EXTENSIONS: [&str; 14] = [
-    "txt", "md", "markdown", "csv", "tsv", "json", "xml", "log", "ini", "yaml", "yml", "rtf",
-    "html", "htm",
+    "txt", "md", "markdown", "csv", "tsv", "json", "xml", "log", "ini", "yaml", "yml",
+    "rtf", "html", "htm",
 ];
 const OPENDOCUMENT: [&str; 3] = ["odt", "ods", "odp"];
 /// Plus gros fichier XML lu dans une archive (protection contre une archive piégée).
@@ -55,8 +55,9 @@ pub struct Extracted {
 // --- Décodage ---
 
 const CP1252: [char; 32] = [
-    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
-    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+    '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ',
+    '\u{9d}', 'ž', 'Ÿ',
 ];
 
 fn decode_utf16(data: &[u8]) -> Option<String> {
@@ -72,9 +73,7 @@ fn decode_utf16(data: &[u8]) -> Option<String> {
             u16::from_be_bytes([pair[0], pair[1]])
         }
     });
-    char::decode_utf16(units)
-        .collect::<Result<String, _>>()
-        .ok()
+    char::decode_utf16(units).collect::<Result<String, _>>().ok()
 }
 
 /// UTF-16 (avec BOM), UTF-8 (BOM retiré), sinon Windows-1252.
@@ -100,7 +99,8 @@ static SCRIPT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<script\b.*?</script>").expect("motif valide"));
 static STYLE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<style\b.*?</style>").expect("motif valide"));
-static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("motif valide"));
+static TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("motif valide"));
 static RTF_HEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\'[0-9a-f]{2}").expect("motif valide"));
 static RTF_WORD: LazyLock<Regex> =
@@ -185,7 +185,8 @@ fn zip_text(data: &[u8], prefixes: &[&str]) -> anyhow::Result<String> {
         .file_names()
         .filter_map(Result::ok)
         .filter(|name| {
-            name.ends_with(".xml") && prefixes.iter().any(|prefix| name.starts_with(prefix))
+            name.ends_with(".xml")
+                && prefixes.iter().any(|prefix| name.starts_with(prefix))
         })
         .map(|name| name.into_owned())
         .collect();
@@ -198,10 +199,7 @@ fn zip_text(data: &[u8], prefixes: &[&str]) -> anyhow::Result<String> {
             continue;
         }
         let mut content = Vec::new();
-        entry
-            .by_ref()
-            .take(MAX_ZIP_ENTRY)
-            .read_to_end(&mut content)?;
+        entry.by_ref().take(MAX_ZIP_ENTRY).read_to_end(&mut content)?;
         let text = xml_text(&content);
         length += text.chars().count();
         parts.push(text);
@@ -245,10 +243,13 @@ fn pdf_text(data: &[u8], with_ocr: bool) -> anyhow::Result<String> {
     for &number in pages.keys() {
         let page = catch_unwind(AssertUnwindSafe(|| {
             let mut text = String::new();
-            output_doc_page(&document, &mut PlainTextOutput::new(&mut text), number).map(|()| text)
+            output_doc_page(&document, &mut PlainTextOutput::new(&mut text), number)
+                .map(|()| text)
         }));
         // Page illisible : on garde les autres.
-        let Ok(Ok(text)) = page else { continue };
+        let Ok(Ok(text)) = page else {
+            continue;
+        };
         length += text.chars().count();
         parts.push(text);
         if length > MAX_INDEXED_CHARS {
@@ -307,7 +308,8 @@ fn read_text(name: &str, data: &[u8], with_ocr: bool) -> anyhow::Result<Option<S
 pub fn extract_text(name: &str, data: &[u8], with_ocr: bool) -> Extracted {
     match read_text(name, data, with_ocr) {
         Ok(Some(text)) => {
-            let original: String = collapse(&text).chars().take(MAX_INDEXED_CHARS).collect();
+            let original: String =
+                collapse(&text).chars().take(MAX_INDEXED_CHARS).collect();
             Extracted {
                 text: normalize(&original),
                 original,
@@ -357,7 +359,8 @@ mod tests {
 
     #[test]
     fn text_files_and_office_documents_are_read() {
-        let extracted = extract_text("notes.txt", "Élève  à\nl'hôpital".as_bytes(), false);
+        let extracted =
+            extract_text("notes.txt", "Élève  à\nl'hôpital".as_bytes(), false);
         assert_eq!(extracted.original, "Élève à l'hôpital");
         assert_eq!(extracted.text, "eleve a l'hopital");
         assert!(extracted.indexed);
@@ -369,7 +372,9 @@ mod tests {
             let options = zip::write::SimpleFileOptions::default();
             writer.start_file("word/document.xml", options).unwrap();
             writer
-                .write_all(b"<w:document><w:t>Protocole</w:t><w:t>plan blanc</w:t></w:document>")
+                .write_all(
+                    b"<w:document><w:t>Protocole</w:t><w:t>plan blanc</w:t></w:document>",
+                )
                 .unwrap();
             writer.start_file("word/styles.xml", options).unwrap();
             writer.write_all(b"<s>ignore</s>").unwrap();

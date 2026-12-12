@@ -123,7 +123,10 @@ impl Grade {
     }
 
     /// Enregistre un nouveau grade (`id` ignoré) ; `None` si le nom est pris.
-    pub async fn insert(db: impl PgExecutor<'_>, grade: &Self) -> sqlx::Result<Option<Self>> {
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        grade: &Self,
+    ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "INSERT INTO grades (name, level, color, permissions, is_direction, google_sheets_info_enabled, is_trial, \
              is_training, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) \

@@ -144,10 +144,7 @@ pub async fn create_entry(
         info_shareable: p.info_shareable,
         emergency_contacts: p.emergency_contacts,
     };
-    Ok((
-        StatusCode::CREATED,
-        Json(morgue::create_entry(&state, entry).await?),
-    ))
+    Ok((StatusCode::CREATED, Json(morgue::create_entry(&state, entry).await?)))
 }
 
 #[utoipa::path(patch, path = "/api/hospital/morgue/{entry_id}", tag = "hospital", security(("session" = [])),
@@ -182,9 +179,7 @@ pub async fn set_autopsy(
     Path(entry_id): Path<i32>,
     ValidJson(p): ValidJson<MorgueAutopsyRequest>,
 ) -> AppResult<Json<MorgueEntryOut>> {
-    Ok(Json(
-        morgue::set_autopsy(&state, entry_id, p.done, &user).await?,
-    ))
+    Ok(Json(morgue::set_autopsy(&state, entry_id, p.done, &user).await?))
 }
 
 /// Change le légiste du défunt (légistes, Direction, EM).
@@ -198,9 +193,7 @@ pub async fn set_examiner(
     Path(entry_id): Path<i32>,
     ValidJson(p): ValidJson<MorgueExaminerRequest>,
 ) -> AppResult<Json<MorgueEntryOut>> {
-    Ok(Json(
-        morgue::set_examiner(&state, entry_id, p.examiner_id, &user).await?,
-    ))
+    Ok(Json(morgue::set_examiner(&state, entry_id, p.examiner_id, &user).await?))
 }
 
 /// Incinère le corps (médecins légistes, après l'autopsie).

@@ -61,8 +61,7 @@ impl Checks {
     /// Règle métier non respectée : `Value error, <message>`.
     pub fn error(&mut self, path: &[&str], message: &str, input: impl Serialize) {
         let loc = self.loc(path);
-        self.issues
-            .push(ValidationIssue::value_error(loc, message, to_value(input)));
+        self.issues.push(ValidationIssue::value_error(loc, message, to_value(input)));
     }
 
     /// Erreur au niveau du corps entier (validateur de modèle).
@@ -79,8 +78,7 @@ impl Checks {
         input: impl Serialize,
     ) {
         let loc = self.loc(path);
-        self.issues
-            .push(ValidationIssue::new(kind, loc, message, to_value(input)));
+        self.issues.push(ValidationIssue::new(kind, loc, message, to_value(input)));
     }
 
     /// Vérifie une condition ; ajoute l'erreur si elle est fausse.
@@ -100,7 +98,11 @@ impl Checks {
     pub fn min_len(&mut self, path: &[&str], value: &str, min: usize) -> bool {
         let count = value.chars().count();
         if count < min {
-            let unit = if min == 1 { "character" } else { "characters" };
+            let unit = if min == 1 {
+                "character"
+            } else {
+                "characters"
+            };
             self.raw(
                 path,
                 "string_too_short",
@@ -115,7 +117,11 @@ impl Checks {
     pub fn max_len(&mut self, path: &[&str], value: &str, max: usize) -> bool {
         let count = value.chars().count();
         if count > max {
-            let unit = if max == 1 { "character" } else { "characters" };
+            let unit = if max == 1 {
+                "character"
+            } else {
+                "characters"
+            };
             self.raw(
                 path,
                 "string_too_long",
@@ -132,9 +138,18 @@ impl Checks {
         self.min_len(path, value, min) && self.max_len(path, value, max)
     }
 
-    pub fn max_items<T: Serialize>(&mut self, path: &[&str], items: &[T], max: usize) -> bool {
+    pub fn max_items<T: Serialize>(
+        &mut self,
+        path: &[&str],
+        items: &[T],
+        max: usize,
+    ) -> bool {
         if items.len() > max {
-            let unit = if max == 1 { "item" } else { "items" };
+            let unit = if max == 1 {
+                "item"
+            } else {
+                "items"
+            };
             self.raw(
                 path,
                 "too_long",
@@ -239,7 +254,13 @@ impl Checks {
     }
 
     /// Motif `Field(pattern=...)` : `pattern` est le texte affiché, `matches` le test.
-    pub fn pattern(&mut self, path: &[&str], value: &str, pattern: &str, matches: bool) -> bool {
+    pub fn pattern(
+        &mut self,
+        path: &[&str],
+        value: &str,
+        pattern: &str,
+        matches: bool,
+    ) -> bool {
         if !matches {
             self.raw(
                 path,
@@ -285,7 +306,8 @@ impl Checks {
                     for (index, inner) in items {
                         let mut item_path = field_path.clone();
                         item_path.push(index.to_string());
-                        let item_input = field_input.get(*index).cloned().unwrap_or(Value::Null);
+                        let item_input =
+                            field_input.get(*index).cloned().unwrap_or(Value::Null);
                         self.push_validator_errors(&item_path, inner, &item_input);
                     }
                 }
@@ -320,7 +342,11 @@ impl Checks {
                                 "too_short",
                                 format!(
                                     "List should have at least {min} item{} after validation, not {count}",
-                                    if min == 1 { "" } else { "s" }
+                                    if min == 1 {
+                                        ""
+                                    } else {
+                                        "s"
+                                    }
                                 ),
                             )
                         } else {
@@ -328,7 +354,11 @@ impl Checks {
                                 "string_too_short",
                                 format!(
                                     "String should have at least {min} character{}",
-                                    if min == 1 { "" } else { "s" }
+                                    if min == 1 {
+                                        ""
+                                    } else {
+                                        "s"
+                                    }
                                 ),
                             )
                         };
@@ -343,7 +373,11 @@ impl Checks {
                             "too_long",
                             format!(
                                 "List should have at most {max} item{} after validation, not {count}",
-                                if max == 1 { "" } else { "s" }
+                                if max == 1 {
+                                    ""
+                                } else {
+                                    "s"
+                                }
                             ),
                         )
                     } else {
@@ -351,7 +385,11 @@ impl Checks {
                             "string_too_long",
                             format!(
                                 "String should have at most {max} character{}",
-                                if max == 1 { "" } else { "s" }
+                                if max == 1 {
+                                    ""
+                                } else {
+                                    "s"
+                                }
                             ),
                         )
                     };
@@ -362,7 +400,8 @@ impl Checks {
             }
             "range" => {
                 let value = input.as_f64();
-                if let (Some(min), Some(v)) = (param("min").and_then(|m| m.as_f64()), value)
+                if let (Some(min), Some(v)) =
+                    (param("min").and_then(|m| m.as_f64()), value)
                     && v < min
                 {
                     self.raw(
@@ -458,10 +497,7 @@ mod tests {
         });
         let issues = checks.finish().unwrap_err();
         assert_eq!(issues[0].msg, "String should have at most 4 characters");
-        assert_eq!(
-            issues[0].loc,
-            vec![Value::from("body"), Value::from("name")]
-        );
+        assert_eq!(issues[0].loc, vec![Value::from("body"), Value::from("name")]);
 
         let mut checks = Checks::new();
         checks.validate(&Sample {

@@ -20,20 +20,13 @@ use crate::services::google_sheets::SheetsSettings;
 use crate::services::{crisis_link, dispatch_settings, hospital_places};
 use crate::state::AppState;
 use crate::views::dispatch::{
-    DispatchSnapshot, FleetEntryOut, InterventionStatusOut, ParkingSpotOut, RadioOut, SlotOut,
-    StateOut, VehicleOut,
+    DispatchSnapshot, FleetEntryOut, InterventionStatusOut, ParkingSpotOut, RadioOut,
+    SlotOut, StateOut, VehicleOut,
 };
 
 /// Cases fixes du Dispatch : elles ne se suppriment pas.
-pub const FIXED_SLOT_KINDS: [&str; 7] = [
-    "centrale",
-    "hopital",
-    "astreinte",
-    "conges",
-    "ipt",
-    "astreinte-fin",
-    "pause",
-];
+pub const FIXED_SLOT_KINDS: [&str; 7] =
+    ["centrale", "hopital", "astreinte", "conges", "ipt", "astreinte-fin", "pause"];
 
 /// Diffusions en rafale et écritures Google Sheets : une à la fois.
 #[derive(Clone, Default)]
@@ -148,7 +141,9 @@ pub async fn push_snapshot(state: &AppState) {
             }
             sync.running.store(false, Ordering::SeqCst);
             // Une demande arrivée entre la dernière boucle et la remise à zéro.
-            if !sync.pending.load(Ordering::SeqCst) || sync.running.swap(true, Ordering::SeqCst) {
+            if !sync.pending.load(Ordering::SeqCst)
+                || sync.running.swap(true, Ordering::SeqCst)
+            {
                 break;
             }
         }
@@ -156,15 +151,15 @@ pub async fn push_snapshot(state: &AppState) {
 }
 
 pub async fn push_employees_changed(state: &AppState) {
-    state
-        .realtime
-        .broadcast(json!({"type": "employees_changed"}))
-        .await;
+    state.realtime.broadcast(json!({"type": "employees_changed"})).await;
 }
 
 /// Tempête : retire les affectations, éteint les radios, ferme l'hôpital et,
 /// sur demande, supprime les interventions.
-pub async fn reset_dispatch(state: &AppState, delete_interventions: bool) -> AppResult<Value> {
+pub async fn reset_dispatch(
+    state: &AppState,
+    delete_interventions: bool,
+) -> AppResult<Value> {
     let mut tx = state.db.begin().await?;
     if let Some(linked) = crisis_link::linked_slot_id(&mut tx).await? {
         crisis_link::slot_emptied(&mut tx, linked).await?;
@@ -224,7 +219,9 @@ async fn info_text(db: &PgPool, settings: &SheetsSettings) -> sqlx::Result<Strin
     let grades = assigned_grades(db).await?;
     if grades.is_empty()
         || grades.iter().any(|(id, name, _, enabled)| {
-            id.is_none() || name.as_deref().is_none_or(str::is_empty) || !enabled.unwrap_or(false)
+            id.is_none()
+                || name.as_deref().is_none_or(str::is_empty)
+                || !enabled.unwrap_or(false)
         })
     {
         return Ok(String::new());
@@ -273,10 +270,9 @@ async fn sync_sheets(state: &AppState, scope: SheetsScope) -> AppResult<()> {
     let _guard = state.dispatch.inner.sheets_lock.lock().await;
     let settings = SheetsSettings::load(&state.db).await?;
     let (name, phone) = match first_central_employee(&state.db).await? {
-        Some((first, last, phone)) => (
-            format!("{first} {last}").trim().to_owned(),
-            phone.unwrap_or_default(),
-        ),
+        Some((first, last, phone)) => {
+            (format!("{first} {last}").trim().to_owned(), phone.unwrap_or_default())
+        }
         None => (String::new(), String::new()),
     };
     let info = info_text(&state.db, &settings).await?;
@@ -337,10 +333,7 @@ mod tests {
     fn grades_are_joined_in_french() {
         assert_eq!(join_grades(&["A".into()]), "A");
         assert_eq!(join_grades(&["A".into(), "B".into()]), "A et B");
-        assert_eq!(
-            join_grades(&["A".into(), "B".into(), "C".into()]),
-            "A, B et C"
-        );
+        assert_eq!(join_grades(&["A".into(), "B".into(), "C".into()]), "A, B et C");
     }
 
     #[test]

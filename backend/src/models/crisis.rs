@@ -57,32 +57,38 @@ impl CrisisState {
     }
 
     pub async fn delete(db: impl PgExecutor<'_>) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM crisis_state")
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query("DELETE FROM crisis_state").execute(db).await.map(|_| ())
     }
 }
 
 impl CrisisMember {
     /// Membres par ordre d'arrivée dans l'équipe.
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
-        sqlx::query_as("SELECT employee_id, is_primo FROM crisis_members ORDER BY created_at")
-            .fetch_all(db)
-            .await
+        sqlx::query_as(
+            "SELECT employee_id, is_primo FROM crisis_members ORDER BY created_at",
+        )
+        .fetch_all(db)
+        .await
     }
 
-    pub async fn find(db: impl PgExecutor<'_>, employee_id: i32) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as("SELECT employee_id, is_primo FROM crisis_members WHERE employee_id = $1")
-            .bind(employee_id)
-            .fetch_optional(db)
-            .await
+    pub async fn find(
+        db: impl PgExecutor<'_>,
+        employee_id: i32,
+    ) -> sqlx::Result<Option<Self>> {
+        sqlx::query_as(
+            "SELECT employee_id, is_primo FROM crisis_members WHERE employee_id = $1",
+        )
+        .bind(employee_id)
+        .fetch_optional(db)
+        .await
     }
 
     pub async fn primo_id(db: impl PgExecutor<'_>) -> sqlx::Result<Option<i32>> {
-        sqlx::query_scalar("SELECT employee_id FROM crisis_members WHERE is_primo LIMIT 1")
-            .fetch_optional(db)
-            .await
+        sqlx::query_scalar(
+            "SELECT employee_id FROM crisis_members WHERE is_primo LIMIT 1",
+        )
+        .fetch_optional(db)
+        .await
     }
 
     pub async fn insert(
@@ -98,7 +104,10 @@ impl CrisisMember {
             .map(|_| ())
     }
 
-    pub async fn set_primo(db: impl PgExecutor<'_>, employee_id: i32) -> sqlx::Result<()> {
+    pub async fn set_primo(
+        db: impl PgExecutor<'_>,
+        employee_id: i32,
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE crisis_members SET is_primo = true WHERE employee_id = $1")
             .bind(employee_id)
             .execute(db)
@@ -114,7 +123,10 @@ impl CrisisMember {
             .map(|_| ())
     }
 
-    pub async fn delete_many(db: impl PgExecutor<'_>, employee_ids: &[i32]) -> sqlx::Result<()> {
+    pub async fn delete_many(
+        db: impl PgExecutor<'_>,
+        employee_ids: &[i32],
+    ) -> sqlx::Result<()> {
         sqlx::query("DELETE FROM crisis_members WHERE employee_id = ANY($1)")
             .bind(employee_ids)
             .execute(db)
@@ -123,10 +135,7 @@ impl CrisisMember {
     }
 
     pub async fn delete_all(db: impl PgExecutor<'_>) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM crisis_members")
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query("DELETE FROM crisis_members").execute(db).await.map(|_| ())
     }
 }
 
@@ -213,10 +222,7 @@ impl CrisisVictim {
     }
 
     pub async fn delete_all(db: impl PgExecutor<'_>) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM crisis_victims")
-            .execute(db)
-            .await
-            .map(|_| ())
+        sqlx::query("DELETE FROM crisis_victims").execute(db).await.map(|_| ())
     }
 
     /// Le lit est libéré : les blessés qui y étaient n'ont plus de lit.

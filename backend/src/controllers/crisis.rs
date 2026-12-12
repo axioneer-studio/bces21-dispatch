@@ -200,9 +200,7 @@ pub async fn set_zip(
     ValidJson(p): ValidJson<CrisisZipRequest>,
 ) -> AppResult<Json<MessageResponse>> {
     crisis::set_zip(&state, p.zip_code).await?;
-    Ok(Json(MessageResponse::new(
-        "Code postal de la crise mis à jour.",
-    )))
+    Ok(Json(MessageResponse::new("Code postal de la crise mis à jour.")))
 }
 
 #[utoipa::path(post, path = "/api/crisis/victims", tag = "crisis", security(("session" = [])),

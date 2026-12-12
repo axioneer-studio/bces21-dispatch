@@ -53,7 +53,8 @@ pub fn birthdays(
                 .to_owned();
             let Some(starts_at) = tz
                 .from_local_datetime(
-                    &birthday.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()),
+                    &birthday
+                        .and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()),
                 )
                 .earliest()
             else {
@@ -92,7 +93,8 @@ pub async fn list_events(
         end.map(|d| d.with_timezone(&Utc)),
     )
     .await?;
-    let mut result: Vec<AgendaEventOut> = events.iter().map(AgendaEventOut::from).collect();
+    let mut result: Vec<AgendaEventOut> =
+        events.iter().map(AgendaEventOut::from).collect();
     let now = Utc::now().with_timezone(&tz);
     let start_day = start.map_or(now.date_naive(), |d| d.with_timezone(&tz).date_naive());
     let end_day = end.map_or_else(
@@ -137,15 +139,14 @@ pub async fn check_employee(state: &AppState, employee_id: i32) -> AppResult<Emp
     Employee::find(&state.db, employee_id)
         .await?
         .filter(|employee| employee.is_active && !employee.is_temporary)
-        .ok_or_else(|| AppError::unprocessable("Employé introuvable, inactif ou temporaire."))
+        .ok_or_else(|| {
+            AppError::unprocessable("Employé introuvable, inactif ou temporaire.")
+        })
 }
 
 /// Titre d'un congé sans titre saisi : « Congé de Prénom Nom ».
 pub fn leave_title(employee: &Employee) -> String {
-    format!("Congé de {}", employee.full_name())
-        .chars()
-        .take(120)
-        .collect()
+    format!("Congé de {}", employee.full_name()).chars().take(120).collect()
 }
 
 /// Employés actifs proposés pour un congé : par grade, ancienneté, puis nom.

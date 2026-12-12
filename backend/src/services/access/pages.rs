@@ -3,15 +3,8 @@
 use super::CurrentUser;
 
 /// Pages ouvertes à tout compte validé par un admin, même sans rôle.
-pub const OPEN_PAGES: [&str; 7] = [
-    "dispatch",
-    "crisis",
-    "hospital",
-    "agenda",
-    "documents",
-    "stock",
-    "training",
-];
+pub const OPEN_PAGES: [&str; 7] =
+    ["dispatch", "crisis", "hospital", "agenda", "documents", "stock", "training"];
 /// Pages à cocher dans un rôle (« Pages accessibles »). Ressources humaines
 /// n'en fait pas partie : elle suit le droit RH (voir `training_rights`).
 pub const PAGE_KEYS: [&str; 2] = ["direction", "administration"];

@@ -7,10 +7,13 @@ use crate::errors::{AppError, AppResult, is_unique_violation};
 use crate::models::role::Role;
 use crate::services::access::CurrentUser;
 use crate::services::access::app_permissions::{
-    APP_PERMISSION_CATALOG, SPECTATOR_PERMISSIONS, is_app_permission, parse_app_permissions,
+    APP_PERMISSION_CATALOG, SPECTATOR_PERMISSIONS, is_app_permission,
+    parse_app_permissions,
 };
 use crate::services::access::pages::PAGE_KEYS;
-use crate::services::access::role_locks::{is_restricted, locked_pages, locked_permissions};
+use crate::services::access::role_locks::{
+    is_restricted, locked_pages, locked_permissions,
+};
 use crate::state::AppState;
 use crate::utils::json::py_dumps;
 use crate::utils::patch::Patch;
@@ -195,10 +198,8 @@ async fn ensure_admin_outside_role(
     role_id: i32,
 ) -> AppResult<()> {
     let all = accounts(state, current).await?;
-    let admins: Vec<&CurrentUser> = all
-        .iter()
-        .filter(|u| u.user.status() == "active" && is_app_admin(u))
-        .collect();
+    let admins: Vec<&CurrentUser> =
+        all.iter().filter(|u| u.user.status() == "active" && is_app_admin(u)).collect();
     if !admins.is_empty()
         && admins
             .iter()
@@ -215,9 +216,7 @@ pub async fn update_role(
     changes: RoleChanges,
     current: &CurrentUser,
 ) -> AppResult<RoleOut> {
-    let mut role = Role::find(&state.db, role_id)
-        .await?
-        .ok_or_else(role_not_found)?;
+    let mut role = Role::find(&state.db, role_id).await?.ok_or_else(role_not_found)?;
     let RoleChanges {
         name,
         mut pages,
@@ -259,12 +258,7 @@ pub async fn update_role(
             .symmetric_difference(&set_of(&previous))
             .cloned()
             .collect();
-        ensure_unlocked(
-            current,
-            "changer {} sur un rôle",
-            &BTreeSet::new(),
-            &changed,
-        )?;
+        ensure_unlocked(current, "changer {} sur un rôle", &BTreeSet::new(), &changed)?;
         if previous.iter().any(|p| p == "administration")
             && !next_pages.iter().any(|p| p == "administration")
         {
@@ -279,16 +273,9 @@ pub async fn update_role(
     if permissions.is_set() {
         let next = validate_permissions(permissions.into_value().as_deref())?;
         let previous = parse_app_permissions(role.permissions.as_deref());
-        let changed: BTreeSet<String> = set_of(&next)
-            .symmetric_difference(&set_of(&previous))
-            .cloned()
-            .collect();
-        ensure_unlocked(
-            current,
-            "changer {} sur un rôle",
-            &changed,
-            &BTreeSet::new(),
-        )?;
+        let changed: BTreeSet<String> =
+            set_of(&next).symmetric_difference(&set_of(&previous)).cloned().collect();
+        ensure_unlocked(current, "changer {} sur un rôle", &changed, &BTreeSet::new())?;
         role.permissions = Some(py_dumps(&next));
     }
     if let Some(value) = read_only {
@@ -296,17 +283,21 @@ pub async fn update_role(
     }
     match role.save(&state.db).await {
         Ok(()) => {}
-        Err(error) if is_unique_violation(&error) => return Err(AppError::conflict(ROLE_EXISTS)),
+        Err(error) if is_unique_violation(&error) => {
+            return Err(AppError::conflict(ROLE_EXISTS));
+        }
         Err(error) => return Err(error.into()),
     }
     let count = Role::user_count(&state.db, role_id).await?;
     Ok(role_out(&role, count))
 }
 
-pub async fn delete_role(state: &AppState, role_id: i32, current: &CurrentUser) -> AppResult<()> {
-    let role = Role::find(&state.db, role_id)
-        .await?
-        .ok_or_else(role_not_found)?;
+pub async fn delete_role(
+    state: &AppState,
+    role_id: i32,
+    current: &CurrentUser,
+) -> AppResult<()> {
+    let role = Role::find(&state.db, role_id).await?.ok_or_else(role_not_found)?;
     let pages = role.page_list();
     ensure_unlocked(
         current,
@@ -335,7 +326,8 @@ mod tests {
     #[test]
     fn unknown_pages_are_listed_sorted() {
         let error =
-            validate_pages(Some(&["zeta".into(), "direction".into(), "alpha".into()])).unwrap_err();
+            validate_pages(Some(&["zeta".into(), "direction".into(), "alpha".into()]))
+                .unwrap_err();
         assert_eq!(error.detail(), Some("Pages inconnues : alpha, zeta."));
         assert_eq!(
             validate_pages(Some(&["direction".into(), "direction".into()])).unwrap(),

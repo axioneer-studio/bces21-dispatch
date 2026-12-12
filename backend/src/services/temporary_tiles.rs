@@ -10,9 +10,8 @@ use crate::utils::json::{py_dumps_unicode, string_list};
 
 pub const EMOJIS_KEY: &str = "temporary_tile_emojis";
 /// Proposés tant que personne n'a réglé la liste.
-pub const DEFAULT_EMOJIS: [&str; 12] = [
-    "🏥", "🚑", "🩺", "💉", "🧠", "🦴", "🩸", "🚁", "⛵", "📻", "⭐", "🎓",
-];
+pub const DEFAULT_EMOJIS: [&str; 12] =
+    ["🏥", "🚑", "🩺", "💉", "🧠", "🦴", "🩸", "🚁", "⛵", "📻", "⭐", "🎓"];
 
 /// Sans vide ni doublon, dans l'ordre donné.
 pub fn clean_emojis(values: &[String]) -> Vec<String> {
@@ -35,12 +34,8 @@ pub struct TileData {
 fn apply(fields: &mut EmployeeFields, data: &TileData) {
     fields.first_name = data.first_name.trim().to_owned();
     fields.last_name = data.last_name.trim().to_owned();
-    fields.phone = data
-        .phone
-        .as_deref()
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned);
+    fields.phone =
+        data.phone.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned);
     fields.competencies = py_dumps_unicode(&clean_emojis(&data.emojis));
 }
 
@@ -67,7 +62,11 @@ pub async fn create_tile(state: &AppState, data: TileData) -> AppResult<Employee
     Ok(employee)
 }
 
-pub async fn update_tile(state: &AppState, id: i32, data: TileData) -> AppResult<Employee> {
+pub async fn update_tile(
+    state: &AppState,
+    id: i32,
+    data: TileData,
+) -> AppResult<Employee> {
     let employee = get_temporary(state, id).await?;
     let mut fields = employee.fields();
     apply(&mut fields, &data);
@@ -105,12 +104,10 @@ pub async fn delete_tile(state: &AppState, id: i32) -> AppResult<()> {
 }
 
 pub async fn get_emojis(state: &AppState) -> AppResult<Vec<String>> {
-    Ok(
-        match ApplicationSetting::get(&state.db, EMOJIS_KEY).await? {
-            None => DEFAULT_EMOJIS.iter().map(|e| (*e).to_owned()).collect(),
-            Some(raw) => string_list(Some(&raw)),
-        },
-    )
+    Ok(match ApplicationSetting::get(&state.db, EMOJIS_KEY).await? {
+        None => DEFAULT_EMOJIS.iter().map(|e| (*e).to_owned()).collect(),
+        Some(raw) => string_list(Some(&raw)),
+    })
 }
 
 pub async fn set_emojis(state: &AppState, values: &[String]) -> AppResult<Vec<String>> {

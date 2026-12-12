@@ -21,9 +21,7 @@ async fn without_redis_messages_stay_in_the_process() {
     let realtime = Realtime::connect("").await;
     assert!(!realtime.using_redis());
     let mut screen = realtime.hub.register(Some(1)).await;
-    realtime
-        .broadcast(json!({"type": "data_changed", "path": "/api/stock"}))
-        .await;
+    realtime.broadcast(json!({"type": "data_changed", "path": "/api/stock"})).await;
     assert_eq!(
         next_text(&mut screen.receiver).await,
         r#"{"type":"data_changed","path":"/api/stock"}"#
@@ -51,18 +49,13 @@ async fn messages_reach_screens_of_another_process_through_redis() {
     // L'abonnement au canal prend un instant.
     tokio::time::sleep(Duration::from_millis(500)).await;
 
-    sender
-        .broadcast(json!({"type": "data_changed", "path": "/api/agenda"}))
-        .await;
+    sender.broadcast(json!({"type": "data_changed", "path": "/api/agenda"})).await;
     assert_eq!(
         next_text(&mut screen.receiver).await,
         r#"{"type":"data_changed","path":"/api/agenda"}"#
     );
 
     sender.revoke_user(7).await;
-    assert_eq!(
-        next_text(&mut screen.receiver).await,
-        r#"{"type":"account_revoked"}"#
-    );
+    assert_eq!(next_text(&mut screen.receiver).await, r#"{"type":"account_revoked"}"#);
     shutdown.cancel();
 }

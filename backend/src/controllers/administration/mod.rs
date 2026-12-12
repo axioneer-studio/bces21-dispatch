@@ -13,13 +13,15 @@ use crate::services::administration::{roles, settings, users};
 use crate::state::AppState;
 use crate::views::administration::{
     AdminUserOut, AppPermissionOut, ApplicationSettingsOut, BloodSheetConfigOut,
-    GoogleSheetsConfigOut, GoogleSheetsTestResponse, RoleLocksOut, RoleOut, StormSettingsOut,
+    GoogleSheetsConfigOut, GoogleSheetsTestResponse, RoleLocksOut, RoleOut,
+    StormSettingsOut,
 };
 use crate::views::common::MessageResponse;
 use requests::{
-    AdminUserRolesUpdateRequest, AdminUserStatusUpdateRequest, ApplicationSettingsUpdateRequest,
-    BloodSheetConfigUpdateRequest, GoogleSheetsConfigUpdateRequest, RoleCreateRequest,
-    RoleUpdateRequest, StormSettingsUpdateRequest, SuperAdminUpdateRequest,
+    AdminUserRolesUpdateRequest, AdminUserStatusUpdateRequest,
+    ApplicationSettingsUpdateRequest, BloodSheetConfigUpdateRequest,
+    GoogleSheetsConfigUpdateRequest, RoleCreateRequest, RoleUpdateRequest,
+    StormSettingsUpdateRequest, SuperAdminUpdateRequest,
 };
 
 /// Taille maximale du JSON du compte de service.
@@ -47,9 +49,7 @@ pub async fn update_user_roles(
     Path(user_id): Path<i32>,
     ValidJson(p): ValidJson<AdminUserRolesUpdateRequest>,
 ) -> AppResult<Json<AdminUserOut>> {
-    Ok(Json(
-        users::update_user_roles(&state, user_id, &p.role_ids, &user).await?,
-    ))
+    Ok(Json(users::update_user_roles(&state, user_id, &p.role_ids, &user).await?))
 }
 
 #[utoipa::path(patch, path = "/api/admin/users/{user_id}/super-admin", tag = "administration", security(("session" = [])),
@@ -125,15 +125,9 @@ pub async fn create_role(
     Require(user, ..): Require<Admin>,
     ValidJson(p): ValidJson<RoleCreateRequest>,
 ) -> AppResult<(StatusCode, Json<RoleOut>)> {
-    let role = roles::create_role(
-        &state,
-        &p.name,
-        &p.pages,
-        &p.permissions,
-        p.read_only,
-        &user,
-    )
-    .await?;
+    let role =
+        roles::create_role(&state, &p.name, &p.pages, &p.permissions, p.read_only, &user)
+            .await?;
     Ok((StatusCode::CREATED, Json(role)))
 }
 
@@ -147,9 +141,7 @@ pub async fn update_role(
     Path(role_id): Path<i32>,
     ValidJson(p): ValidJson<RoleUpdateRequest>,
 ) -> AppResult<Json<RoleOut>> {
-    Ok(Json(
-        roles::update_role(&state, role_id, p.into(), &user).await?,
-    ))
+    Ok(Json(roles::update_role(&state, role_id, p.into(), &user).await?))
 }
 
 #[utoipa::path(delete, path = "/api/admin/roles/{role_id}", tag = "administration", security(("session" = [])),
@@ -162,9 +154,7 @@ pub async fn delete_role(
     Path(role_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
     roles::delete_role(&state, role_id, &user).await?;
-    Ok(Json(MessageResponse::new(
-        "Rôle retiré des comptes et supprimé.",
-    )))
+    Ok(Json(MessageResponse::new("Rôle retiré des comptes et supprimé.")))
 }
 
 // --- Paramètres ---
@@ -187,7 +177,8 @@ pub async fn update_application_settings(
     ValidJson(p): ValidJson<ApplicationSettingsUpdateRequest>,
 ) -> AppResult<Json<ApplicationSettingsOut>> {
     Ok(Json(
-        settings::update_application_settings(&state, p.registration_open, p.alerts()).await?,
+        settings::update_application_settings(&state, p.registration_open, p.alerts())
+            .await?,
     ))
 }
 
@@ -210,9 +201,7 @@ pub async fn update_storm_settings(
 ) -> AppResult<Json<StormSettingsOut>> {
     let at = chrono::NaiveTime::parse_from_str(&p.time, "%H:%M")
         .map_err(|_| AppError::unprocessable("Heure invalide."))?;
-    Ok(Json(
-        settings::update_storm_settings(&state, p.enabled, at).await?,
-    ))
+    Ok(Json(settings::update_storm_settings(&state, p.enabled, at).await?))
 }
 
 // --- Google Sheets ---
@@ -234,9 +223,7 @@ pub async fn update_google_sheets_config(
     _: Require<Admin>,
     ValidJson(p): ValidJson<GoogleSheetsConfigUpdateRequest>,
 ) -> AppResult<Json<GoogleSheetsConfigOut>> {
-    Ok(Json(
-        settings::update_sheets_config(&state, p.into()).await?,
-    ))
+    Ok(Json(settings::update_sheets_config(&state, p.into()).await?))
 }
 
 /// Envoie le JSON du compte de service Google (champ `file`), chiffré sur S3.
@@ -267,9 +254,7 @@ pub async fn delete_google_service_account(
     _: Require<Admin>,
 ) -> AppResult<Json<MessageResponse>> {
     settings::delete_service_account(&state).await?;
-    Ok(Json(MessageResponse::new(
-        "Compte de service Google supprimé de S3 avec succès.",
-    )))
+    Ok(Json(MessageResponse::new("Compte de service Google supprimé de S3 avec succès.")))
 }
 
 #[utoipa::path(post, path = "/api/admin/settings/google-sheets/test", tag = "administration", security(("session" = [])),

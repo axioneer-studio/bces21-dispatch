@@ -22,11 +22,13 @@ use crate::services::documents::{
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
 use crate::views::documents::{
-    DocumentBulkMoveOut, DocumentFolderOut, DocumentOut, DocumentSearchOut, DocumentsPageOut,
+    DocumentBulkMoveOut, DocumentFolderOut, DocumentOut, DocumentSearchOut,
+    DocumentsPageOut,
 };
 use requests::{
-    ArchiveParams, DocumentBulkMove, DocumentFolderCreate, DocumentFolderUpdate, DocumentSelection,
-    DocumentUpdate, DownloadParams, SearchParams, check_search, form_folder_id, query_bool,
+    ArchiveParams, DocumentBulkMove, DocumentFolderCreate, DocumentFolderUpdate,
+    DocumentSelection, DocumentUpdate, DownloadParams, SearchParams, check_search,
+    form_folder_id, query_bool,
 };
 
 /// 413 si le fichier dépasse la limite d'envoi.
@@ -166,9 +168,7 @@ pub async fn update_folder(
         pole_ids: p.pole_ids,
         members_can_edit: p.members_can_edit,
     };
-    Ok(Json(
-        folders::update_folder(&state, &user, folder_id, changes).await?,
-    ))
+    Ok(Json(folders::update_folder(&state, &user, folder_id, changes).await?))
 }
 
 #[utoipa::path(delete, path = "/api/documents/folders/{folder_id}", tag = "documents", security(("session" = [])),
@@ -196,9 +196,8 @@ pub async fn upload(
     Require(user, ..): Require<DocumentsPage>,
     form: Form,
 ) -> AppResult<(StatusCode, Json<Vec<DocumentOut>>)> {
-    let (uploaded, texts) = form
-        .read_many("files", MAX_UPLOAD_BYTES, MAX_FILES_PER_UPLOAD)
-        .await?;
+    let (uploaded, texts) =
+        form.read_many("files", MAX_UPLOAD_BYTES, MAX_FILES_PER_UPLOAD).await?;
     if uploaded.is_empty() {
         return Err(missing_field("files"));
     }
@@ -229,9 +228,7 @@ pub async fn replace_content(
 ) -> AppResult<Json<DocumentOut>> {
     let file = form.file("file", MAX_UPLOAD_BYTES).await?;
     ensure_size(&file)?;
-    Ok(Json(
-        files::replace_content(&state, &user, document_id, file).await?,
-    ))
+    Ok(Json(files::replace_content(&state, &user, document_id, file).await?))
 }
 
 #[utoipa::path(patch, path = "/api/documents/files/{document_id}", tag = "documents", security(("session" = [])),

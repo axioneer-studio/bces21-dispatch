@@ -13,14 +13,17 @@ use crate::middleware::auth::{Admin, Require};
 use crate::models::dispatch::DispatchSlot;
 use crate::models::intervention_status::InterventionStatus;
 use crate::services::dispatch::push_snapshot;
-use crate::services::dispatch_settings::{CARD_CATEGORIES, read_card_order, write_card_order};
+use crate::services::dispatch_settings::{
+    CARD_CATEGORIES, read_card_order, write_card_order,
+};
 use crate::state::AppState;
 use crate::utils::checks::{Checks, Input};
 use crate::utils::fields::{clean_required, optional_color, slug};
 use crate::views::common::MessageResponse;
 use crate::views::dispatch::InterventionStatusOut;
 
-pub const KINDS: [&str; 5] = ["status", "appointment", "training", "place", "consultation"];
+pub const KINDS: [&str; 5] =
+    ["status", "appointment", "training", "place", "consultation"];
 
 fn default_kind() -> String {
     "status".into()
@@ -152,7 +155,9 @@ pub async fn set_card_order(
 ) -> AppResult<Json<InterventionCardOrder>> {
     let order = write_card_order(&state.db, &payload.order).await?;
     push_snapshot(&state).await;
-    Ok(Json(InterventionCardOrder { order }))
+    Ok(Json(InterventionCardOrder {
+        order,
+    }))
 }
 
 #[utoipa::path(post, path = "/api/admin/intervention-statuses", tag = "administration", security(("session" = [])),
@@ -174,10 +179,7 @@ pub async fn create_status(
     };
     let item = InterventionStatus::insert(&state.db, &item).await?;
     push_snapshot(&state).await;
-    Ok((
-        StatusCode::CREATED,
-        Json(InterventionStatusOut::from(&item)),
-    ))
+    Ok((StatusCode::CREATED, Json(InterventionStatusOut::from(&item))))
 }
 
 /// Libellé, emoji, couleur, « Primo Inter » et type ; la clé ne change pas.
@@ -232,10 +234,7 @@ pub async fn move_status(
         .into_iter()
         .filter(|item| item.kind == moved.kind)
         .collect();
-    let index = items
-        .iter()
-        .position(|item| item.id == moved.id)
-        .unwrap_or(0) as i64;
+    let index = items.iter().position(|item| item.id == moved.id).unwrap_or(0) as i64;
     let len = items.len() as i64;
     let target = match params.position {
         Some(position) => i64::from(position).clamp(1, len.max(1)) - 1,
@@ -263,7 +262,9 @@ pub async fn delete_status(
     Path(status_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
     let item = get_status(&state, status_id).await?;
-    if DispatchSlot::uses_any(&state.db, std::slice::from_ref(&item.key), true, false).await? {
+    if DispatchSlot::uses_any(&state.db, std::slice::from_ref(&item.key), true, false)
+        .await?
+    {
         return Err(AppError::conflict(
             "Une intervention du Dispatch a ce statut : changez-le avant de supprimer le statut.",
         ));
