@@ -1,7 +1,7 @@
 # BCES Dispatch
 
 [![Frontend](https://img.shields.io/badge/frontend-Nuxt_4-00DC82?logo=nuxt.js&logoColor=white)](frontend/)
-[![Backend](https://img.shields.io/badge/backend-FastAPI-009688?logo=fastapi&logoColor=white)](backend/)
+[![Backend](https://img.shields.io/badge/backend-Rust_%2F_Axum-000000?logo=rust&logoColor=white)](backend/)
 [![Launcher](https://img.shields.io/badge/launcher-Rust-000000?logo=rust&logoColor=white)](launcher/)
 [![License](https://img.shields.io/badge/license-source--available-blue)](LICENCE.md)
 
@@ -9,7 +9,7 @@ Plateforme web de dispatch opérationnel du BCES : interventions, équipes, ress
 
 ## Démarrer en local
 
-Prérequis : Rust stable, Python 3.11+, Node.js et npm. Depuis la racine du dépôt, lancez :
+Prérequis : Rust stable (avec [cargo-watch](https://crates.io/crates/cargo-watch) pour le rechargement automatique), Node.js et npm, et une base PostgreSQL. Depuis la racine du dépôt, lancez :
 
 ```sh
 cd launcher
@@ -21,7 +21,7 @@ Au premier lancement, le launcher prépare les dépendances et crée `backend/.e
 Une fois les services démarrés, ouvrez :
 
 - **Interface BCES Dispatch** : [http://localhost:3000](http://localhost:3000)
-- **Documentation interactive FastAPI** : [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Documentation interactive (Swagger)** : [http://localhost:8000/docs](http://localhost:8000/docs)
 - **État de santé de l’API** : [http://localhost:8000/health](http://localhost:8000/health)
 
 Gardez le terminal du launcher ouvert pendant l’utilisation. Dans un second terminal, depuis `launcher/`, vous pouvez consulter l’état ou arrêter les services :
@@ -34,13 +34,13 @@ cargo run -- stop
 ## Accès en production
 
 - [Application BCES Dispatch](https://bces.axioneer.com/)
-- [Documentation interactive FastAPI](https://api.bces.axioneer.com/docs)
+- [Documentation interactive (Swagger)](https://api.bces.axioneer.com/docs)
 
 ## Composants
 
 - [Launcher Rust](launcher/README.md) - démarrage local multiplateforme.
 - [Frontend Nuxt](frontend/README.md) - interface Vue et configuration npm.
-- [Backend FastAPI](backend/README.md) - API, base de données et configuration.
+- [Backend Rust](backend/README.md) - API Axum, base de données et configuration.
 
 ## Déploiement
 

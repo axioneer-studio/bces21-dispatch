@@ -6,6 +6,10 @@
  */
 
 :root {
+  /* Hauteur du header : la marque de la barre latérale s'aligne dessus. */
+  --dp-header-height: 52px;
+  --dp-header-line: color-mix(in srgb, var(--dp-lift) 6%, transparent);
+
   /* Fonds */
   --dp-bg: #0f1216;
   --dp-panel: #171b21;
@@ -57,7 +61,7 @@
 
 /* Le body porte son image de fond pour les écrans d'authentification.
    Sur le layout dispatch on le neutralise pour un fond plat + palette dédiée. */
-body[data-layout="dispatch"] {
+body[data-layout='dispatch'] {
   background-image: none !important;
   background-color: var(--dp-bg) !important;
   color: var(--dp-text) !important;
@@ -65,7 +69,7 @@ body[data-layout="dispatch"] {
 
 /* Avec un preset (data-appearance), les styles globaux de main.css (titres,
    paragraphes, champs) suivent eux aussi la palette du Dispatch. */
-:root[data-appearance] body[data-layout="dispatch"] {
+:root[data-appearance] body[data-layout='dispatch'] {
   --bces-bg: var(--dp-bg);
   --bces-bg-elevated: var(--dp-panel-3);
   --bces-bg-card: var(--dp-panel);

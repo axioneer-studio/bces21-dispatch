@@ -1,14 +1,18 @@
 {
   "name": "frontend",
   "type": "module",
-  "private": false,
-  "version": "1.9.1",
+  "private": true,
+  "version": "2.0.0",
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
     "@nuxt/icon": "^2.6.3",
@@ -31,8 +35,13 @@
   "devDependencies": {
     "@iconify-json/lucide": "^1.2.161",
     "@nuxt/devtools": "3.4.4",
+    "@nuxt/eslint": "^1.17.0",
+    "eslint": "^10.17.0",
     "nuxt": "^4.7.0",
-    "vite-plugin-inspect": "^12.1.0"
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "vite-plugin-inspect": "^12.1.0",
+    "vue-tsc": "^3.4.1"
   },
   "overrides": {
     "minimatch": "^11.0.9",
@@ -43,6 +52,7 @@
     "pacote": "^22.0.1",
     "sigstore": "^5.0.1",
     "postcss-selector-parser": "^7.2.1",
-    "@sigstore/core": "^4.0.2"
+    "@sigstore/core": "^4.0.2",
+    "tar": "^8.1.7"
   }
 }

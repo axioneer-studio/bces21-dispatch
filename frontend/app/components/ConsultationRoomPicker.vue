@@ -3,28 +3,27 @@
  * Salle d'une intervention en consultation, à la place du champ ZIP : chambres
  * et lits cochés « Lieu de consultation » dans la page Hôpital.
  */
-const props = defineProps<{ modelValue: string | null | undefined }>();
+const props = defineProps<{ modelValue: string | null | undefined }>()
 
 const emit = defineEmits<{
-  "update:modelValue": [value: string | null];
-}>();
+  'update:modelValue': [value: string | null]
+}>()
 
-const { snapshot } = useDispatchStore();
-const rooms = computed(() => snapshot.value.consultation_rooms ?? []);
+const { snapshot } = useDispatchStore()
+const rooms = computed(() => snapshot.value.consultation_rooms ?? [])
 // Lecture seule sans le droit du grade « gérer les interventions » (ou en spectateur).
-const locked = computed(() => !useDispatchRights().interventions.value);
+const locked = computed(() => !useDispatchRights().interventions.value)
 /** Lecture seule (spectateur) : ce que le menu afficherait. */
 const currentLabel = computed(() => {
-  if (!props.modelValue) return rooms.value.length ? "—" : "Aucune salle";
+  if (!props.modelValue) return rooms.value.length ? '—' : 'Aucune salle'
   return (
-    rooms.value.find((room) => room.key === props.modelValue)?.label ??
-    props.modelValue
-  );
-});
+    rooms.value.find((room) => room.key === props.modelValue)?.label ?? props.modelValue
+  )
+})
 
 function onChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  emit("update:modelValue", value || null);
+  const value = (event.target as HTMLSelectElement).value
+  emit('update:modelValue', value || null)
 }
 </script>
 
@@ -46,7 +45,7 @@ function onChange(event: Event) {
       "
       @change="onChange"
     >
-      <option value="">{{ rooms.length ? "—" : "Aucune salle" }}</option>
+      <option value="">{{ rooms.length ? '—' : 'Aucune salle' }}</option>
       <option v-for="room in rooms" :key="room.key" :value="room.key">
         {{ room.label }}
       </option>

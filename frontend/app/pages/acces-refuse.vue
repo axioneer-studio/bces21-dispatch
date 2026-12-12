@@ -1,6 +1,6 @@
 <script setup lang="ts">
-definePageMeta({ layout: "dispatch", title: "Accès refusé" });
-useHead({ title: "Accès refusé" });
+definePageMeta({ layout: 'dispatch', title: 'Accès refusé' })
+useHead({ title: 'Accès refusé' })
 </script>
 
 <template>
@@ -8,8 +8,7 @@ useHead({ title: "Accès refusé" });
     <span><Icon name="lucide:shield-x" size="24" /></span>
     <h1>Accès non autorisé</h1>
     <p>
-      Aucun rôle ne vous donne accès aux pages de l’application. Contactez un
-      super-admin.
+      Aucun rôle ne vous donne accès aux pages de l’application. Contactez un super-admin.
     </p>
     <NuxtLink to="/">Retour à l’accueil</NuxtLink>
   </main>

@@ -1,31 +1,23 @@
 <script setup lang="ts">
-import type {
-  FleetEntry,
-  ParkingSpot,
-  Vehicle,
-} from "~/composables/useDispatchStore";
-import {
-  deleteFleetEntry,
-  updateFleetEntry,
-} from "~/composables/useDispatchApi";
+import type { FleetEntry, ParkingSpot, Vehicle } from '~/composables/useDispatchStore'
+import { deleteFleetEntry, updateFleetEntry } from '~/composables/useDispatchApi'
 
 const props = defineProps<{
-  entries: FleetEntry[];
-  vehicles: Vehicle[];
-  parkingSpots: ParkingSpot[];
-}>();
+  entries: FleetEntry[]
+  vehicles: Vehicle[]
+  parkingSpots: ParkingSpot[]
+}>()
 
-const toast = useAppToast();
-const spectator = useSpectator();
-const spotsListId = useId();
+const toast = useAppToast()
+const spectator = useSpectator()
+const spotsListId = useId()
 
-type TextField = "location" | "note";
+type TextField = 'location' | 'note'
 
 /** Message d'erreur renvoyé par l'API (`detail`), sinon le message par défaut. */
 function apiError(error: unknown, fallback: string): string {
-  const detail = (error as { data?: { detail?: unknown } } | null)?.data
-    ?.detail;
-  return typeof detail === "string" && detail ? detail : fallback;
+  const detail = (error as { data?: { detail?: unknown } } | null)?.data?.detail
+  return typeof detail === 'string' && detail ? detail : fallback
 }
 
 // --- Véhicule : uniquement dans la liste, un véhicule par ligne ---
@@ -37,91 +29,87 @@ const usedVehicleIds = computed(
         entry.vehicle_id === null ? [] : [entry.vehicle_id],
       ),
     ),
-);
+)
 
 const vehicleName = (entry: FleetEntry) =>
-  props.vehicles.find((vehicle) => vehicle.id === entry.vehicle_id)?.name ??
-  "—";
+  props.vehicles.find((vehicle) => vehicle.id === entry.vehicle_id)?.name ?? '—'
 
 /** Véhicules proposés : ceux qui ne sont sur aucune autre ligne, plus celui de la ligne. */
 function vehicleOptions(entry: FleetEntry): Vehicle[] {
   return props.vehicles.filter(
-    (vehicle) =>
-      vehicle.id === entry.vehicle_id || !usedVehicleIds.value.has(vehicle.id),
-  );
+    (vehicle) => vehicle.id === entry.vehicle_id || !usedVehicleIds.value.has(vehicle.id),
+  )
 }
 
 async function setVehicle(entry: FleetEntry, event: Event) {
-  const select = event.target as HTMLSelectElement;
-  const vehicleId = select.value ? Number(select.value) : null;
-  if (vehicleId === entry.vehicle_id) return;
+  const select = event.target as HTMLSelectElement
+  const vehicleId = select.value ? Number(select.value) : null
+  if (vehicleId === entry.vehicle_id) return
   try {
-    await updateFleetEntry(entry.id, { vehicle_id: vehicleId });
+    await updateFleetEntry(entry.id, { vehicle_id: vehicleId })
   } catch (error) {
-    select.value = entry.vehicle_id === null ? "" : String(entry.vehicle_id);
-    toast.error(apiError(error, "Mise à jour du véhicule impossible."));
+    select.value = entry.vehicle_id === null ? '' : String(entry.vehicle_id)
+    toast.error(apiError(error, 'Mise à jour du véhicule impossible.'))
   }
 }
 
 // --- Lieu et informations : texte enregistré à la sortie du champ ---
 
 /** Saisie en cours, par champ (`<id>:<champ>`), pour ne pas être écrasée par le direct. */
-const drafts = reactive<Record<string, string>>({});
+const drafts = reactive<Record<string, string>>({})
 /** Valeur envoyée au serveur, affichée en attendant sa confirmation. */
-const pending = reactive<Record<string, string>>({});
+const pending = reactive<Record<string, string>>({})
 
-const fieldKey = (entry: FleetEntry, field: TextField) =>
-  `${entry.id}:${field}`;
+const fieldKey = (entry: FleetEntry, field: TextField) => `${entry.id}:${field}`
 
 function fieldValue(entry: FleetEntry, field: TextField): string {
-  const key = fieldKey(entry, field);
-  return drafts[key] ?? pending[key] ?? entry[field];
+  const key = fieldKey(entry, field)
+  return drafts[key] ?? pending[key] ?? entry[field]
 }
 
 function startEdit(entry: FleetEntry, field: TextField) {
-  drafts[fieldKey(entry, field)] = fieldValue(entry, field);
+  drafts[fieldKey(entry, field)] = fieldValue(entry, field)
 }
 
 function onInput(entry: FleetEntry, field: TextField, event: Event) {
-  drafts[fieldKey(entry, field)] = (event.target as HTMLInputElement).value;
+  drafts[fieldKey(entry, field)] = (event.target as HTMLInputElement).value
 }
 
 function cancelEdit(entry: FleetEntry, field: TextField, event: KeyboardEvent) {
-  delete drafts[fieldKey(entry, field)];
-  (event.target as HTMLInputElement).blur();
+  delete drafts[fieldKey(entry, field)]
+  ;(event.target as HTMLInputElement).blur()
 }
 
 async function commit(entry: FleetEntry, field: TextField) {
-  const key = fieldKey(entry, field);
-  const draft = drafts[key];
-  if (draft === undefined) return;
-  delete drafts[key];
-  const value = draft.trim();
-  if (value === entry[field]) return;
-  pending[key] = value;
+  const key = fieldKey(entry, field)
+  const draft = drafts[key]
+  if (draft === undefined) return
+  delete drafts[key]
+  const value = draft.trim()
+  if (value === entry[field]) return
+  pending[key] = value
   try {
-    await updateFleetEntry(entry.id, { [field]: value });
+    await updateFleetEntry(entry.id, { [field]: value })
   } catch (error) {
-    toast.error(apiError(error, "Mise à jour de la ligne impossible."));
+    toast.error(apiError(error, 'Mise à jour de la ligne impossible.'))
   } finally {
-    delete pending[key];
+    delete pending[key]
   }
 }
 
 function blurField(event: KeyboardEvent) {
-  (event.target as HTMLInputElement).blur();
+  ;(event.target as HTMLInputElement).blur()
 }
 
 // --- Suppression ---
 
 async function removeEntry(entry: FleetEntry) {
-  const filled =
-    entry.vehicle_id !== null || entry.location !== "" || entry.note !== "";
-  if (filled && !window.confirm("Supprimer cette ligne de la flotte ?")) return;
+  const filled = entry.vehicle_id !== null || entry.location !== '' || entry.note !== ''
+  if (filled && !window.confirm('Supprimer cette ligne de la flotte ?')) return
   try {
-    await deleteFleetEntry(entry.id);
+    await deleteFleetEntry(entry.id)
   } catch (error) {
-    toast.error(apiError(error, "Suppression de la ligne impossible."));
+    toast.error(apiError(error, 'Suppression de la ligne impossible.'))
   }
 }
 </script>
@@ -139,9 +127,7 @@ async function removeEntry(entry: FleetEntry) {
       <div v-for="entry in entries" :key="entry.id" class="fl__row">
         <div class="fl__vehicle">
           <!-- Donne à la colonne la largeur du nom affiché (un <select> prendrait celle de sa plus longue option). -->
-          <span class="fl__sizer" aria-hidden="true">{{
-            vehicleName(entry)
-          }}</span>
+          <span class="fl__sizer" aria-hidden="true">{{ vehicleName(entry) }}</span>
           <span v-if="spectator" class="fl__field fl__readonly">{{
             vehicleName(entry)
           }}</span>
@@ -164,7 +150,7 @@ async function removeEntry(entry: FleetEntry) {
           <Icon
             v-if="!spectator"
             name="lucide:chevron-down"
-            size="10"
+            size="12"
             class="fl__chevron"
             aria-hidden="true"
           />
@@ -173,10 +159,10 @@ async function removeEntry(entry: FleetEntry) {
         <div class="fl__location">
           <!-- Élargit la colonne au lieu le plus long, pour qu'il ne soit jamais coupé. -->
           <span class="fl__sizer" aria-hidden="true">{{
-            fieldValue(entry, "location") || "Lieu"
+            fieldValue(entry, 'location') || 'Lieu'
           }}</span>
           <span v-if="spectator" class="fl__field fl__readonly">{{
-            fieldValue(entry, "location")
+            fieldValue(entry, 'location')
           }}</span>
           <input
             v-else
@@ -196,7 +182,7 @@ async function removeEntry(entry: FleetEntry) {
         </div>
 
         <span v-if="spectator" class="fl__field fl__readonly">{{
-          fieldValue(entry, "note")
+          fieldValue(entry, 'note')
         }}</span>
         <input
           v-else
@@ -221,12 +207,12 @@ async function removeEntry(entry: FleetEntry) {
           aria-label="Supprimer la ligne"
           @click="removeEntry(entry)"
         >
-          <Icon name="lucide:trash-2" size="10" />
+          <Icon name="lucide:trash-2" size="12" />
         </button>
       </div>
 
       <p v-if="!entries.length" class="fl__empty">
-        {{ spectator ? "Aucun véhicule." : "Aucun véhicule. Ajoutez une ligne avec +." }}
+        {{ spectator ? 'Aucun véhicule.' : 'Aucun véhicule. Ajoutez une ligne avec +.' }}
       </p>
     </div>
 
@@ -473,5 +459,132 @@ async function removeEntry(entry: FleetEntry) {
   font-size: 10px;
   font-style: italic;
   text-align: center;
+}
+
+/* --- Refonte visuelle : liste plate, lignes séparées par un filet. --- */
+.fl__table {
+  grid-template-columns: minmax(30%, max-content) 1fr minmax(0, 40%) 22px;
+  row-gap: 0;
+  padding: 0;
+}
+
+.fl__cols,
+.fl__row {
+  column-gap: 4px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 0;
+}
+
+.fl__cols {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--dp-line);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+
+.fl__row {
+  border-bottom: 1px solid var(--dp-line);
+  transition: background 0.12s ease;
+}
+
+.fl__row:hover {
+  background: color-mix(in srgb, var(--dp-lift) 3%, transparent);
+}
+
+/* Plus de traits verticaux : les champs se dessinent au survol. */
+.fl__cols > span:nth-child(2),
+.fl__cols > span:nth-child(3),
+.fl__row > .fl__location,
+.fl__row > .fl__field {
+  box-shadow: none;
+}
+
+.fl__cols > span {
+  padding: 0 7px;
+}
+
+.fl__sizer {
+  height: 26px;
+  /* 4 px de plus que le champ : marge interne du menu déroulant de Chrome. */
+  padding: 0 27px 0 7px;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+/* Lieu : sans la flèche des suggestions de Chrome, qui mangeait la place du
+   texte (« B… ») ; les emplacements restent proposés pendant la saisie. */
+.fl__location .fl__field::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
+/* Même marge que le champ Lieu (6 px + 1 px de bordure de chaque côté). */
+.fl__location .fl__sizer {
+  padding-right: 7px;
+}
+
+.fl__field {
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--dp-text-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+/* Le véhicule, l'information principale de la ligne. */
+.fl__vehicle .fl__field {
+  color: var(--dp-text);
+  font-weight: 650;
+}
+
+.fl__field:hover {
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
+  border-color: var(--dp-line);
+}
+
+.fl__field:focus {
+  background: var(--dp-bg);
+  border-color: var(--dp-accent-line);
+}
+
+.fl__readonly {
+  line-height: 24px;
+}
+
+.fl__select {
+  padding-right: 22px;
+}
+
+.fl__chevron {
+  right: 7px;
+}
+
+.fl__vehicle:hover .fl__chevron,
+.fl__select:focus + .fl__chevron {
+  color: var(--dp-accent);
+}
+
+.fl__delete {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.fl__delete:hover {
+  background: color-mix(in srgb, var(--dp-danger) 14%, transparent);
+}
+
+.fl__empty {
+  padding: 18px 12px;
+  font-size: 11px;
 }
 </style>

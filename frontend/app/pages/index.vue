@@ -1,34 +1,28 @@
 <script setup lang="ts">
-const { logoUrl, siteName } = useBranding();
-useHead({ title: "Connexion" });
+const { logoUrl, siteName } = useBranding()
+useHead({ title: 'Connexion' })
 
-const config = useRuntimeConfig();
-const toast = useAppToast();
+const config = useRuntimeConfig()
+const toast = useAppToast()
 
 onMounted(async () => {
-  const query = new URLSearchParams(window.location.search);
-  const code = query.get("error");
+  const query = new URLSearchParams(window.location.search)
+  const code = query.get('error')
   if (code) {
-    const message = query.get("error_description") || useErrorMessage(code);
-    toast.error(message ?? "La connexion a échoué.");
-    window.history.replaceState({}, "", window.location.pathname);
+    const message = query.get('error_description') || useErrorMessage(code)
+    toast.error(message ?? 'La connexion a échoué.')
+    window.history.replaceState({}, '', window.location.pathname)
   }
-  if (query.get("status") === "pending") {
-    await navigateTo("/attente", { replace: true });
+  if (query.get('status') === 'pending') {
+    await navigateTo('/attente', { replace: true })
   }
-});
+})
 </script>
 
 <template>
   <main class="bces-card bces-card--wide">
     <div class="bces-card__brand">
-      <img
-        :src="logoUrl"
-        :alt="siteName"
-        width="72"
-        height="72"
-        fetchpriority="high"
-      />
+      <img :src="logoUrl" :alt="siteName" width="72" height="72" fetchpriority="high" />
       <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
 

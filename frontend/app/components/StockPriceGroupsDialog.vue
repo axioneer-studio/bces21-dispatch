@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import ShareDialog from "~/components/ShareDialog.vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { useAppToast } from "~/composables/useAppToast";
+import ShareDialog from '~/components/ShareDialog.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { useAppToast } from '~/composables/useAppToast'
 import {
   apiError,
   formatCount,
@@ -9,7 +9,7 @@ import {
   stockApi,
   type StockItem,
   type StockPriceGroup,
-} from "~/utils/stock";
+} from '~/utils/stock'
 
 /**
  * Groupes de prix de gros : quand la quantité commandée de tous les articles
@@ -17,95 +17,95 @@ import {
  * se rattachent à un groupe depuis leur fiche.
  */
 const props = defineProps<{
-  visible: boolean;
-  groups: StockPriceGroup[];
-  items: StockItem[];
-}>();
+  visible: boolean
+  groups: StockPriceGroup[]
+  items: StockItem[]
+}>()
 const emit = defineEmits<{
-  (e: "update:visible", value: boolean): void;
-  (e: "changed"): void;
-}>();
+  (e: 'update:visible', value: boolean): void
+  (e: 'changed'): void
+}>()
 
-const toast = useAppToast();
-const editingId = ref<number | null>(null);
-const busy = ref(false);
-const error = ref("");
-const form = reactive({ name: "", threshold: "100" });
-const toDelete = ref<StockPriceGroup | null>(null);
-const deleteVisible = ref(false);
+const toast = useAppToast()
+const editingId = ref<number | null>(null)
+const busy = ref(false)
+const error = ref('')
+const form = reactive({ name: '', threshold: '100' })
+const toDelete = ref<StockPriceGroup | null>(null)
+const deleteVisible = ref(false)
 
 function membersOf(group: StockPriceGroup) {
-  return props.items.filter((item) => item.price_group_id === group.id);
+  return props.items.filter((item) => item.price_group_id === group.id)
 }
 
 function reset() {
-  editingId.value = null;
-  form.name = "";
-  form.threshold = "100";
-  error.value = "";
+  editingId.value = null
+  form.name = ''
+  form.threshold = '100'
+  error.value = ''
 }
 watch(
   () => props.visible,
   (visible) => {
-    if (visible) reset();
+    if (visible) reset()
   },
-);
+)
 
 function edit(group: StockPriceGroup) {
-  editingId.value = group.id;
-  form.name = group.name;
-  form.threshold = String(group.threshold);
-  error.value = "";
+  editingId.value = group.id
+  form.name = group.name
+  form.threshold = String(group.threshold)
+  error.value = ''
 }
 
 async function save() {
-  const threshold = Math.floor(Number(form.threshold));
+  const threshold = Math.floor(Number(form.threshold))
   if (!form.name.trim()) {
-    error.value = "Le nom du groupe est obligatoire.";
-    return;
+    error.value = 'Le nom du groupe est obligatoire.'
+    return
   }
   if (!Number.isFinite(threshold) || threshold < 0) {
-    error.value = "Le seuil doit être un nombre positif.";
-    return;
+    error.value = 'Le seuil doit être un nombre positif.'
+    return
   }
-  busy.value = true;
-  error.value = "";
-  const payload = { name: form.name.trim(), threshold };
+  busy.value = true
+  error.value = ''
+  const payload = { name: form.name.trim(), threshold }
   try {
     if (editingId.value === null) {
-      await stockApi("/price-groups", "POST", payload);
-      toast.success("Groupe de prix de gros ajouté.");
+      await stockApi('/price-groups', 'POST', payload)
+      toast.success('Groupe de prix de gros ajouté.')
     } else {
-      await stockApi(`/price-groups/${editingId.value}`, "PUT", payload);
-      toast.success("Groupe de prix de gros modifié.");
+      await stockApi(`/price-groups/${editingId.value}`, 'PUT', payload)
+      toast.success('Groupe de prix de gros modifié.')
     }
-    reset();
-    emit("changed");
+    reset()
+    emit('changed')
   } catch (err) {
-    error.value = apiError(err, "Enregistrement impossible.");
+    error.value = apiError(err, 'Enregistrement impossible.')
   } finally {
-    busy.value = false;
+    busy.value = false
   }
 }
 
 function askDelete(group: StockPriceGroup) {
-  toDelete.value = group;
-  deleteVisible.value = true;
+  toDelete.value = group
+  deleteVisible.value = true
 }
 async function confirmDelete() {
-  const group = toDelete.value;
-  if (!group) return;
-  busy.value = true;
+  const group = toDelete.value
+  if (!group) return
+  busy.value = true
   try {
-    await stockApi(`/price-groups/${group.id}`, "DELETE");
-    toast.success(`${group.name} supprimé.`);
-    if (editingId.value === group.id) reset();
-    emit("changed");
+    await stockApi(`/price-groups/${group.id}`, 'DELETE')
+    toast.success(`${group.name} supprimé.`)
+    if (editingId.value === group.id) reset()
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Suppression impossible."));
+    toast.error(apiError(err, 'Suppression impossible.'))
   } finally {
-    busy.value = false;
-    toDelete.value = null;
+    busy.value = false
+    toDelete.value = null
   }
 }
 </script>
@@ -124,9 +124,9 @@ async function confirmDelete() {
     <template #content>
       <div class="stk-groups">
         <p class="stk-note">
-          Quand la quantité à commander de tous les articles d’un groupe dépasse
-          le seuil, chacun passe à son prix de gros. Rattachez un article à un
-          groupe depuis sa fiche (« Modifier »).
+          Quand la quantité à commander de tous les articles d’un groupe dépasse le seuil,
+          chacun passe à son prix de gros. Rattachez un article à un groupe depuis sa
+          fiche (« Modifier »).
         </p>
         <ul v-if="props.groups.length" class="stk-groups__list">
           <li
@@ -137,7 +137,10 @@ async function confirmDelete() {
             <div class="stk-groups__head">
               <span class="stk-groups__name">
                 <strong>{{ group.name }}</strong>
-                <small>Prix de gros au-delà de {{ formatCount(group.threshold) }} commandés</small>
+                <small
+                  >Prix de gros au-delà de
+                  {{ formatCount(group.threshold) }} commandés</small
+                >
               </span>
               <button
                 type="button"
@@ -172,7 +175,7 @@ async function confirmDelete() {
 
         <div class="stk-groups__form">
           <h3>
-            {{ editingId === null ? "Nouveau groupe" : "Modifier le groupe" }}
+            {{ editingId === null ? 'Nouveau groupe' : 'Modifier le groupe' }}
             <button
               v-if="editingId !== null"
               type="button"
@@ -185,7 +188,11 @@ async function confirmDelete() {
           <div class="stk-form">
             <label>
               <span>Nom <i>*</i></span>
-              <input v-model="form.name" maxlength="80" placeholder="Human Labs - médicaments" />
+              <input
+                v-model="form.name"
+                maxlength="80"
+                placeholder="Human Labs - médicaments"
+              />
             </label>
             <label>
               <span>Seuil (quantité commandée)</span>

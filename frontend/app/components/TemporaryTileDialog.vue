@@ -1,185 +1,187 @@
 <script setup lang="ts">
-import type { Agent } from "~/utils/agent";
+import type { Agent } from '~/utils/agent'
 
 /**
  * Tuile temporaire (renfort LSES…) : créée et modifiée depuis le Dispatch,
  * sans passer par les Ressources humaines. Nom, téléphone et emojis de la
  * tuile ; les emojis courants s'ajoutent d'un clic.
  */
-const { visible, agent, close } = useTemporaryTile();
-const toast = useAppToast();
+const { visible, agent, close } = useTemporaryTile()
+const toast = useAppToast()
 
 const form = reactive({
-  first_name: "",
-  last_name: "",
-  phone: "",
+  first_name: '',
+  last_name: '',
+  phone: '',
   emojis: [] as string[],
-});
-const customEmoji = ref("");
-const saving = ref(false);
-const error = ref("");
-const deleteVisible = ref(false);
-const deleting = ref(false);
-const firstInput = ref<HTMLInputElement | null>(null);
+})
+const customEmoji = ref('')
+const saving = ref(false)
+const error = ref('')
+const deleteVisible = ref(false)
+const deleting = ref(false)
+const firstInput = ref<HTMLInputElement | null>(null)
 
-const editing = computed(() => agent.value !== null);
+const editing = computed(() => agent.value !== null)
 const title = computed(() =>
-  editing.value ? "Modifier la tuile temporaire" : "Nouvelle tuile temporaire",
-);
+  editing.value ? 'Modifier la tuile temporaire' : 'Nouvelle tuile temporaire',
+)
 
 // --- Emojis proposés en un clic (réglables pour tout le monde) ---
 
-const palette = ref<string[]>([]);
-const editingPalette = ref(false);
-const savingPalette = ref(false);
+const palette = ref<string[]>([])
+const editingPalette = ref(false)
+const savingPalette = ref(false)
 
 async function loadPalette() {
   try {
     palette.value = (
-      await $fetch<{ emojis: string[] }>("/api/dispatch/temporary-tiles/emojis", {
-        credentials: "include",
+      await $fetch<{ emojis: string[] }>('/api/dispatch/temporary-tiles/emojis', {
+        credentials: 'include',
       })
-    ).emojis;
+    ).emojis
   } catch {
-    palette.value = [];
+    palette.value = []
   }
 }
 
 async function savePalette(next: string[]) {
-  if (savingPalette.value) return;
-  savingPalette.value = true;
+  if (savingPalette.value) return
+  savingPalette.value = true
   try {
     palette.value = (
-      await $fetch<{ emojis: string[] }>("/api/dispatch/temporary-tiles/emojis", {
-        method: "PUT",
+      await $fetch<{ emojis: string[] }>('/api/dispatch/temporary-tiles/emojis', {
+        method: 'PUT',
         body: { emojis: next },
-        credentials: "include",
+        credentials: 'include',
       })
-    ).emojis;
+    ).emojis
   } catch (cause) {
-    toast.error(apiError(cause, "Mise à jour de la liste impossible."));
+    toast.error(apiError(cause, 'Mise à jour de la liste impossible.'))
   } finally {
-    savingPalette.value = false;
+    savingPalette.value = false
   }
 }
 
 function removeFromPalette(emoji: string) {
-  void savePalette(palette.value.filter((item) => item !== emoji));
+  void savePalette(palette.value.filter((item) => item !== emoji))
 }
 
 /** Les emojis saisis à la main rejoignent la liste proposée. */
 function addTypedToPalette() {
-  const typed = splitEmojis(customEmoji.value);
-  if (!typed.length) return;
-  void savePalette([...palette.value, ...typed.filter((e) => !palette.value.includes(e))]);
-  customEmoji.value = "";
+  const typed = splitEmojis(customEmoji.value)
+  if (!typed.length) return
+  void savePalette([...palette.value, ...typed.filter((e) => !palette.value.includes(e))])
+  customEmoji.value = ''
 }
 
 // --- Emojis de la tuile ---
 
 /** Découpe « 🚑🩺 ⭐ » en emojis (graphèmes), espaces ignorés. */
 function splitEmojis(value: string): string[] {
-  const segmenter = new Intl.Segmenter("fr", { granularity: "grapheme" });
-  return [...segmenter.segment(value)]
-    .map((part) => part.segment.trim())
-    .filter(Boolean);
+  const segmenter = new Intl.Segmenter('fr', { granularity: 'grapheme' })
+  return [...segmenter.segment(value)].map((part) => part.segment.trim()).filter(Boolean)
 }
 
 function toggleEmoji(emoji: string) {
-  const index = form.emojis.indexOf(emoji);
-  if (index >= 0) form.emojis.splice(index, 1);
-  else form.emojis.push(emoji);
+  const index = form.emojis.indexOf(emoji)
+  if (index >= 0) form.emojis.splice(index, 1)
+  else form.emojis.push(emoji)
 }
 
 function addCustom() {
   for (const emoji of splitEmojis(customEmoji.value)) {
-    if (!form.emojis.includes(emoji)) form.emojis.push(emoji);
+    if (!form.emojis.includes(emoji)) form.emojis.push(emoji)
   }
-  customEmoji.value = "";
+  customEmoji.value = ''
 }
 
 function removeEmoji(index: number) {
-  form.emojis.splice(index, 1);
+  form.emojis.splice(index, 1)
 }
 
 // --- Ouverture, enregistrement, suppression ---
 
 function fill(target: Agent | null) {
-  form.first_name = target?.first_name ?? "";
-  form.last_name = target?.last_name ?? "";
-  form.phone = target?.phone ?? "";
-  form.emojis = [...(target?.competencies ?? [])];
-  customEmoji.value = "";
-  error.value = "";
-  editingPalette.value = false;
+  form.first_name = target?.first_name ?? ''
+  form.last_name = target?.last_name ?? ''
+  form.phone = target?.phone ?? ''
+  form.emojis = [...(target?.competencies ?? [])]
+  customEmoji.value = ''
+  error.value = ''
+  editingPalette.value = false
 }
 
 watch(visible, async (open) => {
-  if (!open) return;
-  fill(agent.value);
-  void loadPalette();
-  await nextTick();
-  firstInput.value?.focus();
-});
+  if (!open) return
+  fill(agent.value)
+  void loadPalette()
+  await nextTick()
+  firstInput.value?.focus()
+})
 
 function apiError(cause: unknown, fallback: string) {
-  const detail = (cause as { data?: { detail?: unknown } } | null)?.data?.detail;
-  return typeof detail === "string" && detail ? detail : fallback;
+  const detail = (cause as { data?: { detail?: unknown } } | null)?.data?.detail
+  return typeof detail === 'string' && detail ? detail : fallback
 }
 
 async function save() {
-  if (saving.value) return;
+  if (saving.value) return
   if (!form.first_name.trim()) {
-    error.value = "Le prénom est obligatoire.";
-    return;
+    error.value = 'Le prénom est obligatoire.'
+    return
   }
-  if (customEmoji.value.trim()) addCustom();
-  saving.value = true;
-  error.value = "";
+  if (customEmoji.value.trim()) addCustom()
+  saving.value = true
+  error.value = ''
   const body = {
     first_name: form.first_name.trim(),
     last_name: form.last_name.trim(),
     phone: form.phone.trim() || null,
     emojis: form.emojis,
-  };
+  }
   try {
     await $fetch(
       editing.value
         ? `/api/dispatch/temporary-tiles/${agent.value!.id}`
-        : "/api/dispatch/temporary-tiles",
+        : '/api/dispatch/temporary-tiles',
       {
-        method: editing.value ? "PUT" : "POST",
+        method: editing.value ? 'PUT' : 'POST',
         body,
-        credentials: "include",
+        credentials: 'include',
       },
-    );
-    toast.success(editing.value ? "Tuile modifiée." : "Tuile temporaire ajoutée dans Hors service BCES.");
-    await refreshNuxtData("dispatch-employees");
-    close();
+    )
+    toast.success(
+      editing.value
+        ? 'Tuile modifiée.'
+        : 'Tuile temporaire ajoutée dans Hors service BCES.',
+    )
+    await refreshNuxtData('dispatch-employees')
+    close()
   } catch (cause) {
-    error.value = apiError(cause, "Enregistrement impossible.");
+    error.value = apiError(cause, 'Enregistrement impossible.')
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 async function remove() {
-  if (!agent.value || deleting.value) return;
-  deleting.value = true;
+  if (!agent.value || deleting.value) return
+  deleting.value = true
   try {
     await $fetch(`/api/dispatch/temporary-tiles/${agent.value.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    toast.success("Tuile temporaire supprimée.");
-    deleteVisible.value = false;
-    await refreshNuxtData("dispatch-employees");
-    close();
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    toast.success('Tuile temporaire supprimée.')
+    deleteVisible.value = false
+    await refreshNuxtData('dispatch-employees')
+    close()
   } catch (cause) {
-    error.value = apiError(cause, "Suppression impossible.");
-    deleteVisible.value = false;
+    error.value = apiError(cause, 'Suppression impossible.')
+    deleteVisible.value = false
   } finally {
-    deleting.value = false;
+    deleting.value = false
   }
 }
 </script>
@@ -199,8 +201,8 @@ async function remove() {
         <p class="tt__intro">
           <Icon name="lucide:user-round-plus" size="15" />
           <span>
-            <strong>Renfort LSES</strong> : visible sur le Dispatch
-            uniquement, sans fiche RH.
+            <strong>Renfort LSES</strong> : visible sur le Dispatch uniquement, sans fiche
+            RH.
           </span>
         </p>
 
@@ -215,14 +217,23 @@ async function remove() {
           </label>
           <label class="tt__wide">
             <span>Téléphone</span>
-            <input v-model="form.phone" maxlength="20" inputmode="tel" placeholder="555-…" />
+            <input
+              v-model="form.phone"
+              maxlength="20"
+              inputmode="tel"
+              placeholder="555-…"
+            />
           </label>
         </div>
 
         <section class="tt__emojis">
           <header>
             <span>Emojis de la tuile</span>
-            <small>{{ form.emojis.length ? "Cliquez sur un emoji pour le retirer." : "Aucun pour l’instant." }}</small>
+            <small>{{
+              form.emojis.length
+                ? 'Cliquez sur un emoji pour le retirer.'
+                : 'Aucun pour l’instant.'
+            }}</small>
           </header>
           <div class="tt__chosen">
             <button
@@ -239,9 +250,13 @@ async function remove() {
 
           <div class="tt__palette-head">
             <span>Ajout rapide</span>
-            <button type="button" class="tt__link" @click="editingPalette = !editingPalette">
+            <button
+              type="button"
+              class="tt__link"
+              @click="editingPalette = !editingPalette"
+            >
               <Icon :name="editingPalette ? 'lucide:check' : 'lucide:pencil'" size="12" />
-              {{ editingPalette ? "Terminé" : "Modifier la liste" }}
+              {{ editingPalette ? 'Terminé' : 'Modifier la liste' }}
             </button>
           </div>
           <div class="tt__palette">
@@ -250,7 +265,11 @@ async function remove() {
                 type="button"
                 class="tt__chip"
                 :class="{ 'is-on': form.emojis.includes(emoji) }"
-                :title="form.emojis.includes(emoji) ? `Retirer ${emoji} de la tuile` : `Ajouter ${emoji} à la tuile`"
+                :title="
+                  form.emojis.includes(emoji)
+                    ? `Retirer ${emoji} de la tuile`
+                    : `Ajouter ${emoji} à la tuile`
+                "
                 @click="toggleEmoji(emoji)"
               >
                 {{ emoji }}
@@ -275,7 +294,9 @@ async function remove() {
             <input
               v-model="customEmoji"
               maxlength="32"
-              :placeholder="editingPalette ? 'Emoji à ajouter à la liste…' : 'Autre emoji…'"
+              :placeholder="
+                editingPalette ? 'Emoji à ajouter à la liste…' : 'Autre emoji…'
+              "
               @keydown.enter.prevent="editingPalette ? addTypedToPalette() : addCustom()"
             />
             <button
@@ -285,7 +306,7 @@ async function remove() {
               @click="editingPalette ? addTypedToPalette() : addCustom()"
             >
               <Icon name="lucide:plus" size="13" />
-              {{ editingPalette ? "À la liste" : "Ajouter" }}
+              {{ editingPalette ? 'À la liste' : 'Ajouter' }}
             </button>
           </div>
         </section>

@@ -1,32 +1,34 @@
 <script setup lang="ts">
-import { TUTORIALS } from "~/utils/tutorials";
-import type { PageAccessUser } from "~/utils/pageAccess";
+import { TUTORIALS } from '~/utils/tutorials'
+import type { PageAccessUser } from '~/utils/pageAccess'
 
 /** Choix d'un tutoriel : seuls ceux des pages auxquelles le compte a accès. */
-const visible = defineModel<boolean>("visible", { default: false });
+const visible = defineModel<boolean>('visible', { default: false })
 
-const tour = useTutorial();
-const panel = ref<HTMLElement | null>(null);
-const user = ref<PageAccessUser | null>(null);
-const loading = ref(false);
+const tour = useTutorial()
+const panel = ref<HTMLElement | null>(null)
+const user = ref<PageAccessUser | null>(null)
+const loading = ref(false)
 
-const canSee = (page: string) => canSeePage(user.value, page);
+const canSee = (page: string) => canSeePage(user.value, page)
 
-const route = useRoute();
-const search = ref("");
+const route = useRoute()
+const search = ref('')
 
-const PAGES = NAV_ITEMS;
+const PAGES = NAV_ITEMS
 
 /** Page ouverte en ce moment : ses visites passent en tête. */
 const currentPage = computed(
-  () => PAGES.find((item) => route.path === item.to || route.path.startsWith(`${item.to}/`))?.page ?? null,
-);
+  () =>
+    PAGES.find((item) => route.path === item.to || route.path.startsWith(`${item.to}/`))
+      ?.page ?? null,
+)
 
 const normalize = (value: string) =>
-  value.toLocaleLowerCase("fr").normalize("NFD").replace(/[̀-ͯ]/g, "");
+  value.toLocaleLowerCase('fr').normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 const groups = computed(() => {
-  const query = normalize(search.value.trim());
+  const query = normalize(search.value.trim())
   const list = PAGES.map((item) => ({
     ...item,
     current: item.page === currentPage.value,
@@ -34,50 +36,56 @@ const groups = computed(() => {
       (tutorial) =>
         tutorial.page === item.page &&
         (!query ||
-          normalize(`${item.label} ${tutorial.title} ${tutorial.description}`).includes(query)),
+          normalize(`${item.label} ${tutorial.title} ${tutorial.description}`).includes(
+            query,
+          )),
     ),
-  })).filter((group) => group.tutorials.length && canSee(group.page));
-  return [...list.filter((group) => group.current), ...list.filter((group) => !group.current)];
-});
+  })).filter((group) => group.tutorials.length && canSee(group.page))
+  return [
+    ...list.filter((group) => group.current),
+    ...list.filter((group) => !group.current),
+  ]
+})
 
 /** Visites suivies parmi celles que ce compte peut lancer. */
 const progress = computed(() => {
-  const available = TUTORIALS.filter((tutorial) => canSee(tutorial.page));
+  const available = TUTORIALS.filter((tutorial) => canSee(tutorial.page))
   return {
     done: available.filter((tutorial) => tour.done.value.includes(tutorial.id)).length,
     total: available.length,
-  };
-});
+  }
+})
 
 watch(visible, async (open) => {
-  if (!open) return;
-  search.value = "";
-  tour.loadDone();
-  await nextTick();
-  panel.value?.focus();
-  loading.value = true;
+  if (!open) return
+  search.value = ''
+  tour.loadDone()
+  await nextTick()
+  panel.value?.focus()
+  loading.value = true
   try {
-    user.value = await $fetch<PageAccessUser>("/api/me", { credentials: "include" });
+    user.value = await $fetch<PageAccessUser>('/api/me', { credentials: 'include' })
   } catch {
-    user.value = null;
+    user.value = null
   } finally {
-    loading.value = false;
+    loading.value = false
   }
-});
+})
 
 function close() {
-  visible.value = false;
+  visible.value = false
 }
 
 function begin(id: string) {
-  close();
-  tour.start(id, canSee);
+  close()
+  tour.start(id, canSee)
 }
 
 function stepCount(id: string) {
-  const tutorial = TUTORIALS.find((item) => item.id === id);
-  const count = tutorial?.steps.filter((step) => !step.requires || canSee(step.requires)).length ?? 0;
-  return `${count} étape${count > 1 ? "s" : ""}`;
+  const tutorial = TUTORIALS.find((item) => item.id === id)
+  const count =
+    tutorial?.steps.filter((step) => !step.requires || canSee(step.requires)).length ?? 0
+  return `${count} étape${count > 1 ? 's' : ''}`
 }
 </script>
 
@@ -105,13 +113,16 @@ function stepCount(id: string) {
             <div class="tuto-header__info">
               <h2 id="tuto-title">Visites guidées</h2>
               <p>
-                Choisissez ce que vous voulez découvrir : chaque étape vous
-                montre l’endroit de la page concerné. Une visite ne modifie
-                rien.
+                Choisissez ce que vous voulez découvrir : chaque étape vous montre
+                l’endroit de la page concerné. Une visite ne modifie rien.
               </p>
             </div>
           </div>
-          <span v-if="user && progress.total" class="tuto-progress" :title="`${progress.done} visite(s) suivie(s) sur ${progress.total}`">
+          <span
+            v-if="user && progress.total"
+            class="tuto-progress"
+            :title="`${progress.done} visite(s) suivie(s) sur ${progress.total}`"
+          >
             <strong>{{ progress.done }}</strong>/{{ progress.total }}
             <small>vues</small>
           </span>

@@ -7,35 +7,30 @@
  */
 const props = withDefaults(
   defineProps<{
-    value: number;
-    max: number;
-    unit: string;
-    label: string;
-    step?: number;
-    editable?: boolean;
-    disabled?: boolean;
-    save?: (value: number) => Promise<boolean>;
+    value: number
+    max: number
+    unit: string
+    label: string
+    step?: number
+    editable?: boolean
+    disabled?: boolean
+    save?: (value: number) => Promise<boolean>
   }>(),
   { step: 1, editable: false, disabled: false, save: undefined },
-);
+)
 
 /** Un seuil à 0 n'exige rien : il ne s'affiche que pour ceux qui le modifient. */
-const shown = computed(() => props.editable || props.value > 0);
+const shown = computed(() => props.editable || props.value > 0)
 
 async function commit(event: Event) {
-  const field = event.target as HTMLInputElement;
-  const value = Number(field.value);
-  if (
-    field.value === "" ||
-    !Number.isFinite(value) ||
-    value < 0 ||
-    value > props.max
-  ) {
-    field.value = String(props.value);
-    return;
+  const field = event.target as HTMLInputElement
+  const value = Number(field.value)
+  if (field.value === '' || !Number.isFinite(value) || value < 0 || value > props.max) {
+    field.value = String(props.value)
+    return
   }
-  if (value === props.value || !props.save) return;
-  if (!(await props.save(value))) field.value = String(props.value);
+  if (value === props.value || !props.save) return
+  if (!(await props.save(value))) field.value = String(props.value)
 }
 </script>
 
@@ -85,16 +80,24 @@ async function commit(event: Event) {
   box-sizing: border-box;
   padding: 0 4px;
   border: 1px solid var(--dp-line);
-  border-radius: 6px;
+  border-radius: 9px;
   color: var(--dp-text);
-  background: var(--dp-bg);
+  background: var(--dp-panel-2);
   font: inherit;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+/* Même champ que « alerte dès » et les formulaires de l'Hôpital. */
+.formation-goal input:hover {
+  border-color: var(--dp-line-strong);
 }
 .formation-goal input:focus {
   border-color: var(--dp-accent-line);
   outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import {
   BUILT_IN_PRESETS,
   COLOR_FIELDS,
@@ -11,76 +11,76 @@ import {
   type AppearanceColors,
   type AppearancePreset,
   type AppearanceStates,
-} from "~/utils/appearance";
+} from '~/utils/appearance'
 
-const visible = defineModel<boolean>("visible", { default: false });
+const visible = defineModel<boolean>('visible', { default: false })
 
-const appearance = useAppearance();
-const toast = useAppToast();
+const appearance = useAppearance()
+const toast = useAppToast()
 
-const panel = ref<HTMLElement | null>(null);
-const mode = ref<"list" | "edit">("list");
-const error = ref("");
+const panel = ref<HTMLElement | null>(null)
+const mode = ref<'list' | 'edit'>('list')
+const error = ref('')
 
 interface Draft {
-  id?: string;
-  name: string;
-  colors: AppearanceColors;
-  states?: AppearanceStates;
+  id?: string
+  name: string
+  colors: AppearanceColors
+  states?: AppearanceStates
   /** Preset dont les couleurs d'état sont reprises (copie d'un preset daltonien). */
-  statesFrom?: string;
+  statesFrom?: string
 }
 
 const draft = reactive<Draft>({
-  name: "",
+  name: '',
   colors: { ...BUILT_IN_PRESETS[0]!.colors },
-});
+})
 /** Saisie hexadécimale en cours, champ par champ (valide ou non). */
 const hexText = reactive<Record<keyof AppearanceColors, string>>({
   ...BUILT_IN_PRESETS[0]!.colors,
-});
+})
 
 const descriptions = new Map(
   BUILT_IN_PRESETS.map((preset) => [preset.id, preset.description]),
-);
-const builtInIds = new Set(BUILT_IN_PRESETS.map((preset) => preset.id));
+)
+const builtInIds = new Set(BUILT_IN_PRESETS.map((preset) => preset.id))
 
-const isBuiltIn = (preset: AppearancePreset) => builtInIds.has(preset.id);
+const isBuiltIn = (preset: AppearancePreset) => builtInIds.has(preset.id)
 const statesOf = (preset: { states?: AppearanceStates }) =>
-  preset.states ?? DEFAULT_STATES;
+  preset.states ?? DEFAULT_STATES
 
 const title = computed(() => {
-  if (mode.value === "list") return "Apparence";
-  return draft.id ? `Modifier « ${draft.name || "preset"} »` : "Nouveau preset";
-});
+  if (mode.value === 'list') return 'Apparence'
+  return draft.id ? `Modifier « ${draft.name || 'preset'} »` : 'Nouveau preset'
+})
 
 const textContrast = computed(() =>
   Math.min(
     contrastRatio(draft.colors.text, draft.colors.background),
     contrastRatio(draft.colors.text, draft.colors.panel),
   ),
-);
+)
 
 function fillDraft(source: Draft) {
-  draft.id = source.id;
-  draft.name = source.name;
-  draft.colors = { ...source.colors };
-  draft.states = source.states ? { ...source.states } : undefined;
-  draft.statesFrom = source.statesFrom;
-  Object.assign(hexText, draft.colors);
-  error.value = "";
+  draft.id = source.id
+  draft.name = source.name
+  draft.colors = { ...source.colors }
+  draft.states = source.states ? { ...source.states } : undefined
+  draft.statesFrom = source.statesFrom
+  Object.assign(hexText, draft.colors)
+  error.value = ''
 }
 
 function uniqueName(base: string): string {
   const taken = new Set(
-    appearance.presets.value.map((preset) => preset.name.toLocaleLowerCase("fr")),
-  );
+    appearance.presets.value.map((preset) => preset.name.toLocaleLowerCase('fr')),
+  )
   for (let index = 1; ; index += 1) {
     const name = (index === 1 ? base : `${base} ${index}`).slice(
       0,
       MAX_PRESET_NAME_LENGTH,
-    );
-    if (!taken.has(name.toLocaleLowerCase("fr"))) return name;
+    )
+    if (!taken.has(name.toLocaleLowerCase('fr'))) return name
   }
 }
 
@@ -91,145 +91,144 @@ function startCopy(preset: AppearancePreset) {
     colors: preset.colors,
     states: preset.states,
     statesFrom: preset.states ? preset.name : undefined,
-  });
-  mode.value = "edit";
+  })
+  mode.value = 'edit'
 }
 
 function startEdit(preset: AppearancePreset) {
-  fillDraft({ ...preset, statesFrom: preset.states ? "son preset d'origine" : undefined });
-  mode.value = "edit";
+  fillDraft({ ...preset, statesFrom: preset.states ? "son preset d'origine" : undefined })
+  mode.value = 'edit'
 }
 
 function backToList() {
-  appearance.endPreview();
-  mode.value = "list";
-  error.value = "";
+  appearance.endPreview()
+  mode.value = 'list'
+  error.value = ''
 }
 
 function close() {
-  appearance.endPreview();
-  visible.value = false;
+  appearance.endPreview()
+  visible.value = false
 }
 
 function onHexInput(key: keyof AppearanceColors, value: string) {
-  const text = value.trim();
-  const normalized = text.startsWith("#") ? text : `#${text}`;
-  hexText[key] = value;
-  if (isHexColor(normalized)) draft.colors[key] = normalized.toLowerCase();
+  const text = value.trim()
+  const normalized = text.startsWith('#') ? text : `#${text}`
+  hexText[key] = value
+  if (isHexColor(normalized)) draft.colors[key] = normalized.toLowerCase()
 }
 
 function onColorInput(key: keyof AppearanceColors, value: string) {
-  draft.colors[key] = value.toLowerCase();
-  hexText[key] = draft.colors[key];
+  draft.colors[key] = value.toLowerCase()
+  hexText[key] = draft.colors[key]
 }
 
 // Aperçu en direct sur toute la page pendant l'édition.
 watch(
   () => [mode.value, JSON.stringify(draft.colors), JSON.stringify(draft.states)],
   () => {
-    if (!visible.value || mode.value !== "edit") return;
+    if (!visible.value || mode.value !== 'edit') return
     appearance.preview({
-      id: draft.id ?? "apercu",
+      id: draft.id ?? 'apercu',
       name: draft.name,
       colors: { ...draft.colors },
       states: draft.states,
-    });
+    })
   },
-);
+)
 
 function save(activate: boolean) {
-  const name = draft.name.trim();
+  const name = draft.name.trim()
   if (!name) {
-    error.value = "Donnez un nom au preset.";
-    return;
+    error.value = 'Donnez un nom au preset.'
+    return
   }
-  const lower = name.toLocaleLowerCase("fr");
+  const lower = name.toLocaleLowerCase('fr')
   if (
     appearance.presets.value.some(
-      (preset) =>
-        preset.id !== draft.id &&
-        preset.name.toLocaleLowerCase("fr") === lower,
+      (preset) => preset.id !== draft.id && preset.name.toLocaleLowerCase('fr') === lower,
     )
   ) {
-    error.value = "Un preset porte déjà ce nom.";
-    return;
+    error.value = 'Un preset porte déjà ce nom.'
+    return
   }
   const invalid = COLOR_FIELDS.find(
-    ({ key }) => !isHexColor(hexText[key].startsWith("#") ? hexText[key] : `#${hexText[key]}`),
-  );
+    ({ key }) =>
+      !isHexColor(hexText[key].startsWith('#') ? hexText[key] : `#${hexText[key]}`),
+  )
   if (invalid) {
-    error.value = `Couleur « ${invalid.label} » invalide : format #rrvvbb attendu.`;
-    return;
+    error.value = `Couleur « ${invalid.label} » invalide : format #rrvvbb attendu.`
+    return
   }
   const result = appearance.savePreset(
     { id: draft.id, name, colors: draft.colors, states: draft.states },
     { activate },
-  );
+  )
   if (!result) {
-    error.value = `Limite de ${MAX_CUSTOM_PRESETS} presets atteinte : supprimez-en un d'abord.`;
-    return;
+    error.value = `Limite de ${MAX_CUSTOM_PRESETS} presets atteinte : supprimez-en un d'abord.`
+    return
   }
-  if (!result.stored) warnNotStored();
-  mode.value = "list";
-  error.value = "";
-  appearance.endPreview();
+  if (!result.stored) warnNotStored()
+  mode.value = 'list'
+  error.value = ''
+  appearance.endPreview()
 }
 
 function activate(preset: AppearancePreset) {
-  if (!appearance.activate(preset.id)) warnNotStored();
+  if (!appearance.activate(preset.id)) warnNotStored()
 }
 
 function warnNotStored() {
   toast.warning(
     "Le navigateur refuse l'enregistrement : l'apparence ne vaut que jusqu'au rechargement de la page.",
-  );
+  )
 }
 
 // --- Suppression ---
 
 // ConfirmDialog signale sa fermeture avant la confirmation : le preset visé
 // reste donc gardé à part jusqu'à la réponse.
-const pendingDelete = ref<AppearancePreset | null>(null);
-const confirmDeleteVisible = ref(false);
+const pendingDelete = ref<AppearancePreset | null>(null)
+const confirmDeleteVisible = ref(false)
 
 function askDelete(preset: AppearancePreset) {
-  pendingDelete.value = preset;
-  confirmDeleteVisible.value = true;
+  pendingDelete.value = preset
+  confirmDeleteVisible.value = true
 }
 
 function confirmDelete() {
-  const preset = pendingDelete.value;
-  pendingDelete.value = null;
-  if (preset && !appearance.removePreset(preset.id)) warnNotStored();
+  const preset = pendingDelete.value
+  pendingDelete.value = null
+  if (preset && !appearance.removePreset(preset.id)) warnNotStored()
 }
 
 function cancelDelete() {
-  confirmDeleteVisible.value = false;
-  pendingDelete.value = null;
+  confirmDeleteVisible.value = false
+  pendingDelete.value = null
 }
 
 /** Échap pendant la confirmation ne ferme que la confirmation. */
 function onEscape() {
-  if (confirmDeleteVisible.value) cancelDelete();
-  else close();
+  if (confirmDeleteVisible.value) cancelDelete()
+  else close()
 }
 
 watch(visible, async (isVisible) => {
-  if (!isVisible) return;
-  mode.value = "list";
-  error.value = "";
-  await nextTick();
-  panel.value?.focus();
-});
+  if (!isVisible) return
+  mode.value = 'list'
+  error.value = ''
+  await nextTick()
+  panel.value?.focus()
+})
 
 watch(mode, async () => {
-  await nextTick();
-  panel.value?.focus();
-});
+  await nextTick()
+  panel.value?.focus()
+})
 
 onBeforeUnmount(() => {
-  if (visible.value) appearance.endPreview();
-});
+  if (visible.value) appearance.endPreview()
+})
 </script>
 
 <template>
@@ -257,8 +256,8 @@ onBeforeUnmount(() => {
               <h2 id="appearance-title">{{ title }}</h2>
               <p>
                 {{
-                  mode === "list"
-                    ? "Vos couleurs, sur ce navigateur : les autres utilisateurs gardent les leurs."
+                  mode === 'list'
+                    ? 'Vos couleurs, sur ce navigateur : les autres utilisateurs gardent les leurs.'
                     : "Aperçu en direct sur la page. Rien n'est gardé avant d'enregistrer."
                 }}
               </p>
@@ -281,8 +280,7 @@ onBeforeUnmount(() => {
               :key="preset.id"
               class="appearance-card"
               :class="{
-                'appearance-card--active':
-                  preset.id === appearance.activePreset.value.id,
+                'appearance-card--active': preset.id === appearance.activePreset.value.id,
               }"
             >
               <div
@@ -326,9 +324,7 @@ onBeforeUnmount(() => {
                     >Actif</span
                   >
                 </strong>
-                <small>{{
-                  descriptions.get(preset.id) ?? "Preset personnel."
-                }}</small>
+                <small>{{ descriptions.get(preset.id) ?? 'Preset personnel.' }}</small>
               </div>
 
               <div class="appearance-card__actions">
@@ -374,8 +370,8 @@ onBeforeUnmount(() => {
             </li>
           </ul>
           <p v-if="!appearance.canCreate.value" class="appearance-note">
-            Limite de {{ MAX_CUSTOM_PRESETS }} presets personnels atteinte :
-            supprimez-en un pour en créer un autre.
+            Limite de {{ MAX_CUSTOM_PRESETS }} presets personnels atteinte : supprimez-en
+            un pour en créer un autre.
           </p>
         </div>
 
@@ -412,10 +408,7 @@ onBeforeUnmount(() => {
                 :value="draft.colors[field.key]"
                 :aria-label="`${field.label} : choisir la couleur`"
                 @input="
-                  onColorInput(
-                    field.key,
-                    ($event.target as HTMLInputElement).value,
-                  )
+                  onColorInput(field.key, ($event.target as HTMLInputElement).value)
                 "
               />
               <input
@@ -426,12 +419,7 @@ onBeforeUnmount(() => {
                 spellcheck="false"
                 autocomplete="off"
                 :aria-label="`${field.label} : code hexadécimal`"
-                @input="
-                  onHexInput(
-                    field.key,
-                    ($event.target as HTMLInputElement).value,
-                  )
-                "
+                @input="onHexInput(field.key, ($event.target as HTMLInputElement).value)"
               />
             </label>
           </div>
@@ -444,20 +432,16 @@ onBeforeUnmount(() => {
             </span>
             Couleurs d'état (fermé, alerte, info) reprises de
             {{
-              draft.statesFrom?.startsWith("son ")
+              draft.statesFrom?.startsWith('son ')
                 ? draft.statesFrom
                 : `« ${draft.statesFrom} »`
             }}.
           </p>
-          <p
-            v-if="textContrast < 4.5"
-            class="appearance-warning"
-            role="status"
-          >
+          <p v-if="textContrast < 4.5" class="appearance-warning" role="status">
             <Icon name="lucide:eye-off" size="14" />
             Texte peu lisible : contraste de
-            {{ textContrast.toFixed(1).replace(".", ",") }}:1 avec le fond ou
-            les panneaux, 4,5:1 conseillé.
+            {{ textContrast.toFixed(1).replace('.', ',') }}:1 avec le fond ou les
+            panneaux, 4,5:1 conseillé.
           </p>
           <p v-if="error" class="appearance-error" role="alert">
             {{ error }}

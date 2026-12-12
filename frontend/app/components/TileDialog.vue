@@ -1,81 +1,79 @@
 <script setup lang="ts">
-import AgentTile from "~/components/AgentTile.vue";
-import EmojiField from "~/components/EmojiField.vue";
-import { agentDisplayName, type Agent } from "~/utils/agent";
+import AgentTile from '~/components/AgentTile.vue'
+import EmojiField from '~/components/EmojiField.vue'
+import { agentDisplayName, type Agent } from '~/utils/agent'
 
 /** Même limite que le back (MyTileUpdateRequest), en caractères réels. */
-const MAX_LENGTH = 24;
+const MAX_LENGTH = 24
 /** L'image est recadrée au centre en carré de 256 px avant l'envoi (512 Ko au plus côté serveur). */
-const AVATAR_SIZE = 256;
-const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
+const AVATAR_SIZE = 256
+const MAX_SOURCE_BYTES = 10 * 1024 * 1024
 
-const visible = defineModel<boolean>("visible", { default: false });
+const visible = defineModel<boolean>('visible', { default: false })
 const props = defineProps<{
   /** Image de profil actuelle du compte ; null : les initiales. */
-  avatarUrl: string | null;
+  avatarUrl: string | null
   /** Description du compte, visible par tous dans le détail de sa tuile. */
-  profileMessage: string | null;
-  initials: string;
-}>();
+  profileMessage: string | null
+  initials: string
+}>()
 const emit = defineEmits<{
-  "avatar-changed": [url: string | null];
-  "profile-message-changed": [message: string | null];
-}>();
+  'avatar-changed': [url: string | null]
+  'profile-message-changed': [message: string | null]
+}>()
 
 /** Même limite que le back (ProfileMessageUpdateRequest), en caractères réels. */
-const MESSAGE_MAX_LENGTH = 255;
-const messageDraft = ref("");
-const messageLength = computed(() => [...messageDraft.value.trim()].length);
+const MESSAGE_MAX_LENGTH = 255
+const messageDraft = ref('')
+const messageLength = computed(() => [...messageDraft.value.trim()].length)
 
-const toast = useAppToast();
-const panel = ref<HTMLElement | null>(null);
-const input = ref<HTMLInputElement | null>(null);
+const toast = useAppToast()
+const panel = ref<HTMLElement | null>(null)
+const input = ref<HTMLInputElement | null>(null)
 
-const tile = ref<Agent | null>(null);
-const loading = ref(false);
-const saving = ref(false);
-const draft = ref("");
-const error = ref("");
+const tile = ref<Agent | null>(null)
+const loading = ref(false)
+const saving = ref(false)
+const draft = ref('')
+const error = ref('')
 
 /** Les emojis composés comptent plusieurs caractères, comme côté serveur. */
-const length = computed(() => [...draft.value.trim()].length);
-const cleaned = computed(() => draft.value.split(/\s+/).filter(Boolean).join(" "));
+const length = computed(() => [...draft.value.trim()].length)
+const cleaned = computed(() => draft.value.split(/\s+/).filter(Boolean).join(' '))
 
 const previewAgent = computed<Agent | null>(() =>
   tile.value ? { ...tile.value, display_name: cleaned.value || null } : null,
-);
+)
 
 // --- Image de profil : gardée en attente jusqu'à « Enregistrer » ---
 
-const pendingImage = ref<Blob | null>(null);
-const pendingPreview = ref<string | null>(null);
-const removeImage = ref(false);
-const preparing = ref(false);
+const pendingImage = ref<Blob | null>(null)
+const pendingPreview = ref<string | null>(null)
+const removeImage = ref(false)
+const preparing = ref(false)
 
 const shownAvatar = computed(
   () => pendingPreview.value ?? (removeImage.value ? null : props.avatarUrl),
-);
-const imageChanged = computed(
-  () => pendingImage.value !== null || removeImage.value,
-);
+)
+const imageChanged = computed(() => pendingImage.value !== null || removeImage.value)
 
 function clearPendingImage() {
-  if (pendingPreview.value) URL.revokeObjectURL(pendingPreview.value);
-  pendingPreview.value = null;
-  pendingImage.value = null;
-  removeImage.value = false;
+  if (pendingPreview.value) URL.revokeObjectURL(pendingPreview.value)
+  pendingPreview.value = null
+  pendingImage.value = null
+  removeImage.value = false
 }
 
 /** Recadrage au centre et réduction dans le navigateur ; un GIF animé devient fixe. */
 async function toAvatarBlob(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = AVATAR_SIZE;
-  canvas.height = AVATAR_SIZE;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("canvas indisponible");
-  context.imageSmoothingQuality = "high";
+  const bitmap = await createImageBitmap(file)
+  const side = Math.min(bitmap.width, bitmap.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = AVATAR_SIZE
+  canvas.height = AVATAR_SIZE
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('canvas indisponible')
+  context.imageSmoothingQuality = 'high'
   context.drawImage(
     bitmap,
     (bitmap.width - side) / 2,
@@ -86,195 +84,185 @@ async function toAvatarBlob(file: File): Promise<Blob> {
     0,
     AVATAR_SIZE,
     AVATAR_SIZE,
-  );
-  bitmap.close();
+  )
+  bitmap.close()
   // Sans encodeur WebP (Safari), le navigateur rend du PNG, accepté aussi.
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/webp", 0.9),
-  );
-  if (!blob) throw new Error("encodage impossible");
-  return blob;
+    canvas.toBlob(resolve, 'image/webp', 0.9),
+  )
+  if (!blob) throw new Error('encodage impossible')
+  return blob
 }
 
 async function onFileChosen(event: Event) {
-  const target = event.target as HTMLInputElement;
-  const file = target.files?.[0];
-  target.value = "";
-  if (!file) return;
-  error.value = "";
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  target.value = ''
+  if (!file) return
+  error.value = ''
   if (file.size > MAX_SOURCE_BYTES) {
-    error.value = "Image trop lourde : 10 Mo au plus.";
-    return;
+    error.value = 'Image trop lourde : 10 Mo au plus.'
+    return
   }
-  preparing.value = true;
+  preparing.value = true
   try {
-    const blob = await toAvatarBlob(file);
-    clearPendingImage();
-    pendingImage.value = blob;
-    pendingPreview.value = URL.createObjectURL(blob);
+    const blob = await toAvatarBlob(file)
+    clearPendingImage()
+    pendingImage.value = blob
+    pendingPreview.value = URL.createObjectURL(blob)
   } catch {
-    error.value = "Image illisible : choisissez un PNG, un JPEG ou un WebP.";
+    error.value = 'Image illisible : choisissez un PNG, un JPEG ou un WebP.'
   } finally {
-    preparing.value = false;
+    preparing.value = false
   }
 }
 
 function onRemoveImage() {
-  clearPendingImage();
-  removeImage.value = Boolean(props.avatarUrl);
+  clearPendingImage()
+  removeImage.value = Boolean(props.avatarUrl)
 }
 
 async function load() {
-  loading.value = true;
-  error.value = "";
+  loading.value = true
+  error.value = ''
   try {
-    tile.value = await $fetch<Agent | null>("/api/me/tile", {
-      credentials: "include",
-    });
-    draft.value = tile.value?.display_name ?? "";
+    tile.value = await $fetch<Agent | null>('/api/me/tile', {
+      credentials: 'include',
+    })
+    draft.value = tile.value?.display_name ?? ''
   } catch {
-    tile.value = null;
-    error.value = "Impossible de charger votre tuile.";
+    tile.value = null
+    error.value = 'Impossible de charger votre tuile.'
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 function insertEmoji(emoji: string) {
-  if (!emoji) return;
-  const field = input.value;
-  const start = field?.selectionStart ?? draft.value.length;
-  const end = field?.selectionEnd ?? draft.value.length;
-  const before = draft.value.slice(0, start);
-  const after = draft.value.slice(end);
-  const spacer = before && !before.endsWith(" ") ? " " : "";
-  draft.value = `${before}${spacer}${emoji}${after}`;
-  const caret = before.length + spacer.length + emoji.length;
+  if (!emoji) return
+  const field = input.value
+  const start = field?.selectionStart ?? draft.value.length
+  const end = field?.selectionEnd ?? draft.value.length
+  const before = draft.value.slice(0, start)
+  const after = draft.value.slice(end)
+  const spacer = before && !before.endsWith(' ') ? ' ' : ''
+  draft.value = `${before}${spacer}${emoji}${after}`
+  const caret = before.length + spacer.length + emoji.length
   void nextTick(() => {
-    input.value?.focus();
-    input.value?.setSelectionRange(caret, caret);
-  });
+    input.value?.focus()
+    input.value?.setSelectionRange(caret, caret)
+  })
 }
 
 /** Message de l'API : `detail` en texte (409, 404) ou liste de validation (422). */
 function messageFromError(cause: unknown): string {
   const data =
-    typeof cause === "object" && cause !== null && "data" in cause
+    typeof cause === 'object' && cause !== null && 'data' in cause
       ? (cause.data as { detail?: unknown } | null)
-      : null;
-  const detail = data?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && typeof detail[0]?.msg === "string")
-    return detail[0].msg.replace(/^Value error, /, "");
-  return "Enregistrement impossible, réessayez.";
+      : null
+  const detail = data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && typeof detail[0]?.msg === 'string')
+    return detail[0].msg.replace(/^Value error, /, '')
+  return 'Enregistrement impossible, réessayez.'
 }
 
 /** Enregistre l'image, le nom puis le message, chacun seulement s'il a changé. */
 async function save(name: string | null) {
-  if (saving.value || preparing.value) return;
-  const nameChanged = name !== (tile.value?.display_name ?? null);
-  const message = messageDraft.value.trim() || null;
-  const messageChanged = message !== (props.profileMessage ?? null);
+  if (saving.value || preparing.value) return
+  const nameChanged = name !== (tile.value?.display_name ?? null)
+  const message = messageDraft.value.trim() || null
+  const messageChanged = message !== (props.profileMessage ?? null)
   if (!nameChanged && !imageChanged.value && !messageChanged) {
-    close();
-    return;
+    close()
+    return
   }
   if (nameChanged && name && [...name].length > MAX_LENGTH) {
-    error.value = `${MAX_LENGTH} caractères au plus.`;
-    return;
+    error.value = `${MAX_LENGTH} caractères au plus.`
+    return
   }
   if (messageLength.value > MESSAGE_MAX_LENGTH) {
-    error.value = `Description : ${MESSAGE_MAX_LENGTH} caractères au plus.`;
-    return;
+    error.value = `Description : ${MESSAGE_MAX_LENGTH} caractères au plus.`
+    return
   }
-  saving.value = true;
-  error.value = "";
-  const done: string[] = [];
+  saving.value = true
+  error.value = ''
+  const done: string[] = []
   try {
     if (pendingImage.value) {
-      const result = await $fetch<{ avatar_url: string | null }>(
-        "/api/me/avatar",
-        {
-          method: "PUT",
-          body: pendingImage.value,
-          headers: { "Content-Type": pendingImage.value.type || "image/png" },
-          credentials: "include",
-        },
-      );
-      emit("avatar-changed", result.avatar_url);
-      clearPendingImage();
-      done.push("Image de profil enregistrée.");
+      const result = await $fetch<{ avatar_url: string | null }>('/api/me/avatar', {
+        method: 'PUT',
+        body: pendingImage.value,
+        headers: { 'Content-Type': pendingImage.value.type || 'image/png' },
+        credentials: 'include',
+      })
+      emit('avatar-changed', result.avatar_url)
+      clearPendingImage()
+      done.push('Image de profil enregistrée.')
     } else if (removeImage.value) {
-      await $fetch("/api/me/avatar", {
-        method: "DELETE",
-        credentials: "include",
-      });
-      emit("avatar-changed", null);
-      clearPendingImage();
-      done.push("Image de profil retirée.");
+      await $fetch('/api/me/avatar', {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      emit('avatar-changed', null)
+      clearPendingImage()
+      done.push('Image de profil retirée.')
     }
     if (nameChanged) {
-      tile.value = await $fetch<Agent>("/api/me/tile", {
-        method: "PATCH",
+      tile.value = await $fetch<Agent>('/api/me/tile', {
+        method: 'PATCH',
         body: { display_name: name },
-        credentials: "include",
-      });
-      draft.value = tile.value.display_name ?? "";
+        credentials: 'include',
+      })
+      draft.value = tile.value.display_name ?? ''
       done.push(
         tile.value.display_name
           ? `Votre tuile affiche maintenant « ${agentDisplayName(tile.value)} ».`
-          : "Votre tuile affiche de nouveau votre prénom.",
-      );
+          : 'Votre tuile affiche de nouveau votre prénom.',
+      )
     }
     if (messageChanged) {
       const result = await $fetch<{ profile_message: string | null }>(
-        "/api/me/profile-message",
+        '/api/me/profile-message',
         {
-          method: "PUT",
+          method: 'PUT',
           body: { message },
-          credentials: "include",
+          credentials: 'include',
         },
-      );
-      emit("profile-message-changed", result.profile_message);
-      messageDraft.value = result.profile_message ?? "";
+      )
+      emit('profile-message-changed', result.profile_message)
+      messageDraft.value = result.profile_message ?? ''
       done.push(
-        result.profile_message
-          ? "Description enregistrée."
-          : "Description retirée.",
-      );
+        result.profile_message ? 'Description enregistrée.' : 'Description retirée.',
+      )
     }
-    toast.success(done.join(" "));
-    visible.value = false;
+    toast.success(done.join(' '))
+    visible.value = false
   } catch (failure) {
-    error.value = messageFromError(failure);
-    if (done.length) toast.success(done.join(" "));
+    error.value = messageFromError(failure)
+    if (done.length) toast.success(done.join(' '))
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 function close() {
-  visible.value = false;
+  visible.value = false
 }
 
 watch(visible, async (isVisible) => {
-  clearPendingImage();
-  if (!isVisible) return;
-  messageDraft.value = props.profileMessage ?? "";
-  await load();
-  await nextTick();
-  (input.value ?? panel.value)?.focus();
-});
+  clearPendingImage()
+  if (!isVisible) return
+  messageDraft.value = props.profileMessage ?? ''
+  await load()
+  await nextTick()
+  ;(input.value ?? panel.value)?.focus()
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="visible"
-      class="tile-overlay"
-      @click.self="close"
-      @keydown.esc="close"
-    >
+    <div v-if="visible" class="tile-overlay" @click.self="close" @keydown.esc="close">
       <section
         ref="panel"
         class="tile-panel"
@@ -292,12 +280,7 @@ watch(visible, async (isVisible) => {
               <h2 id="tile-title">Ma tuile</h2>
             </div>
           </div>
-          <button
-            type="button"
-            class="tile-close"
-            aria-label="Fermer"
-            @click="close"
-          >
+          <button type="button" class="tile-close" aria-label="Fermer" @click="close">
             <Icon name="lucide:x" size="16" />
           </button>
         </header>
@@ -339,7 +322,7 @@ watch(visible, async (isVisible) => {
                       size="14"
                       :class="{ 'tile-spin': preparing }"
                     />
-                    {{ shownAvatar ? "Changer" : "Choisir une image" }}
+                    {{ shownAvatar ? 'Changer' : 'Choisir une image' }}
                   </label>
                   <button
                     v-if="shownAvatar"
@@ -355,11 +338,7 @@ watch(visible, async (isVisible) => {
             </div>
 
             <div class="tile-preview" aria-label="Aperçu de votre tuile">
-              <AgentTile
-                v-if="previewAgent"
-                :agent="previewAgent"
-                :detail="false"
-              />
+              <AgentTile v-if="previewAgent" :agent="previewAgent" :detail="false" />
               <small>Aperçu</small>
             </div>
 
@@ -389,8 +368,7 @@ watch(visible, async (isVisible) => {
             <label class="tile-field">
               <span class="tile-field__label">
                 Description
-                <small
-                  :class="{ 'is-over': messageLength > MESSAGE_MAX_LENGTH }"
+                <small :class="{ 'is-over': messageLength > MESSAGE_MAX_LENGTH }"
                   >{{ messageLength }}/{{ MESSAGE_MAX_LENGTH }}</small
                 >
               </span>
@@ -415,11 +393,7 @@ watch(visible, async (isVisible) => {
           >
             <Icon name="lucide:rotate-ccw" size="14" /> Revenir à mon prénom
           </button>
-          <button
-            type="button"
-            class="tile-button tile-button--ghost"
-            @click="close"
-          >
+          <button type="button" class="tile-button tile-button--ghost" @click="close">
             Annuler
           </button>
           <button
@@ -429,7 +403,7 @@ watch(visible, async (isVisible) => {
             class="tile-button tile-button--primary"
             :disabled="saving"
           >
-            {{ saving ? "Enregistrement…" : "Enregistrer" }}
+            {{ saving ? 'Enregistrement…' : 'Enregistrer' }}
           </button>
         </footer>
       </section>
@@ -674,8 +648,8 @@ watch(visible, async (isVisible) => {
   resize: vertical;
 }
 
-.tile-field input[aria-invalid="true"],
-.tile-field__message[aria-invalid="true"] {
+.tile-field input[aria-invalid='true'],
+.tile-field__message[aria-invalid='true'] {
   border-color: var(--dp-danger-line);
 }
 

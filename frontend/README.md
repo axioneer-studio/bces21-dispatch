@@ -24,12 +24,12 @@ L’application démarre sur <http://localhost:3000>. Le proxy Nuxt transmet `/a
 
 ## Configuration
 
-| Variable | Défaut | Usage |
-| --- | --- | --- |
-| `NUXT_PUBLIC_API_BASE` | `http://localhost:8000` | URL publique de l’API |
+| Variable                       | Défaut                  | Usage                             |
+| ------------------------------ | ----------------------- | --------------------------------- |
+| `NUXT_PUBLIC_API_BASE`         | `http://localhost:8000` | URL publique de l’API             |
 | `NUXT_PUBLIC_DISCORD_AUTH_URL` | `/api/auth/discord/url` | Démarrage de la connexion Discord |
-| `NUXT_PUBLIC_TIMEZONE` | Fuseau du navigateur | Fuseau de repli pour l’affichage |
-| `API_INTERNAL_BASE` | `http://localhost:8000` | Cible serveur du proxy Nuxt |
+| `NUXT_PUBLIC_TIMEZONE`         | Fuseau du navigateur    | Fuseau de repli pour l’affichage  |
+| `API_INTERNAL_BASE`            | `http://localhost:8000` | Cible serveur du proxy Nuxt       |
 
 ## Production
 

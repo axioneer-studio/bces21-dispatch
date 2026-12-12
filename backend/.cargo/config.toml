@@ -1,0 +1,4 @@
+# Windows (MSVC): rust-lld, shipped with rustup, links much faster than link.exe.
+# Only the Windows target is affected: the Docker build (Linux) is unchanged.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"

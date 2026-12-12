@@ -1,54 +1,48 @@
 <script setup lang="ts">
-const { logoUrl, siteName } = useBranding();
-useHead({ title: "Validation du compte" });
+const { logoUrl, siteName } = useBranding()
+useHead({ title: 'Validation du compte' })
 
-let statusTimer: ReturnType<typeof setInterval> | null = null;
-let checking = false;
+let statusTimer: ReturnType<typeof setInterval> | null = null
+let checking = false
 
 async function checkAccountStatus() {
-  if (checking) return;
-  checking = true;
+  if (checking) return
+  checking = true
   try {
-    const result = await $fetch<{ status: string }>(
-      "/api/auth/account-status",
-      { credentials: "include" },
-    );
-    if (result.status === "active") {
-      await navigateTo("/dispatch", { replace: true });
-    } else if (result.status === "rejected") {
-      await navigateTo("/compte-refuse", { replace: true });
-    } else if (result.status === "disabled") {
-      await navigateTo("/acces-refuse", { replace: true });
+    const result = await $fetch<{ status: string }>('/api/auth/account-status', {
+      credentials: 'include',
+    })
+    if (result.status === 'active') {
+      await navigateTo('/dispatch', { replace: true })
+    } else if (result.status === 'rejected') {
+      await navigateTo('/compte-refuse', { replace: true })
+    } else if (result.status === 'disabled') {
+      await navigateTo('/acces-refuse', { replace: true })
     }
   } catch (cause) {
-    const fetchError = cause as { statusCode?: number; status?: number };
+    const fetchError = cause as { statusCode?: number; status?: number }
     if (fetchError.statusCode === 401 || fetchError.status === 401) {
-      await navigateTo("/", { replace: true });
+      await navigateTo('/', { replace: true })
     }
   } finally {
-    checking = false;
+    checking = false
   }
 }
 
 onMounted(() => {
-  void checkAccountStatus();
-  statusTimer = setInterval(() => void checkAccountStatus(), 3000);
-});
+  void checkAccountStatus()
+  statusTimer = setInterval(() => void checkAccountStatus(), 3000)
+})
 
 onBeforeUnmount(() => {
-  if (statusTimer !== null) clearInterval(statusTimer);
-});
+  if (statusTimer !== null) clearInterval(statusTimer)
+})
 </script>
 
 <template>
   <main class="bces-card bces-card--wide waiting-card">
     <div class="bces-card__brand">
-      <img
-        :src="logoUrl"
-        :alt="siteName"
-        width="72"
-        height="72"
-      />
+      <img :src="logoUrl" :alt="siteName" width="72" height="72" />
       <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
     <div class="waiting-icon" aria-hidden="true">
@@ -56,8 +50,8 @@ onBeforeUnmount(() => {
     </div>
     <h1 class="bces-card__title">Demande en cours de validation</h1>
     <p class="bces-card__subtitle">
-      Un membre actif doit valider ton compte. Cette page se mettra à jour
-      automatiquement dès qu’une décision sera prise.
+      Un membre actif doit valider ton compte. Cette page se mettra à jour automatiquement
+      dès qu’une décision sera prise.
     </p>
     <p class="waiting-status" role="status">
       <span class="waiting-dot" /> En attente d’une réponse…

@@ -1,142 +1,141 @@
 <script setup lang="ts">
-import { resetAssignments, updateState } from "~/composables/useDispatchApi";
-import type { FrequencyKind } from "~/composables/useDispatchStore";
-import FrequencyPicker from "~/components/FrequencyPicker.vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { resetAssignments, updateState } from '~/composables/useDispatchApi'
+import type { FrequencyKind } from '~/composables/useDispatchStore'
+import FrequencyPicker from '~/components/FrequencyPicker.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 
 const props = defineProps<{
-  canResetAssignments: boolean;
-  canDeleteInterventions: boolean;
-  canManageFrequencies?: boolean;
-  allEmployeesOffDuty?: boolean;
-}>();
+  canResetAssignments: boolean
+  canDeleteInterventions: boolean
+  allEmployeesOffDuty?: boolean
+}>()
 
-const { state, snapshot, applyResetSnapshot } = useDispatchStore();
-const toast = useAppToast();
-const spectator = useSpectator();
+const { state, snapshot, applyResetSnapshot } = useDispatchStore()
+const toast = useAppToast()
+const spectator = useSpectator()
 // Droits du grade : statut de l'hôpital et fréquences radio, chacun le sien.
-const rights = useDispatchRights();
-const canManageHospital = rights.hospital;
-const canManageFrequencies = rights.frequencies;
+const rights = useDispatchRights()
+const canManageHospital = rights.hospital
+const canManageFrequencies = rights.frequencies
 
-const hospitalOpen = ref<boolean>(true);
-const hospitalMenu = ref<boolean>(false);
-const resettingAssignments = ref(false);
-const confirmVisible = ref(false);
-const deleteInterventions = ref(false);
+const hospitalOpen = ref<boolean>(true)
+const hospitalMenu = ref<boolean>(false)
+const resettingAssignments = ref(false)
+const confirmVisible = ref(false)
+const deleteInterventions = ref(false)
 
 const dynamicInterventions = computed(() =>
   snapshot.value.slots.filter(
-    (slot) => slot.kind === "intervention" || slot.kind === "consultation",
+    (slot) => slot.kind === 'intervention' || slot.kind === 'consultation',
   ),
-);
+)
 const hasAssignments = computed(() =>
   snapshot.value.slots.some((slot) => slot.assignments.length > 0),
-);
+)
 const hasCentraleData = computed(() => {
-  const centrale = snapshot.value.slots.find((slot) => slot.kind === "centrale");
+  const centrale = snapshot.value.slots.find((slot) => slot.kind === 'centrale')
   return Boolean(
     centrale?.status ||
-      centrale?.location ||
-      centrale?.zip_code ||
-      centrale?.consultation_room,
-  );
-});
+    centrale?.location ||
+    centrale?.zip_code ||
+    centrale?.consultation_room,
+  )
+})
 const resetExtraLabel = computed(() => {
   if (dynamicInterventions.value.length > 0 && hasCentraleData.value) {
-    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`} et vider la Centrale`;
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? 'l’intervention' : `les ${dynamicInterventions.value.length} interventions`} et vider la Centrale`
   }
   if (dynamicInterventions.value.length > 0) {
-    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`}`;
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? 'l’intervention' : `les ${dynamicInterventions.value.length} interventions`}`
   }
-  return hasCentraleData.value ? "Vider aussi la Centrale" : undefined;
-});
+  return hasCentraleData.value ? 'Vider aussi la Centrale' : undefined
+})
 const canResetDispatch = computed(
   () =>
     hasAssignments.value ||
     hasCentraleData.value ||
-    state.value.hospital_status !== "ferme" ||
+    state.value.hospital_status !== 'ferme' ||
     (props.canDeleteInterventions && dynamicInterventions.value.length > 0),
-);
+)
 
-const effectiveHospitalStatus = computed<"ouvert" | "ferme" | "nuit">(() =>
-  props.allEmployeesOffDuty ? "ferme" : state.value.hospital_status,
-);
+const effectiveHospitalStatus = computed<'ouvert' | 'ferme' | 'nuit'>(() =>
+  props.allEmployeesOffDuty ? 'ferme' : state.value.hospital_status,
+)
 
 // --- Fréquences : double-clic pour ouvrir le popup de saisie / tirage aléatoire ---
 
 /** « 147 MHz », ou « Aucune » tant que la fréquence n'est pas enregistrée en base. */
 const frequencyText = (value: string | null) => {
-  const digits = value?.replace(/\s*MHz$/i, "").trim();
-  return digits ? `${digits} MHz` : "Aucune";
-};
+  const digits = value?.replace(/\s*MHz$/i, '').trim()
+  return digits ? `${digits} MHz` : 'Aucune'
+}
 
 const frequencies = computed(() => [
   {
-    kind: "radio" as const,
-    label: "Radio",
+    kind: 'radio' as const,
+    label: 'Radio',
     value: frequencyText(state.value.freq_bces),
   },
   {
-    kind: "shared" as const,
-    label: "Radio commune",
+    kind: 'shared' as const,
+    label: 'Radio commune',
     value: frequencyText(state.value.freq_shared),
   },
-]);
+])
 
 /** Popup de fréquence : quel type est en cours d'édition. */
-const editingFrequencyKind = ref<FrequencyKind | null>(null);
+const editingFrequencyKind = ref<FrequencyKind | null>(null)
 
 /** Bornes pour le type de fréquence en cours d'édition. */
 const editingBounds = computed(() => {
-  if (!editingFrequencyKind.value) return { min: null, max: null };
+  if (!editingFrequencyKind.value) return { min: null, max: null }
   return (
     snapshot.value.frequency_bounds[editingFrequencyKind.value] ?? {
       min: null,
       max: null,
     }
-  );
-});
+  )
+})
 
 /** Fréquence actuelle pour le type en cours d'édition. */
 const editingCurrent = computed(() => {
-  if (!editingFrequencyKind.value) return null;
-  return editingFrequencyKind.value === "radio"
+  if (!editingFrequencyKind.value) return null
+  return editingFrequencyKind.value === 'radio'
     ? state.value.freq_bces
-    : state.value.freq_shared;
-});
+    : state.value.freq_shared
+})
 
 function openFrequencyPicker(kind: FrequencyKind) {
-  if (!canManageFrequencies.value) return;
-  editingFrequencyKind.value = kind;
+  if (!canManageFrequencies.value) return
+  editingFrequencyKind.value = kind
 }
 
 function closeFrequencyPicker() {
-  editingFrequencyKind.value = null;
+  editingFrequencyKind.value = null
 }
 
 async function onFrequencyUpdated() {
   // La mise à jour est gérée par le composant FrequencyPicker via l'API Direction.
   // On recharge le snapshot via le WebSocket (broadcast) ou on attend la prochaine réception.
-  closeFrequencyPicker();
+  closeFrequencyPicker()
 }
 
 watch(
   () => effectiveHospitalStatus.value,
   (v) => {
-    hospitalOpen.value = v !== "ferme";
+    hospitalOpen.value = v !== 'ferme'
   },
   { immediate: true },
-);
+)
 
-async function setHospital(s: "ouvert" | "ferme" | "nuit") {
-  if (!canManageHospital.value) return;
-  if (props.allEmployeesOffDuty && s !== "ferme") return;
+async function setHospital(s: 'ouvert' | 'ferme' | 'nuit') {
+  if (!canManageHospital.value) return
+  if (props.allEmployeesOffDuty && s !== 'ferme') return
   try {
-    await updateState({ hospital_status: s });
-    hospitalMenu.value = false;
+    await updateState({ hospital_status: s })
+    hospitalMenu.value = false
   } catch {
-    toast.error("Mise à jour impossible.");
+    toast.error('Mise à jour impossible.')
   }
 }
 
@@ -144,83 +143,90 @@ watch(
   () => props.allEmployeesOffDuty,
   (allEmployeesOffDuty) => {
     if (allEmployeesOffDuty) {
-      hospitalMenu.value = false;
-      if (state.value.hospital_status !== "ferme" && canManageHospital.value)
-        void setHospital("ferme");
+      hospitalMenu.value = false
+      if (state.value.hospital_status !== 'ferme' && canManageHospital.value)
+        void setHospital('ferme')
     }
   },
   { immediate: true },
-);
+)
 
 async function resetDispatchAssignments() {
-  if (resettingAssignments.value || !canResetDispatch.value) return;
+  if (resettingAssignments.value || !canResetDispatch.value) return
 
-  resettingAssignments.value = true;
+  resettingAssignments.value = true
   try {
-    const updatedSnapshot = await resetAssignments(deleteInterventions.value);
-    applyResetSnapshot(updatedSnapshot);
+    const updatedSnapshot = await resetAssignments(deleteInterventions.value)
+    applyResetSnapshot(updatedSnapshot)
     toast.success(
       deleteInterventions.value
-        ? "Dispatch réinitialisé : hôpital fermé, affectations retirées, radios éteintes, interventions supprimées et centrale vidée."
-        : "Dispatch réinitialisé : hôpital fermé, radios éteintes et employés remis hors service BCES.",
-    );
-    confirmVisible.value = false;
-    deleteInterventions.value = false;
+        ? 'Dispatch réinitialisé : hôpital fermé, affectations retirées, radios éteintes, interventions supprimées et centrale vidée.'
+        : 'Dispatch réinitialisé : hôpital fermé, radios éteintes et employés remis hors service BCES.',
+    )
+    confirmVisible.value = false
+    deleteInterventions.value = false
   } catch {
-    toast.error("Réinitialisation du Dispatch impossible.");
+    toast.error('Réinitialisation du Dispatch impossible.')
   } finally {
-    resettingAssignments.value = false;
+    resettingAssignments.value = false
   }
 }
 
 // LSES / SAFD : statuts synchronisés depuis le Google Sheet (lecture seule)
 const lsesLabel = computed(() => {
   switch (state.value.lses_status) {
-    case "ouvert":
-      return "Ouvert";
-    case "ferme":
-      return "Fermé";
-    case "nuit":
-      return "Nuit";
+    case 'ouvert':
+      return 'Ouvert'
+    case 'ferme':
+      return 'Fermé'
+    case 'nuit':
+      return 'Nuit'
     default:
-      return "C'est bugué";
+      return "C'est bugué"
   }
-});
+})
 
 const lsesClass = computed(() => {
   switch (state.value.lses_status) {
-    case "ouvert":
-      return "dh__chip--on";
-    case "nuit":
-      return "dh__chip--nuit";
-    case "ferme":
-      return "dh__chip--off";
+    case 'ouvert':
+      return 'dh__chip--on'
+    case 'nuit':
+      return 'dh__chip--nuit'
+    case 'ferme':
+      return 'dh__chip--off'
     default:
-      return "dh__chip--bug";
+      return 'dh__chip--bug'
   }
-});
+})
+
+/** Centrale du LSES : seulement quand le LSES est ouvert ou de nuit, et connue. */
+const lsesCentral = computed(() =>
+  ['ouvert', 'nuit'].includes(state.value.lses_status)
+    ? (state.value.lses_central ?? '').trim()
+    : '',
+)
 
 const safdLabel = computed(() => {
   switch (state.value.safd_status) {
-    case "disponible":
-      return "Disponibles";
-    case "indisponible":
-      return "Indisponibles";
+    case 'disponible':
+      return 'Disponibles'
+    case 'indisponible':
+      return 'Indisponibles'
     default:
-      return "C'est bugué";
+      return "C'est bugué"
   }
-});
+})
 
 const safdClass = computed(() => {
   switch (state.value.safd_status) {
-    case "disponible":
-      return "dh__chip--on";
-    case "indisponible":
-      return "dh__chip--off";
+    case 'disponible':
+      return 'dh__chip--on'
+    case 'indisponible':
+      return 'dh__chip--off'
     default:
-      return "dh__chip--bug";
+      return 'dh__chip--bug'
   }
-});
+})
 </script>
 
 <template>
@@ -232,7 +238,8 @@ const safdClass = computed(() => {
         class="dh__chip dh__chip--freq dh__chip--readonly"
       >
         <Icon name="lucide:radio" size="14" />
-        {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
+        <span class="dh__chip-label">{{ frequency.label }} :</span>
+        <strong>{{ frequency.value }}</strong>
       </span>
     </div>
     <div v-else class="dh__group dh__freqs">
@@ -255,7 +262,8 @@ const safdClass = computed(() => {
           size="14"
           :class="{ dh__spin: editingFrequencyKind === frequency.kind }"
         />
-        {{ frequency.label }} : <strong>{{ frequency.value }}</strong>
+        <span class="dh__chip-label">{{ frequency.label }} :</span>
+        <strong>{{ frequency.value }}</strong>
       </button>
     </div>
 
@@ -266,13 +274,13 @@ const safdClass = computed(() => {
         :class="`dh__chip--${effectiveHospitalStatus}`"
       >
         <Icon name="lucide:heart-pulse" size="14" />
-        Hôpital :
+        <span class="dh__chip-label">Hôpital :</span>
         <strong>{{
-          effectiveHospitalStatus === "ouvert"
-            ? "Ouvert"
-            : effectiveHospitalStatus === "ferme"
-              ? "Fermé"
-              : "Nuit"
+          effectiveHospitalStatus === 'ouvert'
+            ? 'Ouvert'
+            : effectiveHospitalStatus === 'ferme'
+              ? 'Fermé'
+              : 'Nuit'
         }}</strong>
       </span>
       <div v-else class="dh__dropdown" @click.stop>
@@ -289,40 +297,24 @@ const safdClass = computed(() => {
           @click="hospitalMenu = !hospitalMenu"
         >
           <Icon name="lucide:heart-pulse" size="14" />
-          Hôpital :
+          <span class="dh__chip-label">Hôpital :</span>
           <strong>{{
-            effectiveHospitalStatus === "ouvert"
-              ? "Ouvert"
-              : effectiveHospitalStatus === "ferme"
-                ? "Fermé"
-                : "Nuit"
+            effectiveHospitalStatus === 'ouvert'
+              ? 'Ouvert'
+              : effectiveHospitalStatus === 'ferme'
+                ? 'Fermé'
+                : 'Nuit'
           }}</strong>
-          <Icon
-            v-if="!allEmployeesOffDuty"
-            name="lucide:chevron-down"
-            size="12"
-          />
+          <Icon v-if="!allEmployeesOffDuty" name="lucide:chevron-down" size="12" />
         </button>
         <div v-if="hospitalMenu && !allEmployeesOffDuty" class="dh__menu">
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('ouvert')"
-          >
+          <button type="button" class="dh__menu-item" @click="setHospital('ouvert')">
             <Icon name="lucide:check" size="14" /> Ouvert
           </button>
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('ferme')"
-          >
+          <button type="button" class="dh__menu-item" @click="setHospital('ferme')">
             <Icon name="lucide:x" size="14" /> Fermé
           </button>
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('nuit')"
-          >
+          <button type="button" class="dh__menu-item" @click="setHospital('nuit')">
             <Icon name="lucide:moon" size="14" /> Nuit
           </button>
         </div>
@@ -330,16 +322,27 @@ const safdClass = computed(() => {
     </div>
 
     <div class="dh__group">
-      <span class="dh__chip dh__chip--readonly" :class="lsesClass">
+      <span
+        class="dh__chip dh__chip--readonly"
+        :class="[lsesClass, { 'dh__chip--central': lsesCentral }]"
+        :title="lsesCentral ? `Centrale LSES : ${lsesCentral}` : undefined"
+      >
         <Icon name="lucide:hospital" size="14" />
-        LSES : <strong>{{ lsesLabel }}</strong>
+        <span class="dh__chip-label">LSES :</span>
+        <strong>{{ lsesLabel }}</strong>
+        <template v-if="lsesCentral">
+          <span class="dh__chip-separator" aria-hidden="true" />
+          <Icon name="lucide:headset" size="14" />
+          <span class="dh__chip-central">{{ lsesCentral }}</span>
+        </template>
       </span>
     </div>
 
     <div class="dh__group">
       <span class="dh__chip dh__chip--readonly" :class="safdClass">
         <Icon name="lucide:fire-extinguisher" size="14" />
-        SAFD : <strong>{{ safdLabel }}</strong>
+        <span class="dh__chip-label">SAFD :</span>
+        <strong>{{ safdLabel }}</strong>
       </span>
     </div>
 
@@ -355,7 +358,9 @@ const safdClass = computed(() => {
         @click="confirmVisible = true"
       >
         <Icon name="lucide:tornado" size="14" />
-        {{ resettingAssignments ? "Réinitialisation…" : "Tempête" }}
+        <span class="dh__chip-label">{{
+          resettingAssignments ? 'Réinitialisation…' : 'Tempête'
+        }}</span>
       </button>
     </div>
   </AppHeaderResources>
@@ -371,7 +376,7 @@ const safdClass = computed(() => {
       :checkbox-checked="deleteInterventions"
       @confirm="resetDispatchAssignments"
       @cancel="confirmVisible = false"
-      @update:checkboxChecked="deleteInterventions = $event"
+      @update:checkbox-checked="deleteInterventions = $event"
     />
 
     <FrequencyPicker
@@ -381,7 +386,7 @@ const safdClass = computed(() => {
       :current="editingCurrent"
       :min="editingBounds.min"
       :max="editingBounds.max"
-      :can-manage-frequencies="props.canManageFrequencies"
+      :can-manage-frequencies="canManageFrequencies"
       @update:current="onFrequencyUpdated"
       @close="closeFrequencyPicker"
     />
@@ -389,6 +394,8 @@ const safdClass = computed(() => {
 </template>
 
 <style scoped>
+/* Puces d'état : pilules plates, libellé discret et valeur en couleur.
+   Teinte légère selon l'état, comme les pastilles douces du reste de l'app. */
 .dh__group {
   display: flex;
   align-items: center;
@@ -396,121 +403,129 @@ const safdClass = computed(() => {
 }
 
 .dh__chip {
+  --chip: var(--dp-accent);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--dp-accent) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dp-accent) 40%, transparent);
-  color: var(--dp-text);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--chip) 28%, transparent);
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: color-mix(in srgb, var(--chip) 9%, transparent);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  /* Hauteur de ligne 1 : avec Inter, les majuscules tombent pile au centre
+     de la pilule, et libellé, valeur et icône partagent le même axe. */
+  line-height: 1;
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* Textes rognés à la hauteur des majuscules (du haut des capitales à la ligne
+   de base) : centrés par le navigateur sur l'axe de l'icône, quel que soit le
+   zoom de Windows ou l'arrondi des pixels. */
+.dh__chip-label,
+.dh__chip strong,
+.dh__chip-central {
+  text-box: trim-both cap alphabetic;
+}
+
+.dh__chip > .iconify {
+  flex-shrink: 0;
+  color: var(--chip-ink, var(--chip));
 }
 
 .dh__chip strong {
-  color: var(--dp-accent);
+  color: var(--chip-ink, var(--chip));
   font-weight: 700;
+  line-height: 1;
 }
 
-.dh__chip--ouvert {
-  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
-  color: var(--dp-accent);
+.dh__chip:hover:not(:disabled):not(.dh__chip--readonly) {
+  border-color: color-mix(in srgb, var(--chip) 50%, transparent);
+  background: color-mix(in srgb, var(--chip) 16%, transparent);
 }
 
-.dh__chip--ouvert strong {
-  color: var(--dp-accent);
+.dh__chip--ouvert,
+.dh__chip--on,
+.dh__chip--success {
+  --chip: var(--dp-accent);
 }
 
-.dh__chip--on {
-  background: color-mix(in srgb, var(--dp-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
-  color: var(--dp-accent);
-}
-
-.dh__chip--on strong {
-  color: var(--dp-accent);
-}
-
-.dh__chip--off {
-  background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
-  border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--off strong {
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--ferme {
-  background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
-  border-color: color-mix(in srgb, var(--dp-danger) 50%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
-}
-
-.dh__chip--ferme strong {
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+.dh__chip--off,
+.dh__chip--ferme,
+.dh__chip--error {
+  --chip: var(--dp-danger);
+  --chip-ink: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 
 .dh__chip--nuit {
-  background: rgba(120, 110, 200, 0.18);
-  border-color: rgba(120, 110, 200, 0.5);
-  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
-}
-
-.dh__chip--nuit strong {
-  color: color-mix(in srgb, #9181e1 50%, var(--dp-lift));
+  --chip: #8a7be0;
+  --chip-ink: color-mix(in srgb, #9181e1 55%, var(--dp-lift));
 }
 
 .dh__chip--bug {
-  background: color-mix(in srgb, var(--dp-warn) 18%, transparent);
-  border-color: color-mix(in srgb, var(--dp-warn) 50%, transparent);
-  color: oklch(from var(--dp-warn) 0.843 0.106 h);
-}
-
-.dh__chip--bug strong {
-  color: oklch(from var(--dp-warn) 0.843 0.106 h);
+  --chip: var(--dp-warn);
+  --chip-ink: oklch(from var(--dp-warn) 0.843 0.106 h);
 }
 
 .dh__chip--syncing {
-  background: oklch(from var(--dp-info) 0.662 0.187 h / 0.15);
-  border-color: oklch(from var(--dp-info) 0.662 0.187 h / 0.45);
-  color: oklch(from var(--dp-info) 0.755 0.129 h);
+  --chip: var(--dp-info);
+  --chip-ink: oklch(from var(--dp-info) 0.755 0.129 h);
 }
 
-.dh__chip--success {
-  background: color-mix(in srgb, var(--dp-accent) 15%, transparent);
-  border-color: color-mix(in srgb, var(--dp-accent) 45%, transparent);
-  color: var(--dp-accent);
+/* Fermé automatiquement : bouton désactivé mais lisible. */
+.dh__chip:disabled:not(.dh__chip--freq) {
+  cursor: default;
 }
 
-.dh__chip--error {
-  background: color-mix(in srgb, var(--dp-danger) 15%, transparent);
-  border-color: color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
+/* Nom et numéro de la centrale : tronqués au besoin (texte complet au survol). */
+.dh__chip--central {
+  min-width: 0;
+  max-width: 440px;
+}
+.dh__chip-separator {
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: currentColor;
+  opacity: 0.3;
+}
+.dh__chip-central {
+  min-width: 0;
+  /* Coupé pour les « … » : marge haute et basse symétrique, pour que le bas
+     des lettres (p, y, g) ne soit pas coupé par le rognage du texte. */
+  margin-block: -4px;
+  padding-block: 4px;
+  overflow: hidden;
+  color: var(--dp-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dh__chip--readonly {
   cursor: default;
 }
 
+/* Fréquences radio : neutres, valeur en chiffres alignés. */
 .dh__chip--freq {
-  background: color-mix(in srgb, var(--dp-sink) 30%, transparent);
-  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
-  color: var(--dp-text);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
+  --chip: var(--dp-lift);
+  --chip-ink: var(--dp-text);
+  border-color: var(--dp-line);
+  background: var(--dp-panel-2);
   /* Le double-clic ne sélectionne pas le texte. */
   user-select: none;
 }
 
-.dh__chip--freq:hover:not(:disabled) {
-  border-color: var(--dp-line-strong);
+.dh__chip--freq:hover:not(:disabled):not(.dh__chip--readonly) {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
 }
 
 .dh__chip--freq:disabled {
@@ -518,13 +533,11 @@ const safdClass = computed(() => {
   cursor: wait;
 }
 
-.dh__chip--freq.dh__chip--readonly {
-  border-color: color-mix(in srgb, var(--dp-lift) 8%, transparent);
-  cursor: default;
+.dh__chip--freq > .iconify {
+  color: var(--dp-text-dim);
 }
 
 .dh__chip--freq strong {
-  color: var(--dp-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -540,17 +553,20 @@ const safdClass = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 4px;
-  background: var(--dp-panel-3);
+  min-width: 150px;
+  padding: 5px;
   border: 1px solid var(--dp-line-strong);
-  min-width: 140px;
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 .dh__menu-item {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
   background: transparent;
   color: var(--dp-text);
   font-size: 12px;
@@ -581,13 +597,14 @@ const safdClass = computed(() => {
   justify-content: center;
   gap: 6px;
   min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid color-mix(in srgb, var(--dp-danger) 45%, transparent);
-  border-radius: 0;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--dp-danger) 35%, transparent);
+  border-radius: 999px;
   color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   background: color-mix(in srgb, var(--dp-danger) 12%, transparent);
   font-size: 11px;
   font-weight: 650;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -821,12 +838,11 @@ const safdClass = computed(() => {
 
 <style>
 /* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
-:root[data-scheme="light"] .dh__chip--bug,
-:root[data-scheme="light"] .dh__chip--bug strong {
-  color: var(--dp-warn);
+:root[data-scheme='light'] .dh__chip--bug {
+  --chip-ink: var(--dp-warn);
 }
 
-:root[data-scheme="light"] .dh__chip--syncing {
-  color: var(--dp-info);
+:root[data-scheme='light'] .dh__chip--syncing {
+  --chip-ink: var(--dp-info);
 }
 </style>

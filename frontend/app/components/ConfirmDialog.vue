@@ -1,51 +1,47 @@
 <script setup lang="ts">
-import { ref } from "vue";
-
 interface ConfirmDialogProps {
-  visible?: boolean;
-  title?: string;
-  message?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  danger?: boolean;
-  checkboxLabel?: string;
-  checkboxChecked?: boolean;
-  icon?: string;
-  busy?: boolean;
-  closeOnConfirm?: boolean;
+  visible?: boolean
+  title?: string
+  message?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  danger?: boolean
+  checkboxLabel?: string
+  checkboxChecked?: boolean
+  icon?: string
+  busy?: boolean
+  closeOnConfirm?: boolean
 }
 
 const props = withDefaults(defineProps<ConfirmDialogProps>(), {
   visible: false,
-  title: "Confirmation",
-  message: "",
-  confirmLabel: "Confirmer",
-  cancelLabel: "Annuler",
+  title: 'Confirmation',
+  message: '',
+  confirmLabel: 'Confirmer',
+  cancelLabel: 'Annuler',
   danger: false,
-  checkboxLabel: "",
+  checkboxLabel: '',
   checkboxChecked: false,
-  icon: "lucide:alert-triangle",
+  icon: 'lucide:alert-triangle',
   busy: false,
   closeOnConfirm: true,
-});
+})
 
 const emit = defineEmits<{
-  (e: "confirm"): void;
-  (e: "cancel"): void;
-  (e: "update:visible", value: boolean): void;
-  (e: "update:checkboxChecked", value: boolean): void;
-}>();
+  (e: 'confirm' | 'cancel'): void
+  (e: 'update:visible' | 'update:checkboxChecked', value: boolean): void
+}>()
 
 function onConfirm() {
-  if (props.busy) return;
-  if (props.closeOnConfirm) emit("update:visible", false);
-  emit("confirm");
+  if (props.busy) return
+  if (props.closeOnConfirm) emit('update:visible', false)
+  emit('confirm')
 }
 
 function onCancel() {
-  if (props.busy) return;
-  emit("update:visible", false);
-  emit("cancel");
+  if (props.busy) return
+  emit('update:visible', false)
+  emit('cancel')
 }
 </script>
 
@@ -89,6 +85,7 @@ function onCancel() {
             <input
               type="checkbox"
               :checked="props.checkboxChecked"
+              class="confirm-option__input"
               @change="
                 ($event) =>
                   emit(
@@ -96,12 +93,9 @@ function onCancel() {
                     ($event.target as HTMLInputElement).checked,
                   )
               "
-              class="confirm-option__input"
             />
             <span class="confirm-option__box">
-              <span v-if="props.checkboxChecked" class="confirm-option__check"
-                >✓</span
-              >
+              <span v-if="props.checkboxChecked" class="confirm-option__check">✓</span>
             </span>
             <span class="confirm-option__text">
               <strong>{{ props.checkboxLabel }}</strong>
@@ -112,6 +106,10 @@ function onCancel() {
         <slot name="content" />
 
         <footer class="confirm-footer">
+          <!-- Action secondaire à gauche (ex. « Ouvrir à tous »), facultative. -->
+          <div v-if="$slots['footer-start']" class="confirm-footer__start">
+            <slot name="footer-start" />
+          </div>
           <button
             type="button"
             class="confirm-button confirm-button--cancel"
@@ -127,7 +125,12 @@ function onCancel() {
             :disabled="props.busy"
             @click="onConfirm"
           >
-            <Icon v-if="props.busy" name="lucide:loader-circle" size="14" class="confirm-spin" />
+            <Icon
+              v-if="props.busy"
+              name="lucide:loader-circle"
+              size="14"
+              class="confirm-spin"
+            />
             {{ props.confirmLabel }}
           </button>
         </footer>
@@ -232,6 +235,11 @@ function onCancel() {
   border-color: var(--dp-line-strong);
 }
 
+.confirm-footer__start {
+  display: flex;
+  gap: 10px;
+  margin-right: auto;
+}
 .confirm-footer {
   display: flex;
   justify-content: flex-end;

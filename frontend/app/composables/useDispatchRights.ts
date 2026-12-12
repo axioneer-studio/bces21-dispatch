@@ -5,27 +5,27 @@
  * serveur refuse de toute façon une action sans le droit.
  */
 export const DISPATCH_RIGHTS = {
-  interventions: "dispatch.manage_slots",
-  tiles: "dispatch.manage_assignments",
-  radios: "dispatch.manage_radios",
-  hospital: "dispatch.manage_state",
-  frequencies: "dispatch.manage_frequencies",
-  note: "dispatch.manage_note",
-  temporary: "dispatch.manage_temporary",
-} as const;
+  interventions: 'dispatch.manage_slots',
+  tiles: 'dispatch.manage_assignments',
+  radios: 'dispatch.manage_radios',
+  hospital: 'dispatch.manage_state',
+  frequencies: 'dispatch.manage_frequencies',
+  note: 'dispatch.manage_note',
+  temporary: 'dispatch.manage_temporary',
+} as const
 
-export type DispatchRight = keyof typeof DISPATCH_RIGHTS;
+export type DispatchRight = keyof typeof DISPATCH_RIGHTS
 
 interface GradeRights {
-  superAdmin: boolean;
-  permissions: string[];
+  superAdmin: boolean
+  permissions: string[]
 }
 
 export function useGradeRights() {
-  return useState<GradeRights>("grade-rights", () => ({
+  return useState<GradeRights>('grade-rights', () => ({
     superAdmin: false,
     permissions: [],
-  }));
+  }))
 }
 
 /** Met à jour les droits d'après une réponse de `/api/me`. */
@@ -35,33 +35,33 @@ export function setGradeRights(
   useGradeRights().value = {
     superAdmin: Boolean(user?.is_super_admin),
     permissions: user?.grade_permissions ?? [],
-  };
+  }
 }
 
 export function useDispatchRights() {
-  const rights = useGradeRights();
-  const spectator = useSpectator();
+  const rights = useGradeRights()
+  const spectator = useSpectator()
   const can = (right: DispatchRight) =>
     computed(
       () =>
         !spectator.value &&
         (rights.value.superAdmin ||
           rights.value.permissions.includes(DISPATCH_RIGHTS[right])),
-    );
+    )
   return {
     /** Créer et supprimer les interventions, leur ZIP et leur statut. */
-    interventions: can("interventions"),
+    interventions: can('interventions'),
     /** Déplacer les tuiles (affecter et retirer les employés). */
-    tiles: can("tiles"),
+    tiles: can('tiles'),
     /** Affecter les radios. */
-    radios: can("radios"),
+    radios: can('radios'),
     /** Statut de l'hôpital. */
-    hospital: can("hospital"),
+    hospital: can('hospital'),
     /** Fréquences radio. */
-    frequencies: can("frequencies"),
+    frequencies: can('frequencies'),
     /** Prise de note centrale. */
-    note: can("note"),
+    note: can('note'),
     /** Tuiles temporaires (LSES). */
-    temporary: can("temporary"),
-  };
+    temporary: can('temporary'),
+  }
 }

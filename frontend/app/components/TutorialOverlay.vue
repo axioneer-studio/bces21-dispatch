@@ -1,79 +1,81 @@
 <script setup lang="ts">
-import type { TutorialStep } from "~/utils/tutorials/types";
+import type { TutorialStep } from '~/utils/tutorials/types'
 
 /**
  * Visite guidée en cours : ouvre la page de l'étape, met en évidence l'élément
  * `data-tour` et affiche la bulle. Le calque bloque les clics sur la page :
  * pendant une visite, on regarde sans rien modifier.
  */
-const { run, tutorial, step, next, previous, stop } = useTutorial();
-const router = useRouter();
-const nuxtApp = useNuxtApp();
+const { run, tutorial, step, next, previous, stop } = useTutorial()
+const router = useRouter()
+const nuxtApp = useNuxtApp()
 
-const PAD = 8;
-const GAP = 14;
-const MARGIN = 12;
+const PAD = 8
+const GAP = 14
+const MARGIN = 12
 
-const rect = ref<{ top: number; left: number; width: number; height: number } | null>(null);
-const missing = ref(false);
-const ready = ref(false);
-const popover = ref<HTMLElement | null>(null);
-const popoverSize = ref({ width: 360, height: 200 });
-const viewport = ref({ width: 1280, height: 800 });
+const rect = ref<{ top: number; left: number; width: number; height: number } | null>(
+  null,
+)
+const missing = ref(false)
+const ready = ref(false)
+const popover = ref<HTMLElement | null>(null)
+const popoverSize = ref({ width: 360, height: 200 })
+const viewport = ref({ width: 1280, height: 800 })
 
-let target: HTMLElement | null = null;
-let frame = 0;
-let token = 0;
-let leaveStep: (() => void) | undefined;
+let target: HTMLElement | null = null
+let frame = 0
+let token = 0
+let leaveStep: (() => void) | undefined
 
-const index = computed(() => run.value?.index ?? 0);
-const total = computed(() => run.value?.steps.length ?? 0);
-const isLast = computed(() => index.value >= total.value - 1);
+const index = computed(() => run.value?.index ?? 0)
+const total = computed(() => run.value?.steps.length ?? 0)
+const isLast = computed(() => index.value >= total.value - 1)
 
 /** `**gras**` dans les textes des tutoriels, sans HTML. */
 function parts(text: string) {
   return text
     .split(/\*\*(.+?)\*\*/)
     .map((value, position) => ({ value, bold: position % 2 === 1 }))
-    .filter((part) => part.value);
+    .filter((part) => part.value)
 }
 
 function isVisible(element: HTMLElement) {
-  const box = element.getBoundingClientRect();
-  return box.width > 0 && box.height > 0 && element.checkVisibility?.() !== false;
+  const box = element.getBoundingClientRect()
+  return box.width > 0 && box.height > 0 && element.checkVisibility?.() !== false
 }
 
 function findTarget(name: string) {
   const elements = document.querySelectorAll<HTMLElement>(
     `[data-tour="${CSS.escape(name)}"]`,
-  );
-  return [...elements].find(isVisible) ?? null;
+  )
+  return [...elements].find(isVisible) ?? null
 }
 
 /** L'élément peut arriver après la page (données chargées, onglet ouvert…). */
 async function waitForTarget(name: string, current: number) {
-  const until = Date.now() + 4000;
+  const until = Date.now() + 4000
   while (Date.now() < until) {
-    if (current !== token) return null;
-    const found = findTarget(name);
-    if (found) return found;
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (current !== token) return null
+    const found = findTarget(name)
+    if (found) return found
+    await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  return null;
+  return null
 }
 
 function measure() {
-  viewport.value = { width: window.innerWidth, height: window.innerHeight };
+  viewport.value = { width: window.innerWidth, height: window.innerHeight }
   if (popover.value)
     popoverSize.value = {
       width: popover.value.offsetWidth,
       height: popover.value.offsetHeight,
-    };
+    }
   if (target && !target.isConnected && step.value?.target)
-    target = findTarget(step.value.target);
+    target = findTarget(step.value.target)
   if (target) {
-    const box = target.getBoundingClientRect();
-    const previousRect = rect.value;
+    const box = target.getBoundingClientRect()
+    const previousRect = rect.value
     if (
       !previousRect ||
       previousRect.top !== box.top ||
@@ -81,121 +83,140 @@ function measure() {
       previousRect.width !== box.width ||
       previousRect.height !== box.height
     )
-      rect.value = { top: box.top, left: box.left, width: box.width, height: box.height };
+      rect.value = { top: box.top, left: box.left, width: box.width, height: box.height }
   }
-  frame = requestAnimationFrame(measure);
+  frame = requestAnimationFrame(measure)
 }
 
 function routeParts(value: string) {
-  const [path = "/", hash] = value.split("#");
-  return { path, hash: hash ? `#${hash}` : "" };
+  const [path = '/', hash] = value.split('#')
+  return { path, hash: hash ? `#${hash}` : '' }
 }
 
 async function show(current: TutorialStep | null) {
-  const mine = ++token;
-  leaveStep?.();
-  leaveStep = undefined;
-  target = null;
-  rect.value = null;
-  missing.value = false;
-  ready.value = false;
-  if (!current) return;
+  const mine = ++token
+  leaveStep?.()
+  leaveStep = undefined
+  target = null
+  rect.value = null
+  missing.value = false
+  ready.value = false
+  if (!current) return
 
-  const { path, hash } = routeParts(current.route);
+  const { path, hash } = routeParts(current.route)
   // La route du routeur : celle de useRoute() suit la page affichée, en retard
   // pendant la navigation.
-  const here = router.currentRoute.value;
+  const here = router.currentRoute.value
   if (here.path !== path || (hash && here.hash !== hash)) {
     try {
-      await router.push(current.route);
+      await router.push(current.route)
     } catch {
       // Navigation refusée : l'élément sera simplement absent.
     }
   }
-  if (mine !== token) return;
-  await nuxtApp.runWithContext(() => current.enter?.());
-  leaveStep = current.leave;
+  if (mine !== token) return
+  await nuxtApp.runWithContext(() => current.enter?.())
+  leaveStep = current.leave
   if (current.target) {
     const found =
       router.currentRoute.value.path === path
         ? await waitForTarget(current.target, mine)
-        : null;
-    if (mine !== token) return;
+        : null
+    if (mine !== token) return
     if (found) {
-      found.scrollIntoView({ block: "center", inline: "nearest" });
-      target = found;
-    } else missing.value = true;
+      found.scrollIntoView({ block: 'center', inline: 'nearest' })
+      target = found
+    } else missing.value = true
   }
-  ready.value = true;
-  await nextTick();
-  popover.value?.focus();
+  ready.value = true
+  await nextTick()
+  popover.value?.focus()
 }
 
-watch(step, (current) => void show(current));
+watch(step, (current) => void show(current))
 
 watch(
   () => Boolean(run.value),
   (active) => {
-    if (!import.meta.client) return;
-    cancelAnimationFrame(frame);
-    if (active) frame = requestAnimationFrame(measure);
+    if (!import.meta.client) return
+    cancelAnimationFrame(frame)
+    if (active) frame = requestAnimationFrame(measure)
   },
-);
+)
 
 function onKeydown(event: KeyboardEvent) {
-  if (!run.value) return;
+  if (!run.value) return
   const actions: Record<string, () => void> = {
     Escape: stop,
     ArrowRight: next,
     ArrowLeft: previous,
-  };
-  const action = actions[event.key];
-  if (!action) return;
-  event.preventDefault();
-  event.stopPropagation();
-  action();
+  }
+  const action = actions[event.key]
+  if (!action) return
+  event.preventDefault()
+  event.stopPropagation()
+  action()
 }
 
-onMounted(() => window.addEventListener("keydown", onKeydown, true));
+onMounted(() => window.addEventListener('keydown', onKeydown, true))
 onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown, true);
-  cancelAnimationFrame(frame);
-  leaveStep?.();
-  token += 1;
-});
+  window.removeEventListener('keydown', onKeydown, true)
+  cancelAnimationFrame(frame)
+  leaveStep?.()
+  token += 1
+})
 
 /** Zone mise en évidence, gardée dans l'écran (un grand panneau déborde). */
 const spot = computed(() => {
-  const box = rect.value;
-  if (!box) return null;
-  const top = Math.max(box.top - PAD, 4);
-  const left = Math.max(box.left - PAD, 4);
-  const bottom = Math.min(box.top + box.height + PAD, viewport.value.height - 4);
-  const right = Math.min(box.left + box.width + PAD, viewport.value.width - 4);
-  return { top, left, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) };
-});
+  const box = rect.value
+  if (!box) return null
+  const top = Math.max(box.top - PAD, 4)
+  const left = Math.max(box.left - PAD, 4)
+  const bottom = Math.min(box.top + box.height + PAD, viewport.value.height - 4)
+  const right = Math.min(box.left + box.width + PAD, viewport.value.width - 4)
+  return {
+    top,
+    left,
+    width: Math.max(right - left, 0),
+    height: Math.max(bottom - top, 0),
+  }
+})
 
 const clamp = (value: number, min: number, max: number) =>
-  Math.min(Math.max(value, min), Math.max(min, max));
+  Math.min(Math.max(value, min), Math.max(min, max))
 
 /** Bulle sous l'élément, sinon au-dessus, à droite, à gauche, ou en bas de l'écran. */
 const popoverStyle = computed(() => {
-  const area = spot.value;
-  const { width, height } = popoverSize.value;
-  const view = viewport.value;
-  if (!area) return { top: `${(view.height - height) / 2}px`, left: `${(view.width - width) / 2}px` };
-  const centeredLeft = clamp(area.left + area.width / 2 - width / 2, MARGIN, view.width - width - MARGIN);
-  const centeredTop = clamp(area.top + area.height / 2 - height / 2, MARGIN, view.height - height - MARGIN);
-  const below = area.top + area.height + GAP;
-  if (below + height <= view.height - MARGIN) return { top: `${below}px`, left: `${centeredLeft}px` };
-  const above = area.top - GAP - height;
-  if (above >= MARGIN) return { top: `${above}px`, left: `${centeredLeft}px` };
-  const right = area.left + area.width + GAP;
-  if (right + width <= view.width - MARGIN) return { top: `${centeredTop}px`, left: `${right}px` };
-  const left = area.left - GAP - width;
-  if (left >= MARGIN) return { top: `${centeredTop}px`, left: `${left}px` };
-  return { top: `${view.height - height - MARGIN}px`, left: `${centeredLeft}px` };
-});
+  const area = spot.value
+  const { width, height } = popoverSize.value
+  const view = viewport.value
+  if (!area)
+    return {
+      top: `${(view.height - height) / 2}px`,
+      left: `${(view.width - width) / 2}px`,
+    }
+  const centeredLeft = clamp(
+    area.left + area.width / 2 - width / 2,
+    MARGIN,
+    view.width - width - MARGIN,
+  )
+  const centeredTop = clamp(
+    area.top + area.height / 2 - height / 2,
+    MARGIN,
+    view.height - height - MARGIN,
+  )
+  const below = area.top + area.height + GAP
+  if (below + height <= view.height - MARGIN)
+    return { top: `${below}px`, left: `${centeredLeft}px` }
+  const above = area.top - GAP - height
+  if (above >= MARGIN) return { top: `${above}px`, left: `${centeredLeft}px` }
+  const right = area.left + area.width + GAP
+  if (right + width <= view.width - MARGIN)
+    return { top: `${centeredTop}px`, left: `${right}px` }
+  const left = area.left - GAP - width
+  if (left >= MARGIN) return { top: `${centeredTop}px`, left: `${left}px` }
+  return { top: `${view.height - height - MARGIN}px`, left: `${centeredLeft}px` }
+})
 </script>
 
 <template>
@@ -247,7 +268,9 @@ const popoverStyle = computed(() => {
         </p>
         <p v-if="missing" class="tour__missing">
           <Icon name="lucide:eye-off" size="13" />
-          <span>{{ step.missing || "Cet élément n’est pas affiché pour le moment." }}</span>
+          <span>{{
+            step.missing || 'Cet élément n’est pas affiché pour le moment.'
+          }}</span>
         </p>
         <div class="tour__dots" aria-hidden="true">
           <span
@@ -261,16 +284,11 @@ const popoverStyle = computed(() => {
             Quitter
           </button>
           <span class="tour__spacer" />
-          <button
-            v-if="index > 0"
-            type="button"
-            class="tour__button"
-            @click="previous"
-          >
+          <button v-if="index > 0" type="button" class="tour__button" @click="previous">
             <Icon name="lucide:arrow-left" size="13" /> Précédent
           </button>
           <button type="button" class="tour__button tour__button--primary" @click="next">
-            {{ isLast ? "Terminer" : "Suivant" }}
+            {{ isLast ? 'Terminer' : 'Suivant' }}
             <Icon :name="isLast ? 'lucide:check' : 'lucide:arrow-right'" size="13" />
           </button>
         </footer>
