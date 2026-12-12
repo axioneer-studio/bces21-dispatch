@@ -1239,9 +1239,12 @@ async function finishNoteEdit() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* Même hauteur que le texte des autres en-têtes (15 px) : le header garde 26 px. */
+  height: 15px;
   margin-left: auto;
-  padding: 2px 7px;
+  padding: 0 7px;
   border-radius: 999px;
+  line-height: 15px;
   color: color-mix(in srgb, var(--dp-warn) 75%, var(--dp-text));
   background: color-mix(in srgb, var(--dp-warn) 13%, transparent);
   font-size: 9.5px;
