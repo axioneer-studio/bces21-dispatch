@@ -38,13 +38,11 @@ struct ServiceAccount {
     private_key: String,
     #[serde(default)]
     private_key_id: Option<String>,
-    #[serde(default = "default_token_uri")]
-    token_uri: String,
 }
 
-fn default_token_uri() -> String {
-    "https://oauth2.googleapis.com/token".into()
-}
+/// Adresse fixe (HTTPS) du jeton OAuth Google. Le `token_uri` du JSON n'est
+/// pas suivi : l'assertion signée n'est envoyée qu'à Google.
+const TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 
 /// Résultat du test de connexion (aucune donnée sensible).
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -186,7 +184,7 @@ impl GoogleSheets {
             &Claims {
                 iss: &account.client_email,
                 scope: SCOPE,
-                aud: &account.token_uri,
+                aud: TOKEN_URI,
                 iat: now,
                 exp: now + 3600,
             },
@@ -204,7 +202,7 @@ impl GoogleSheets {
         }
         let response = self
             .http
-            .post(&account.token_uri)
+            .post(TOKEN_URI)
             .form(&[
                 ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
                 ("assertion", &assertion),

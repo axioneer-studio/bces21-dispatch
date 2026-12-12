@@ -325,8 +325,11 @@ export function writeAppliedAppearance(applied: AppliedAppearance | null) {
 }
 
 /**
+ * Clé écrite en dur (= APPLIED_STORAGE_KEY) : le script ne contient aucune
+ * valeur interpolée.
+ *
  * Script en ligne du <head> : pose la dernière apparence appliquée avant le
  * premier affichage, sans attendre l'application (pas de flash des couleurs
  * d'origine). Seules des variables `--dp-*` sont acceptées.
  */
-export const APPEARANCE_BOOT_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem(${JSON.stringify(APPLIED_STORAGE_KEY)})||"null");if(!s||!s.variables||typeof s.variables!=="object")return;var r=document.documentElement,v=s.variables;for(var k in v){if(/^--dp-[a-z0-9-]+$/.test(k)&&/^#[0-9a-f]{6}$/i.test(v[k]))r.style.setProperty(k,v[k])}if(s.colorScheme==="light"||s.colorScheme==="dark"){r.style.colorScheme=s.colorScheme;r.setAttribute("data-scheme",s.colorScheme)}r.setAttribute("data-appearance",String(s.id))}catch(e){}})();`
+export const APPEARANCE_BOOT_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem("bces:appearance:applied")||"null");if(!s||!s.variables||typeof s.variables!=="object")return;var r=document.documentElement,v=s.variables;for(var k in v){if(/^--dp-[a-z0-9-]+$/.test(k)&&/^#[0-9a-f]{6}$/i.test(v[k]))r.style.setProperty(k,v[k])}if(s.colorScheme==="light"||s.colorScheme==="dark"){r.style.colorScheme=s.colorScheme;r.setAttribute("data-scheme",s.colorScheme)}r.setAttribute("data-appearance",String(s.id))}catch(e){}})();`

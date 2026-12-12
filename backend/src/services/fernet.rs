@@ -53,10 +53,10 @@ impl Fernet {
         if raw.len() != 32 {
             return Err(FernetError::InvalidKey);
         }
-        let mut signing_key = [0u8; 16];
-        let mut encryption_key = [0u8; 16];
-        signing_key.copy_from_slice(&raw[..16]);
-        encryption_key.copy_from_slice(&raw[16..]);
+        let signing_key: [u8; 16] =
+            raw[..16].try_into().map_err(|_| FernetError::InvalidKey)?;
+        let encryption_key: [u8; 16] =
+            raw[16..].try_into().map_err(|_| FernetError::InvalidKey)?;
         Ok(Self {
             signing_key,
             encryption_key,
@@ -75,8 +75,7 @@ impl Fernet {
     }
 
     pub fn encrypt(&self, data: &[u8]) -> Vec<u8> {
-        let mut iv = [0u8; 16];
-        rand::fill(&mut iv);
+        let iv: [u8; 16] = rand::random();
         let timestamp = chrono::Utc::now().timestamp().max(0) as u64;
         self.encrypt_with(data, timestamp, iv)
     }
