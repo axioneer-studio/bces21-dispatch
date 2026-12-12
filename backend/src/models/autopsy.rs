@@ -57,24 +57,13 @@ pub struct AutopsyWound {
 
 /// Forme lue : `points`, ou l'ancien point unique `x`, `y` des rapports
 /// enregistrés avant les blessures en plusieurs points.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct WoundInput {
     points: Vec<AutopsyPoint>,
     x: Option<f64>,
     y: Option<f64>,
     description: String,
-}
-
-impl Default for WoundInput {
-    fn default() -> Self {
-        Self {
-            points: Vec::new(),
-            x: None,
-            y: None,
-            description: String::new(),
-        }
-    }
 }
 
 impl From<WoundInput> for AutopsyWound {
