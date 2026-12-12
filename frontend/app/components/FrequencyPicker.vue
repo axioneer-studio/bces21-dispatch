@@ -153,12 +153,12 @@ async function goToFrequencySettings() {
             </div>
             <div class="fp-input-group">
               <input
+                v-model="manualValue"
                 type="text"
                 inputmode="numeric"
                 pattern="[0-9]*"
                 maxlength="5"
                 autocomplete="off"
-                v-model="manualValue"
                 :placeholder="
                   props.min != null && props.max != null
                     ? `${props.min}–${props.max}`
@@ -205,10 +205,10 @@ async function goToFrequencySettings() {
                 v-else
                 class="fp-bounds--missing"
                 :class="{ 'fp-bounds--link': props.canManageFrequencies }"
-                @click="goToFrequencySettings"
                 :style="{
                   cursor: props.canManageFrequencies ? 'pointer' : 'default',
                 }"
+                @click="goToFrequencySettings"
               >
                 Bornes non définies dans Direction → Fréquences
               </span>

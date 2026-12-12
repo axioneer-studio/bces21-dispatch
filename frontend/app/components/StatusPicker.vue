@@ -105,13 +105,13 @@ function choose(value: string | null) {
           </div>
 
           <button
-            type="button"
-            class="status-option"
             v-if="
               !locked &&
               (!search.trim() ||
                 'sans statut'.includes(search.trim().toLocaleLowerCase('fr')))
             "
+            type="button"
+            class="status-option"
             :class="{ 'is-selected': !modelValue }"
             @click="choose(null)"
           >

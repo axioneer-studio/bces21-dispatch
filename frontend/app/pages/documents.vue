@@ -795,11 +795,6 @@ onMounted(() => {
   if (searchActive.value) void runSearch()
 })
 
-function clearSearch() {
-  searchQuery.value = ''
-  headerSearch.value?.focus()
-}
-
 /** Lettres sans accent, une par caractère : les positions restent alignées. */
 function plainChar(char: string) {
   const base = char.normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -2302,7 +2297,7 @@ onBeforeUnmount(onLassoUp)
               size="13"
             />
           </button>
-          <span v-else class="documents-tree__toggle" aria-hidden="true"></span>
+          <span v-else class="documents-tree__toggle" aria-hidden="true" />
           <button
             type="button"
             class="documents-tree__row"
@@ -2503,7 +2498,7 @@ onBeforeUnmount(onLassoUp)
             >
               Tout sélectionner
             </button>
-            <span class="documents-selection__spacer"></span>
+            <span class="documents-selection__spacer" />
             <button
               type="button"
               class="documents-button"
@@ -2759,7 +2754,7 @@ onBeforeUnmount(onLassoUp)
                   :title="`Aperçu de ${item.file.name}`"
                   loading="lazy"
                   tabindex="-1"
-                ></iframe>
+                />
                 <Icon
                   v-else
                   :name="itemIcon(item)"
@@ -2833,16 +2828,16 @@ onBeforeUnmount(onLassoUp)
                   item.kind === 'folder' && dropTargetId === item.folder.id,
               }"
               :draggable="canEditItem(item)"
-              @dragstart="onItemDragStart($event, item)"
-              @dragend="onItemDragEnd"
-              @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
-              @dragleave="item.kind === 'folder' && onTargetLeave($event, item.folder.id)"
-              @drop="item.kind === 'folder' && onTargetDrop($event, item.folder.id)"
               :aria-selected="
                 (item.kind === 'folder' && column.openId === item.folder.id) ||
                 (item.kind === 'file' && selectedFileId === item.file.id)
               "
               :title="itemName(item)"
+              @dragstart="onItemDragStart($event, item)"
+              @dragend="onItemDragEnd"
+              @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
+              @dragleave="item.kind === 'folder' && onTargetLeave($event, item.folder.id)"
+              @drop="item.kind === 'folder' && onTargetDrop($event, item.folder.id)"
               @click="onColumnClick($event, column.id, item)"
               @dblclick="item.kind === 'file' && openFile(item.file)"
               @keydown.enter.prevent="
@@ -2895,7 +2890,7 @@ onBeforeUnmount(onLassoUp)
                 :src="`${fileUrl(selectedFile, true)}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`"
                 :title="`Aperçu de ${selectedFile.name}`"
                 tabindex="-1"
-              ></iframe>
+              />
               <Icon v-else :name="fileIcon(selectedFile)" size="56" />
             </div>
             <strong class="documents-detail__name">{{ selectedFile.name }}</strong>
@@ -2968,7 +2963,7 @@ onBeforeUnmount(onLassoUp)
           width: `${lassoBox.width}px`,
           height: `${lassoBox.height}px`,
         }"
-      ></div>
+      />
     </Teleport>
 
     <!-- Menu contextuel (clic droit ou « … ») -->
@@ -3287,7 +3282,7 @@ onBeforeUnmount(onLassoUp)
                       v-if="option.color"
                       class="documents-access__dot"
                       :style="{ background: option.color }"
-                    ></span>
+                    />
                     <span
                       v-else-if="option.emoji"
                       class="documents-access__emoji"
@@ -3496,7 +3491,7 @@ onBeforeUnmount(onLassoUp)
                 size="16"
               />
             </button>
-            <span class="documents-viewer__sep" aria-hidden="true"></span>
+            <span class="documents-viewer__sep" aria-hidden="true" />
             <button
               type="button"
               class="documents-viewer__close"
@@ -3521,14 +3516,14 @@ onBeforeUnmount(onLassoUp)
             :key="`pdf-${viewerFile.id}`"
             :src="fileUrl(viewerFile, true)"
             :title="viewerFile.name"
-          ></iframe>
+          />
           <video
             v-else-if="viewerKind(viewerFile) === 'video'"
             :key="`video-${viewerFile.id}`"
             :src="fileUrl(viewerFile, true)"
             controls
             preload="metadata"
-          ></video>
+          />
           <div
             v-else-if="viewerKind(viewerFile) === 'audio'"
             class="documents-viewer__audio"
@@ -3539,7 +3534,7 @@ onBeforeUnmount(onLassoUp)
               :src="fileUrl(viewerFile, true)"
               controls
               preload="metadata"
-            ></audio>
+            />
           </div>
           <div
             v-else-if="viewerKind(viewerFile) === 'text'"

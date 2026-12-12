@@ -143,7 +143,7 @@ const pendingOrders = computed(
     <header class="stock-header">
       <div class="stock-header__top">
         <div class="stock-header__intro">
-          <p class="stock-eyebrow"><span></span> BCES <b>/</b> LOGISTIQUE</p>
+          <p class="stock-eyebrow"><span /> BCES <b>/</b> LOGISTIQUE</p>
           <h1>Stock</h1>
           <p>
             Suivez le frigo, les placards et les poches de sang, et passez les commandes

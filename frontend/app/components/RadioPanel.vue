@@ -445,9 +445,9 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           <section v-for="day in agendaDays" :key="day.key" class="rp__agenda-day">
             <h3>{{ day.label }}</h3>
             <button
-              type="button"
               v-for="event in day.events"
               :key="event.id"
+              type="button"
               class="rp__agenda-event"
               :title="event.title"
               :aria-label="`Détails de ${event.title}`"

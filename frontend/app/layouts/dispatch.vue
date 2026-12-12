@@ -1,6 +1,4 @@
 <script setup lang="ts">
-const config = useRuntimeConfig()
-
 let previousHtmlOverflow: string | null = null
 let previousBodyOverflow: string | null = null
 
@@ -23,7 +21,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="dispatch-layout">
-    <Sidebar />
+    <AppSidebar />
     <div class="dispatch-layout__main">
       <AppHeader />
       <slot />

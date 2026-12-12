@@ -146,11 +146,6 @@ function emitDrop(employeeId: number) {
   if (locked.value) return
   emit('employee-drop', employeeId, props.slot?.id ?? null)
 }
-
-function unassign(agentId: number) {
-  if (!props.slot) return
-  emit('employee-remove', agentId, props.slot.id)
-}
 </script>
 
 <template>

@@ -1080,7 +1080,7 @@ watch([cursor, view], closeDayPopover)
                 'agenda-header__chip-dot--error': loadError,
               }"
               aria-hidden="true"
-            ></span>
+            />
             {{ loading ? 'Synchronisation…' : loadError ? 'Indisponible' : 'À jour' }}
           </span>
           <span class="agenda-header__chip agenda-header__chip--info">
@@ -1148,7 +1148,7 @@ watch([cursor, view], closeDayPopover)
                 class="mini-calendar__event-indicator"
                 :class="{ 'has-multiple': eventsFor(date).length > 1 }"
                 aria-hidden="true"
-              ></span>
+              />
             </button>
           </div>
         </section>
@@ -1180,7 +1180,7 @@ watch([cursor, view], closeDayPopover)
                 :checked="isCalendarShown(item.id)"
                 @change="toggleCalendar(item.id)"
               />
-              <span class="agenda-calendar-toggle__swatch"></span>
+              <span class="agenda-calendar-toggle__swatch" />
               <span>{{ item.name }}</span>
               <Icon v-if="isCalendarShown(item.id)" name="lucide:check" size="13" />
             </label>
@@ -1214,7 +1214,7 @@ watch([cursor, view], closeDayPopover)
           </div>
           <label class="agenda-calendar-toggle agenda-calendar-toggle--birthdays">
             <input v-model="birthdaysEnabled" type="checkbox" />
-            <span class="agenda-calendar-toggle__swatch"></span>
+            <span class="agenda-calendar-toggle__swatch" />
             <span>Anniversaires</span>
             <Icon v-if="birthdaysEnabled" name="lucide:check" size="13" />
           </label>
@@ -1308,7 +1308,7 @@ watch([cursor, view], closeDayPopover)
         </div>
 
         <div v-if="loading && !events.length" class="agenda-loading">
-          <span class="agenda-spinner"></span>
+          <span class="agenda-spinner" />
           <p>Chargement de l’agenda…</p>
         </div>
         <div v-else-if="view === 'month'" class="month-calendar">
@@ -1412,7 +1412,7 @@ watch([cursor, view], closeDayPopover)
                 :title="day?.label"
               >
                 {{ day?.day ?? '' }}
-                <i v-if="day?.eventCount"></i>
+                <i v-if="day?.eventCount" />
               </span>
             </span>
             <Icon name="lucide:arrow-up-right" size="14" class="year-month__arrow" />
@@ -1467,7 +1467,7 @@ watch([cursor, view], closeDayPopover)
                   <span class="upcoming-event__time">{{
                     upcomingTime(event, group.date)
                   }}</span>
-                  <span class="upcoming-event__bar" aria-hidden="true"></span>
+                  <span class="upcoming-event__bar" aria-hidden="true" />
                   <span class="upcoming-event__body">
                     <strong>
                       <Icon v-if="event.is_automatic" name="lucide:cake" size="13" />
@@ -1521,7 +1521,7 @@ watch([cursor, view], closeDayPopover)
         >
           <div class="time-grid__sticky">
             <div class="time-grid__head">
-              <span class="time-grid__corner"></span>
+              <span class="time-grid__corner" />
               <div
                 v-for="date in timeGridDays"
                 :key="dateKey(date)"
@@ -1589,7 +1589,7 @@ watch([cursor, view], closeDayPopover)
                 class="time-grid__now"
                 :style="{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }"
                 aria-hidden="true"
-              ></span>
+              />
               <button
                 v-for="item in timedByDay.get(dateKey(date)) ?? []"
                 :key="item.event.id"
@@ -1643,7 +1643,7 @@ watch([cursor, view], closeDayPopover)
             />
             <span>Couleur proposée pour ses nouveaux événements.</span>
           </div>
-          <button type="submit" hidden></button>
+          <button type="submit" hidden />
         </form>
       </template>
     </ShareDialog>
@@ -1772,7 +1772,7 @@ watch([cursor, view], closeDayPopover)
           >
             <Icon name="lucide:trash-2" size="15" /> Supprimer
           </button>
-          <span class="agenda-dialog__footer-spacer"></span>
+          <span class="agenda-dialog__footer-spacer" />
           <button
             type="button"
             class="agenda-button agenda-button--quiet"
@@ -1829,7 +1829,7 @@ watch([cursor, view], closeDayPopover)
               :aria-pressed="form.calendar_id === item.id"
               @click="pickEventCalendar(item)"
             >
-              <span aria-hidden="true"></span>{{ item.name }}
+              <span aria-hidden="true" />{{ item.name }}
             </button>
           </fieldset>
           <label v-if="isLeaveForm" class="agenda-field">
@@ -1891,7 +1891,7 @@ watch([cursor, view], closeDayPopover)
                   aria-label="Événement toute la journée"
                   @change="toggleAllDay"
                 />
-                <span class="agenda-all-day__track" aria-hidden="true"></span>
+                <span class="agenda-all-day__track" aria-hidden="true" />
               </label>
             </header>
           </article>
@@ -1926,7 +1926,7 @@ watch([cursor, view], closeDayPopover)
               v-model="form.description"
               rows="3"
               placeholder="Ajoutez des informations utiles…"
-            ></textarea>
+            />
           </label>
           <label class="agenda-field agenda-field--color">
             <span>Couleur de l’événement</span>
@@ -1957,7 +1957,7 @@ watch([cursor, view], closeDayPopover)
             <Icon v-else name="lucide:trash-2" size="15" />
             {{ deleting ? 'Suppression…' : 'Supprimer' }}
           </button>
-          <span class="agenda-dialog__footer-spacer"></span>
+          <span class="agenda-dialog__footer-spacer" />
           <button
             type="button"
             class="agenda-button agenda-button--quiet"
@@ -2032,7 +2032,7 @@ watch([cursor, view], closeDayPopover)
           </p>
         </div>
         <footer class="agenda-dialog__footer">
-          <span class="agenda-dialog__footer-spacer"></span>
+          <span class="agenda-dialog__footer-spacer" />
           <button
             type="button"
             class="agenda-button agenda-button--quiet"

@@ -8,6 +8,12 @@ import {
 } from 'h3'
 import { $fetch } from 'ofetch'
 
+interface ExchangeResponse {
+  redirect?: string
+  message?: string
+  token?: string
+}
+
 /** Réponse « trop de requêtes » : Discord limite les connexions. */
 const HTTP_TOO_MANY_REQUESTS = 429
 
@@ -33,15 +39,19 @@ export default defineEventHandler(async (event) => {
   )
 
   // Transmet les cookies (dont le cookie d'état OAuth) au backend
-  let response: any
+  let data: ExchangeResponse | undefined
   try {
-    response = await $fetch.raw(`${apiBase}/api/auth/discord/exchange`, {
-      method: 'POST',
-      body: { code, state },
-      headers: {
-        cookie: getHeader(event, 'cookie') ?? '',
+    const response = await $fetch.raw<ExchangeResponse>(
+      `${apiBase}/api/auth/discord/exchange`,
+      {
+        method: 'POST',
+        body: { code, state },
+        headers: {
+          cookie: getHeader(event, 'cookie') ?? '',
+        },
       },
-    })
+    )
+    data = response._data
   } catch (err) {
     const fetchError = err as { statusCode?: number; status?: number }
     const errorCode =
@@ -52,13 +62,6 @@ export default defineEventHandler(async (event) => {
     return redirect(event, `/?error=${errorCode}`)
   }
 
-  const data = (response.data ?? response._data) as
-    | {
-        redirect?: string
-        message?: string
-        token?: string
-      }
-    | undefined
   const redirectUrl = data?.redirect || '/dispatch'
 
   // Pose le cookie de session et redirige dans une seule réponse HTTP.

@@ -80,9 +80,6 @@ const locationCompanies = computed(() => {
 function priceOf(item: StockItem) {
   return props.prices.get(item.id) ?? item.unit_price
 }
-const groupsById = computed(
-  () => new Map(props.priceGroups.map((group) => [group.id, group])),
-)
 /** Réduction appliquée aujourd'hui : « vendredi », « gros »… */
 function appliedLabel(item: StockItem): string | null {
   const price = priceOf(item)
@@ -581,7 +578,7 @@ function markBroken(id: number) {
             'is-danger': fillPercent >= 100,
           }"
         >
-          <i :style="{ width: `${fillPercent}%` }"></i>
+          <i :style="{ width: `${fillPercent}%` }" />
         </div>
         <small>
           sur {{ formatWeight(capacity) }}
@@ -656,7 +653,7 @@ function markBroken(id: number) {
       >
         <Icon name="lucide:package-plus" size="15" /> À commander
       </button>
-      <span class="stk-toolbar__spacer"></span>
+      <span class="stk-toolbar__spacer" />
       <button
         v-if="props.canManage"
         type="button"
@@ -718,7 +715,7 @@ function markBroken(id: number) {
       <table class="stk-table">
         <thead>
           <tr>
-            <th v-if="props.canManage" class="is-left" aria-label="Ordre"></th>
+            <th v-if="props.canManage" class="is-left" aria-label="Ordre" />
             <th class="is-left">Article</th>
             <th>Stock base</th>
             <th>Stock actuel</th>
@@ -728,7 +725,7 @@ function markBroken(id: number) {
             <th data-tour="stock-order-column">À commander</th>
             <th>Prix commande</th>
             <th>Poids commande</th>
-            <th v-if="props.canManage" aria-label="Actions"></th>
+            <th v-if="props.canManage" aria-label="Actions" />
           </tr>
         </thead>
         <tbody>
@@ -969,7 +966,7 @@ function markBroken(id: number) {
             <td>{{ formatCount(visibleTotals.order) }}</td>
             <td>{{ formatPrice(visibleTotals.price) }}</td>
             <td>{{ formatWeight(visibleTotals.orderWeight) }}</td>
-            <td v-if="props.canManage"></td>
+            <td v-if="props.canManage" />
           </tr>
         </tfoot>
       </table>

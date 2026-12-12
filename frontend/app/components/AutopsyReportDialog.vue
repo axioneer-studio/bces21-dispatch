@@ -185,10 +185,6 @@ const hasDocument = computed(() =>
     ? (report.value.document_id ?? null) !== null
     : (props.entry?.report_document_id ?? null) !== null,
 )
-const title = computed(() => {
-  const name = data.value?.patient_name.trim() || props.entry?.identity || ''
-  return name ? `Rapport d’autopsie de ${name}` : 'Rapport d’autopsie'
-})
 
 /* ---------- Confirmation (fermeture, remplacement du PDF) ---------- */
 
@@ -272,7 +268,7 @@ function normalize(raw: unknown): AutopsyReportData {
   const base = emptyData()
   const source = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<
     string,
-    any
+    unknown
   >
   const manner = MANNERS.find((option) => option.value === source.manner)?.value ?? ''
   const medicalError =
@@ -284,7 +280,7 @@ function normalize(raw: unknown): AutopsyReportData {
     patient_cid: text(source.patient_cid),
     autopsy_at: text(source.autopsy_at),
     staff: Array.isArray(source.staff)
-      ? source.staff.map((member: any) => ({
+      ? source.staff.map((member: { name?: unknown; role?: unknown } | null) => ({
           name: text(member?.name),
           role: text(member?.role),
         }))
@@ -295,14 +291,14 @@ function normalize(raw: unknown): AutopsyReportData {
     body: source.body === 'female' ? 'female' : 'male',
     wounds: Array.isArray(source.wounds)
       ? source.wounds
-          .map((wound: any) => ({
+          .map((wound: Record<string, unknown> | null) => ({
             // Ancien format : un seul point `x`, `y` sur la blessure.
             points: (Array.isArray(wound?.points)
               ? wound.points
               : wound
                 ? [wound]
                 : []
-            ).map((point: any) => ({
+            ).map((point: { x?: unknown; y?: unknown } | null) => ({
               x: Number(point?.x) || 0,
               y: Number(point?.y) || 0,
             })),
@@ -987,7 +983,7 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                   aria-valuemax="100"
                   aria-label="Remplissage du rapport"
                 >
-                  <span :style="{ width: `${completion}%` }"></span>
+                  <span :style="{ width: `${completion}%` }" />
                 </div>
               </div>
               <ol class="autopsy-nav__list">
@@ -1243,7 +1239,7 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                     v-model="data.intervention_report"
                     rows="6"
                     maxlength="4000"
-                  ></textarea>
+                  />
                 </label>
               </section>
 
@@ -1361,16 +1357,12 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                       v-model="data.systems[field.key]"
                       rows="3"
                       maxlength="4000"
-                    ></textarea>
+                    />
                   </label>
                 </div>
                 <label class="autopsy-field"
                   >Après l’autopsie
-                  <textarea
-                    v-model="data.post_autopsy"
-                    rows="2"
-                    maxlength="4000"
-                  ></textarea>
+                  <textarea v-model="data.post_autopsy" rows="2" maxlength="4000" />
                 </label>
               </section>
 
@@ -1396,11 +1388,7 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                 </header>
                 <label class="autopsy-field"
                   >Cause du décès
-                  <textarea
-                    v-model="data.death_cause"
-                    rows="3"
-                    maxlength="4000"
-                  ></textarea>
+                  <textarea v-model="data.death_cause" rows="3" maxlength="4000" />
                 </label>
                 <div class="autopsy-grid">
                   <fieldset class="autopsy-choice">
@@ -1442,11 +1430,7 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                 </div>
                 <label class="autopsy-field"
                   >Historique probable des évènements
-                  <textarea
-                    v-model="data.events_history"
-                    rows="4"
-                    maxlength="4000"
-                  ></textarea>
+                  <textarea v-model="data.events_history" rows="4" maxlength="4000" />
                 </label>
                 <div class="autopsy-grid">
                   <label
@@ -1500,7 +1484,7 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
           </div>
           <div class="autopsy-footer__bar">
             <span class="autopsy-status" :class="{ 'is-dirty': dirty }">
-              <span class="autopsy-status__dot" aria-hidden="true"></span>
+              <span class="autopsy-status__dot" aria-hidden="true" />
               {{ status }}
             </span>
             <div class="autopsy-footer__actions">

@@ -23,8 +23,7 @@ const props = withDefaults(defineProps<ShareDialogProps>(), {
 })
 
 const emit = defineEmits<{
-  (e: 'confirm'): void
-  (e: 'cancel'): void
+  (e: 'confirm' | 'cancel'): void
   (e: 'update:visible', value: boolean): void
 }>()
 

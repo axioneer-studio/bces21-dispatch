@@ -111,7 +111,7 @@ onBeforeUnmount(() => clearInterval(timer))
   <main class="es">
     <AppHeaderResources>
       <span class="es__updated">
-        <span class="es__live" :class="{ 'is-loading': loading }"></span>
+        <span class="es__live" :class="{ 'is-loading': loading }" />
         À jour à {{ updatedLabel }}
       </span>
       <button
@@ -135,11 +135,11 @@ onBeforeUnmount(() => clearInterval(timer))
       </div>
       <div v-if="onDuty.count" class="es__total-split">
         <span
-          ><i class="is-active"></i>{{ activeCount }} disponible{{
+          ><i class="is-active" />{{ activeCount }} disponible{{
             activeCount > 1 ? 's' : ''
           }}</span
         >
-        <span v-if="awayCount"><i></i>{{ awayCount }} en pause, congé ou IPT</span>
+        <span v-if="awayCount"><i />{{ awayCount }} en pause, congé ou IPT</span>
       </div>
     </section>
 

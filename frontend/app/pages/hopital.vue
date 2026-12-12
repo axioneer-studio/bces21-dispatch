@@ -19,8 +19,6 @@ const hospitalSections = [
   },
 ] as const
 
-type HospitalSection = (typeof hospitalSections)[number]['key']
-
 const { active: activeSection, select: selectSection } = useHashTab(
   hospitalSections.map((section) => section.key),
   'rooms',

@@ -5,8 +5,7 @@ import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { demoRegistration, useTutorialDemo } from '~/utils/tutorials/demo'
 import { useTouchSort } from '~/composables/useTouchSort'
 import { CARD_CATEGORIES, STATUS_KINDS } from '~/utils/statuses'
-import type { CardCategory } from '~/utils/statuses'
-import type { InterventionStatusKind } from '~/utils/statuses'
+import type { CardCategory, InterventionStatusKind } from '~/utils/statuses'
 import type { AffiliationGroup } from '~/utils/groups'
 import type { Branding } from '~/composables/useBranding'
 
@@ -1452,13 +1451,6 @@ async function deleteSpot(spot: ParkingSpot) {
   })
 }
 
-/** Couleur proposée quand on active la couleur d'un statut ou d'un groupe. */
-const DEFAULT_COLOR = '#46996d'
-
-function toggleColor(item: { color: string | null }, event: Event) {
-  item.color = (event.target as HTMLInputElement).checked ? DEFAULT_COLOR : null
-}
-
 // --- Statuts d'intervention du Dispatch ---
 const interventionStatuses = ref<AdminInterventionStatus[]>(initialStatuses.value ?? [])
 const statusForm = reactive({
@@ -2534,8 +2526,8 @@ useLiveRefresh(refreshAdministration, {
     </nav>
 
     <section
-      id="admin-registrations"
       v-show="activeAdminSection === 'registrations'"
+      id="admin-registrations"
       class="admin-section"
       role="tabpanel"
       aria-labelledby="admin-tab-registrations"
@@ -2627,8 +2619,8 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
-      id="admin-users"
       v-show="activeAdminSection === 'users'"
+      id="admin-users"
       class="admin-section"
       role="tabpanel"
       aria-labelledby="admin-tab-users"
@@ -2815,8 +2807,8 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
-      id="admin-roles"
       v-show="activeAdminSection === 'roles'"
+      id="admin-roles"
       class="admin-section"
       role="tabpanel"
       aria-labelledby="admin-tab-roles"
@@ -3071,8 +3063,8 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
-      id="admin-vehicles"
       v-show="activeAdminSection === 'vehicles'"
+      id="admin-vehicles"
       class="admin-section"
       role="tabpanel"
       aria-labelledby="admin-tab-vehicles"
@@ -3283,8 +3275,8 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
-      id="admin-parking"
       v-show="activeAdminSection === 'parking'"
+      id="admin-parking"
       class="admin-section"
       role="tabpanel"
       aria-labelledby="admin-tab-parking"
@@ -3407,9 +3399,9 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
+      v-show="activeAdminSection === 'statuses'"
       id="admin-statuses"
       ref="statusSection"
-      v-show="activeAdminSection === 'statuses'"
       class="admin-section"
       :class="{ 'is-touring': tutorialDemo }"
       role="tabpanel"
@@ -3714,8 +3706,8 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
-      id="admin-groups"
       v-show="activeAdminSection === 'groups'"
+      id="admin-groups"
       class="admin-section"
       role="tabpanel"
       aria-labelledby="admin-tab-groups"
@@ -3839,8 +3831,8 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
-      id="admin-settings"
       v-show="activeAdminSection === 'settings'"
+      id="admin-settings"
       class="admin-section admin-setting"
       role="tabpanel"
       aria-labelledby="admin-tab-settings"
@@ -4203,7 +4195,7 @@ useLiveRefresh(refreshAdministration, {
                 </span>
               </span>
             </label>
-            <span class="admin-storm__schedule-divider" aria-hidden="true"></span>
+            <span class="admin-storm__schedule-divider" aria-hidden="true" />
             <label class="admin-storm__schedule-time">
               <span class="admin-storm__time-label">Heure d’exécution</span>
               <span class="admin-storm__time-control">
@@ -4251,9 +4243,9 @@ useLiveRefresh(refreshAdministration, {
           type="file"
           accept="application/json,.json"
           style="display: none"
-          @change="handleServiceAccountInput"
           aria-hidden="true"
           tabindex="-1"
+          @change="handleServiceAccountInput"
         />
 
         <!-- État de connexion global -->
@@ -4325,7 +4317,7 @@ useLiveRefresh(refreshAdministration, {
                       ? 'status-ok'
                       : 'status-warning',
                   ]"
-                ></span>
+                />
                 <span class="service-account-status__copy">
                   <strong>
                     {{
@@ -4721,8 +4713,8 @@ useLiveRefresh(refreshAdministration, {
             <div class="google-sheets-switch">
               <input
                 id="google-sheets-enabled"
-                type="checkbox"
                 v-model="googleSheetsConfig.enabled"
+                type="checkbox"
                 class="admin-checkbox"
               />
               <span class="google-sheets-switch__copy">
@@ -4971,8 +4963,8 @@ useLiveRefresh(refreshAdministration, {
             <div class="google-sheets-switch">
               <input
                 id="google-sheets-read-enabled"
-                type="checkbox"
                 v-model="googleSheetsConfig.read_enabled"
+                type="checkbox"
                 class="admin-checkbox"
               />
               <span class="google-sheets-switch__copy">
@@ -8170,8 +8162,8 @@ useLiveRefresh(refreshAdministration, {
 .admin-storm--astreinte .admin-storm__footer {
   padding-top: 2px;
 }
-/* Aperçu du nom : reprend les styles de Sidebar.vue (.sidebar__brand…). */
-/* Mêmes couleurs et proportions que components/Sidebar.vue. */
+/* Aperçu du nom : reprend les styles de AppSidebar.vue (.sidebar__brand…). */
+/* Mêmes couleurs et proportions que components/AppSidebar.vue. */
 .admin-branding__sidebar {
   flex: none;
   width: 230px;

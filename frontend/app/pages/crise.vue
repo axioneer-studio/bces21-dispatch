@@ -483,7 +483,7 @@ async function resetCrisis() {
               'is-live': loaded && !loadError && counts.total && finishedAt === null,
             }"
             aria-hidden="true"
-          ></span>
+          />
           {{
             !loaded
               ? 'Chargement…'

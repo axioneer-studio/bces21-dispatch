@@ -26,7 +26,7 @@ async function req<T>(
   // during SSR and forwards the session cookie to the API proxy.
   const requestFetch = import.meta.server ? useRequestFetch() : $fetch
   return await requestFetch<T>(`${base()}${path}`, {
-    method: (options.method ?? 'GET') as any,
+    method: options.method ?? 'GET',
     body: options.body,
     credentials: 'include',
     headers,

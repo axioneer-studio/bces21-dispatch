@@ -1,6 +1,6 @@
 <script setup lang="ts">
-const { logoUrl, siteName } = useBranding()
 import { NAV_ITEMS, type NavGroup, type NavItem } from '~/utils/navigation'
+const { logoUrl, siteName } = useBranding()
 
 type SidebarMode = 'collapsed' | 'expanded' | 'hover'
 
@@ -348,8 +348,10 @@ const appVersion = config.public.appVersion
             role="status"
             aria-label="Crise en cours"
             title="Crise en cours"
-            ><span class="sidebar__live-dot" aria-hidden="true"></span
-            ><template v-if="expanded">En cours</template></span
+            ><span class="sidebar__live-dot" aria-hidden="true" /><template
+              v-if="expanded"
+              >En cours</template
+            ></span
           >
           <span
             v-if="item.page === 'stock' && (staleStockCount ?? 0) > 0"

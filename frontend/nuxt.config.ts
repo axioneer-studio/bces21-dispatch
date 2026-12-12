@@ -2,7 +2,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import { readFileSync } from 'node:fs'
 
-declare const process: any
+declare const process: { env: Record<string, string | undefined> }
 
 const publicApiBase = process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:8000'
 const apiProxyBase = (

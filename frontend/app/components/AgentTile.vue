@@ -137,7 +137,7 @@ useTouchDragSource(tileRef, {
   employeeId: () => props.agent.id,
 })
 /** Le glisser natif ne sert qu'à la souris : au doigt, il entrerait en conflit. */
-let lastPointerType = 'mouse'
+const lastPointerType = 'mouse'
 
 function onDragStart(e: DragEvent) {
   if (lastPointerType !== 'mouse') {

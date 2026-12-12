@@ -457,7 +457,7 @@ onBeforeUnmount(() => emit('editing', false))
             </span>
             <span class="stk-bag__state">{{ dayState(day.iso) }}</span>
             <span class="stk-bag__bar" aria-hidden="true">
-              <i :style="{ width: `${(day.quantity / maxQuantity) * 100}%` }"></i>
+              <i :style="{ width: `${(day.quantity / maxQuantity) * 100}%` }" />
             </span>
             <span
               class="stk-bag__qty"

@@ -216,8 +216,11 @@ function messageFromError(cause: unknown, fallback: string) {
       if (Array.isArray(detail)) {
         // Erreurs de validation FastAPI 422 (liste de détails)
         const messages = detail
-          .filter((e: any) => e && typeof e.msg === 'string')
-          .map((e: any) => e.msg)
+          .filter(
+            (e: unknown): e is { msg: string } =>
+              typeof (e as { msg?: unknown } | null)?.msg === 'string',
+          )
+          .map((e) => e.msg)
           .filter(Boolean)
         if (messages.length > 0) {
           return messages.join(' · ')
@@ -362,11 +365,6 @@ function onEmployeeDialogVisibleChange(visible: boolean) {
   if (!visible) {
     employeeDialogError.value = ''
   }
-}
-
-function onEmployeeDialogClose() {
-  resetEmployeeForm()
-  employeeDialogError.value = ''
 }
 
 async function saveEmployee() {
@@ -571,7 +569,7 @@ useLiveRefresh(refreshHumanResources, {
     <header class="hr-header">
       <div class="hr-header__top">
         <div class="hr-header__intro">
-          <p class="hr-eyebrow"><span></span> BCES <b>/</b> ÉQUIPE</p>
+          <p class="hr-eyebrow"><span /> BCES <b>/</b> ÉQUIPE</p>
           <h1>Ressources humaines</h1>
           <p>Gérez les employés, leurs compétences et leur grade de service.</p>
         </div>
@@ -655,7 +653,7 @@ useLiveRefresh(refreshHumanResources, {
                 width: `${grade.percent}%`,
                 backgroundColor: grade.color || 'var(--dp-text-dim)',
               }"
-            ></span>
+            />
           </div>
           <div class="hr-grade-summary__list">
             <div
@@ -665,7 +663,7 @@ useLiveRefresh(refreshHumanResources, {
               :style="{ '--hr-stat-color': grade.color || 'var(--dp-text-dim)' }"
             >
               <div class="hr-grade-stat__label">
-                <span class="hr-grade-stat__name"><i></i>{{ grade.name }}</span>
+                <span class="hr-grade-stat__name"><i />{{ grade.name }}</span>
                 <strong
                   >{{
                     grade.percent.toLocaleString('fr-FR', {
@@ -830,7 +828,7 @@ useLiveRefresh(refreshHumanResources, {
                       type="checkbox"
                       aria-label="Diplôme obtenu"
                     />
-                    <span class="hr-switch__track" aria-hidden="true"></span>
+                    <span class="hr-switch__track" aria-hidden="true" />
                   </span>
                 </label>
 
@@ -856,7 +854,7 @@ useLiveRefresh(refreshHumanResources, {
                         type="checkbox"
                         aria-label="Licence bateau détenue"
                       />
-                      <span class="hr-switch__track" aria-hidden="true"></span>
+                      <span class="hr-switch__track" aria-hidden="true" />
                     </label>
                   </header>
                   <label v-if="employeeForm.boat_license" class="hr-license__date">
@@ -890,7 +888,7 @@ useLiveRefresh(refreshHumanResources, {
                         type="checkbox"
                         aria-label="Licence hélicoptère détenue"
                       />
-                      <span class="hr-switch__track" aria-hidden="true"></span>
+                      <span class="hr-switch__track" aria-hidden="true" />
                     </label>
                   </header>
                   <label v-if="employeeForm.helicopter_license" class="hr-license__date">
@@ -1075,6 +1073,7 @@ useLiveRefresh(refreshHumanResources, {
                   :class="{
                     'hr-email-revealed': revealedEmails.includes(employee.id),
                   }"
+                  style="cursor: pointer"
                   @mouseenter="
                     revealedEmails = (revealedEmails || []).includes(employee.id ?? 0)
                       ? revealedEmails || []
@@ -1086,7 +1085,6 @@ useLiveRefresh(refreshHumanResources, {
                     )
                   "
                   @click="copyEmail(employee.email)"
-                  style="cursor: pointer"
                 >
                   {{ employee.email }}
                 </span>

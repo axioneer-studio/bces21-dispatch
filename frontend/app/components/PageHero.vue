@@ -19,7 +19,7 @@ defineProps<{
   <header class="page-hero">
     <div class="page-hero__top">
       <div class="page-hero__intro">
-        <p class="page-hero__eyebrow"><span></span> BCES <b>/</b> {{ eyebrow }}</p>
+        <p class="page-hero__eyebrow"><span /> BCES <b>/</b> {{ eyebrow }}</p>
         <h1>{{ title }}</h1>
         <p v-if="description" class="page-hero__description">{{ description }}</p>
       </div>

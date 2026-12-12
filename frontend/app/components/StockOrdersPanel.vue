@@ -355,7 +355,7 @@ onBeforeUnmount(() => emit('editing', false))
   <div class="stk-orders">
     <div class="stk-toolbar">
       <span class="stk-orders__title">À commander par entreprise</span>
-      <span class="stk-toolbar__spacer"></span>
+      <span class="stk-toolbar__spacer" />
       <button
         v-if="props.canOrder"
         type="button"
@@ -453,7 +453,7 @@ onBeforeUnmount(() => emit('editing', false))
 
     <div class="stk-toolbar stk-orders__history-bar">
       <span class="stk-orders__title">Historique des commandes</span>
-      <span class="stk-toolbar__spacer"></span>
+      <span class="stk-toolbar__spacer" />
       <label class="stk-select">
         <Icon name="lucide:building-2" size="15" />
         <select v-model="companyFilter" aria-label="Filtrer par entreprise">
@@ -654,7 +654,7 @@ onBeforeUnmount(() => emit('editing', false))
                 :disabled="!expiredBags"
                 aria-label="Joindre la destruction des poches périmées à la commande"
               />
-              <span class="stk-switch__track" aria-hidden="true"></span>
+              <span class="stk-switch__track" aria-hidden="true" />
               <span class="stk-switch__label">{{
                 destroyBlood && expiredBags ? 'Jointe' : 'Joindre'
               }}</span>

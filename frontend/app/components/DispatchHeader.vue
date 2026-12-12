@@ -7,7 +7,6 @@ import ConfirmDialog from '~/components/ConfirmDialog.vue'
 const props = defineProps<{
   canResetAssignments: boolean
   canDeleteInterventions: boolean
-  canManageFrequencies?: boolean
   allEmployeesOffDuty?: boolean
 }>()
 
@@ -332,7 +331,7 @@ const safdClass = computed(() => {
         <span class="dh__chip-label">LSES :</span>
         <strong>{{ lsesLabel }}</strong>
         <template v-if="lsesCentral">
-          <span class="dh__chip-separator" aria-hidden="true"></span>
+          <span class="dh__chip-separator" aria-hidden="true" />
           <Icon name="lucide:headset" size="14" />
           <span class="dh__chip-central">{{ lsesCentral }}</span>
         </template>
@@ -377,7 +376,7 @@ const safdClass = computed(() => {
       :checkbox-checked="deleteInterventions"
       @confirm="resetDispatchAssignments"
       @cancel="confirmVisible = false"
-      @update:checkboxChecked="deleteInterventions = $event"
+      @update:checkbox-checked="deleteInterventions = $event"
     />
 
     <FrequencyPicker
@@ -387,7 +386,7 @@ const safdClass = computed(() => {
       :current="editingCurrent"
       :min="editingBounds.min"
       :max="editingBounds.max"
-      :can-manage-frequencies="props.canManageFrequencies"
+      :can-manage-frequencies="canManageFrequencies"
       @update:current="onFrequencyUpdated"
       @close="closeFrequencyPicker"
     />

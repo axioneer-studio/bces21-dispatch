@@ -1078,8 +1078,7 @@ onBeforeUnmount(() => {
                   stage === 'trial' ? fiche.progress.overall : fiche.progress.mandatory,
                 ),
               }"
-            ></span
-          ></span>
+          /></span>
           <span
             v-if="fiche.status"
             class="formation-tone"
@@ -1349,14 +1348,12 @@ onBeforeUnmount(() => {
                   </dt>
                   <dd class="fiche-progress">
                     <span class="formation-bar">
-                      <span
-                        :style="{ width: barWidth(current.progress[bar.key]) }"
-                      ></span>
+                      <span :style="{ width: barWidth(current.progress[bar.key]) }" />
                       <i
                         v-if="goalOn(bar.key, barStage)"
                         class="formation-bar__goal"
                         :style="{ '--goal': page.thresholds[bar.key] }"
-                      ></i>
+                      />
                     </span>
                     <span
                       class="fiche-progress__value"
@@ -1446,7 +1443,7 @@ onBeforeUnmount(() => {
               placeholder="Observations des formateurs…"
               :disabled="busy"
               @blur="saveNotes"
-            ></textarea>
+            />
           </article>
         </div>
 
@@ -1665,8 +1662,7 @@ onBeforeUnmount(() => {
               :style="{
                 width: barWidth(current.answers.length / page.questions.length),
               }"
-            ></span
-          ></span>
+          /></span>
           <p v-if="!archived" class="fiche-quiz__hint">
             <Icon name="lucide:lightbulb" size="14" />
             <span
@@ -1857,16 +1853,11 @@ onBeforeUnmount(() => {
         <div class="formation-form formation-form--single">
           <label>
             <span>Question</span>
-            <textarea
-              v-model="questionForm.question"
-              required
-              maxlength="500"
-              rows="3"
-            ></textarea>
+            <textarea v-model="questionForm.question" required maxlength="500" rows="3" />
           </label>
           <label>
             <span>Réponse attendue</span>
-            <textarea v-model="questionForm.answer" maxlength="1000" rows="3"></textarea>
+            <textarea v-model="questionForm.answer" maxlength="1000" rows="3" />
           </label>
         </div>
         <footer class="formation-dialog__foot">

@@ -792,7 +792,7 @@ async function remove(entry: MorgueEntry) {
               maxlength="500"
               rows="2"
               placeholder="Nom et numéro des proches à appeler pour récupérer le corps ou l’urne"
-            ></textarea>
+            />
           </label>
           <label class="morgue-form__switch morgue-form__wide">
             <span class="morgue-form__switch-text">

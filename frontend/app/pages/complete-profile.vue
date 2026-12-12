@@ -2,10 +2,9 @@
 const { logoUrl, siteName } = useBranding()
 useHead({ title: 'Activation de compte' })
 
-const config = useRuntimeConfig()
 const route = useRoute()
 const toast = useAppToast()
-const { formatDate, formatTime, formatTzLabel, tz } = useTimezone()
+const { formatDate, formatTime, formatTzLabel } = useTimezone()
 
 type Me = {
   id: number
@@ -103,7 +102,7 @@ const urgency = computed<Urgency>(() => {
 })
 
 const countdownDisplay = computed<string>(() => {
-  let ms = remainingMs.value
+  const ms = remainingMs.value
   if (ms <= 0) return '00:00:00'
   const totalSeconds = Math.floor(ms / 1000)
   const hours = Math.floor(totalSeconds / 3600)
@@ -144,7 +143,7 @@ const discordAvatarUrl = computed<string | null>(() => {
   return `https://cdn.discordapp.com/avatars/${me.discord_id}/${me.discord_avatar}.png?size=80`
 })
 
-const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿ' \-]+$/
+const NAME_PATTERN = /^[A-Za-zÀ-ÖØ-öø-ÿ' -]+$/
 
 function validateField(value: string): { ok: boolean; message: string | null } {
   const trimmed = value.trim()

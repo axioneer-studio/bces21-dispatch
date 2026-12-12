@@ -374,7 +374,7 @@ const hint = computed(() => {
             :class="{ 'is-selected': selected === link.woundIndex }"
             :style="{ left: `${link.hub.x * 100}%`, top: `${link.hub.y * 100}%` }"
             aria-hidden="true"
-          ></span>
+          />
           <button
             v-for="marker in markers"
             :key="`${marker.woundIndex}-${marker.pointIndex}`"
@@ -493,7 +493,7 @@ const hint = computed(() => {
                 description: ($event.target as HTMLTextAreaElement).value,
               })
             "
-          ></textarea>
+          />
         </li>
       </ol>
       <div v-else class="body-diagram__empty">

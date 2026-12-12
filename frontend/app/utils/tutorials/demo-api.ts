@@ -5,6 +5,9 @@
  */
 import type { Agent } from '~/utils/agent'
 
+// Réponses JSON de l'API, complétées telles quelles : leur forme varie d'une
+// adresse à l'autre et n'est pas vérifiée ici.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>
 
 const GRADE = { name: 'Grade d’exemple', color: '#3b82f6', level: 99 }
@@ -16,6 +19,7 @@ const iso = (offsetDays = 0, hour?: number) => {
   return date.toISOString()
 }
 const day = (offsetDays = 0) => iso(offsetDays).slice(0, 10)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const list = (value: unknown): any[] => (Array.isArray(value) ? value : [])
 
 /* ---------- Employés (Dispatch, RH, Pôles & Spé, Formation) ---------- */
@@ -541,7 +545,7 @@ function roles(data: unknown) {
 }
 
 /** Ajouts par adresse (GET seulement). */
-const AUGMENT: Record<string, (data: any) => unknown> = {
+const AUGMENT: Record<string, (data: Json) => unknown> = {
   '/api/employees': employees,
   '/api/hospital/morgue': morgue,
   '/api/agenda/events': agendaEvents,

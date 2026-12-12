@@ -1091,8 +1091,8 @@ const permissionGroups = computed(() => {
     </ShareDialog>
 
     <section
-      id="direction-grades"
       v-show="activeSection === 'grades'"
+      id="direction-grades"
       class="direction-section"
       role="tabpanel"
       aria-labelledby="direction-tab-grades"
@@ -1139,7 +1139,7 @@ const permissionGroups = computed(() => {
             <span
               class="direction-grade__swatch"
               :style="{ backgroundColor: grade.color }"
-            ></span>
+            />
             <h3>{{ grade.name }}</h3>
             <code>{{ grade.color.toUpperCase() }}</code><span
               v-if="grade.is_direction"
@@ -1210,8 +1210,8 @@ const permissionGroups = computed(() => {
     </section>
 
     <section
-      id="direction-radios"
       v-show="activeSection === 'radios'"
+      id="direction-radios"
       class="direction-section"
       role="tabpanel"
       aria-labelledby="direction-tab-radios"
@@ -1321,8 +1321,8 @@ const permissionGroups = computed(() => {
     </section>
 
     <section
-      id="direction-frequencies"
       v-show="activeSection === 'frequencies'"
+      id="direction-frequencies"
       class="direction-section"
       role="tabpanel"
       aria-labelledby="direction-tab-frequencies"
@@ -1442,8 +1442,8 @@ const permissionGroups = computed(() => {
 
     <section
       v-if="superAdmins"
-      id="direction-super-admins"
       v-show="activeSection === 'super-admins'"
+      id="direction-super-admins"
       class="direction-section"
       role="tabpanel"
       aria-labelledby="direction-tab-super-admins"

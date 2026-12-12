@@ -77,8 +77,8 @@ async function validateAstretien() {
     // Le snapshot ne contient pas les employés : actualiser aussi leur état
     // pour retirer l’icône de la tuile après chaque validation.
     await refreshNuxtData('dispatch-employees')
-  } catch (cause: any) {
-    astreinteError.value = cause?.data?.detail || 'Validation impossible.'
+  } catch (cause) {
+    astreinteError.value = apiError(cause, 'Validation impossible.')
   }
 }
 

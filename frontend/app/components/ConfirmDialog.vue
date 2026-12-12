@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-
 interface ConfirmDialogProps {
   visible?: boolean
   title?: string
@@ -30,10 +28,8 @@ const props = withDefaults(defineProps<ConfirmDialogProps>(), {
 })
 
 const emit = defineEmits<{
-  (e: 'confirm'): void
-  (e: 'cancel'): void
-  (e: 'update:visible', value: boolean): void
-  (e: 'update:checkboxChecked', value: boolean): void
+  (e: 'confirm' | 'cancel'): void
+  (e: 'update:visible' | 'update:checkboxChecked', value: boolean): void
 }>()
 
 function onConfirm() {
@@ -89,6 +85,7 @@ function onCancel() {
             <input
               type="checkbox"
               :checked="props.checkboxChecked"
+              class="confirm-option__input"
               @change="
                 ($event) =>
                   emit(
@@ -96,7 +93,6 @@ function onCancel() {
                     ($event.target as HTMLInputElement).checked,
                   )
               "
-              class="confirm-option__input"
             />
             <span class="confirm-option__box">
               <span v-if="props.checkboxChecked" class="confirm-option__check">✓</span>

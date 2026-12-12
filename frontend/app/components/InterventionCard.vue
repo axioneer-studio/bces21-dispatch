@@ -166,10 +166,6 @@ function emitDrop(employeeId: number) {
   if (!canMoveTiles.value) return
   emit('employee-drop', employeeId, props.slot.id)
 }
-
-function unassign(agentId: number) {
-  emit('employee-remove', agentId, props.slot.id)
-}
 </script>
 
 <template>

@@ -609,11 +609,6 @@ function openPatientDialog(bed: HospitalBed) {
   patientDialogVisible.value = true
 }
 
-function closePatientDialog() {
-  if (saving.value) return
-  patientDialogVisible.value = false
-}
-
 async function savePatient() {
   const bed = editingBed.value
   if (!bed || saving.value) return
@@ -1094,7 +1089,7 @@ function deleteReason(reason: BedReason) {
                     class="doctor-select__dot"
                     :class="{ 'is-lses': option.value === LSES }"
                     :style="{ background: option.color ?? 'var(--dp-text-dim)' }"
-                  ></span>
+                  />
                   <span>{{ option.label }}</span>
                   <small v-if="option.grade" class="doctor-select__grade">{{
                     option.grade

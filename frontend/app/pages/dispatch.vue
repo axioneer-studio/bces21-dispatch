@@ -154,7 +154,7 @@ const noteHtml = computed(() => {
   return note ? md.render(note) : ''
 })
 
-const { data: initialSnapshot, pending: snapshotPending } = await useAsyncData(
+const { data: initialSnapshot } = await useAsyncData(
   'dispatch-snapshot-initial',
   async () => {
     try {
@@ -375,43 +375,42 @@ async function finishNoteEdit() {
 </script>
 
 <template>
-  <DispatchHeader
-    :all-employees-off-duty="allEmployeesOffDuty"
-    :can-reset-assignments="rights.tiles.value"
-    :can-delete-interventions="rights.interventions.value"
-    :can-manage-frequencies="rights.frequencies.value"
-  />
-  <ConfirmDialog
-    v-model:visible="clearCentraleVisible"
-    title="Vider l'intervention de Centrale"
-    message="Le statut, le lieu et le ZIP seront effacés."
-    icon="lucide:eraser"
-    confirm-label="Vider"
-    cancel-label="Annuler"
-    :busy="clearingCentrale"
-    :close-on-confirm="false"
-    @confirm="clearCentraleInfo"
-    @cancel="clearCentraleVisible = false"
-  />
-
-  <ConfirmDialog
-    v-model:visible="clearFleetVisible"
-    title="Faire la répa flotte ?"
-    :message="
-      snapshot.fleet.length > 1
-        ? `Les ${snapshot.fleet.length} lignes de la flotte (véhicule, lieu et informations) seront supprimées.`
-        : 'La ligne de la flotte (véhicule, lieu et informations) sera supprimée.'
-    "
-    icon="lucide:wrench"
-    confirm-label="Faire la répa flotte"
-    cancel-label="Annuler"
-    :busy="clearingFleet"
-    :close-on-confirm="false"
-    @confirm="clearFleetEntries"
-    @cancel="clearFleetVisible = false"
-  />
-
   <main class="dp">
+    <DispatchHeader
+      :all-employees-off-duty="allEmployeesOffDuty"
+      :can-reset-assignments="rights.tiles.value"
+      :can-delete-interventions="rights.interventions.value"
+    />
+    <ConfirmDialog
+      v-model:visible="clearCentraleVisible"
+      title="Vider l'intervention de Centrale"
+      message="Le statut, le lieu et le ZIP seront effacés."
+      icon="lucide:eraser"
+      confirm-label="Vider"
+      cancel-label="Annuler"
+      :busy="clearingCentrale"
+      :close-on-confirm="false"
+      @confirm="clearCentraleInfo"
+      @cancel="clearCentraleVisible = false"
+    />
+
+    <ConfirmDialog
+      v-model:visible="clearFleetVisible"
+      title="Faire la répa flotte ?"
+      :message="
+        snapshot.fleet.length > 1
+          ? `Les ${snapshot.fleet.length} lignes de la flotte (véhicule, lieu et informations) seront supprimées.`
+          : 'La ligne de la flotte (véhicule, lieu et informations) sera supprimée.'
+      "
+      icon="lucide:wrench"
+      confirm-label="Faire la répa flotte"
+      cancel-label="Annuler"
+      :busy="clearingFleet"
+      :close-on-confirm="false"
+      @confirm="clearFleetEntries"
+      @cancel="clearFleetVisible = false"
+    />
+
     <div class="dp__board">
       <!-- Centrale prend la hauteur de ses agents (jusqu'à 70 % de la
            colonne), Intervention le reste. -->
@@ -679,7 +678,9 @@ async function finishNoteEdit() {
             :class="{ 'is-empty': !snapshot.note }"
           >
             <span v-if="!snapshot.note">Aucune note.</span>
-            <span v-else class="dp__note-markdown" v-html="noteHtml"></span>
+            <!-- markdown-it avec html: false : le HTML saisi est échappé. -->
+            <!-- eslint-disable-next-line vue/no-v-html -->
+            <span v-else class="dp__note-markdown" v-html="noteHtml" />
           </div>
           <div
             v-else
@@ -694,7 +695,9 @@ async function finishNoteEdit() {
             @keydown.space.prevent="editNote"
           >
             <span v-if="!snapshot.note">Double-cliquez pour ajouter une note…</span>
-            <span v-else class="dp__note-markdown" v-html="noteHtml"></span>
+            <!-- markdown-it avec html: false : le HTML saisi est échappé. -->
+            <!-- eslint-disable-next-line vue/no-v-html -->
+            <span v-else class="dp__note-markdown" v-html="noteHtml" />
           </div>
         </section>
       </div>
