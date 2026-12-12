@@ -115,10 +115,7 @@ fn hidden_for(folders: &[DocumentFolder], membership: &Membership) -> HashSet<i3
 }
 
 /// Dossiers pour lesquels `test` est vrai pour eux ou un de leurs parents.
-fn by_ancestry(
-    folders: &[DocumentFolder],
-    test: impl Fn(&DocumentFolder) -> bool,
-) -> HashSet<i32> {
+fn by_ancestry(folders: &[DocumentFolder], test: impl Fn(&DocumentFolder) -> bool) -> HashSet<i32> {
     let by_id: HashMap<i32, &DocumentFolder> =
         folders.iter().map(|folder| (folder.id, folder)).collect();
     let mut known: HashMap<i32, bool> = HashMap::new();
@@ -668,7 +665,10 @@ mod tests {
         assert!(rights.can_edit_in(Some(1)) && rights.can_edit_in(Some(2)));
         assert!(!rights.can_edit_in(Some(3)) && !rights.can_edit_in(Some(4)));
         assert!(!rights.can_edit_in(Some(5)));
-        assert!(!rights.can_edit_in(None), "la racine reste aux gestionnaires");
+        assert!(
+            !rights.can_edit_in(None),
+            "la racine reste aux gestionnaires"
+        );
         // Le dossier du pôle lui-même : son parent (la racine) n'est pas modifiable.
         assert!(rights.require_edit_folder(&folders, &folders[0]).is_err());
         assert!(rights.require_edit_folder(&folders, &folders[1]).is_ok());

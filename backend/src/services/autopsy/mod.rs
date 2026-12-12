@@ -626,7 +626,13 @@ mod tests {
             ("Wilson Aaron".to_owned(), Some("829-10462".to_owned()))
         );
         // Pas un CID : nom gardé tel quel.
-        for text in ["Urbain Max", "Inconnu (homme)", "Doe (12345)", "(526-10919)", "X (526-)"] {
+        for text in [
+            "Urbain Max",
+            "Inconnu (homme)",
+            "Doe (12345)",
+            "(526-10919)",
+            "X (526-)",
+        ] {
             assert_eq!(split(text), (text.trim().to_owned(), None), "{text}");
         }
     }

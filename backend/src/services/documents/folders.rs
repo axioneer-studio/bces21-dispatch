@@ -79,7 +79,10 @@ pub async fn create_folder(
 ) -> AppResult<DocumentFolderOut> {
     let name = clean_name(name, 120)?;
     folder(&state.db, parent_id).await?;
-    rights(&state.db, user).await?.0.require_edit_in(parent_id)?;
+    rights(&state.db, user)
+        .await?
+        .0
+        .require_edit_in(parent_id)?;
     ensure_name_free(&state.db, parent_id, &name, None).await?;
     let created = DocumentFolder::insert(&state.db, &name, parent_id, user.id())
         .await

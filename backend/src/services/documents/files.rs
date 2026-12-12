@@ -60,7 +60,10 @@ pub async fn upload(
         )));
     }
     folder(&state.db, folder_id).await?;
-    rights(&state.db, user).await?.0.require_edit_in(folder_id)?;
+    rights(&state.db, user)
+        .await?
+        .0
+        .require_edit_in(folder_id)?;
     let mut taken = document_names(&state.db, folder_id, None).await?;
     let mut stored_keys: Vec<String> = Vec::new();
     let result: AppResult<Vec<Document>> = async {
