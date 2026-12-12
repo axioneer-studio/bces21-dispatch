@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderName, HeaderValue, Request, StatusCode};
+use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode};
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
+use tracing::Span;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_swagger_ui::SwaggerUi;
@@ -57,6 +58,22 @@ pub fn cors(origins: &[String]) -> CorsLayer {
         .max_age(Duration::from_secs(600))
 }
 
+/// Une ligne par réponse, même hors mode debug (le `TraceLayer` par défaut
+/// écrit au niveau `debug`, invisible en production) : statut et durée, dans le
+/// span de la requête (méthode, chemin, identifiant). Erreur serveur en `error`,
+/// requête refusée en `warn`, sauf les refus courants (non connecté, interdit,
+/// introuvable) qui restent en `info`.
+fn log_response<B>(response: &Response<B>, latency: Duration, _span: &Span) {
+    let status = response.status().as_u16();
+    let latency_ms = latency.as_millis();
+    match status {
+        500.. => tracing::error!(status, latency_ms, "réponse en erreur"),
+        401 | 403 | 404 => tracing::info!(status, latency_ms, "réponse"),
+        400.. => tracing::warn!(status, latency_ms, "requête refusée"),
+        _ => tracing::info!(status, latency_ms, "réponse"),
+    }
+}
+
 /// Application complète, prête à servir.
 pub fn build(state: AppState) -> Router {
     let (router, mut openapi) = crate::routes::router().split_for_parts();
@@ -79,10 +96,17 @@ pub fn build(state: AppState) -> Router {
         .layer(DefaultBodyLimit::disable())
         .layer(cors)
         .layer(PropagateRequestIdLayer::new(REQUEST_ID))
-        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
-            let id = request.headers().get(REQUEST_ID).and_then(|v| v.to_str().ok()).unwrap_or("-");
-            tracing::info_span!("http", method = %request.method(), path = %request.uri().path(), request_id = %id)
-        }))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &Request<_>| {
+                    let id = request.headers().get(REQUEST_ID).and_then(|v| v.to_str().ok()).unwrap_or("-");
+                    tracing::info_span!("http", method = %request.method(), path = %request.uri().path(), request_id = %id)
+                })
+                // La ligne de réponse suffit ; l'échec (5xx) y est déjà écrit en `error`.
+                .on_request(())
+                .on_response(log_response)
+                .on_failure(()),
+        )
         .layer(SetRequestIdLayer::new(REQUEST_ID, MakeRequestUuid))
         .with_state(state)
 }

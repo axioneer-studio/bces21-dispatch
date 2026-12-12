@@ -90,6 +90,8 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
+    /** Journal des requêtes : NUXT_REQUEST_LOG=false le coupe, =all ajoute /_nuxt. */
+    requestLog: "true",
     public: {
       appVersion: frontendPackage.version,
       apiBase: publicApiBase,

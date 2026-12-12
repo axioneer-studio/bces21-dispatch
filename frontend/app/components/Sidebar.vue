@@ -114,7 +114,7 @@ function onMouseEnter() {
   if (mode.value !== "hover") return;
   hoverTimer = setTimeout(() => {
     hovering.value = true;
-  }, 250);
+  }, 500);
 }
 
 function onMouseLeave() {
