@@ -289,7 +289,7 @@ async fn autopsy_report_draft_preview_and_rights() {
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     let mut data = report.json["data"].clone();
     data["death_cause"] = json!("Hémorragie");
-    data["wounds"] = json!([{"x": 0.4, "y": 0.2, "description": "Plaie"}]);
+    data["wounds"] = json!([{"points": [{"x": 0.4, "y": 0.2}], "description": "Plaie"}]);
     let saved = call(
         &router,
         send_json("PUT", &base, Some(&token), &json!({"data": data})),

@@ -200,6 +200,13 @@ const lsesClass = computed(() => {
   }
 });
 
+/** Centrale du LSES : seulement quand le LSES est ouvert ou de nuit, et connue. */
+const lsesCentral = computed(() =>
+  ["ouvert", "nuit"].includes(state.value.lses_status)
+    ? (state.value.lses_central ?? "").trim()
+    : "",
+);
+
 const safdLabel = computed(() => {
   switch (state.value.safd_status) {
     case "disponible":
@@ -330,9 +337,18 @@ const safdClass = computed(() => {
     </div>
 
     <div class="dh__group">
-      <span class="dh__chip dh__chip--readonly" :class="lsesClass">
+      <span
+        class="dh__chip dh__chip--readonly"
+        :class="[lsesClass, { 'dh__chip--central': lsesCentral }]"
+        :title="lsesCentral ? `Centrale LSES : ${lsesCentral}` : undefined"
+      >
         <Icon name="lucide:hospital" size="14" />
         LSES : <strong>{{ lsesLabel }}</strong>
+        <template v-if="lsesCentral">
+          <span class="dh__chip-separator" aria-hidden="true"></span>
+          <Icon name="lucide:headset" size="14" />
+          <span class="dh__chip-central">{{ lsesCentral }}</span>
+        </template>
       </span>
     </div>
 
@@ -423,6 +439,25 @@ const safdClass = computed(() => {
 
 .dh__chip--ouvert strong {
   color: var(--dp-accent);
+}
+
+/* Nom et numéro de la centrale : tronqués au besoin (texte complet au survol). */
+.dh__chip--central {
+  min-width: 0;
+  max-width: 440px;
+}
+.dh__chip-separator {
+  align-self: stretch;
+  width: 1px;
+  margin: 0 2px;
+  background: currentColor;
+  opacity: 0.35;
+}
+.dh__chip-central {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dh__chip--on {

@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 
 use super::{
-    MAX_SEARCH_RESULTS, MAX_UPLOAD_BYTES, can_manage, document, ensure_storage, hidden_folder_ids,
+    MAX_SEARCH_RESULTS, MAX_UPLOAD_BYTES, Rights, document, ensure_storage, hidden_folder_ids,
     not_found_if_hidden, user_names,
 };
 use crate::errors::{AppError, AppResult};
@@ -30,7 +30,8 @@ use crate::views::documents::{
 
 pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<DocumentsPageOut> {
     let folders = DocumentFolder::all(&state.db).await?;
-    let hidden = hidden_folder_ids(&state.db, user, &folders).await?;
+    let rights = Rights::load(&state.db, user, &folders).await?;
+    let hidden = rights.hidden();
     let folders: Vec<DocumentFolder> = folders
         .into_iter()
         .filter(|f| !hidden.contains(&f.id))
@@ -40,7 +41,7 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<DocumentsPa
         .into_iter()
         .filter(|d| d.folder_id.is_none_or(|id| !hidden.contains(&id)))
         .collect();
-    let manager = can_manage(&state.db, user).await?;
+    let manager = rights.manager;
     let (grades, roles, poles) = if manager {
         (
             Grade::all(&state.db).await?,
@@ -73,6 +74,7 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<DocumentsPa
         folders: folder_views,
         documents: document_views,
         can_manage: manager,
+        editable_folder_ids: rights.editable_ids(),
         max_upload_bytes: MAX_UPLOAD_BYTES as u64,
         grades: grades.iter().map(DocumentGradeOut::from).collect(),
         roles: roles.iter().map(DocumentRoleOut::from).collect(),

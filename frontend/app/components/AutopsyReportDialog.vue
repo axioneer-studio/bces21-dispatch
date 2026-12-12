@@ -21,8 +21,7 @@ interface AutopsyStaff {
 }
 
 interface AutopsyWound {
-  x: number;
-  y: number;
+  points: { x: number; y: number }[];
   description: string;
 }
 
@@ -126,6 +125,7 @@ const FIELD_LABELS: Record<string, string> = {
   body: "Schéma du corps",
   wounds: "Blessure",
   description: "description",
+  points: "point",
   x: "position",
   y: "position",
   external: "Examen externe",
@@ -285,11 +285,15 @@ function normalize(raw: unknown): AutopsyReportData {
     intervention_report: text(source.intervention_report),
     body: source.body === "female" ? "female" : "male",
     wounds: Array.isArray(source.wounds)
-      ? source.wounds.map((wound: any) => ({
-          x: Number(wound?.x) || 0,
-          y: Number(wound?.y) || 0,
-          description: text(wound?.description),
-        }))
+      ? source.wounds
+          .map((wound: any) => ({
+            // Ancien format : un seul point `x`, `y` sur la blessure.
+            points: (Array.isArray(wound?.points) ? wound.points : wound ? [wound] : []).map(
+              (point: any) => ({ x: Number(point?.x) || 0, y: Number(point?.y) || 0 }),
+            ),
+            description: text(wound?.description),
+          }))
+          .filter((wound: AutopsyWound) => wound.points.length)
       : [],
     external: texts(base.external, source.external),
     blood: texts(base.blood, source.blood),
@@ -615,15 +619,19 @@ async function close() {
   visible.value = false;
 }
 
+const bodyDiagram = ref<{ cancelAdding: () => boolean } | null>(null);
+
 /**
- * Échap : ferme la confirmation ouverte, sinon la fenêtre. Écouté à la capture
- * pour passer avant la confirmation, qui sinon se fermerait puis relancerait la fermeture.
+ * Échap : ferme la confirmation ouverte, sinon quitte l'ajout de points sur le
+ * schéma, sinon ferme la fenêtre. Écouté à la capture pour passer avant la
+ * confirmation, qui sinon se fermerait puis relancerait la fermeture.
  */
 function onKeydown(event: KeyboardEvent) {
   if (!visible.value || event.key !== "Escape") return;
   event.preventDefault();
   event.stopPropagation();
   if (confirmVisible.value) answer(false);
+  else if (bodyDiagram.value?.cancelAdding()) return;
   else void close();
 }
 
@@ -663,6 +671,187 @@ const status = computed(() => {
     return `Brouillon enregistré le ${formatDateTime(out.updated_at)}${out.updated_by ? ` par ${out.updated_by}` : ""}`;
   return "Rapport pas encore enregistré";
 });
+
+/* ---------- Sommaire : sections, remplissage et section en cours ---------- */
+
+type SectionId =
+  | "header"
+  | "patient"
+  | "intervention"
+  | "wounds"
+  | "external"
+  | "blood"
+  | "systems"
+  | "summary";
+
+interface SectionInfo {
+  id: SectionId;
+  label: string;
+  icon: string;
+  description: string;
+  /** Champs remplis / champs suivis. */
+  done: number;
+  total: number;
+  /** Texte de l'indicateur (« 2/4 », « 3 blessures »…). */
+  progress: string;
+}
+
+const filled = (...values: string[]) => values.filter((value) => value.trim() !== "").length;
+
+const sections = computed<SectionInfo[]>(() => {
+  const d = data.value;
+  if (!d) return [];
+  const woundCount = d.wounds.length;
+  const list: Omit<SectionInfo, "progress">[] = [
+    {
+      id: "header",
+      label: "En-tête",
+      icon: "lucide:heading",
+      description: "Date d’édition et médecin qui pratique l’autopsie.",
+      done: filled(d.report_date, d.examiner_name),
+      total: 2,
+    },
+    {
+      id: "patient",
+      label: "Patient",
+      icon: "lucide:user-round",
+      description: "Identité du défunt et personnel intervenant.",
+      done: filled(d.patient_name, d.patient_cid, d.autopsy_at) + (d.staff.length ? 1 : 0),
+      total: 4,
+    },
+    {
+      id: "intervention",
+      label: "Intervention",
+      icon: "lucide:siren",
+      description: "Balise, capture de la carte et récit de l’intervention.",
+      done:
+        filled(d.beacon, d.beacon_at, d.intervention_report) + (report.value?.has_map ? 1 : 0),
+      total: 4,
+    },
+    {
+      id: "wounds",
+      label: "Blessures",
+      icon: "lucide:person-standing",
+      description: "Blessures placées sur le schéma du corps, avec leur description.",
+      done: woundCount ? 1 : 0,
+      total: 1,
+    },
+    {
+      id: "external",
+      label: "Examen externe",
+      icon: "lucide:scan-eye",
+      description: "Observations faites sur le corps avant les incisions.",
+      done: filled(...EXTERNAL_FIELDS.map((field) => d.external[field.key])),
+      total: EXTERNAL_FIELDS.length,
+    },
+    {
+      id: "blood",
+      label: "Prélèvement sanguin",
+      icon: "lucide:droplet",
+      description: "Résultats des analyses du sang prélevé.",
+      done: filled(...BLOOD_FIELDS.map((field) => d.blood[field.key])),
+      total: BLOOD_FIELDS.length,
+    },
+    {
+      id: "systems",
+      label: "Contrôles internes",
+      icon: "lucide:brain",
+      description: "Contrôle des systèmes après incision, puis actes post-autopsie.",
+      done:
+        filled(...SYSTEM_FIELDS.map((field) => d.systems[field.key])) +
+        filled(d.post_autopsy),
+      total: SYSTEM_FIELDS.length + 1,
+    },
+    {
+      id: "summary",
+      label: "Bilan",
+      icon: "lucide:clipboard-check",
+      description: "Cause et circonstances du décès, puis signature du rapport.",
+      done:
+        filled(d.death_cause, d.manner, d.medical_error, d.events_history, d.death_at, d.signature),
+      total: 6,
+    },
+  ];
+  return list.map((section) => ({
+    ...section,
+    progress:
+      section.id === "wounds"
+        ? woundCount
+          ? `${woundCount} blessure${woundCount > 1 ? "s" : ""}`
+          : "Aucune"
+        : `${section.done}/${section.total}`,
+  }));
+});
+
+const sectionById = computed(
+  () => Object.fromEntries(sections.value.map((section) => [section.id, section])) as Record<
+    SectionId,
+    SectionInfo
+  >,
+);
+
+/** Remplissage global, en pourcentage. */
+const completion = computed(() => {
+  const total = sections.value.reduce((sum, section) => sum + section.total, 0);
+  const done = sections.value.reduce((sum, section) => sum + section.done, 0);
+  return total ? Math.round((done / total) * 100) : 0;
+});
+
+function sectionState(section: SectionInfo) {
+  if (section.done >= section.total) return "is-complete";
+  return section.done > 0 ? "is-partial" : "";
+}
+
+/** Statut du rapport pour la pastille de l'en-tête. */
+const reportBadge = computed(() => {
+  if (hasDocument.value) return { label: "PDF généré", icon: "lucide:file-check", tone: "done" };
+  if (report.value?.saved) return { label: "Brouillon", icon: "lucide:file-pen", tone: "draft" };
+  return { label: "Nouveau", icon: "lucide:file-plus", tone: "new" };
+});
+
+const body = ref<HTMLElement | null>(null);
+const activeSection = ref<SectionId>("header");
+let sectionObserver: IntersectionObserver | null = null;
+
+/** Suit la section visible en haut de la zone qui défile. */
+function observeSections() {
+  sectionObserver?.disconnect();
+  sectionObserver = null;
+  const root = body.value;
+  if (!root || typeof IntersectionObserver === "undefined") return;
+  sectionObserver = new IntersectionObserver(
+    (records) => {
+      const visible = records
+        .filter((record) => record.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      const id = visible[0]?.target.getAttribute("data-section") as SectionId | null;
+      if (id) activeSection.value = id;
+    },
+    { root, rootMargin: "-8% 0px -72% 0px" },
+  );
+  root.querySelectorAll("[data-section]").forEach((element) => sectionObserver?.observe(element));
+}
+
+function goToSection(id: SectionId) {
+  activeSection.value = id;
+  body.value
+    ?.querySelector(`#autopsy-section-${id}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+watch(
+  () => (visible.value && data.value !== null && busy.value !== "load" ? props.entry?.id : null),
+  (id) => {
+    if (id == null) {
+      sectionObserver?.disconnect();
+      sectionObserver = null;
+      return;
+    }
+    activeSection.value = "header";
+    void nextTick(observeSections);
+  },
+);
+onBeforeUnmount(() => sectionObserver?.disconnect());
 </script>
 
 <template>
@@ -687,13 +876,26 @@ const status = computed(() => {
               <Icon name="lucide:file-pen-line" size="18" />
             </div>
             <div class="autopsy-header__info">
-              <h2 id="autopsy-title">{{ title }}</h2>
-              <p>
-                Décès du {{ formatDate(entry.death_date) }}
-                <template v-if="report?.document_name">
-                  · PDF : {{ report.document_name }}</template
+              <span class="autopsy-header__eyebrow">Morgue · Rapport d’autopsie</span>
+              <h2 id="autopsy-title">{{ data?.patient_name.trim() || entry.identity }}</h2>
+              <div class="autopsy-header__meta">
+                <span class="autopsy-chip">
+                  <Icon name="lucide:calendar-x" size="12" />
+                  Décès du {{ formatDate(entry.death_date) }}
+                </span>
+                <span v-if="data?.patient_cid.trim()" class="autopsy-chip">
+                  <Icon name="lucide:id-card" size="12" />
+                  {{ data.patient_cid.trim() }}
+                </span>
+                <span
+                  class="autopsy-chip"
+                  :class="`autopsy-chip--${reportBadge.tone}`"
+                  :title="report?.document_name ?? undefined"
                 >
-              </p>
+                  <Icon :name="reportBadge.icon" size="12" />
+                  {{ reportBadge.label }}
+                </span>
+              </div>
             </div>
           </div>
           <a
@@ -716,7 +918,7 @@ const status = computed(() => {
           </button>
         </header>
 
-        <div class="autopsy-body">
+        <div ref="body" class="autopsy-body">
           <div v-if="busy === 'load'" class="autopsy-state">
             <Icon name="lucide:loader-circle" size="20" class="autopsy-spin" />
             Chargement du rapport…
@@ -729,10 +931,63 @@ const status = computed(() => {
             </button>
           </div>
 
-          <form v-else-if="data" class="autopsy-form" @submit.prevent="saveDraft">
+          <div v-else-if="data" class="autopsy-layout">
+          <nav class="autopsy-nav" aria-label="Sections du rapport">
+            <div class="autopsy-nav__progress">
+              <div class="autopsy-nav__progress-text">
+                <span>Rempli</span>
+                <strong>{{ completion }} %</strong>
+              </div>
+              <div
+                class="autopsy-nav__bar"
+                role="progressbar"
+                :aria-valuenow="completion"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-label="Remplissage du rapport"
+              >
+                <span :style="{ width: `${completion}%` }"></span>
+              </div>
+            </div>
+            <ol class="autopsy-nav__list">
+              <li v-for="(section, index) in sections" :key="section.id">
+                <button
+                  type="button"
+                  class="autopsy-nav__item"
+                  :class="[sectionState(section), { 'is-active': activeSection === section.id }]"
+                  :aria-current="activeSection === section.id ? 'step' : undefined"
+                  @click="goToSection(section.id)"
+                >
+                  <span class="autopsy-nav__step" aria-hidden="true">
+                    <Icon
+                      v-if="section.done >= section.total"
+                      name="lucide:check"
+                      size="12"
+                    />
+                    <template v-else>{{ index + 1 }}</template>
+                  </span>
+                  <span class="autopsy-nav__label">{{ section.label }}</span>
+                  <span class="autopsy-nav__count">{{ section.progress }}</span>
+                </button>
+              </li>
+            </ol>
+          </nav>
+
+          <form class="autopsy-form" @submit.prevent="saveDraft">
             <!-- En-tête -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:heading" size="15" /> En-tête</h3>
+            <section id="autopsy-section-header" class="autopsy-section" data-section="header">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:heading" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>En-tête</h3>
+                  <p>{{ sectionById.header.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.header)"
+                  >{{ sectionById.header.progress }}</span
+                >
+              </header>
               <div class="autopsy-grid">
                 <label
                   >Date d’édition
@@ -751,8 +1006,19 @@ const status = computed(() => {
             </section>
 
             <!-- Patient -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:user-round" size="15" /> Patient</h3>
+            <section id="autopsy-section-patient" class="autopsy-section" data-section="patient">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:user-round" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Patient</h3>
+                  <p>{{ sectionById.patient.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.patient)"
+                  >{{ sectionById.patient.progress }}</span
+                >
+              </header>
               <div class="autopsy-grid autopsy-grid--3">
                 <label
                   >Nom du patient
@@ -821,8 +1087,19 @@ const status = computed(() => {
             </section>
 
             <!-- Rapport d'intervention -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:siren" size="15" /> Rapport d’intervention</h3>
+            <section id="autopsy-section-intervention" class="autopsy-section" data-section="intervention">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:siren" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Rapport d’intervention</h3>
+                  <p>{{ sectionById.intervention.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.intervention)"
+                  >{{ sectionById.intervention.progress }}</span
+                >
+              </header>
               <div class="autopsy-grid">
                 <label
                   >Balise
@@ -896,14 +1173,40 @@ const status = computed(() => {
             </section>
 
             <!-- Schéma et blessures -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:person-standing" size="15" /> Schéma et blessures</h3>
-              <AutopsyBodyDiagram v-model:body="data.body" v-model:wounds="data.wounds" />
+            <section id="autopsy-section-wounds" class="autopsy-section" data-section="wounds">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:person-standing" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Schéma et blessures</h3>
+                  <p>{{ sectionById.wounds.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.wounds)"
+                  >{{ sectionById.wounds.progress }}</span
+                >
+              </header>
+              <AutopsyBodyDiagram
+                ref="bodyDiagram"
+                v-model:body="data.body"
+                v-model:wounds="data.wounds"
+              />
             </section>
 
             <!-- Examen externe -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:scan-eye" size="15" /> Examen externe</h3>
+            <section id="autopsy-section-external" class="autopsy-section" data-section="external">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:scan-eye" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Examen externe</h3>
+                  <p>{{ sectionById.external.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.external)"
+                  >{{ sectionById.external.progress }}</span
+                >
+              </header>
               <div class="autopsy-grid">
                 <label v-for="field in EXTERNAL_FIELDS" :key="field.key"
                   >{{ field.label }}
@@ -913,8 +1216,19 @@ const status = computed(() => {
             </section>
 
             <!-- Prélèvement sanguin -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:droplet" size="15" /> Prélèvement sanguin</h3>
+            <section id="autopsy-section-blood" class="autopsy-section" data-section="blood">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:droplet" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Prélèvement sanguin</h3>
+                  <p>{{ sectionById.blood.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.blood)"
+                  >{{ sectionById.blood.progress }}</span
+                >
+              </header>
               <div class="autopsy-grid">
                 <label v-for="field in BLOOD_FIELDS" :key="field.key"
                   >{{ field.label }}
@@ -924,8 +1238,19 @@ const status = computed(() => {
             </section>
 
             <!-- Contrôles internes -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:brain" size="15" /> Contrôles internes</h3>
+            <section id="autopsy-section-systems" class="autopsy-section" data-section="systems">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:brain" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Contrôles internes</h3>
+                  <p>{{ sectionById.systems.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.systems)"
+                  >{{ sectionById.systems.progress }}</span
+                >
+              </header>
               <div class="autopsy-grid">
                 <label v-for="field in SYSTEM_FIELDS" :key="field.key"
                   >{{ field.label }}
@@ -939,8 +1264,19 @@ const status = computed(() => {
             </section>
 
             <!-- Bilan -->
-            <section class="autopsy-section">
-              <h3><Icon name="lucide:clipboard-check" size="15" /> Bilan</h3>
+            <section id="autopsy-section-summary" class="autopsy-section" data-section="summary">
+              <header class="autopsy-section__head">
+                <span class="autopsy-section__icon"><Icon name="lucide:clipboard-check" size="16" /></span>
+                <div class="autopsy-section__title">
+                  <h3>Bilan</h3>
+                  <p>{{ sectionById.summary.description }}</p>
+                </div>
+                <span
+                  class="autopsy-section__progress"
+                  :class="sectionState(sectionById.summary)"
+                  >{{ sectionById.summary.progress }}</span
+                >
+              </header>
               <label class="autopsy-field"
                 >Cause du décès
                 <textarea v-model="data.death_cause" rows="3" maxlength="4000"></textarea>
@@ -948,22 +1284,39 @@ const status = computed(() => {
               <div class="autopsy-grid">
                 <fieldset class="autopsy-choice">
                   <legend>Les raisons du décès semblent…</legend>
-                  <label v-for="option in MANNERS" :key="option.value || 'none'">
-                    <input v-model="data.manner" type="radio" name="autopsy-manner" :value="option.value" />
-                    {{ option.label }}
-                  </label>
+                  <div class="autopsy-segmented">
+                    <label
+                      v-for="option in MANNERS"
+                      :key="option.value || 'none'"
+                      :class="{ 'is-checked': data.manner === option.value }"
+                    >
+                      <input
+                        v-model="data.manner"
+                        type="radio"
+                        name="autopsy-manner"
+                        :value="option.value"
+                      />
+                      {{ option.label }}
+                    </label>
+                  </div>
                 </fieldset>
                 <fieldset class="autopsy-choice">
                   <legend>Hypothèse d’une erreur médicale</legend>
-                  <label v-for="option in MEDICAL_ERRORS" :key="option.value || 'none'">
-                    <input
-                      v-model="data.medical_error"
-                      type="radio"
-                      name="autopsy-medical-error"
-                      :value="option.value"
-                    />
-                    {{ option.label }}
-                  </label>
+                  <div class="autopsy-segmented">
+                    <label
+                      v-for="option in MEDICAL_ERRORS"
+                      :key="option.value || 'none'"
+                      :class="{ 'is-checked': data.medical_error === option.value }"
+                    >
+                      <input
+                        v-model="data.medical_error"
+                        type="radio"
+                        name="autopsy-medical-error"
+                        :value="option.value"
+                      />
+                      {{ option.label }}
+                    </label>
+                  </div>
                 </fieldset>
               </div>
               <label class="autopsy-field"
@@ -991,11 +1344,14 @@ const status = computed(() => {
                     maxlength="120"
                     placeholder="Dr. Prénom Nom"
                   />
-                  <span v-if="data.signature" class="autopsy-signature">{{ data.signature }}</span>
+                  <span class="autopsy-signature" :class="{ 'is-empty': !data.signature }">{{
+                    data.signature || "Aperçu de la signature"
+                  }}</span>
                 </label>
               </div>
             </section>
           </form>
+          </div>
         </div>
 
         <footer v-if="data" class="autopsy-footer">
@@ -1014,7 +1370,10 @@ const status = computed(() => {
             </button>
           </div>
           <div class="autopsy-footer__bar">
-            <span class="autopsy-status" :class="{ 'is-dirty': dirty }">{{ status }}</span>
+            <span class="autopsy-status" :class="{ 'is-dirty': dirty }">
+              <span class="autopsy-status__dot" aria-hidden="true"></span>
+              {{ status }}
+            </span>
             <div class="autopsy-footer__actions">
               <button
                 type="button"
@@ -1074,92 +1433,130 @@ const status = computed(() => {
 </template>
 
 <style scoped>
+/* ---------- Fenêtre ---------- */
 .autopsy-overlay {
   position: fixed;
   inset: 0;
   z-index: 1000;
   display: grid;
   place-items: center;
-  padding: clamp(8px, 2vw, 20px);
-  background: rgba(5, 8, 11, 0.72);
+  padding: clamp(8px, 2vw, 24px);
+  background: rgba(5, 8, 11, 0.74);
   backdrop-filter: blur(8px);
   animation: autopsy-overlay-in 0.2s ease-out;
 }
 .autopsy-panel {
   display: flex;
-  width: min(1180px, 100%);
+  width: min(1240px, 100%);
   height: 100%;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--dp-line-strong);
-  border-radius: 16px;
+  border-radius: 18px;
   color: var(--dp-text);
-  background: var(--dp-panel);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  background: var(--dp-bg);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.6);
   animation: autopsy-panel-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .autopsy-panel:focus {
   outline: none;
 }
 
+/* ---------- En-tête ---------- */
 .autopsy-header {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
+  gap: 14px;
+  padding: 18px 22px;
   border-bottom: 1px solid var(--dp-line);
-  background: var(--dp-panel-2);
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--dp-accent) 12%, transparent), transparent 55%),
+    var(--dp-panel);
 }
 .autopsy-header__start {
   display: flex;
   flex: 1;
   min-width: 0;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 .autopsy-header__icon {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 46px;
+  height: 46px;
   flex-shrink: 0;
   place-items: center;
   border: 1px solid var(--dp-accent-line);
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--dp-accent);
   background: var(--dp-accent-soft);
 }
 .autopsy-header__info {
+  display: grid;
   min-width: 0;
+  gap: 4px;
+}
+.autopsy-header__eyebrow {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .autopsy-header h2 {
   margin: 0;
   overflow: hidden;
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 19px;
+  font-weight: 750;
   letter-spacing: -0.02em;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.autopsy-header p {
-  margin: 3px 0 0;
-  overflow: hidden;
+.autopsy-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.autopsy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
   color: var(--dp-text-2);
-  font-size: 12px;
-  text-overflow: ellipsis;
+  background: var(--dp-bg);
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
+}
+.autopsy-chip--done {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.autopsy-chip--draft {
+  border-color: color-mix(in srgb, var(--dp-warn) 45%, transparent);
+  color: var(--dp-warn);
+  background: color-mix(in srgb, var(--dp-warn) 12%, transparent);
 }
 .autopsy-close {
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   place-items: center;
   border: 1px solid var(--dp-line);
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--dp-text-2);
-  background: transparent;
+  background: var(--dp-bg);
   cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
 }
 .autopsy-close:hover:not(:disabled) {
   border-color: var(--dp-line-strong);
@@ -1171,11 +1568,13 @@ const status = computed(() => {
   cursor: not-allowed;
 }
 
+/* ---------- Corps : sommaire + formulaire ---------- */
 .autopsy-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-top: 20px;
 }
 .autopsy-state {
   display: grid;
@@ -1194,39 +1593,209 @@ const status = computed(() => {
 .autopsy-state--error {
   color: var(--dp-danger);
 }
+.autopsy-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+  padding: 22px;
+}
 
+.autopsy-nav {
+  position: sticky;
+  top: 22px;
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel);
+}
+.autopsy-nav__progress {
+  display: grid;
+  gap: 7px;
+}
+.autopsy-nav__progress-text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.autopsy-nav__progress-text strong {
+  color: var(--dp-text);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.autopsy-nav__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--dp-bg);
+}
+.autopsy-nav__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dp-accent);
+  transition: width 0.3s ease;
+}
+.autopsy-nav__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.autopsy-nav__item {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--dp-text-2);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease;
+}
+.autopsy-nav__item:hover {
+  color: var(--dp-text);
+  background: var(--dp-panel-2);
+}
+.autopsy-nav__item.is-active {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-text);
+  background: var(--dp-accent-soft);
+}
+.autopsy-nav__item:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 1px;
+}
+.autopsy-nav__step {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 50%;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 750;
+}
+.autopsy-nav__item.is-partial .autopsy-nav__step {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+}
+.autopsy-nav__item.is-complete .autopsy-nav__step {
+  border-color: var(--dp-accent);
+  color: var(--dp-on-accent);
+  background: var(--dp-accent);
+}
+.autopsy-nav__item.is-active .autopsy-nav__step {
+  border-color: var(--dp-accent);
+}
+.autopsy-nav__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.autopsy-nav__count {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Sections ---------- */
 .autopsy-form {
   display: grid;
-  gap: 16px;
-  padding: clamp(14px, 2.5vw, 24px);
+  min-width: 0;
+  gap: 18px;
 }
 .autopsy-section {
   display: grid;
-  gap: 14px;
-  padding: 16px;
+  gap: 16px;
+  padding: 18px 20px 20px;
   border: 1px solid var(--dp-line);
-  border-radius: 12px;
-  background: var(--dp-panel-2);
+  border-radius: 14px;
+  background: var(--dp-panel);
+  scroll-margin-top: 22px;
 }
-.autopsy-section h3 {
-  display: flex;
+.autopsy-section__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--dp-line);
+}
+.autopsy-section__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--dp-accent-line);
+  border-radius: 10px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.autopsy-section__title {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.autopsy-section__title h3 {
   margin: 0;
   color: var(--dp-text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  letter-spacing: -0.01em;
 }
-.autopsy-section h3 > :first-child {
+.autopsy-section__title p {
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 11.5px;
+}
+.autopsy-section__progress {
+  padding: 3px 9px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text-dim);
+  background: var(--dp-bg);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.autopsy-section__progress.is-partial {
+  border-color: var(--dp-accent-line);
   color: var(--dp-accent);
 }
+.autopsy-section__progress.is-complete {
+  border-color: transparent;
+  color: var(--dp-on-accent);
+  background: var(--dp-accent);
+}
+
+/* ---------- Champs ---------- */
 .autopsy-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 12px;
+  gap: 14px 16px;
 }
 .autopsy-grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1237,26 +1806,34 @@ const status = computed(() => {
   align-content: start;
   gap: 6px;
   color: var(--dp-text-2);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 650;
 }
 .autopsy-form input:not([type="checkbox"]):not([type="radio"]),
 .autopsy-form textarea {
   width: 100%;
-  min-height: 38px;
-  padding: 0 11px;
+  min-height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--dp-text);
   background: var(--dp-bg);
   font: inherit;
-  font-size: 12px;
-  font-weight: 400;
+  font-size: 13px;
+  font-weight: 450;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .autopsy-form textarea {
-  padding: 9px 11px;
-  line-height: 1.45;
+  padding: 10px 12px;
+  line-height: 1.5;
   resize: vertical;
+}
+.autopsy-form input:not([type="checkbox"]):not([type="radio"]):hover,
+.autopsy-form textarea:hover {
+  border-color: var(--dp-line-strong);
 }
 .autopsy-form input::placeholder,
 .autopsy-form textarea::placeholder {
@@ -1265,8 +1842,12 @@ const status = computed(() => {
 .autopsy-form input:focus-visible,
 .autopsy-form textarea:focus-visible {
   border-color: var(--dp-accent);
-  outline: 2px solid color-mix(in srgb, var(--dp-accent) 14%, transparent);
-  outline-offset: 0;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 18%, transparent);
+}
+.autopsy-form input[type="date"],
+.autopsy-form input[type="datetime-local"] {
+  color-scheme: dark;
 }
 .autopsy-subhead {
   display: flex;
@@ -1275,7 +1856,7 @@ const status = computed(() => {
   justify-content: space-between;
   gap: 8px;
   color: var(--dp-text-2);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 650;
 }
 .autopsy-muted {
@@ -1286,27 +1867,37 @@ const status = computed(() => {
   gap: 6px;
   margin: 0;
   color: var(--dp-text-dim);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 .autopsy-muted kbd {
-  padding: 1px 5px;
+  padding: 1px 6px;
   border: 1px solid var(--dp-line-strong);
-  border-radius: 4px;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel);
   font: inherit;
   font-size: 10px;
+  font-weight: 650;
 }
 
+/* Personnel intervenant */
 .autopsy-staff {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
 }
 .autopsy-staff__list {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: staff;
 }
 .autopsy-staff__row {
   display: grid;
@@ -1314,6 +1905,7 @@ const status = computed(() => {
   gap: 8px;
 }
 
+/* Capture de la carte */
 .autopsy-map {
   display: grid;
   gap: 8px;
@@ -1326,13 +1918,21 @@ const status = computed(() => {
 .autopsy-map__zone {
   position: relative;
   display: grid;
-  min-height: 120px;
+  min-height: 132px;
   place-items: center;
-  padding: 10px;
-  border: 1px dashed var(--dp-line-strong);
-  border-radius: 10px;
-  background: var(--dp-bg);
-  transition: border-color 0.16s ease;
+  padding: 14px;
+  border: 1.5px dashed var(--dp-line-strong);
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 10px,
+      color-mix(in srgb, var(--dp-line) 35%, transparent) 10px 11px
+    ),
+    var(--dp-bg);
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease;
 }
 .autopsy-map__zone.is-over {
   border-color: var(--dp-accent);
@@ -1342,7 +1942,7 @@ const status = computed(() => {
   display: block;
   max-width: 100%;
   max-height: 420px;
-  border-radius: 6px;
+  border-radius: 8px;
   object-fit: contain;
 }
 .autopsy-map__loading {
@@ -1350,39 +1950,71 @@ const status = computed(() => {
   inset: 0;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--dp-text);
   background: color-mix(in srgb, var(--dp-panel) 70%, transparent);
 }
 
+/* Choix (bilan) : boutons segmentés */
 .autopsy-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
   margin: 0;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  background: var(--dp-bg);
+  padding: 0;
+  border: 0;
 }
 .autopsy-choice legend {
-  padding: 0 4px;
+  margin-bottom: 6px;
+  padding: 0;
   color: var(--dp-text-2);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 650;
 }
-.autopsy-choice label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dp-text);
+.autopsy-segmented {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--dp-line);
+  border-radius: 11px;
+  background: var(--dp-bg);
+}
+.autopsy-segmented label {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 34px;
+  place-items: center;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--dp-text-2);
   font-size: 12px;
+  font-weight: 650;
+  text-align: center;
   cursor: pointer;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
 }
-.autopsy-choice input {
-  margin: 0;
-  accent-color: var(--dp-accent);
+.autopsy-segmented label:hover {
+  color: var(--dp-text);
 }
+.autopsy-segmented label.is-checked {
+  color: var(--dp-text);
+  background: var(--dp-panel-3);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.autopsy-segmented input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.autopsy-segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 1px;
+}
+
 .autopsy-link {
   justify-self: start;
   padding: 0;
@@ -1393,26 +2025,44 @@ const status = computed(() => {
   font-size: 11px;
   font-weight: 600;
   text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 .autopsy-signature {
+  display: grid;
+  min-height: 56px;
+  place-items: center;
+  padding: 6px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
   color: var(--dp-text);
+  background:
+    linear-gradient(transparent calc(100% - 14px), var(--dp-line) calc(100% - 14px) calc(100% - 13px), transparent calc(100% - 13px)),
+    var(--dp-panel-2);
   font-family: "Brush Script MT", "Segoe Script", cursive;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 400;
+  line-height: 1.2;
+}
+.autopsy-signature.is-empty {
+  color: var(--dp-text-dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
 }
 
+/* ---------- Boutons ---------- */
 .autopsy-button {
   display: inline-flex;
   min-height: 36px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
+  gap: 7px;
+  padding: 0 13px;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--dp-text-2);
-  background: transparent;
+  background: var(--dp-bg);
   font: inherit;
   font-size: 12px;
   font-weight: 650;
@@ -1422,7 +2072,8 @@ const status = computed(() => {
   transition:
     background 0.16s ease,
     border-color 0.16s ease,
-    color 0.16s ease;
+    color 0.16s ease,
+    filter 0.16s ease;
 }
 .autopsy-button:hover:not(:disabled) {
   border-color: var(--dp-line-strong);
@@ -1444,9 +2095,11 @@ const status = computed(() => {
   border-color: transparent;
   color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--dp-accent) 28%, transparent);
 }
 .autopsy-button--primary:hover:not(:disabled) {
   filter: brightness(1.08);
+  border-color: transparent;
   color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
   background: var(--dp-accent);
 }
@@ -1459,12 +2112,12 @@ const status = computed(() => {
 }
 .autopsy-icon-button {
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
   place-items: center;
   border: 1px solid var(--dp-line);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--dp-text-2);
   background: transparent;
   cursor: pointer;
@@ -1473,15 +2126,18 @@ const status = computed(() => {
   color: var(--dp-danger);
   background: var(--dp-danger-soft);
 }
+.autopsy-icon-button--danger:hover {
+  border-color: var(--dp-danger-line);
+}
 
-/* Barre du bas toujours visible : la fenêtre défile au-dessus. */
+/* ---------- Barre du bas (toujours visible) ---------- */
 .autopsy-footer {
   display: grid;
   flex-shrink: 0;
   gap: 10px;
-  padding: 12px 20px;
+  padding: 14px 22px;
   border-top: 1px solid var(--dp-line);
-  background: var(--dp-panel-2);
+  background: var(--dp-panel);
 }
 .autopsy-footer__bar {
   display: flex;
@@ -1496,12 +2152,27 @@ const status = computed(() => {
   gap: 8px;
 }
 .autopsy-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--dp-text-dim);
-  font-size: 11px;
+  font-size: 11.5px;
+}
+.autopsy-status__dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--dp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 20%, transparent);
 }
 .autopsy-status.is-dirty {
   color: var(--dp-warn);
   font-weight: 650;
+}
+.autopsy-status.is-dirty .autopsy-status__dot {
+  background: var(--dp-warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-warn) 22%, transparent);
 }
 .autopsy-errors {
   display: flex;
@@ -1509,9 +2180,9 @@ const status = computed(() => {
   gap: 8px;
   max-height: 120px;
   overflow-y: auto;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border: 1px solid var(--dp-danger-line);
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--dp-danger);
   background: var(--dp-danger-soft);
   font-size: 12px;
@@ -1549,12 +2220,66 @@ const status = computed(() => {
   }
 }
 
-@media (max-width: 860px) {
+/* ---------- Écrans étroits : sommaire en bandeau ---------- */
+@media (max-width: 960px) {
+  .autopsy-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 0 14px 18px;
+  }
+  .autopsy-nav {
+    top: 0;
+    z-index: 2;
+    margin: 0 -14px;
+    padding: 10px 14px;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--dp-panel) 94%, transparent);
+    backdrop-filter: blur(8px);
+  }
+  .autopsy-nav__progress {
+    display: none;
+  }
+  .autopsy-nav__list {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .autopsy-nav__item {
+    grid-template-columns: 22px auto;
+    padding: 5px 10px 5px 6px;
+    border-color: var(--dp-line);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .autopsy-nav__count {
+    display: none;
+  }
+  .autopsy-section {
+    scroll-margin-top: 64px;
+  }
   .autopsy-grid--3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 640px) {
+  .autopsy-header {
+    padding: 14px 16px;
+  }
+  .autopsy-header__icon {
+    display: none;
+  }
+  .autopsy-section {
+    padding: 14px;
+  }
+  .autopsy-section__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .autopsy-section__icon,
+  .autopsy-section__title p {
+    display: none;
+  }
   .autopsy-grid,
   .autopsy-grid--3 {
     grid-template-columns: 1fr;
@@ -1568,6 +2293,9 @@ const status = computed(() => {
   }
   .autopsy-header .autopsy-button--ghost {
     display: none;
+  }
+  .autopsy-footer {
+    padding: 12px 14px;
   }
   .autopsy-footer__actions,
   .autopsy-footer__actions > button {

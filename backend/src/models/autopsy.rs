@@ -18,6 +18,8 @@ pub const MAX_CID: usize = 32;
 pub const MAX_BEACON: usize = 32;
 pub const MAX_STAFF: usize = 10;
 pub const MAX_WOUNDS: usize = 30;
+/// Points d'une même blessure (plaie traversante, lésions multiples…).
+pub const MAX_WOUND_POINTS: usize = 10;
 
 pub const BODIES: [&str; 2] = ["male", "female"];
 pub const MANNERS: [&str; 3] = ["", "accidental", "criminal"];
@@ -35,14 +37,63 @@ pub struct AutopsyStaffMember {
     pub role: String,
 }
 
-/// Blessure placée sur le schéma : `x`, `y` dans l'image entière (0 à 1,
-/// origine en haut à gauche) ; son numéro est sa position dans la liste + 1.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+/// Point du schéma : `x`, `y` dans l'image entière (0 à 1, origine en haut à
+/// gauche).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(default, deny_unknown_fields)]
-pub struct AutopsyWound {
+pub struct AutopsyPoint {
     pub x: f64,
     pub y: f64,
+}
+
+/// Blessure placée sur le schéma, en un ou plusieurs points (10 au plus) qui
+/// portent tous son numéro : sa position dans la liste + 1.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(from = "WoundInput")]
+pub struct AutopsyWound {
+    pub points: Vec<AutopsyPoint>,
     pub description: String,
+}
+
+/// Forme lue : `points`, ou l'ancien point unique `x`, `y` des rapports
+/// enregistrés avant les blessures en plusieurs points.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct WoundInput {
+    points: Vec<AutopsyPoint>,
+    x: Option<f64>,
+    y: Option<f64>,
+    description: String,
+}
+
+impl Default for WoundInput {
+    fn default() -> Self {
+        Self {
+            points: Vec::new(),
+            x: None,
+            y: None,
+            description: String::new(),
+        }
+    }
+}
+
+impl From<WoundInput> for AutopsyWound {
+    fn from(input: WoundInput) -> Self {
+        let mut points = input.points;
+        if input.x.is_some() || input.y.is_some() {
+            points.insert(
+                0,
+                AutopsyPoint {
+                    x: input.x.unwrap_or_default(),
+                    y: input.y.unwrap_or_default(),
+                },
+            );
+        }
+        Self {
+            points,
+            description: input.description,
+        }
+    }
 }
 
 /// Examen externe.
@@ -279,12 +330,31 @@ impl AutopsyReportData {
         if checks.max_items(&["data", "wounds"], &self.wounds, MAX_WOUNDS) {
             for (index, wound) in self.wounds.iter_mut().enumerate() {
                 let index = index.to_string();
-                for (field, value) in [("x", wound.x), ("y", wound.y)] {
-                    let path = ["data", "wounds", index.as_str(), field];
-                    if value.is_finite() {
-                        checks.range(&path, value, 0.0, 1.0);
-                    } else {
-                        checks.error(&path, "Position invalide.", value.to_string());
+                let points_path = ["data", "wounds", index.as_str(), "points"];
+                if wound.points.is_empty() {
+                    checks.error(
+                        &points_path,
+                        "Placez au moins un point sur le schéma.",
+                        &wound.points,
+                    );
+                } else if checks.max_items(&points_path, &wound.points, MAX_WOUND_POINTS) {
+                    for (point_index, point) in wound.points.iter().enumerate() {
+                        let point_index = point_index.to_string();
+                        for (field, value) in [("x", point.x), ("y", point.y)] {
+                            let path = [
+                                "data",
+                                "wounds",
+                                index.as_str(),
+                                "points",
+                                point_index.as_str(),
+                                field,
+                            ];
+                            if value.is_finite() {
+                                checks.range(&path, value, 0.0, 1.0);
+                            } else {
+                                checks.error(&path, "Position invalide.", value.to_string());
+                            }
+                        }
                     }
                 }
                 text(
@@ -480,6 +550,9 @@ mod tests {
         let long = "a".repeat(LONG_TEXT + 1);
         let short = "a".repeat(SHORT_TEXT + 1);
         let wounds: Vec<_> = (0..=MAX_WOUNDS)
+            .map(|_| json!({"points": [{"x": 0.5, "y": 0.5}]}))
+            .collect();
+        let points: Vec<_> = (0..=MAX_WOUND_POINTS)
             .map(|_| json!({"x": 0.5, "y": 0.5}))
             .collect();
         for data in [
@@ -492,9 +565,12 @@ mod tests {
             json!({"staff": [{"name": short}]}),
             json!({"staff": (0..=MAX_STAFF).map(|_| json!({"name": "a"})).collect::<Vec<_>>()}),
             json!({"wounds": wounds}),
-            json!({"wounds": [{"x": 1.2, "y": 0.5}]}),
-            json!({"wounds": [{"x": 0.2, "y": -0.1}]}),
-            json!({"wounds": [{"x": 0.2, "y": 0.1, "description": long}]}),
+            json!({"wounds": [{"points": [{"x": 1.2, "y": 0.5}]}]}),
+            json!({"wounds": [{"points": [{"x": 0.2, "y": 0.1}, {"x": 0.2, "y": -0.1}]}]}),
+            json!({"wounds": [{"points": [{"x": 0.2, "y": 0.1}], "description": long}]}),
+            json!({"wounds": [{"points": [], "description": "Plaie"}]}),
+            json!({"wounds": [{"points": points}]}),
+            json!({"wounds": [{"points": [{"x": 0.2, "y": 0.1, "z": 0}]}]}),
             json!({"body": "other"}),
             json!({"manner": "suicide"}),
             json!({"medical_error": "maybe"}),
@@ -511,11 +587,29 @@ mod tests {
             "manner": "criminal",
             "medical_error": "excluded",
             "staff": [{"name": "Dr. Snow", "role": "Autopsie"}, {"name": " ", "role": ""}],
-            "wounds": [{"x": 0, "y": 1, "description": "Plaie"}],
+            "wounds": [{"points": [{"x": 0, "y": 1}, {"x": 0.7, "y": 0.4}], "description": "Plaie"}],
         }}))
         .unwrap();
         assert_eq!(ok.data.staff.len(), 1, "ligne vide retirée");
-        assert_eq!(ok.data.wounds[0].y, 1.0);
+        assert_eq!(ok.data.wounds[0].points[0].y, 1.0);
+        assert_eq!(ok.data.wounds[0].points.len(), 2);
+    }
+
+    #[test]
+    fn legacy_single_point_wounds_are_read_as_points() {
+        let request = parse(json!({"data": {
+            "wounds": [{"x": 0.25, "y": 0.3, "description": "Ancienne"}],
+        }}))
+        .unwrap();
+        assert_eq!(
+            request.data.wounds[0].points,
+            vec![AutopsyPoint { x: 0.25, y: 0.3 }]
+        );
+        let saved = serde_json::to_value(&request.data.wounds[0]).unwrap();
+        assert_eq!(
+            saved,
+            json!({"points": [{"x": 0.25, "y": 0.3}], "description": "Ancienne"})
+        );
     }
 
     #[test]

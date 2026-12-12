@@ -42,6 +42,11 @@ pub struct DocumentFolderUpdate {
     /// Pôles autorisés : formations générales (100 au plus, ids inconnus ignorés).
     #[serde(default)]
     pub pole_ids: Option<Vec<i32>>,
+    /// Ceux qui voient le dossier peuvent en modifier le contenu (ajouter,
+    /// renommer, déplacer, supprimer, créer des sous-dossiers). Les
+    /// gestionnaires (« Gérer l'hôpital ») le peuvent toujours.
+    #[serde(default)]
+    pub members_can_edit: Option<bool>,
 }
 
 impl Input for DocumentFolderUpdate {

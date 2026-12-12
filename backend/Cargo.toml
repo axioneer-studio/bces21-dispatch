@@ -90,6 +90,14 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tokio-tungstenite = "0.29"
 
+# Dev: lighter debug info, so a smaller binary that links faster. File:line
+# stay in backtraces; dependencies, rarely stepped through, have none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

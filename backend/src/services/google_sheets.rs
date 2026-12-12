@@ -545,6 +545,8 @@ pub struct SheetsSettings {
     pub read_sheet_name: String,
     pub read_lses_cell: String,
     pub read_safd_cell: String,
+    /// Centrale du LSES (texte brut) ; vide : non lue.
+    pub read_lses_central_cell: String,
     pub write_name_cell: String,
     pub write_phone_cell: String,
     pub write_hospital_cell: String,
@@ -573,6 +575,7 @@ impl SheetsSettings {
             "google_sheets_read_sheet_name",
             "google_sheets_read_lses_cell",
             "google_sheets_read_safd_cell",
+            "google_sheets_read_lses_central_cell",
             "google_sheets_write_name_cell",
             "google_sheets_write_phone_cell",
             "google_sheets_write_hospital_cell",
@@ -612,6 +615,10 @@ impl SheetsSettings {
             read_sheet_name: get("google_sheets_read_sheet_name", ""),
             read_lses_cell: or(get("google_sheets_read_lses_cell", "B3"), "B3"),
             read_safd_cell: or(get("google_sheets_read_safd_cell", "D3"), "D3"),
+            // Vide une fois enregistré : volontairement désactivée.
+            read_lses_central_cell: get("google_sheets_read_lses_central_cell", "C6")
+                .trim()
+                .to_owned(),
             write_name_cell: or(get("google_sheets_write_name_cell", "A1"), "A1"),
             write_phone_cell: or(get("google_sheets_write_phone_cell", "B1"), "B1"),
             write_hospital_cell: or(get("google_sheets_write_hospital_cell", "C1"), "C1"),

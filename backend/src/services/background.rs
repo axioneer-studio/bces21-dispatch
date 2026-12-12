@@ -140,6 +140,26 @@ async fn cleanup_loop(state: AppState) {
 const LSES_MIC: char = '\u{1f399}';
 const LSES_MOON: char = '\u{1f319}';
 const STATUS_SYNC_SECONDS: u64 = 10;
+/// Longueur gardée de la centrale du LSES (colonne `VARCHAR(255)`).
+const LSES_CENTRAL_MAX: usize = 255;
+
+/// Statuts lus dans le Sheet.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SheetStatuses {
+    pub lses: &'static str,
+    pub safd: &'static str,
+    /// Centrale du LSES, nettoyée ; vide si la cellule n'est pas configurée.
+    pub lses_central: String,
+}
+
+/// Texte de la cellule « centrale » : espaces retirés, longueur bornée.
+pub fn clean_central(raw: Option<&str>) -> String {
+    raw.unwrap_or("")
+        .trim()
+        .chars()
+        .take(LSES_CENTRAL_MAX)
+        .collect()
+}
 
 pub fn map_lses(raw: Option<&str>) -> &'static str {
     let value = raw.unwrap_or("").trim();
@@ -177,9 +197,7 @@ pub fn map_safd(raw: Option<&str>) -> &'static str {
 }
 
 /// (statuts, délai avant le prochain essai).
-async fn fetch_statuses(
-    state: &AppState,
-) -> anyhow::Result<(Option<(&'static str, &'static str)>, u64)> {
+async fn fetch_statuses(state: &AppState) -> anyhow::Result<(Option<SheetStatuses>, u64)> {
     let settings = SheetsSettings::load(&state.db).await?;
     if !settings.read_enabled
         || settings.read_spreadsheet_id.is_empty()
@@ -195,17 +213,23 @@ async fn fetch_statuses(
     if !client.configured().await {
         return Ok((None, STATUS_SYNC_SECONDS));
     }
-    let lses = client.read_cell(&settings.read_lses_cell).await;
-    let safd = match &lses {
-        Ok(_) => client.read_cell(&settings.read_safd_cell).await,
-        Err(error) => Err(error.clone()),
+    let read = async {
+        let lses = client.read_cell(&settings.read_lses_cell).await?;
+        let safd = client.read_cell(&settings.read_safd_cell).await?;
+        let central = if settings.read_lses_central_cell.is_empty() {
+            None
+        } else {
+            client.read_cell(&settings.read_lses_central_cell).await?
+        };
+        Ok::<_, crate::services::google_sheets::SheetsError>(SheetStatuses {
+            lses: map_lses(lses.as_deref()),
+            safd: map_safd(safd.as_deref()),
+            lses_central: clean_central(central.as_deref()),
+        })
     };
-    match (lses, safd) {
-        (Ok(lses), Ok(safd)) => Ok((
-            Some((map_lses(lses.as_deref()), map_safd(safd.as_deref()))),
-            STATUS_SYNC_SECONDS,
-        )),
-        (Err(error), _) | (_, Err(error)) => {
+    match read.await {
+        Ok(statuses) => Ok((Some(statuses), STATUS_SYNC_SECONDS)),
+        Err(error) => {
             tracing::warn!(%error, "échec de la lecture Google Sheets (statuts)");
             Ok((None, 60))
         }
@@ -214,13 +238,22 @@ async fn fetch_statuses(
 
 async fn sync_statuses(state: &AppState) -> anyhow::Result<u64> {
     let (statuses, delay) = fetch_statuses(state).await?;
-    let Some((lses, safd)) = statuses else {
+    let Some(SheetStatuses {
+        lses,
+        safd,
+        lses_central,
+    }) = statuses
+    else {
         return Ok(delay);
     };
     let mut current = DispatchState::get(&state.db).await?;
-    if current.lses_status != lses || current.safd_status != safd {
+    if current.lses_status != lses
+        || current.safd_status != safd
+        || current.lses_central != lses_central
+    {
         current.lses_status = lses.into();
         current.safd_status = safd.into();
+        current.lses_central = lses_central;
         current.save(&state.db).await?;
         dispatch::push_snapshot(state).await;
         state.realtime.notify_data_changed("").await;
@@ -408,6 +441,19 @@ mod tests {
         assert_eq!(map_safd(Some("2,5")), "disponible");
         assert_eq!(map_safd(Some("0")), "indisponible");
         assert_eq!(map_safd(Some("?")), "bug");
+    }
+
+    #[test]
+    fn lses_central_is_trimmed_and_bounded() {
+        assert_eq!(
+            clean_central(Some("  Ferdinand L Cooper - 555-7749 \n")),
+            "Ferdinand L Cooper - 555-7749"
+        );
+        assert_eq!(clean_central(None), "");
+        assert_eq!(
+            clean_central(Some(&"é".repeat(300))).chars().count(),
+            LSES_CENTRAL_MAX
+        );
     }
 
     #[test]

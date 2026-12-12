@@ -357,6 +357,7 @@ mod tests {
             grade_ids: "[]".into(),
             role_ids: "[]".into(),
             pole_ids: "[]".into(),
+            members_can_edit: false,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }

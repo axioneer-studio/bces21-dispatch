@@ -72,6 +72,9 @@ pub struct DocumentFolderOut {
     pub role_ids: Vec<i32>,
     /// Pôles autorisés (formations générales).
     pub pole_ids: Vec<i32>,
+    /// Ceux qui voient le dossier peuvent en modifier le contenu (sous-dossiers
+    /// compris).
+    pub members_can_edit: bool,
     pub created_by: Option<String>,
     #[serde(serialize_with = "time::utc")]
     pub created_at: DateTime<Utc>,
@@ -88,6 +91,7 @@ impl DocumentFolderOut {
             grade_ids: folder_grade_ids(folder),
             role_ids: folder_role_ids(folder),
             pole_ids: folder_pole_ids(folder),
+            members_can_edit: folder.members_can_edit,
             created_by: folder
                 .created_by_user_id
                 .and_then(|id| names.get(&id).cloned()),
@@ -200,6 +204,9 @@ pub struct DocumentsPageOut {
     /// Super-admins et « Gérer l'hôpital » (Direction comprise) : ajouter,
     /// renommer, déplacer, remplacer, supprimer.
     pub can_manage: bool,
+    /// Sans `can_manage` : dossiers dont ce compte peut modifier le contenu
+    /// (« les membres peuvent modifier » coché sur eux ou un parent).
+    pub editable_folder_ids: Vec<i32>,
     pub max_upload_bytes: u64,
     /// Grades proposés pour l'accès aux dossiers (gestionnaires seulement).
     pub grades: Vec<DocumentGradeOut>,
@@ -252,6 +259,7 @@ mod tests {
             grade_ids: r#"[3, "4", 5.0, 7]"#.into(),
             role_ids: "[1, true, 2]".into(),
             pole_ids: String::new(),
+            members_can_edit: false,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };

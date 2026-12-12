@@ -27,6 +27,8 @@ interface DocFolder {
   grade_ids: number[];
   role_ids: number[];
   pole_ids: number[];
+  /** Ceux qui voient le dossier peuvent en modifier le contenu (sous-dossiers compris). */
+  members_can_edit: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -53,6 +55,8 @@ interface DocumentsPage {
   folders: DocFolder[];
   documents: DocFile[];
   can_manage: boolean;
+  /** Sans can_manage : dossiers dont ce compte peut modifier le contenu. */
+  editable_folder_ids?: number[];
   max_upload_bytes: number;
   grades: DocGrade[];
   roles: DocRole[];
@@ -105,6 +109,21 @@ const router = useRouter();
 const folders = ref<DocFolder[]>([]);
 const documents = ref<DocFile[]>([]);
 const canManage = ref(false);
+/** Dossiers « les membres peuvent modifier » (et leurs sous-dossiers) que ce compte voit. */
+const editableFolderIds = ref(new Set<number>());
+
+/**
+ * Ajouter, renommer, déplacer, supprimer dans ce dossier (null : la racine).
+ * Le serveur vérifie de nouveau (sous-dossiers cachés, accès…).
+ */
+function canEditIn(folderId: number | null) {
+  return canManage.value || (folderId !== null && editableFolderIds.value.has(folderId));
+}
+/** Modifier cet élément : il faut pouvoir modifier là où il est rangé. */
+function canEditItem(item: Item) {
+  return canEditIn(parentOf(item));
+}
+const canEditHere = computed(() => canEditIn(currentFolderId.value));
 const maxUploadBytes = ref(50 * 1024 * 1024);
 const loaded = ref(false);
 const loadError = ref("");
@@ -132,6 +151,7 @@ async function load() {
     folders.value = data.folders;
     documents.value = data.documents;
     canManage.value = data.can_manage;
+    editableFolderIds.value = new Set(data.editable_folder_ids ?? []);
     maxUploadBytes.value = data.max_upload_bytes;
     grades.value = data.grades;
     roles.value = data.roles ?? [];
@@ -385,7 +405,7 @@ function openMenuFromButton(event: MouseEvent, item: Item) {
 
 /** Clic droit sur le fond : nouveau dossier, ajout de fichiers (gestionnaires). */
 function openBackgroundMenu(event: MouseEvent, folderId: number | null = currentFolderId.value) {
-  if (!canManage.value) return;
+  if (!canEditIn(folderId)) return;
   event.preventDefault();
   placeMenu(event.clientX, event.clientY, null, folderId);
 }
@@ -832,7 +852,7 @@ const uploadFolderId = ref<number | null>(null);
 const replaceInput = ref<HTMLInputElement | null>(null);
 const uploading = ref(0);
 const dragDepth = ref(0);
-const dropActive = computed(() => dragDepth.value > 0 && canManage.value && !searchActive.value);
+const dropActive = computed(() => dragDepth.value > 0 && canEditHere.value && !searchActive.value);
 
 function pickFiles(folderId: number | null = currentFolderId.value) {
   uploadFolderId.value = folderId;
@@ -847,7 +867,7 @@ async function onPicked(event: Event) {
 }
 
 async function uploadFiles(files: File[], folderId: number | null = currentFolderId.value) {
-  if (!files.length || !canManage.value) return;
+  if (!files.length || !canEditIn(folderId)) return;
   const tooBig = files.filter((file) => file.size > maxUploadBytes.value);
   for (const file of tooBig) {
     toast.error(`« ${file.name} » est trop lourd : ${formatSize(maxUploadBytes.value)} au plus.`);
@@ -890,13 +910,13 @@ function onDragLeave(event: DragEvent) {
   dragDepth.value = Math.max(0, dragDepth.value - 1);
 }
 function onDragOver(event: DragEvent) {
-  if (hasFiles(event) && canManage.value) event.preventDefault();
+  if (hasFiles(event) && canEditHere.value) event.preventDefault();
 }
 async function onDrop(event: DragEvent) {
   if (!hasFiles(event)) return;
   event.preventDefault();
   dragDepth.value = 0;
-  if (!canManage.value || searchActive.value) return;
+  if (!canEditHere.value || searchActive.value) return;
   await uploadDropped(event, currentFolderId.value);
 }
 
@@ -1134,6 +1154,8 @@ const accessFolder = ref<DocFolder | null>(null);
 const accessIds = reactive<Record<AccessKind, number[]>>({ grades: [], roles: [], poles: [] });
 const accessError = ref("");
 const savingAccess = ref(false);
+/** Ceux qui voient le dossier peuvent en modifier le contenu. */
+const accessMembersCanEdit = ref(false);
 
 const accessSections = computed<AccessSection[]>(() => [
   {
@@ -1280,6 +1302,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onAccessSelect
 function openAccess(folder: DocFolder) {
   accessFolder.value = folder;
   for (const kind of ACCESS_KINDS) accessIds[kind] = [...folderAccessIds(folder, kind)];
+  accessMembersCanEdit.value = folder.members_can_edit;
   accessError.value = "";
   openAccessSelect.value = null;
   accessDialog.value?.showModal();
@@ -1302,6 +1325,7 @@ async function saveAccess() {
         grade_ids: accessIds.grades,
         role_ids: accessIds.roles,
         pole_ids: accessIds.poles,
+        members_can_edit: accessMembersCanEdit.value,
       },
       credentials: "include",
     });
@@ -1366,7 +1390,10 @@ function openMove(target: Item | Item[]) {
   if (!items.length) return;
   moveTargets.value = items;
   const parents = new Set(items.map(parentOf));
-  moveDestination.value = parents.size === 1 ? parentOf(items[0]!) : null;
+  const start = parents.size === 1 ? parentOf(items[0]!) : null;
+  moveDestination.value = canEditIn(start)
+    ? start
+    : (moveOptions.value.find((option) => canEditIn(option.id))?.id ?? null);
   moveError.value = "";
   moveDialog.value?.showModal();
 }
@@ -1492,12 +1519,12 @@ function setGroupDragImage(event: DragEvent, count: number) {
 }
 
 function onItemDragStart(event: DragEvent, item: Item) {
-  if (!canManage.value || !event.dataTransfer) {
+  if (!canEditItem(item) || !event.dataTransfer) {
     event.preventDefault();
     return;
   }
   closeMenu();
-  const group = isSelected(item) && selectionCount.value > 1;
+  const group = isSelected(item) && selectionCount.value > 1 && selectedItems.value.every(canEditItem);
   if (!group && selectionCount.value && !isSelected(item)) clearSelection();
   const items = group ? selectedItems.value : [item];
   dragItems.value = items;
@@ -1520,7 +1547,7 @@ function clearDropTarget() {
 
 /** « move » : élément de la page ; « upload » : fichiers de l'ordinateur. */
 function dropKind(event: DragEvent, folderId: number | null): "move" | "upload" | null {
-  if (!canManage.value) return null;
+  if (!canEditIn(folderId)) return null;
   const items = dragItems.value;
   if (items.length) {
     if (items.every((item) => parentOf(item) === folderId)) return null; // Déjà rangés là.
@@ -1849,7 +1876,7 @@ function onSelectionKeys(event: KeyboardEvent) {
     selectAll(viewMode.value === "columns" ? (selectionFolderId.value ?? currentFolderId.value) : currentFolderId.value);
   } else if (event.key === "Escape" && selectionCount.value && !menu.value) {
     clearSelection();
-  } else if ((event.key === "Delete" || event.key === "Backspace") && selectionCount.value && canManage.value) {
+  } else if ((event.key === "Delete" || event.key === "Backspace") && selectionCount.value && selectedItems.value.every(canEditItem)) {
     event.preventDefault();
     askDelete(selectedItems.value);
   }
@@ -2033,14 +2060,17 @@ onBeforeUnmount(onLassoUp);
         <h1>Documents</h1>
         <p>
           Protocoles, fiches et modèles de l’hôpital.
-          <template v-if="!canManage && loaded">
-            Lecture seule : seuls les super-admins et les rôles « Gérer
-            l’hôpital » les modifient.</template
+          <template v-if="!canManage && loaded && canEditHere">
+            Vous pouvez modifier le contenu de ce dossier.</template
+          >
+          <template v-else-if="!canManage && loaded">
+            Lecture seule ici : seuls les gestionnaires et les membres des
+            dossiers ouverts à la modification peuvent modifier.</template
           >
         </p>
       </div>
       <div
-        v-if="canManage"
+        v-if="canEditHere"
         class="documents-head__actions"
         data-tour="documents-manage"
       >
@@ -2360,7 +2390,7 @@ onBeforeUnmount(onLassoUp);
                   : "Télécharger (ZIP)"
               }}
             </button>
-            <template v-if="canManage">
+            <template v-if="selectedItems.every(canEditItem)">
               <button type="button" class="documents-button" @click="openMove(selectedItems)">
                 <Icon name="lucide:folder-input" size="14" /> Déplacer
               </button>
@@ -2385,7 +2415,7 @@ onBeforeUnmount(onLassoUp);
           @contextmenu="openBackgroundMenu"
         >
           <Icon name="lucide:folder-open" size="28" />
-          <template v-if="canManage">
+          <template v-if="canEditHere">
             Dossier vide. Glissez des fichiers ici ou utilisez « Ajouter des
             fichiers ».
           </template>
@@ -2451,7 +2481,7 @@ onBeforeUnmount(onLassoUp);
               class="documents-row__name"
               role="cell"
               tabindex="0"
-              :draggable="canManage"
+              :draggable="canEditItem(item)"
               :title="itemTitle(item)"
               @click="onItemClick($event, item)"
               @keydown.enter.prevent="activate(item)"
@@ -2549,7 +2579,7 @@ onBeforeUnmount(onLassoUp);
               'is-dragging': isDragged(item),
               'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
             }"
-            :draggable="canManage"
+            :draggable="canEditItem(item)"
             @dragstart="onItemDragStart($event, item)"
             @dragend="onItemDragEnd"
             @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
@@ -2653,7 +2683,7 @@ onBeforeUnmount(onLassoUp);
                 'is-dragging': isDragged(item),
                 'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
               }"
-              :draggable="canManage"
+              :draggable="canEditItem(item)"
               @dragstart="onItemDragStart($event, item)"
               @dragend="onItemDragEnd"
               @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
@@ -2785,7 +2815,7 @@ onBeforeUnmount(onLassoUp);
           <button type="button" role="menuitem" @click="runMenu((m) => downloadItems(m.group!))">
             <Icon name="lucide:download" size="14" /> Télécharger (ZIP)
           </button>
-          <template v-if="canManage">
+          <template v-if="menu.group.every(canEditItem)">
             <button type="button" role="menuitem" @click="runMenu((m) => openMove(m.group!))">
               <Icon name="lucide:folder-input" size="14" /> Déplacer
             </button>
@@ -2845,7 +2875,7 @@ onBeforeUnmount(onLassoUp);
             <Icon name="lucide:square-check" size="14" />
             {{ isSelected(menu.item) ? "Désélectionner" : "Sélectionner" }}
           </button>
-          <template v-if="canManage">
+          <template v-if="canEditItem(menu.item)">
             <hr />
             <button
               v-if="menu.item.kind === 'file'"
@@ -2862,7 +2892,7 @@ onBeforeUnmount(onLassoUp);
               <Icon name="lucide:folder-input" size="14" /> Déplacer
             </button>
             <button
-              v-if="menu.item.kind === 'folder'"
+              v-if="menu.item.kind === 'folder' && canManage"
               type="button"
               role="menuitem"
               @click="runMenu((m) => m.item!.kind === 'folder' && openAccess(m.item!.folder))"
@@ -3082,9 +3112,31 @@ onBeforeUnmount(onLassoUp);
               </div>
             </div>
           </template>
+          <label class="documents-access__editors">
+            <input v-model="accessMembersCanEdit" type="checkbox" />
+            <span>
+              <strong>{{ accessEmpty ? "Tout le monde peut modifier" : "Les membres peuvent modifier" }}</strong>
+              <small>
+                {{
+                  accessEmpty
+                    ? "Tous ceux qui ont la page Documents"
+                    : "Ceux qui ont un des grades, rôles ou pôles cochés"
+                }}
+                pourront y ajouter, renommer, déplacer et supprimer des fichiers et
+                des sous-dossiers. Les rôles « Gérer l’hôpital » le peuvent toujours.
+              </small>
+            </span>
+          </label>
           <p class="documents-access__summary">
             <Icon :name="accessEmpty ? 'lucide:lock-open' : 'lucide:lock'" size="13" />
-            {{ accessEmpty ? "Ouvert à tous." : `Réservé à ${accessSummary}.` }}
+            <template v-if="accessEmpty">
+              Ouvert à tous{{ accessMembersCanEdit ? ", modifiable par tous" : "" }}.
+            </template>
+            <template v-else>
+              Réservé à {{ accessSummary }}{{
+                accessMembersCanEdit ? ", qui peuvent aussi en modifier le contenu" : ", en lecture seule"
+              }}.
+            </template>
           </p>
           <p v-if="accessError" class="documents-error" role="alert">{{ accessError }}</p>
         </div>
@@ -3131,14 +3183,19 @@ onBeforeUnmount(onLassoUp);
               v-for="option in moveOptions"
               :key="option.id ?? 'root'"
               class="documents-move__option"
-              :class="{ 'is-selected': moveDestination === option.id }"
+              :class="{
+                'is-selected': moveDestination === option.id,
+                'is-disabled': !canEditIn(option.id),
+              }"
               :style="{ '--depth': option.depth }"
+              :title="canEditIn(option.id) ? undefined : 'Vous ne pouvez pas modifier ce dossier.'"
             >
               <input
                 v-model="moveDestination"
                 type="radio"
                 name="documents-move"
                 :value="option.id"
+                :disabled="!canEditIn(option.id)"
               />
               <Icon :name="option.id === null ? 'lucide:house' : 'lucide:folder'" size="14" />
               {{ option.label }}
@@ -4208,11 +4265,18 @@ onBeforeUnmount(onLassoUp);
 .documents-access__summary,
 .documents-access__inherited {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin: 0;
   color: var(--dp-text-2);
   font-size: 12px;
+  line-height: 1.45;
+}
+/* Sur plusieurs lignes, l'icône garde sa taille, alignée sur la première. */
+.documents-access__summary > .iconify,
+.documents-access__inherited > .iconify {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .documents-access__inherited {
   padding: 8px 10px;
@@ -4221,6 +4285,41 @@ onBeforeUnmount(onLassoUp);
   color: var(--dp-warn);
   background: var(--dp-warn-soft);
 }
+.documents-access__editors {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.documents-access__editors:has(input:checked) {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
+}
+.documents-access__editors input {
+  margin-top: 2px;
+  accent-color: var(--dp-accent);
+}
+.documents-access__editors span {
+  display: grid;
+  gap: 2px;
+}
+.documents-access__editors strong {
+  font-size: 13px;
+}
+.documents-access__editors small {
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.documents-move__option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .documents-access__clear {
   margin-right: auto;
 }

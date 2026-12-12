@@ -112,9 +112,14 @@ struct Printed<'a> {
 
 #[derive(Serialize)]
 struct PrintedWound<'a> {
+    points: Vec<PrintedPoint>,
+    description: &'a str,
+}
+
+#[derive(Serialize)]
+struct PrintedPoint {
     x: f64,
     y: f64,
-    description: &'a str,
 }
 
 fn clamp_unit(value: f64) -> f64 {
@@ -169,8 +174,14 @@ fn printed<'a>(data: &'a AutopsyReportData, map: Option<String>) -> Printed<'a> 
             .wounds
             .iter()
             .map(|wound| PrintedWound {
-                x: clamp_unit(wound.x),
-                y: clamp_unit(wound.y),
+                points: wound
+                    .points
+                    .iter()
+                    .map(|point| PrintedPoint {
+                        x: clamp_unit(point.x),
+                        y: clamp_unit(point.y),
+                    })
+                    .collect(),
                 description: &wound.description,
             })
             .collect(),
@@ -336,7 +347,9 @@ pub async fn render(data: AutopsyReportData, map: Option<MapImage>) -> AppResult
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::autopsy::{AutopsyStaffMember, AutopsyWound, DEFAULT_POST_AUTOPSY};
+    use crate::models::autopsy::{
+        AutopsyPoint, AutopsyStaffMember, AutopsyWound, DEFAULT_POST_AUTOPSY,
+    };
 
     pub fn sample() -> AutopsyReportData {
         AutopsyReportData {
@@ -364,18 +377,18 @@ mod tests {
             body: "male".into(),
             wounds: vec![
                 AutopsyWound {
-                    x: 0.25,
-                    y: 0.2,
+                    points: vec![
+                        AutopsyPoint { x: 0.25, y: 0.2 },
+                        AutopsyPoint { x: 0.75, y: 0.2 },
+                    ],
                     description: "Blessure par balle non traversante".into(),
                 },
                 AutopsyWound {
-                    x: 0.74,
-                    y: 0.55,
+                    points: vec![AutopsyPoint { x: 0.74, y: 0.55 }],
                     description: "Hématome dorsal".into(),
                 },
                 AutopsyWound {
-                    x: 0.0,
-                    y: 1.0,
+                    points: vec![AutopsyPoint { x: 0.0, y: 1.0 }],
                     description: String::new(),
                 },
             ],
@@ -479,8 +492,10 @@ mod tests {
         let empty = render_blocking(&AutopsyReportData::default(), None).unwrap();
         assert!(empty.starts_with(b"%PDF"));
         female.wounds.push(AutopsyWound {
-            x: f64::NAN,
-            y: 2.0,
+            points: vec![AutopsyPoint {
+                x: f64::NAN,
+                y: 2.0,
+            }],
             description: "x".into(),
         });
         assert!(render_blocking(&female, None).unwrap().starts_with(b"%PDF"));

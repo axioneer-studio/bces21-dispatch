@@ -164,6 +164,7 @@ pub async fn update_folder(
         grade_ids: p.grade_ids,
         role_ids: p.role_ids,
         pole_ids: p.pole_ids,
+        members_can_edit: p.members_can_edit,
     };
     Ok(Json(
         folders::update_folder(&state, &user, folder_id, changes).await?,

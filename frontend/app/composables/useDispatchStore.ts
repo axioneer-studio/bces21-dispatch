@@ -53,6 +53,8 @@ export interface DispatchRadio {
 export interface DispatchState {
   hospital_status: "ouvert" | "ferme" | "nuit";
   lses_status: string;
+  /** Centrale du LSES lue dans le Sheet (vide si inconnue). */
+  lses_central: string;
   safd_status: string;
   /** Fréquence BCES actuelle ; `null` tant qu'elle n'a pas été réglée ou tirée. */
   freq_bces: string | null;
@@ -134,6 +136,7 @@ const CONFIRMED_MOVE_GRACE_MS = 3000;
 const emptyState = (): DispatchState => ({
   hospital_status: "ouvert",
   lses_status: "ferme",
+  lses_central: "",
   safd_status: "disponible",
   freq_bces: null,
   freq_shared: null,

@@ -3,8 +3,8 @@
 
 use super::{
     MAX_FILES_PER_UPLOAD, clean_name, content_type, document, document_names, drop_objects,
-    ensure_storage, folder, free_name, indexing, keep_extension, name_conflict, require_manage,
-    same_name, store, user_names,
+    ensure_storage, folder, free_name, indexing, keep_extension, name_conflict, rights, same_name,
+    store, user_names,
 };
 use crate::errors::{AppError, AppResult};
 use crate::extractors::UploadedFile;
@@ -27,6 +27,19 @@ async fn read_text(name: String, data: Vec<u8>) -> AppResult<(Vec<u8>, Extracted
     .map_err(AppError::internal)
 }
 
+/// Droits du compte sur un fichier de ce dossier : 404 s'il ne le voit pas,
+/// 403 s'il ne peut pas le modifier.
+async fn editable_document(
+    state: &AppState,
+    user: &CurrentUser,
+    folder_id: Option<i32>,
+) -> AppResult<super::Rights> {
+    let (rights, _) = rights(&state.db, user).await?;
+    super::not_found_if_hidden(rights.hidden(), folder_id, "Document")?;
+    rights.require_edit_in(folder_id)?;
+    Ok(rights)
+}
+
 fn size_of(data: &[u8]) -> i32 {
     i32::try_from(data.len()).unwrap_or(i32::MAX)
 }
@@ -37,7 +50,6 @@ pub async fn upload(
     folder_id: Option<i32>,
     files: Vec<UploadedFile>,
 ) -> AppResult<Vec<DocumentOut>> {
-    require_manage(&state.db, user).await?;
     ensure_storage(state)?;
     if files.is_empty() {
         return Err(AppError::unprocessable("Aucun fichier envoyé."));
@@ -48,6 +60,7 @@ pub async fn upload(
         )));
     }
     folder(&state.db, folder_id).await?;
+    rights(&state.db, user).await?.0.require_edit_in(folder_id)?;
     let mut taken = document_names(&state.db, folder_id, None).await?;
     let mut stored_keys: Vec<String> = Vec::new();
     let result: AppResult<Vec<Document>> = async {
@@ -118,9 +131,9 @@ pub async fn replace_content(
     document_id: i32,
     file: UploadedFile,
 ) -> AppResult<DocumentOut> {
-    require_manage(&state.db, user).await?;
     ensure_storage(state)?;
     let current = document(&state.db, document_id).await?;
+    editable_document(state, user, current.folder_id).await?;
     let mut name = current.name.clone();
     let new_ext = extension_of(file.filename.as_deref().unwrap_or(""));
     // Extension inhabituelle (très longue…) : extension_of n'en voit pas, le
@@ -175,14 +188,15 @@ pub async fn update_document(
     name: Option<String>,
     folder_id: Patch<i32>,
 ) -> AppResult<DocumentOut> {
-    require_manage(&state.db, user).await?;
     let current = document(&state.db, document_id).await?;
+    let rights = editable_document(state, user, current.folder_id).await?;
     let folder_id = if folder_id.is_set() {
         folder_id.into_value()
     } else {
         current.folder_id
     };
     folder(&state.db, folder_id).await?;
+    rights.require_edit_in(folder_id)?;
     let name = match name {
         Some(name) => clean_name(
             &keep_extension(&clean_name(&name, 200)?, &current.name),
@@ -212,8 +226,8 @@ pub async fn delete_document(
     user: &CurrentUser,
     document_id: i32,
 ) -> AppResult<()> {
-    require_manage(&state.db, user).await?;
     let current = document(&state.db, document_id).await?;
+    editable_document(state, user, current.folder_id).await?;
     Document::delete_many(&state.db, &[current.id]).await?;
     drop_objects(state, &[current.object_key]).await;
     Ok(())

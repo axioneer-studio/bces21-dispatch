@@ -65,6 +65,8 @@ pub struct DispatchState {
     pub id: i32,
     pub hospital_status: String,
     pub lses_status: String,
+    /// Centrale du LSES, lue dans le Sheet avec le statut.
+    pub lses_central: String,
     pub safd_status: String,
     pub freq_bces: Option<String>,
     pub freq_shared: Option<String>,
@@ -72,7 +74,7 @@ pub struct DispatchState {
     pub updated_at: DateTime<Utc>,
 }
 
-const STATE_COLUMNS: &str = "id, hospital_status, lses_status, safd_status, freq_bces, freq_shared, radio_codes, updated_at";
+const STATE_COLUMNS: &str = "id, hospital_status, lses_status, lses_central, safd_status, freq_bces, freq_shared, radio_codes, updated_at";
 
 impl DispatchSlot {
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
@@ -565,10 +567,10 @@ impl DispatchState {
 
     pub async fn save(&self, db: impl PgExecutor<'_>) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO dispatch_state (id, hospital_status, lses_status, safd_status, freq_bces, freq_shared, radio_codes, updated_at) \
-             VALUES (1, $1, $2, $3, $4, $5, $6, now()) \
+            "INSERT INTO dispatch_state (id, hospital_status, lses_status, safd_status, freq_bces, freq_shared, radio_codes, lses_central, updated_at) \
+             VALUES (1, $1, $2, $3, $4, $5, $6, $7, now()) \
              ON CONFLICT (id) DO UPDATE SET hospital_status = $1, lses_status = $2, safd_status = $3, \
-             freq_bces = $4, freq_shared = $5, radio_codes = $6, updated_at = now() RETURNING {STATE_COLUMNS}"
+             freq_bces = $4, freq_shared = $5, radio_codes = $6, lses_central = $7, updated_at = now() RETURNING {STATE_COLUMNS}"
         )))
         .bind(&self.hospital_status)
         .bind(&self.lses_status)
@@ -576,6 +578,7 @@ impl DispatchState {
         .bind(&self.freq_bces)
         .bind(&self.freq_shared)
         .bind(&self.radio_codes)
+        .bind(&self.lses_central)
         .fetch_one(db)
         .await
     }

@@ -59,6 +59,26 @@ fn today(state: &AppState) -> NaiveDate {
 
 // --- Lecture ------------------------------------------------------------------
 
+/// Identité de la Morgue souvent saisie « Nom Prénom (CID) » : sépare le nom et
+/// le CID (chiffres et tirets entre parenthèses, en fin de texte). Sans CID
+/// reconnu, l'identité est rendue telle quelle.
+pub fn split_identity(identity: &str) -> (String, Option<String>) {
+    let text = identity.trim();
+    let parsed = text.strip_suffix(')').and_then(|rest| {
+        let open = rest.rfind('(')?;
+        let cid = rest[open + 1..].trim();
+        let name = rest[..open].trim();
+        let looks_like_cid = cid.contains('-')
+            && cid.chars().all(|c| c.is_ascii_digit() || c == '-')
+            && cid.split('-').all(|part| !part.is_empty());
+        (looks_like_cid && !name.is_empty()).then(|| (name.to_owned(), cid.to_owned()))
+    });
+    match parsed {
+        Some((name, cid)) => (name, Some(cid)),
+        None => (text.to_owned(), None),
+    }
+}
+
 /// Formulaire d'un rapport jamais enregistré.
 pub fn prefill(entry: &MorgueEntry, user: &CurrentUser, today: NaiveDate) -> AutopsyReportData {
     let name = user.display_name();
@@ -68,11 +88,17 @@ pub fn prefill(entry: &MorgueEntry, user: &CurrentUser, today: NaiveDate) -> Aut
     } else {
         format!("Dr. {name}")
     };
+    // CID de la fiche en priorité, sinon celui trouvé dans l'identité.
+    let (patient_name, found_cid) = split_identity(&entry.identity);
+    let patient_cid = match entry.cid.trim() {
+        "" => found_cid.unwrap_or_default(),
+        cid => cid.to_owned(),
+    };
     AutopsyReportData {
         report_date: today.format("%Y-%m-%d").to_string(),
         examiner_name: doctor.clone(),
-        patient_name: entry.identity.clone(),
-        patient_cid: entry.cid.clone(),
+        patient_name,
+        patient_cid,
         staff: vec![AutopsyStaffMember {
             name: doctor.clone(),
             role: "Autopsie".to_owned(),
@@ -401,7 +427,8 @@ fn id_list(ids: impl IntoIterator<Item = i32>) -> String {
 
 /// Dossier « Rapports d'autopsie » (à la racine) : celui mémorisé, sinon un
 /// dossier de ce nom déjà présent, sinon un nouveau, réservé par défaut aux
-/// pôles de légistes et aux rôles qui ont la page Direction.
+/// pôles de légistes et aux rôles qui ont la page Direction. Ceux qui le
+/// voient peuvent en modifier le contenu (« les membres peuvent modifier »).
 async fn reports_folder(state: &AppState, user: &CurrentUser) -> AppResult<i32> {
     if let Some(id) = ApplicationSetting::get(&state.db, FOLDER_SETTING)
         .await?
@@ -431,6 +458,11 @@ async fn reports_folder(state: &AppState, user: &CurrentUser) -> AppResult<i32> 
     // tous : les rapports ne doivent pas devenir visibles de tout le service.
     let id = if folder_is_open(&folder) {
         restrict_to_autopsy(state, folder).await?
+    } else if !folder.members_can_edit {
+        // Dossier du même nom déjà réservé : ceux qui le voient le modifient.
+        let mut folder = folder;
+        folder.members_can_edit = true;
+        folder.save(&state.db).await?.id
     } else {
         folder.id
     };
@@ -446,7 +478,7 @@ fn folder_is_open(folder: &DocumentFolder) -> bool {
 }
 
 /// Réserve le dossier aux pôles de légistes et aux rôles qui ont la page
-/// Direction (Direction, EM).
+/// Direction (Direction, EM), qui peuvent aussi en modifier le contenu.
 async fn restrict_to_autopsy(state: &AppState, mut folder: DocumentFolder) -> AppResult<i32> {
     let poles = Training::general(&state.db)
         .await?
@@ -463,6 +495,7 @@ async fn restrict_to_autopsy(state: &AppState, mut folder: DocumentFolder) -> Ap
         .filter(|role| role.page_list().iter().any(|page| page == "direction"));
     folder.pole_ids = id_list(poles.map(|training| training.id));
     folder.role_ids = id_list(roles.map(|role| role.id));
+    folder.members_can_edit = true;
     Ok(folder.save(&state.db).await?.id)
 }
 
@@ -582,6 +615,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn identity_with_cid_is_split() {
+        let split = |text: &str| split_identity(text);
+        assert_eq!(
+            split("Urbain Max (526-10919)"),
+            ("Urbain Max".to_owned(), Some("526-10919".to_owned()))
+        );
+        assert_eq!(
+            split("  Wilson Aaron(829-10462) "),
+            ("Wilson Aaron".to_owned(), Some("829-10462".to_owned()))
+        );
+        // Pas un CID : nom gardé tel quel.
+        for text in ["Urbain Max", "Inconnu (homme)", "Doe (12345)", "(526-10919)", "X (526-)"] {
+            assert_eq!(split(text), (text.trim().to_owned(), None), "{text}");
+        }
+    }
+
+    #[test]
     fn only_png_jpeg_and_webp_maps() {
         assert_eq!(map_extension("image/png"), Some("png"));
         assert_eq!(map_extension("image/jpeg"), Some("jpg"));
@@ -617,6 +667,7 @@ mod tests {
             grade_ids: "[]".into(),
             role_ids: "[]".into(),
             pole_ids: "[]".into(),
+            members_can_edit: false,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };

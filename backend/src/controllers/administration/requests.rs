@@ -173,7 +173,7 @@ macro_rules! default_fn {
 }
 
 default_fn!(
-    b3 => "B3", d3 => "D3", a1 => "A1", b1 => "B1", c1 => "C1", d1 => "D1",
+    b3 => "B3", d3 => "D3", c6 => "C6", a1 => "A1", b1 => "B1", c1 => "C1", d1 => "D1",
     auto_text => "En service : {grade}.",
     d2 => "D2", d4 => "D4", list_range => "D7:E45", d5 => "D5", header_range => "D6:E6",
 );
@@ -196,6 +196,9 @@ pub struct GoogleSheetsConfigUpdateRequest {
     pub read_lses_cell: String,
     #[serde(default = "d3")]
     pub read_safd_cell: String,
+    /// Centrale du LSES ; vide : non lue.
+    #[serde(default = "c6")]
+    pub read_lses_central_cell: String,
     #[serde(default)]
     pub read_enabled: bool,
     #[serde(default = "a1")]
@@ -215,6 +218,11 @@ pub struct GoogleSheetsConfigUpdateRequest {
 impl Input for GoogleSheetsConfigUpdateRequest {
     fn prepare(&mut self, checks: &mut Checks) {
         checks.max_len(&["write_info_auto_text"], &self.write_info_auto_text, 500);
+        checks.max_len(
+            &["read_lses_central_cell"],
+            &self.read_lses_central_cell,
+            32,
+        );
     }
 }
 
@@ -229,6 +237,7 @@ impl From<GoogleSheetsConfigUpdateRequest> for SheetsChanges {
             read_sheet_name: p.read_sheet_name,
             read_lses_cell: p.read_lses_cell,
             read_safd_cell: p.read_safd_cell,
+            read_lses_central_cell: p.read_lses_central_cell,
             read_enabled: p.read_enabled,
             write_name_cell: p.write_name_cell,
             write_phone_cell: p.write_phone_cell,

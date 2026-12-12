@@ -3,7 +3,10 @@
 //! - Lecture (lister, ouvrir, télécharger, rechercher) : tout compte qui a la
 //!   page, hors dossiers réservés à d'autres grades, rôles ou pôles.
 //! - Modification (ajouter, renommer, déplacer, remplacer, supprimer) : les
-//!   super-admins et les rôles « Gérer l'hôpital », Direction comprise.
+//!   super-admins et les rôles « Gérer l'hôpital », Direction comprise ; et,
+//!   dans un dossier dont « les membres peuvent modifier » est coché (ou un de
+//!   ses parents), ceux qui le voient. L'accès des dossiers et la racine
+//!   restent aux premiers.
 //!
 //! Les fichiers sont dans le dossier privé `documents/` du bucket, sous un nom
 //! unique : le serveur les relit pour les servir, jamais d'adresse S3 publique.
@@ -36,7 +39,11 @@ pub const MAX_FILES_PER_UPLOAD: usize = 20;
 pub const MAX_SEARCH_RESULTS: usize = 60;
 const OBJECT_PREFIX: &str = "documents/";
 const MANAGE_DENIED: &str =
-    "Seuls les super-admins et les rôles « Gérer l’hôpital » peuvent modifier les documents.";
+    "Seuls les super-admins et les rôles « Gérer l’hôpital » peuvent faire cette modification.";
+const EDIT_DENIED: &str = "Vous ne pouvez pas modifier ce dossier : demandez à un gestionnaire \
+     (« Gérer l’hôpital ») d’autoriser ses membres à le modifier.";
+const HIDDEN_INSIDE: &str = "Ce dossier contient des sous-dossiers que vous ne voyez pas : \
+     seul un gestionnaire peut le renommer, le déplacer ou le supprimer.";
 const NAME_TAKEN_MEANWHILE: &str =
     "Un élément du même nom vient d'être ajouté ici : rechargez la page.";
 
@@ -44,14 +51,6 @@ const NAME_TAKEN_MEANWHILE: &str =
 
 pub async fn can_manage(db: &PgPool, user: &CurrentUser) -> AppResult<bool> {
     Ok(user_can_manage_hospital(db, user).await?)
-}
-
-pub async fn require_manage(db: &PgPool, user: &CurrentUser) -> AppResult<()> {
-    if can_manage(db, user).await? {
-        Ok(())
-    } else {
-        Err(AppError::forbidden(MANAGE_DENIED))
-    }
 }
 
 /// Ce qui ouvre un dossier restreint : le grade, les rôles et les pôles du compte.
@@ -75,18 +74,12 @@ impl Membership {
     }
 }
 
-/// Dossiers que ce compte ne voit pas : réservés à d'autres grades, rôles ou
-/// pôles, eux ou un de leurs parents. Les gestionnaires (et super-admins)
-/// voient tout.
-pub async fn hidden_folder_ids(
+async fn membership(
     db: &PgPool,
     user: &CurrentUser,
     folders: &[DocumentFolder],
-) -> AppResult<HashSet<i32>> {
-    if can_manage(db, user).await? {
-        return Ok(HashSet::new());
-    }
-    let membership = Membership {
+) -> AppResult<Membership> {
+    Ok(Membership {
         grade_id: linked_employee(db, user)
             .await?
             .and_then(|employee| employee.grade_id),
@@ -100,22 +93,43 @@ pub async fn hidden_folder_ids(
         } else {
             HashSet::new()
         },
-    };
-    Ok(hidden_for(folders, &membership))
+    })
+}
+
+/// Dossiers que ce compte ne voit pas : réservés à d'autres grades, rôles ou
+/// pôles, eux ou un de leurs parents. Les gestionnaires (et super-admins)
+/// voient tout.
+pub async fn hidden_folder_ids(
+    db: &PgPool,
+    user: &CurrentUser,
+    folders: &[DocumentFolder],
+) -> AppResult<HashSet<i32>> {
+    if can_manage(db, user).await? {
+        return Ok(HashSet::new());
+    }
+    Ok(hidden_for(folders, &membership(db, user, folders).await?))
 }
 
 fn hidden_for(folders: &[DocumentFolder], membership: &Membership) -> HashSet<i32> {
+    by_ancestry(folders, |folder| !membership.opens(folder))
+}
+
+/// Dossiers pour lesquels `test` est vrai pour eux ou un de leurs parents.
+fn by_ancestry(
+    folders: &[DocumentFolder],
+    test: impl Fn(&DocumentFolder) -> bool,
+) -> HashSet<i32> {
     let by_id: HashMap<i32, &DocumentFolder> =
         folders.iter().map(|folder| (folder.id, folder)).collect();
-    let mut hidden: HashMap<i32, bool> = HashMap::new();
+    let mut known: HashMap<i32, bool> = HashMap::new();
     for folder in folders {
-        // Remonte jusqu'à un dossier fermé, une réponse connue ou la racine.
+        // Remonte jusqu'à un dossier qui répond oui, une réponse connue ou la racine.
         let mut chain = Vec::new();
         let mut current = Some(folder.id);
         let mut result = false;
         while let Some(id) = current {
-            if let Some(known) = hidden.get(&id) {
-                result = *known;
+            if let Some(answer) = known.get(&id) {
+                result = *answer;
                 break;
             }
             if chain.contains(&id) {
@@ -123,21 +137,122 @@ fn hidden_for(folders: &[DocumentFolder], membership: &Membership) -> HashSet<i3
             }
             chain.push(id);
             let item = by_id[&id];
-            if !membership.opens(item) {
+            if test(item) {
                 result = true;
                 break;
             }
             current = item.parent_id.filter(|parent| by_id.contains_key(parent));
         }
         for id in chain {
-            hidden.insert(id, result);
+            known.insert(id, result);
         }
     }
-    hidden
+    known
         .into_iter()
-        .filter(|(_, is_hidden)| *is_hidden)
+        .filter(|(_, answer)| *answer)
         .map(|(id, _)| id)
         .collect()
+}
+
+/// Ce que le compte peut modifier sur la page Documents.
+///
+/// - Gestionnaires (super-admins, « Gérer l'hôpital ») : tout.
+/// - Les autres : le contenu des dossiers qu'ils voient et dont eux-mêmes ou
+///   un parent ont « les membres peuvent modifier » coché (ajouter, renommer,
+///   déplacer, remplacer, supprimer, créer des sous-dossiers). L'accès d'un
+///   dossier reste aux gestionnaires, comme la racine.
+#[derive(Clone, Debug, Default)]
+pub struct Rights {
+    pub manager: bool,
+    hidden: HashSet<i32>,
+    editable: HashSet<i32>,
+}
+
+impl Rights {
+    pub async fn load(
+        db: &PgPool,
+        user: &CurrentUser,
+        folders: &[DocumentFolder],
+    ) -> AppResult<Self> {
+        if can_manage(db, user).await? {
+            return Ok(Self {
+                manager: true,
+                ..Self::default()
+            });
+        }
+        Ok(Self::member(folders, &membership(db, user, folders).await?))
+    }
+
+    fn member(folders: &[DocumentFolder], membership: &Membership) -> Self {
+        let hidden = hidden_for(folders, membership);
+        let editable = by_ancestry(folders, |folder| folder.members_can_edit)
+            .into_iter()
+            .filter(|id| !hidden.contains(id))
+            .collect();
+        Self {
+            manager: false,
+            hidden,
+            editable,
+        }
+    }
+
+    pub fn hidden(&self) -> &HashSet<i32> {
+        &self.hidden
+    }
+
+    /// Dossiers dont ce compte (non gestionnaire) peut modifier le contenu.
+    pub fn editable_ids(&self) -> Vec<i32> {
+        let mut ids: Vec<i32> = self.editable.iter().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Ajouter, renommer, supprimer… dans ce dossier (`None` : la racine).
+    pub fn can_edit_in(&self, folder_id: Option<i32>) -> bool {
+        self.manager || folder_id.is_some_and(|id| self.editable.contains(&id))
+    }
+
+    pub fn require_edit_in(&self, folder_id: Option<i32>) -> AppResult<()> {
+        if self.can_edit_in(folder_id) {
+            Ok(())
+        } else {
+            Err(AppError::forbidden(EDIT_DENIED))
+        }
+    }
+
+    pub fn require_manage(&self) -> AppResult<()> {
+        if self.manager {
+            Ok(())
+        } else {
+            Err(AppError::forbidden(MANAGE_DENIED))
+        }
+    }
+
+    /// Renommer, déplacer ou supprimer ce dossier : modifiable là où il est, et
+    /// rien dedans que ce compte ne voit pas (supprimé ou déplacé avec lui).
+    pub fn require_edit_folder(
+        &self,
+        folders: &[DocumentFolder],
+        folder: &DocumentFolder,
+    ) -> AppResult<()> {
+        if self.manager {
+            return Ok(());
+        }
+        self.require_edit_in(folder.parent_id)?;
+        if descendant_ids(folders, folder.id)
+            .iter()
+            .any(|id| self.hidden.contains(id))
+        {
+            return Err(AppError::forbidden(HIDDEN_INSIDE));
+        }
+        Ok(())
+    }
+}
+
+/// Droits d'un compte, avec tous les dossiers (relus).
+pub async fn rights(db: &PgPool, user: &CurrentUser) -> AppResult<(Rights, Vec<DocumentFolder>)> {
+    let folders = DocumentFolder::all(db).await?;
+    Ok((Rights::load(db, user, &folders).await?, folders))
 }
 
 pub fn not_found_if_hidden(
@@ -420,6 +535,7 @@ mod tests {
             grade_ids: grades.into(),
             role_ids: roles.into(),
             pole_ids: poles.into(),
+            members_can_edit: false,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
@@ -532,6 +648,60 @@ mod tests {
             hidden_for(&folders, &member(Some(9), &[99], &[999])),
             HashSet::from([1, 2, 3, 4])
         );
+    }
+
+    #[test]
+    fn members_edit_inside_folders_that_allow_it() {
+        let mut team = restricted(1, None, "[]", "[]", "[100]");
+        team.members_can_edit = true;
+        let folders = vec![
+            team,
+            // Sous-dossier ouvert : hérite ; sous-dossier d'un autre pôle : caché.
+            folder(2, Some(1), "[]"),
+            restricted(3, Some(1), "[]", "[]", "[200]"),
+            // Dossier du pôle sans la case ; dossier ouvert à tous : lecture seule.
+            restricted(4, None, "[]", "[]", "[100]"),
+            folder(5, None, "[]"),
+        ];
+        let rights = Rights::member(&folders, &member(None, &[], &[100]));
+        assert_eq!(rights.editable_ids(), vec![1, 2]);
+        assert!(rights.can_edit_in(Some(1)) && rights.can_edit_in(Some(2)));
+        assert!(!rights.can_edit_in(Some(3)) && !rights.can_edit_in(Some(4)));
+        assert!(!rights.can_edit_in(Some(5)));
+        assert!(!rights.can_edit_in(None), "la racine reste aux gestionnaires");
+        // Le dossier du pôle lui-même : son parent (la racine) n'est pas modifiable.
+        assert!(rights.require_edit_folder(&folders, &folders[0]).is_err());
+        assert!(rights.require_edit_folder(&folders, &folders[1]).is_ok());
+
+        // Un autre compte ne voit ni ne modifie rien dans le dossier du pôle.
+        let outsider = Rights::member(&folders, &member(None, &[], &[200]));
+        assert!(outsider.editable_ids().is_empty());
+
+        // Un sous-dossier caché à ce compte bloque le dossier qui le contient.
+        let mut folders = folders;
+        folders.push(folder(6, Some(1), "[]"));
+        folders.push(restricted(7, Some(6), "[]", "[]", "[200]"));
+        let rights = Rights::member(&folders, &member(None, &[], &[100]));
+        assert!(rights.can_edit_in(Some(6)));
+        assert_eq!(
+            rights
+                .require_edit_folder(&folders, &folders[5])
+                .unwrap_err()
+                .detail(),
+            Some(HIDDEN_INSIDE)
+        );
+
+        // Dossier ouvert à tous avec « tout le monde peut modifier ».
+        let mut shared = folder(8, None, "[]");
+        shared.members_can_edit = true;
+        let rights = Rights::member(&[shared], &Membership::default());
+        assert!(rights.can_edit_in(Some(8)));
+
+        let manager = Rights {
+            manager: true,
+            ..Rights::default()
+        };
+        assert!(manager.can_edit_in(None));
     }
 
     #[test]

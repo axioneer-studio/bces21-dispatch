@@ -17,11 +17,14 @@ pub struct DocumentFolder {
     /// Pôles autorisés (formations générales, liste JSON). Les trois listes
     /// vides : ouvert à tous ; sinon, il suffit d'en remplir une.
     pub pole_ids: String,
+    /// Ceux qui voient le dossier peuvent en modifier le contenu (sous-dossiers
+    /// compris).
+    pub members_can_edit: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-const FOLDER_COLUMNS: &str = "id, name, parent_id, created_by_user_id, grade_ids, role_ids, pole_ids, created_at, updated_at";
+const FOLDER_COLUMNS: &str = "id, name, parent_id, created_by_user_id, grade_ids, role_ids, pole_ids, members_can_edit, created_at, updated_at";
 
 /// Fichier, sans son texte indexé (voir `DocumentText`).
 #[derive(Clone, Debug, FromRow)]
@@ -126,7 +129,7 @@ impl DocumentFolder {
     pub async fn save(&self, db: impl PgExecutor<'_>) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE document_folders SET name = $2, parent_id = $3, grade_ids = $4, role_ids = $5, pole_ids = $6, \
-             updated_at = now() WHERE id = $1 RETURNING {FOLDER_COLUMNS}"
+             members_can_edit = $7, updated_at = now() WHERE id = $1 RETURNING {FOLDER_COLUMNS}"
         )))
         .bind(self.id)
         .bind(&self.name)
@@ -134,6 +137,7 @@ impl DocumentFolder {
         .bind(&self.grade_ids)
         .bind(&self.role_ids)
         .bind(&self.pole_ids)
+        .bind(self.members_can_edit)
         .fetch_one(db)
         .await
     }
