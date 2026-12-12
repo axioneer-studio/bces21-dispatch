@@ -1102,7 +1102,7 @@ async function onReplacementPicked(event: Event) {
 
 // --- Nom : nouveau dossier, renommer ---
 
-const nameDialog = ref<HTMLDialogElement | null>(null)
+const nameVisible = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
 const nameTarget = ref<Item | null>(null)
 const nameValue = ref('')
@@ -1116,7 +1116,7 @@ function openNewFolder(parentId: number | null = currentFolderId.value) {
   nameTarget.value = null
   nameValue.value = ''
   nameError.value = ''
-  nameDialog.value?.showModal()
+  nameVisible.value = true
   nextTick(() => nameInput.value?.focus())
 }
 
@@ -1124,7 +1124,7 @@ function openRename(item: Item) {
   nameTarget.value = item
   nameValue.value = item.kind === 'folder' ? item.folder.name : item.file.name
   nameError.value = ''
-  nameDialog.value?.showModal()
+  nameVisible.value = true
   nextTick(() => {
     const input = nameInput.value
     if (!input) return
@@ -1138,8 +1138,24 @@ function openRename(item: Item) {
 
 function closeNameDialog() {
   if (savingName.value) return
-  nameDialog.value?.close()
+  nameVisible.value = false
 }
+
+const nameTitle = computed(() =>
+  !nameTarget.value
+    ? 'Nouveau dossier'
+    : nameTarget.value.kind === 'folder'
+      ? 'Renommer le dossier'
+      : 'Renommer le fichier',
+)
+const nameMessage = computed(() => {
+  if (nameTarget.value) return `« ${itemName(nameTarget.value)} »`
+  const parent =
+    newFolderParentId.value === null
+      ? 'Documents'
+      : (folderById.value.get(newFolderParentId.value)?.name ?? 'Documents')
+  return `Dans « ${parent} ».`
+})
 
 async function saveName() {
   const name = nameValue.value.trim()
@@ -1177,7 +1193,7 @@ async function saveName() {
       })
       documents.value = documents.value.map((item) => (item.id === file.id ? file : item))
     }
-    nameDialog.value?.close()
+    nameVisible.value = false
     if (searchActive.value) void runSearch()
   } catch (cause) {
     nameError.value = messageFromError(cause, 'Enregistrement impossible.')
@@ -1433,7 +1449,7 @@ async function saveAccess() {
 
 // --- Déplacer ---
 
-const moveDialog = ref<HTMLDialogElement | null>(null)
+const moveVisible = ref(false)
 /** Éléments à déplacer : un seul, ou la sélection. */
 const moveTargets = ref<Item[]>([])
 const moveDestination = ref<number | null>(null)
@@ -1484,7 +1500,7 @@ function openMove(target: Item | Item[]) {
     ? start
     : (moveOptions.value.find((option) => canEditIn(option.id))?.id ?? null)
   moveError.value = ''
-  moveDialog.value?.showModal()
+  moveVisible.value = true
 }
 
 const moveTitle = computed(() => {
@@ -1496,7 +1512,7 @@ const moveTitle = computed(() => {
 
 function closeMoveDialog() {
   if (moving.value) return
-  moveDialog.value?.close()
+  moveVisible.value = false
 }
 
 /** Range un fichier ou un dossier dans `destination` (null : la racine). */
@@ -1563,7 +1579,7 @@ async function saveMove() {
   moveError.value = ''
   try {
     await moveItems(targets, moveDestination.value)
-    moveDialog.value?.close()
+    moveVisible.value = false
     toast.success(movedMessage(targets, moveDestination.value))
     if (targets.length > 1) clearSelection()
   } catch (cause) {
@@ -3147,64 +3163,36 @@ onBeforeUnmount(onLassoUp)
       </div>
     </Teleport>
 
-    <!-- Nouveau dossier / renommer -->
-    <dialog
-      ref="nameDialog"
-      class="documents-dialog"
-      aria-labelledby="documents-name-title"
-      @cancel.prevent="closeNameDialog"
+    <!-- Nouveau dossier / renommer : popup commune (ConfirmDialog). -->
+    <ConfirmDialog
+      v-model:visible="nameVisible"
+      :title="nameTitle"
+      :message="nameMessage"
+      :icon="nameTarget ? 'lucide:pencil' : 'lucide:folder-plus'"
+      :busy="savingName"
+      :close-on-confirm="false"
+      :confirm-label="nameTarget ? 'Renommer' : 'Créer'"
+      cancel-label="Annuler"
+      @confirm="saveName"
+      @cancel="closeNameDialog"
     >
-      <form @submit.prevent="saveName">
-        <header class="documents-dialog__head">
-          <h2 id="documents-name-title">
-            {{
-              !nameTarget
-                ? 'Nouveau dossier'
-                : nameTarget.kind === 'folder'
-                  ? 'Renommer le dossier'
-                  : 'Renommer le fichier'
-            }}
-          </h2>
-          <button type="button" aria-label="Fermer" @click="closeNameDialog">
-            <Icon name="lucide:x" size="16" />
-          </button>
-        </header>
-        <div class="documents-dialog__body">
-          <label class="documents-field">
-            <span>Nom</span>
+      <template #content>
+        <form class="documents-popup-form" @submit.prevent="saveName">
+          <label class="documents-popup-field">
+            <span>{{ nameTarget ? 'Nouveau nom' : 'Nom du dossier' }}</span>
             <input
               ref="nameInput"
               v-model="nameValue"
               type="text"
               :maxlength="nameTarget?.kind === 'file' ? 200 : 120"
+              :placeholder="nameTarget ? undefined : 'Ex. Procédures'"
               required
             />
           </label>
-          <p v-if="!nameTarget" class="documents-muted">
-            Dans «
-            {{
-              newFolderParentId === null
-                ? 'Documents'
-                : folderById.get(newFolderParentId)?.name
-            }}
-            ».
-          </p>
           <p v-if="nameError" class="documents-error" role="alert">{{ nameError }}</p>
-        </div>
-        <footer class="documents-dialog__foot">
-          <button type="button" class="documents-button" @click="closeNameDialog">
-            Annuler
-          </button>
-          <button
-            type="submit"
-            class="documents-button documents-button--primary"
-            :disabled="savingName"
-          >
-            {{ nameTarget ? 'Renommer' : 'Créer' }}
-          </button>
-        </footer>
-      </form>
-    </dialog>
+        </form>
+      </template>
+    </ConfirmDialog>
 
     <!-- Accès par grade, rôle ou pôle : popup commune (ConfirmDialog). -->
     <ConfirmDialog
@@ -3405,21 +3393,21 @@ onBeforeUnmount(onLassoUp)
       </template>
     </ConfirmDialog>
 
-    <!-- Déplacer -->
-    <dialog
-      ref="moveDialog"
-      class="documents-dialog"
-      aria-labelledby="documents-move-title"
-      @cancel.prevent="closeMoveDialog"
+    <!-- Déplacer : popup commune (ConfirmDialog). -->
+    <ConfirmDialog
+      v-model:visible="moveVisible"
+      :title="moveTitle"
+      message="Choisissez le dossier de destination."
+      icon="lucide:folder-input"
+      :busy="moving"
+      :close-on-confirm="false"
+      confirm-label="Déplacer ici"
+      cancel-label="Annuler"
+      @confirm="saveMove"
+      @cancel="closeMoveDialog"
     >
-      <form @submit.prevent="saveMove">
-        <header class="documents-dialog__head">
-          <h2 id="documents-move-title">{{ moveTitle }}</h2>
-          <button type="button" aria-label="Fermer" @click="closeMoveDialog">
-            <Icon name="lucide:x" size="16" />
-          </button>
-        </header>
-        <div class="documents-dialog__body">
+      <template #content>
+        <form class="documents-popup-form" @submit.prevent="saveMove">
           <div class="documents-move" role="radiogroup" aria-label="Destination">
             <label
               v-for="option in moveOptions"
@@ -3451,21 +3439,9 @@ onBeforeUnmount(onLassoUp)
             </label>
           </div>
           <p v-if="moveError" class="documents-error" role="alert">{{ moveError }}</p>
-        </div>
-        <footer class="documents-dialog__foot">
-          <button type="button" class="documents-button" @click="closeMoveDialog">
-            Annuler
-          </button>
-          <button
-            type="submit"
-            class="documents-button documents-button--primary"
-            :disabled="moving"
-          >
-            Déplacer ici
-          </button>
-        </footer>
-      </form>
-    </dialog>
+        </form>
+      </template>
+    </ConfirmDialog>
 
     <!-- Visionneuse -->
     <dialog
@@ -3491,11 +3467,31 @@ onBeforeUnmount(onLassoUp)
           <div class="documents-viewer__title">
             <h2 id="documents-viewer-title">{{ viewerFile.name }}</h2>
             <small>
+              <span v-if="viewerFile.extension" class="documents-viewer__ext">{{
+                viewerFile.extension
+              }}</span>
               {{ formatSize(viewerFile.size) }} · {{ formatDate(viewerFile.updated_at) }}
-              <template v-if="viewerList.length > 1">
-                · {{ viewerIndex + 1 }} / {{ viewerList.length }}</template
-              >
             </small>
+          </div>
+          <!-- Précédent / suivant dans le dossier : dans la barre, plus par-dessus l'aperçu. -->
+          <div v-if="viewerList.length > 1" class="documents-viewer__pager">
+            <button
+              type="button"
+              title="Précédent (←)"
+              aria-label="Fichier précédent"
+              @click="stepViewer(-1)"
+            >
+              <Icon name="lucide:chevron-left" size="16" />
+            </button>
+            <span>{{ viewerIndex + 1 }} / {{ viewerList.length }}</span>
+            <button
+              type="button"
+              title="Suivant (→)"
+              aria-label="Fichier suivant"
+              @click="stepViewer(1)"
+            >
+              <Icon name="lucide:chevron-right" size="16" />
+            </button>
           </div>
           <div class="documents-viewer__tools">
             <button
@@ -3529,8 +3525,10 @@ onBeforeUnmount(onLassoUp)
                 size="16"
               />
             </button>
+            <span class="documents-viewer__sep" aria-hidden="true"></span>
             <button
               type="button"
+              class="documents-viewer__close"
               title="Fermer (Échap)"
               aria-label="Fermer"
               @click="closeViewer"
@@ -3541,17 +3539,6 @@ onBeforeUnmount(onLassoUp)
         </header>
 
         <div class="documents-viewer__content" :data-kind="viewerKind(viewerFile)">
-          <button
-            v-if="viewerList.length > 1"
-            type="button"
-            class="documents-viewer__nav documents-viewer__nav--prev"
-            title="Précédent (←)"
-            aria-label="Fichier précédent"
-            @click="stepViewer(-1)"
-          >
-            <Icon name="lucide:chevron-left" size="22" />
-          </button>
-
           <img
             v-if="viewerKind(viewerFile) === 'image'"
             :key="`img-${viewerFile.id}`"
@@ -3617,17 +3604,6 @@ onBeforeUnmount(onLassoUp)
               <Icon name="lucide:download" size="14" /> Télécharger
             </button>
           </div>
-
-          <button
-            v-if="viewerList.length > 1"
-            type="button"
-            class="documents-viewer__nav documents-viewer__nav--next"
-            title="Suivant (→)"
-            aria-label="Fichier suivant"
-            @click="stepViewer(1)"
-          >
-            <Icon name="lucide:chevron-right" size="22" />
-          </button>
         </div>
       </section>
     </dialog>
@@ -5382,6 +5358,185 @@ onBeforeUnmount(onLassoUp)
 .documents-access__clear:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+/* Popups Renommer / Nouveau dossier / Déplacer (ConfirmDialog). */
+.documents-popup-form {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px 22px;
+  background: var(--dp-panel);
+}
+.documents-popup-field {
+  display: grid;
+  gap: 7px;
+}
+.documents-popup-field > span {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.documents-popup-field input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  color: var(--dp-text);
+  background: var(--dp-panel-2);
+  font: inherit;
+  font-size: 13px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.documents-popup-field input:hover {
+  border-color: var(--dp-line-strong);
+}
+.documents-popup-field input:focus {
+  border-color: var(--dp-accent-line);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+.documents-popup-form .documents-move {
+  gap: 2px;
+  max-height: 340px;
+  padding: 6px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.documents-popup-form .documents-move__option {
+  min-height: 34px;
+  padding: 0 10px 0 calc(10px + var(--depth) * 16px);
+  border-radius: 8px;
+  font-size: 12.5px;
+  transition: background 0.12s ease;
+}
+.documents-popup-form .documents-move__option:hover:not(.is-disabled) {
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--dp-lift) 5%, transparent);
+}
+.documents-popup-form .documents-move__option.is-selected {
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  box-shadow: inset 3px 0 0 var(--dp-accent);
+}
+
+/* Visionneuse : même cadre que la popup commune, outils ronds, pager dans la barre. */
+.documents-viewer {
+  border-radius: 18px;
+  background: var(--dp-panel);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+.documents-viewer::backdrop {
+  background: rgba(5, 8, 11, 0.72);
+  backdrop-filter: blur(8px);
+}
+.documents-viewer__bar {
+  gap: 14px;
+  padding: 14px 16px 14px 18px;
+  background: var(--dp-panel-2);
+}
+.documents-viewer__bar .documents-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+.documents-viewer__title {
+  gap: 3px;
+}
+.documents-viewer__title h2 {
+  font-size: 14px;
+  font-weight: 700;
+}
+.documents-viewer__title small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.documents-viewer__ext {
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.documents-viewer__pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  background: var(--dp-panel);
+}
+.documents-viewer__pager span {
+  min-width: 44px;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 650;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.documents-viewer__pager button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  color: var(--dp-text-2);
+  background: transparent;
+  cursor: pointer;
+}
+.documents-viewer__pager button:hover {
+  color: var(--dp-text);
+  background: var(--dp-panel-2);
+}
+.documents-viewer__tools {
+  align-items: center;
+  gap: 4px;
+}
+.documents-viewer__tools button {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.documents-viewer__tools button:hover,
+.documents-viewer__tools button[aria-pressed='true'] {
+  background: var(--dp-panel);
+}
+.documents-viewer__sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--dp-line);
+}
+.documents-viewer__tools .documents-viewer__close {
+  border: 1px solid var(--dp-line);
+}
+.documents-viewer__tools .documents-viewer__close:hover {
+  border-color: var(--dp-danger-line);
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+.documents-viewer__content {
+  background: var(--dp-bg);
+}
+.documents-viewer__none {
+  gap: 10px;
+}
+.documents-viewer__none strong {
+  color: var(--dp-text);
+  font-size: 14px;
 }
 </style>
 
