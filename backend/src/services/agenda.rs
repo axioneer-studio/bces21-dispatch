@@ -136,8 +136,8 @@ pub async fn check_calendar(
 pub async fn check_employee(state: &AppState, employee_id: i32) -> AppResult<Employee> {
     Employee::find(&state.db, employee_id)
         .await?
-        .filter(|employee| employee.is_active)
-        .ok_or_else(|| AppError::unprocessable("Employé introuvable ou inactif."))
+        .filter(|employee| employee.is_active && !employee.is_temporary)
+        .ok_or_else(|| AppError::unprocessable("Employé introuvable, inactif ou temporaire."))
 }
 
 /// Titre d'un congé sans titre saisi : « Congé de Prénom Nom ».
@@ -152,7 +152,8 @@ pub fn leave_title(employee: &Employee) -> String {
 pub async fn leave_employees(state: &AppState) -> AppResult<Vec<AgendaEmployeeOut>> {
     let employees = Employee::list_where(
         &state.db,
-        "e.is_active",
+        // Employés actifs, sans les tuiles temporaires.
+        "e.is_active IS TRUE AND e.is_temporary IS FALSE",
         "g.level IS NULL, g.level, e.arrival_date IS NULL, e.arrival_date, \
          lower(e.first_name), lower(e.last_name), e.id",
     )
