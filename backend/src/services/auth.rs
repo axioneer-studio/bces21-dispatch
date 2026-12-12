@@ -3,7 +3,6 @@
 
 use base64::Engine;
 use chrono::{Duration, Utc};
-use rand::RngCore;
 
 use crate::errors::{AppError, AppResult};
 use crate::models::setting::ApplicationSetting;
@@ -24,7 +23,7 @@ pub fn state_cookie_name(state: &str) -> String {
 /// Équivalent de `secrets.token_urlsafe(24)`.
 pub fn new_state() -> String {
     let mut bytes = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::fill(&mut bytes);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 

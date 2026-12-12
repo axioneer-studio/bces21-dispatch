@@ -50,13 +50,13 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 
 # Sécurité
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
-sha2 = "0.10"
-hmac = "0.12"
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc"] }
+sha2 = "0.11"
+hmac = "0.13"
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
 subtle = "2"
-rand = "0.8"
-base64 = "0.22"
+rand = "0.10"
+base64 = "0.23"
 hex = "0.4"
 
 # Fichiers
@@ -67,8 +67,8 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 mime_guess = "2"
 unicode-normalization = "0.1"
 unicode-general-category = "1"
-quick-xml = "0.41"
-html-escape = "0.2"
+quick-xml = "0.42"
+html-escape = "0.3"
 # Rapport d'autopsie : Typst en bibliothèque (modèle, polices et images
 # embarqués dans le binaire, ni réseau ni paquets à l'exécution).
 typst = "0.15.1"
@@ -88,7 +88,7 @@ url = "2"
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 
 # Dev: lighter debug info, so a smaller binary that links faster. File:line
 # stay in backtraces; dependencies, rarely stepped through, have none.

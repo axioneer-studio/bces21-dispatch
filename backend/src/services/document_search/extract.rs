@@ -155,13 +155,13 @@ fn xml_parts(data: &[u8]) -> Option<Vec<String>> {
                 depth = depth.checked_sub(1)?;
             }
             Event::Empty(_) => flush(&mut current, &mut parts),
-            Event::Text(text) if depth > 0 => current.push_str(&text.decode().ok()?),
-            Event::CData(data) if depth > 0 => current.push_str(&data.decode().ok()?),
+            Event::Text(text) if depth > 0 => current.push_str(&text.xml10_content()),
+            Event::CData(data) if depth > 0 => current.push_str(data.as_ref()),
             Event::GeneralRef(reference) if depth > 0 => {
                 if reference.is_char_ref() {
                     current.push(reference.resolve_char_ref().ok()??);
                 } else {
-                    current.push(entity(&reference.decode().ok()?)?);
+                    current.push(entity(reference.as_ref())?);
                 }
             }
             _ => {}

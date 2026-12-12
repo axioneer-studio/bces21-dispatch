@@ -3,7 +3,6 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use rand::Rng;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -141,14 +140,13 @@ pub struct FrequencySettingOut {
 
 /// Nombre entre les bornes (incluses), différent de l'actuel s'il y a le choix.
 pub fn random_frequency(low: i64, high: i64, current: Option<&str>) -> i64 {
-    let mut rng = rand::thread_rng();
     let current = current.and_then(|c| c.trim().parse::<i64>().ok());
     match current {
         Some(value) if high != low && (low..=high).contains(&value) => {
-            let drawn = rng.gen_range(low..high);
+            let drawn = rand::random_range(low..high);
             if drawn >= value { drawn + 1 } else { drawn }
         }
-        _ => rng.gen_range(low..=high),
+        _ => rand::random_range(low..=high),
     }
 }
 

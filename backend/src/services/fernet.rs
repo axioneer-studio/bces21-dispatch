@@ -10,9 +10,8 @@ use aes::Aes128;
 use base64::Engine;
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use cbc::cipher::block_padding::Pkcs7;
-use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use hmac::{Hmac, Mac};
-use rand::RngCore;
+use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 type Encryptor = cbc::Encryptor<Aes128>;
@@ -73,24 +72,25 @@ impl Fernet {
 
     pub fn generate_key() -> String {
         let mut key = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut key);
+        rand::fill(&mut key);
         URL_SAFE.encode(key)
     }
 
     fn mac(&self) -> Hmac<Sha256> {
-        <Hmac<Sha256> as Mac>::new_from_slice(&self.signing_key).expect("clé HMAC de 16 octets")
+        <Hmac<Sha256> as KeyInit>::new_from_slice(&self.signing_key)
+            .expect("clé HMAC de 16 octets")
     }
 
     pub fn encrypt(&self, data: &[u8]) -> Vec<u8> {
         let mut iv = [0u8; 16];
-        rand::thread_rng().fill_bytes(&mut iv);
+        rand::fill(&mut iv);
         let timestamp = chrono::Utc::now().timestamp().max(0) as u64;
         self.encrypt_with(data, timestamp, iv)
     }
 
     fn encrypt_with(&self, data: &[u8], timestamp: u64, iv: [u8; 16]) -> Vec<u8> {
         let ciphertext = Encryptor::new(&self.encryption_key.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(data);
+            .encrypt_padded_vec::<Pkcs7>(data);
         let mut token = Vec::with_capacity(1 + 8 + 16 + ciphertext.len() + 32);
         token.push(VERSION);
         token.extend_from_slice(&timestamp.to_be_bytes());
@@ -121,7 +121,7 @@ impl Fernet {
             return Err(FernetError::InvalidToken);
         }
         Decryptor::new(&self.encryption_key.into(), &iv.into())
-            .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)
+            .decrypt_padded_vec::<Pkcs7>(ciphertext)
             .map_err(|_| FernetError::InvalidToken)
     }
 }
