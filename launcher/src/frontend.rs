@@ -10,10 +10,7 @@ use crate::project::{ProjectPaths, fingerprint, fingerprint_changed};
 use crate::tools::{CommandLine, npm_program, run_visible, tool_available};
 
 pub fn dependency_files(frontend: &Path) -> Vec<PathBuf> {
-    vec![
-        frontend.join("package.json"),
-        frontend.join("package-lock.json"),
-    ]
+    vec![frontend.join("package.json"), frontend.join("package-lock.json")]
 }
 
 /// `npm run dev -- --port 3000`.
@@ -41,15 +38,16 @@ pub fn prepare_frontend(paths: &ProjectPaths) -> Result<()> {
     // `npm ls` can fail on peer-dependency warnings with a complete
     // node_modules: the decision relies on the dependency files instead.
     if needs_install(frontend, &paths.frontend_marker) {
-        println!("[BCES] Frontend dependencies are missing or changed; running npm install...");
+        println!(
+            "[BCES] Frontend dependencies are missing or changed; running npm install..."
+        );
         run_visible(&CommandLine::new(npm_program(), &["install"]), frontend)
             .context("npm install failed")?;
-        fs::write(
-            &paths.frontend_marker,
-            fingerprint(&dependency_files(frontend)),
-        )?;
+        fs::write(&paths.frontend_marker, fingerprint(&dependency_files(frontend)))?;
     } else {
-        println!("[BCES] Frontend dependencies are already installed; skipping npm install.");
+        println!(
+            "[BCES] Frontend dependencies are already installed; skipping npm install."
+        );
     }
     Ok(())
 }
@@ -68,19 +66,13 @@ mod tests {
         assert!(needs_install(dir.path(), &marker), "no marker yet");
         fs::write(&marker, fingerprint(&dependency_files(dir.path()))).unwrap();
         assert!(!needs_install(dir.path(), &marker));
-        fs::write(
-            dir.path().join("package-lock.json"),
-            "{\"lockfileVersion\": 3}",
-        )
-        .unwrap();
+        fs::write(dir.path().join("package-lock.json"), "{\"lockfileVersion\": 3}")
+            .unwrap();
         assert!(needs_install(dir.path(), &marker), "lock file changed");
     }
 
     #[test]
     fn nuxt_runs_on_port_3000() {
-        assert_eq!(
-            dev_command().args,
-            vec!["run", "dev", "--", "--port", "3000"]
-        );
+        assert_eq!(dev_command().args, vec!["run", "dev", "--", "--port", "3000"]);
     }
 }

@@ -1,91 +1,91 @@
 <script setup lang="ts">
-import ShareDialog from "~/components/ShareDialog.vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { useAppToast } from "~/composables/useAppToast";
-import { apiError, stockApi, type StockCompany } from "~/utils/stock";
+import ShareDialog from '~/components/ShareDialog.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { useAppToast } from '~/composables/useAppToast'
+import { apiError, stockApi, type StockCompany } from '~/utils/stock'
 
 /** Liste des entreprises : ajout, modification et suppression. */
 const props = defineProps<{
-  visible: boolean;
-  companies: StockCompany[];
-}>();
+  visible: boolean
+  companies: StockCompany[]
+}>()
 const emit = defineEmits<{
-  (e: "update:visible", value: boolean): void;
-  (e: "changed"): void;
-}>();
+  (e: 'update:visible', value: boolean): void
+  (e: 'changed'): void
+}>()
 
-const toast = useAppToast();
-const editingId = ref<number | null>(null);
-const busy = ref(false);
-const error = ref("");
-const form = reactive({ name: "", logo_url: "", orderable: true });
-const toDelete = ref<StockCompany | null>(null);
-const deleteVisible = ref(false);
+const toast = useAppToast()
+const editingId = ref<number | null>(null)
+const busy = ref(false)
+const error = ref('')
+const form = reactive({ name: '', logo_url: '', orderable: true })
+const toDelete = ref<StockCompany | null>(null)
+const deleteVisible = ref(false)
 
 function reset() {
-  editingId.value = null;
-  form.name = "";
-  form.logo_url = "";
-  form.orderable = true;
-  error.value = "";
+  editingId.value = null
+  form.name = ''
+  form.logo_url = ''
+  form.orderable = true
+  error.value = ''
 }
 watch(
   () => props.visible,
   (visible) => {
-    if (visible) reset();
+    if (visible) reset()
   },
-);
+)
 
 function edit(company: StockCompany) {
-  editingId.value = company.id;
-  form.name = company.name;
-  form.logo_url = company.logo_url;
-  form.orderable = company.orderable;
-  error.value = "";
+  editingId.value = company.id
+  form.name = company.name
+  form.logo_url = company.logo_url
+  form.orderable = company.orderable
+  error.value = ''
 }
 
 async function save() {
   if (!form.name.trim()) {
-    error.value = "Le nom de l’entreprise est obligatoire.";
-    return;
+    error.value = 'Le nom de l’entreprise est obligatoire.'
+    return
   }
-  busy.value = true;
-  error.value = "";
+  busy.value = true
+  error.value = ''
   try {
     if (editingId.value === null) {
-      await stockApi("/companies", "POST", { ...form });
-      toast.success("Entreprise ajoutée.");
+      await stockApi('/companies', 'POST', { ...form })
+      toast.success('Entreprise ajoutée.')
     } else {
-      await stockApi(`/companies/${editingId.value}`, "PUT", { ...form });
-      toast.success("Entreprise modifiée.");
+      await stockApi(`/companies/${editingId.value}`, 'PUT', { ...form })
+      toast.success('Entreprise modifiée.')
     }
-    reset();
-    emit("changed");
+    reset()
+    emit('changed')
   } catch (err) {
-    error.value = apiError(err, "Enregistrement impossible.");
+    error.value = apiError(err, 'Enregistrement impossible.')
   } finally {
-    busy.value = false;
+    busy.value = false
   }
 }
 
 function askDelete(company: StockCompany) {
-  toDelete.value = company;
-  deleteVisible.value = true;
+  toDelete.value = company
+  deleteVisible.value = true
 }
 async function confirmDelete() {
-  const company = toDelete.value;
-  if (!company) return;
-  busy.value = true;
+  const company = toDelete.value
+  if (!company) return
+  busy.value = true
   try {
-    await stockApi(`/companies/${company.id}`, "DELETE");
-    toast.success(`${company.name} supprimée.`);
-    if (editingId.value === company.id) reset();
-    emit("changed");
+    await stockApi(`/companies/${company.id}`, 'DELETE')
+    toast.success(`${company.name} supprimée.`)
+    if (editingId.value === company.id) reset()
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Suppression impossible."));
+    toast.error(apiError(err, 'Suppression impossible.'))
   } finally {
-    busy.value = false;
-    toDelete.value = null;
+    busy.value = false
+    toDelete.value = null
   }
 }
 </script>
@@ -110,19 +110,13 @@ async function confirmDelete() {
             :class="{ 'is-editing': editingId === company.id }"
           >
             <span class="stk-thumb">
-              <img
-                v-if="company.logo_url"
-                :src="company.logo_url"
-                :alt="company.name"
-              />
+              <img v-if="company.logo_url" :src="company.logo_url" :alt="company.name" />
               <Icon v-else name="lucide:building-2" size="16" />
             </span>
             <span class="stk-companies__name">
               <strong>{{ company.name }}</strong>
               <small>{{
-                company.orderable
-                  ? "Commandable"
-                  : "Suivi seulement (pas de commande)"
+                company.orderable ? 'Commandable' : 'Suivi seulement (pas de commande)'
               }}</small>
             </span>
             <button
@@ -147,11 +141,7 @@ async function confirmDelete() {
 
         <div class="stk-companies__form">
           <h3>
-            {{
-              editingId === null
-                ? "Nouvelle entreprise"
-                : "Modifier l’entreprise"
-            }}
+            {{ editingId === null ? 'Nouvelle entreprise' : 'Modifier l’entreprise' }}
             <button
               v-if="editingId !== null"
               type="button"
@@ -168,19 +158,15 @@ async function confirmDelete() {
             </label>
             <label>
               <span>Logo (lien d’image)</span>
-              <input
-                v-model="form.logo_url"
-                maxlength="500"
-                placeholder="https://…"
-              />
+              <input v-model="form.logo_url" maxlength="500" placeholder="https://…" />
             </label>
             <label class="stk-check is-wide">
               <input v-model="form.orderable" type="checkbox" />
               <span
                 >Commandable
                 <small
-                  >Décochez pour suivre ses articles sans la proposer dans
-                  les commandes.</small
+                  >Décochez pour suivre ses articles sans la proposer dans les
+                  commandes.</small
                 ></span
               >
             </label>

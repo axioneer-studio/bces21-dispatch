@@ -6,26 +6,26 @@
  * presets restent dans le navigateur pour sa prochaine connexion.
  */
 export function useLogout() {
-  const toast = useAppToast();
-  const appearance = useAppearance();
-  const loggingOut = ref(false);
+  const toast = useAppToast()
+  const appearance = useAppearance()
+  const loggingOut = ref(false)
 
   async function logout() {
-    if (loggingOut.value) return;
-    loggingOut.value = true;
+    if (loggingOut.value) return
+    loggingOut.value = true
     try {
-      await $fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
+      await $fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      })
     } catch {
-      toast.error("Déconnexion impossible, réessayez.");
-      loggingOut.value = false;
-      return;
+      toast.error('Déconnexion impossible, réessayez.')
+      loggingOut.value = false
+      return
     }
-    appearance.clear();
-    reloadNuxtApp({ path: "/", force: true });
+    appearance.clear()
+    reloadNuxtApp({ path: '/', force: true })
   }
 
-  return { logout, loggingOut };
+  return { logout, loggingOut }
 }

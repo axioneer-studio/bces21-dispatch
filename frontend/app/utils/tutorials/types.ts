@@ -5,31 +5,31 @@
  */
 export interface TutorialStep {
   /** Page de l'étape, avec l'onglet éventuel en ancre (« /hopital#morgue »). */
-  route: string;
+  route: string
   /**
    * Élément mis en évidence : la valeur de son attribut `data-tour` (le premier
    * visible s'il y en a plusieurs). Absent : la bulle s'affiche au centre.
    */
-  target?: string;
-  title: string;
+  target?: string
+  title: string
   /** Paragraphes de la bulle ; `**texte**` le met en gras. */
-  text: string[];
+  text: string[]
   /** Texte affiché à la place de la mise en évidence si l'élément est absent. */
-  missing?: string;
+  missing?: string
   /** Étape montrée seulement à qui a accès à cette page (clé de NAV_ITEMS). */
-  requires?: string;
+  requires?: string
   /** Avant l'étape (ouvrir une fenêtre en lecture…) ; ne doit rien enregistrer. */
-  enter?: () => void | Promise<void>;
+  enter?: () => void | Promise<void>
   /** En quittant l'étape (refermer ce qu'`enter` a ouvert). */
-  leave?: () => void;
+  leave?: () => void
 }
 
 export interface Tutorial {
-  id: string;
+  id: string
   /** Page à laquelle il faut avoir accès pour voir ce tutoriel (clé de NAV_ITEMS). */
-  page: string;
-  title: string;
-  description: string;
-  icon: string;
-  steps: TutorialStep[];
+  page: string
+  title: string
+  description: string
+  icon: string
+  steps: TutorialStep[]
 }

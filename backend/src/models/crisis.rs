@@ -28,13 +28,15 @@ pub struct CrisisVictim {
     pub treating_doctor: String,
     pub arrived_at: Option<DateTime<Utc>>,
     pub care_done: bool,
+    /// Heure où « Soigné » a été coché ; tenue par `save` d'après `care_done`.
+    pub cared_at: Option<DateTime<Utc>>,
     pub channel_added: bool,
     pub bed_id: Option<i32>,
     pub created_at: DateTime<Utc>,
 }
 
 const VICTIM_COLUMNS: &str = "id, full_name, affiliation, coma, severe, unconscious, injuries, repatriating_doctor, \
-    treating_doctor, arrived_at, care_done, channel_added, bed_id, created_at";
+    treating_doctor, arrived_at, care_done, cared_at, channel_added, bed_id, created_at";
 
 impl CrisisState {
     /// Ligne `id = 1`, si elle existe.
@@ -194,7 +196,7 @@ impl CrisisVictim {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE crisis_victims SET full_name = $2, affiliation = $3, coma = $4, severe = $5, unconscious = $6, \
              injuries = $7, repatriating_doctor = $8, treating_doctor = $9, arrived_at = $10, care_done = $11, \
-             channel_added = $12, bed_id = $13, updated_at = now() WHERE id = $1 RETURNING {VICTIM_COLUMNS}"
+             cared_at = CASE WHEN $11 THEN COALESCE(cared_at, now()) END, channel_added = $12, bed_id = $13, updated_at = now() WHERE id = $1 RETURNING {VICTIM_COLUMNS}"
         )))
         .bind(self.id)
         .bind(&self.full_name)

@@ -1,129 +1,129 @@
 <script setup lang="ts">
-import type { Agent } from "~/utils/agent";
-import { sortAgentsByGradeAndArrival } from "~/utils/agent";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import ShareDialog from "~/components/ShareDialog.vue";
-import { useAppToast } from "~/composables/useAppToast";
+import type { Agent } from '~/utils/agent'
+import { sortAgentsByGradeAndArrival } from '~/utils/agent'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import ShareDialog from '~/components/ShareDialog.vue'
+import { useAppToast } from '~/composables/useAppToast'
 
-definePageMeta({ layout: "dispatch" });
-useHead({ title: "Ressources humaines" });
+definePageMeta({ layout: 'dispatch' })
+useHead({ title: 'Ressources humaines' })
 
 interface AccountOption {
-  id: number;
-  name: string;
-  discord_username: string;
+  id: number
+  name: string
+  discord_username: string
 }
 
 interface GradeOption {
-  id: number;
-  name: string;
-  level: number;
-  color: string;
+  id: number
+  name: string
+  level: number
+  color: string
 }
 
 interface CurrentUser {
-  is_super_admin: boolean;
+  is_super_admin: boolean
   /** Droits donnés par les formations (et droits RH de la Direction). */
-  training_permissions: string[];
+  training_permissions: string[]
   /** Direction ou super-admin : peut retirer le surnom, la photo et la description de n'importe qui. */
-  can_moderate_profiles: boolean;
+  can_moderate_profiles: boolean
 }
 
 /** Surnom, photo et description choisis par l'employé dans Ma tuile. */
 interface TileCustomization {
-  display_name: string | null;
-  avatar_url: string | null;
-  profile_message: string | null;
+  display_name: string | null
+  avatar_url: string | null
+  profile_message: string | null
 }
-type CustomizationKind = "display_name" | "avatar" | "profile_message";
+type CustomizationKind = 'display_name' | 'avatar' | 'profile_message'
 
-const requestHeaders = import.meta.server
-  ? useRequestHeaders(["cookie"])
-  : undefined;
-const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData("hr-current-user", () =>
-  $fetch<CurrentUser>("/api/me", {
-    credentials: "include",
-    headers: requestHeaders,
-  }),
-);
+const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
+const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
+  'hr-current-user',
+  () =>
+    $fetch<CurrentUser>('/api/me', {
+      credentials: 'include',
+      headers: requestHeaders,
+    }),
+)
 /** Le droit RH (formation ou Direction) permet toutes les actions de la page. */
 const isHr = computed(() =>
   Boolean(
     currentUser.value?.is_super_admin ||
-    currentUser.value?.training_permissions.includes("human_resources.manage"),
+    currentUser.value?.training_permissions.includes('human_resources.manage'),
   ),
-);
-const canManageEmployees = isHr;
-const canLinkAccounts = isHr;
+)
+const canManageEmployees = isHr
+const canLinkAccounts = isHr
 /** Retirer le surnom et la photo : la Direction et les super-admins, pas tout le droit RH. */
 const canModerateProfiles = computed(() =>
   Boolean(currentUser.value?.can_moderate_profiles),
-);
-const [{ data: initialEmployees }, { data: initialGrades }] = await Promise.all(
-  [
-    useAsyncData("hr-employees", () =>
-      $fetch<Agent[]>("/api/employees", {
-        credentials: "include",
-        headers: requestHeaders,
-      }),
-    ),
-    useAsyncData("hr-grades", () =>
-      $fetch<GradeOption[]>("/api/employee-grades", {
-        credentials: "include",
-        headers: requestHeaders,
-      }),
-    ),
-  ],
-);
-const { data: accounts, refresh: refreshAccounts } = await useAsyncData("hr-accounts", () =>
-  canLinkAccounts.value
-    ? $fetch<AccountOption[]>("/api/employee-accounts", {
-        credentials: "include",
-        headers: requestHeaders,
-      })
-    : Promise.resolve([]),
-);
+)
+const [{ data: initialEmployees }, { data: initialGrades }] = await Promise.all([
+  useAsyncData('hr-employees', () =>
+    $fetch<Agent[]>('/api/employees', {
+      credentials: 'include',
+      headers: requestHeaders,
+    }),
+  ),
+  useAsyncData('hr-grades', () =>
+    $fetch<GradeOption[]>('/api/employee-grades', {
+      credentials: 'include',
+      headers: requestHeaders,
+    }),
+  ),
+])
+const { data: accounts, refresh: refreshAccounts } = await useAsyncData(
+  'hr-accounts',
+  () =>
+    canLinkAccounts.value
+      ? $fetch<AccountOption[]>('/api/employee-accounts', {
+          credentials: 'include',
+          headers: requestHeaders,
+        })
+      : Promise.resolve([]),
+)
 
 /** Tuiles temporaires du Dispatch (renfort LSES…) : pas de fiche RH. */
-const withoutTemporary = (list: Agent[]) => list.filter((agent) => !agent.is_temporary);
-const employees = ref<Agent[]>(withoutTemporary(initialEmployees.value ?? []));
+const withoutTemporary = (list: Agent[]) => list.filter((agent) => !agent.is_temporary)
+const employees = ref<Agent[]>(withoutTemporary(initialEmployees.value ?? []))
 // Calculés : ils suivent les mises à jour en direct (cf. refreshHumanResources).
-const accountOptions = computed(() => accounts.value ?? []);
-const grades = computed(() => initialGrades.value ?? []);
-const actionError = ref("");
-const employeeDialogError = ref("");
-const savingEmployee = ref(false);
-const workingEmployeeIds = ref<number[]>([]);
-const editingEmployeeId = ref<number | null>(null);
-const employeeDialogVisible = ref(false);
-const deleteConfirmVisible = ref(false);
-const employeeToDelete = ref<Agent | null>(null);
-const search = ref("");
-const showInactive = ref(false);
-const revealedEmails = ref<number[]>([]);
+const accountOptions = computed(() => accounts.value ?? [])
+const grades = computed(() => initialGrades.value ?? [])
+const actionError = ref('')
+const employeeDialogError = ref('')
+const savingEmployee = ref(false)
+const workingEmployeeIds = ref<number[]>([])
+const editingEmployeeId = ref<number | null>(null)
+const employeeDialogVisible = ref(false)
+const deleteConfirmVisible = ref(false)
+const employeeToDelete = ref<Agent | null>(null)
+const search = ref('')
+const showInactive = ref(false)
+const revealedEmails = ref<number[]>([])
 const employeeForm = reactive({
-  first_name: "",
-  last_name: "",
-  phone: "",
-  email: "",
-  arrival_date: "",
-  gender: "" as "" | "homme" | "femme" | "autre",
-  birth_date: "",
+  first_name: '',
+  last_name: '',
+  phone: '',
+  email: '',
+  arrival_date: '',
+  gender: '' as '' | 'homme' | 'femme' | 'autre',
+  birth_date: '',
   diploma: false,
   boat_license: false,
-  boat_license_date: "",
+  boat_license_date: '',
   helicopter_license: false,
-  helicopter_license_date: "",
-  grade_id: "",
-  account_id: "",
-  display_name: "",
-});
+  helicopter_license_date: '',
+  grade_id: '',
+  account_id: '',
+  display_name: '',
+})
 
 const visibleEmployees = computed(() => {
-  const query = search.value.trim().toLocaleLowerCase("fr");
+  const query = search.value.trim().toLocaleLowerCase('fr')
   return sortAgentsByGradeAndArrival(
     employees.value.filter((employee) => {
-      if (!showInactive.value && !employee.is_active) return false;
+      if (!showInactive.value && !employee.is_active) return false
       const text = [
         employee.first_name,
         employee.last_name,
@@ -133,151 +133,143 @@ const visibleEmployees = computed(() => {
         employee.grade_name,
         ...employee.competencies,
       ]
-        .join(" ")
-        .toLocaleLowerCase("fr");
-      return !query || text.includes(query);
+        .join(' ')
+        .toLocaleLowerCase('fr')
+      return !query || text.includes(query)
     }),
-  );
-});
+  )
+})
 const maleEmployeeCount = computed(
-  () =>
-    employees.value.filter((employee) => employee.gender === "homme").length,
-);
+  () => employees.value.filter((employee) => employee.gender === 'homme').length,
+)
 const femaleEmployeeCount = computed(
-  () =>
-    employees.value.filter((employee) => employee.gender === "femme").length,
-);
+  () => employees.value.filter((employee) => employee.gender === 'femme').length,
+)
 const otherGenderEmployeeCount = computed(
-  () =>
-    employees.value.filter((employee) => employee.gender === "autre").length,
-);
+  () => employees.value.filter((employee) => employee.gender === 'autre').length,
+)
 const averageAge = computed(() => {
   const ages = employees.value
     .map((employee) => ageFromBirthDate(employee.birth_date))
-    .filter((age): age is number => age !== null);
+    .filter((age): age is number => age !== null)
   return ages.length
     ? Number((ages.reduce((sum, age) => sum + age, 0) / ages.length).toFixed(1))
-    : null;
-});
+    : null
+})
 const averageAgeDisplay = computed(() =>
   averageAge.value === null
-    ? "—"
-    : `${averageAge.value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ans`,
-);
+    ? '—'
+    : `${averageAge.value.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ans`,
+)
 const employeesWithBirthDateCount = computed(
   () =>
-    employees.value.filter(
-      (employee) => ageFromBirthDate(employee.birth_date) !== null,
-    ).length,
-);
+    employees.value.filter((employee) => ageFromBirthDate(employee.birth_date) !== null)
+      .length,
+)
 const gradeDistribution = computed(() => {
   const byGrade = new Map<
     string,
     {
-      key: string;
-      name: string;
-      level: number | null;
-      count: number;
-      color: string | null;
+      key: string
+      name: string
+      level: number | null
+      count: number
+      color: string | null
     }
-  >();
+  >()
   for (const employee of employees.value) {
-    const key =
-      employee.grade_id === null ? "unassigned" : String(employee.grade_id);
-    const grade = byGrade.get(key);
-    if (grade) grade.count += 1;
+    const key = employee.grade_id === null ? 'unassigned' : String(employee.grade_id)
+    const grade = byGrade.get(key)
+    if (grade) grade.count += 1
     else {
       byGrade.set(key, {
         key,
-        name: employee.grade_name || "Sans grade",
+        name: employee.grade_name || 'Sans grade',
         level: employee.grade_level,
         count: 1,
         color:
-          employee.grade_color ??
-          (employee.grade_id === null ? "#68737e" : "#46996d"),
-      });
+          employee.grade_color ?? (employee.grade_id === null ? '#68737e' : '#46996d'),
+      })
     }
   }
   return [...byGrade.values()]
     .sort((a, b) => {
       if (a.level === null)
-        return b.level === null ? a.name.localeCompare(b.name, "fr") : 1;
-      if (b.level === null) return -1;
-      return a.level - b.level || a.name.localeCompare(b.name, "fr");
+        return b.level === null ? a.name.localeCompare(b.name, 'fr') : 1
+      if (b.level === null) return -1
+      return a.level - b.level || a.name.localeCompare(b.name, 'fr')
     })
     .map((grade) => ({
       ...grade,
-      percent: employees.value.length
-        ? (grade.count / employees.value.length) * 100
-        : 0,
-    }));
-});
+      percent: employees.value.length ? (grade.count / employees.value.length) * 100 : 0,
+    }))
+})
 
 function messageFromError(cause: unknown, fallback: string) {
-  if (typeof cause === "object" && cause !== null && "data" in cause) {
-    const data = cause.data;
-    if (typeof data === "object" && data !== null && "detail" in data) {
-      const detail = data.detail;
-      if (typeof detail === "string") {
-        return detail;
+  if (typeof cause === 'object' && cause !== null && 'data' in cause) {
+    const data = cause.data
+    if (typeof data === 'object' && data !== null && 'detail' in data) {
+      const detail = data.detail
+      if (typeof detail === 'string') {
+        return detail
       }
       if (Array.isArray(detail)) {
         // Erreurs de validation FastAPI 422 (liste de détails)
         const messages = detail
-          .filter((e: any) => e && typeof e.msg === "string")
+          .filter((e: any) => e && typeof e.msg === 'string')
           .map((e: any) => e.msg)
-          .filter(Boolean);
+          .filter(Boolean)
         if (messages.length > 0) {
-          return messages.join(" · ");
+          return messages.join(' · ')
         }
       }
     }
   }
-  return fallback;
+  return fallback
 }
 
 function resetEmployeeForm() {
-  editingEmployeeId.value = null;
-  employeeForm.first_name = "";
-  employeeForm.last_name = "";
-  employeeForm.phone = "";
-  employeeForm.email = "";
-  employeeForm.arrival_date = "";
-  employeeForm.gender = "";
-  employeeForm.birth_date = "";
-  employeeForm.diploma = false;
-  employeeForm.boat_license = false;
-  employeeForm.boat_license_date = "";
-  employeeForm.helicopter_license = false;
-  employeeForm.helicopter_license_date = "";
-  employeeForm.grade_id = "";
-  employeeForm.account_id = "";
-  employeeForm.display_name = "";
+  editingEmployeeId.value = null
+  employeeForm.first_name = ''
+  employeeForm.last_name = ''
+  employeeForm.phone = ''
+  employeeForm.email = ''
+  employeeForm.arrival_date = ''
+  employeeForm.gender = ''
+  employeeForm.birth_date = ''
+  employeeForm.diploma = false
+  employeeForm.boat_license = false
+  employeeForm.boat_license_date = ''
+  employeeForm.helicopter_license = false
+  employeeForm.helicopter_license_date = ''
+  employeeForm.grade_id = ''
+  employeeForm.account_id = ''
+  employeeForm.display_name = ''
 }
 
 // --- Surnom, photo et description de la tuile : la Direction et les super-admins peuvent les retirer ---
 
-const tileCustomization = ref<TileCustomization | null>(null);
-const revokingCustomization = ref(false);
+const tileCustomization = ref<TileCustomization | null>(null)
+const revokingCustomization = ref(false)
 /** Gardé à part : ConfirmDialog signale sa fermeture avant la confirmation. */
-const pendingRevoke = ref<CustomizationKind | null>(null);
-const revokeConfirmVisible = ref(false);
+const pendingRevoke = ref<CustomizationKind | null>(null)
+const revokeConfirmVisible = ref(false)
 
 async function loadTileCustomization(employeeId: number) {
-  tileCustomization.value = null;
-  if (!canModerateProfiles.value) return;
+  tileCustomization.value = null
+  if (!canModerateProfiles.value) return
   try {
     const profile = await $fetch<TileCustomization>(
       `/api/employees/${employeeId}/profile`,
-      { credentials: "include" },
-    );
+      { credentials: 'include' },
+    )
     if (editingEmployeeId.value === employeeId) {
       tileCustomization.value = {
         display_name: profile.display_name,
         avatar_url: profile.avatar_url,
         profile_message: profile.profile_message,
-      };
-      employeeForm.display_name = profile.display_name ?? "";
+      }
+      employeeForm.display_name = profile.display_name ?? ''
     }
   } catch {
     // Profil indisponible : le bloc reste masqué.
@@ -285,103 +277,102 @@ async function loadTileCustomization(employeeId: number) {
 }
 
 function askRevoke(kind: CustomizationKind) {
-  pendingRevoke.value = kind;
-  revokeConfirmVisible.value = true;
+  pendingRevoke.value = kind
+  revokeConfirmVisible.value = true
 }
 
 async function confirmRevoke() {
-  const kind = pendingRevoke.value;
-  const employeeId = editingEmployeeId.value;
-  pendingRevoke.value = null;
-  if (!kind || employeeId === null || revokingCustomization.value) return;
-  revokingCustomization.value = true;
-  employeeDialogError.value = "";
-  const toast = useAppToast();
+  const kind = pendingRevoke.value
+  const employeeId = editingEmployeeId.value
+  pendingRevoke.value = null
+  if (!kind || employeeId === null || revokingCustomization.value) return
+  revokingCustomization.value = true
+  employeeDialogError.value = ''
+  const toast = useAppToast()
   try {
-    if (kind === "display_name") {
-      const saved = await $fetch<Agent>(
-        `/api/employees/${employeeId}/display-name`,
-        { method: "DELETE", credentials: "include" },
-      );
+    if (kind === 'display_name') {
+      const saved = await $fetch<Agent>(`/api/employees/${employeeId}/display-name`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
       employees.value = employees.value.map((item) =>
         item.id === employeeId ? { ...item, ...saved } : item,
-      );
-      if (tileCustomization.value) tileCustomization.value.display_name = null;
-      employeeForm.display_name = "";
-      toast.success("Surnom retiré : la tuile affiche de nouveau le prénom.");
-    } else if (kind === "profile_message") {
+      )
+      if (tileCustomization.value) tileCustomization.value.display_name = null
+      employeeForm.display_name = ''
+      toast.success('Surnom retiré : la tuile affiche de nouveau le prénom.')
+    } else if (kind === 'profile_message') {
       await $fetch(`/api/employees/${employeeId}/profile-message`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (tileCustomization.value) tileCustomization.value.profile_message = null;
-      toast.success("Description retirée.");
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      if (tileCustomization.value) tileCustomization.value.profile_message = null
+      toast.success('Description retirée.')
     } else {
       await $fetch(`/api/employees/${employeeId}/avatar`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      if (tileCustomization.value) tileCustomization.value.avatar_url = null;
-      toast.success("Photo de profil retirée.");
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      if (tileCustomization.value) tileCustomization.value.avatar_url = null
+      toast.success('Photo de profil retirée.')
     }
   } catch (cause) {
     employeeDialogError.value =
-      messageFromError(cause, "") || "Retrait impossible, réessayez.";
+      messageFromError(cause, '') || 'Retrait impossible, réessayez.'
   } finally {
-    revokingCustomization.value = false;
+    revokingCustomization.value = false
   }
 }
 
 async function openEmployeeDialog(employee?: Agent) {
-  resetEmployeeForm();
-  employeeDialogError.value = "";
-  tileCustomization.value = null;
+  resetEmployeeForm()
+  employeeDialogError.value = ''
+  tileCustomization.value = null
   if (employee) {
-    editingEmployeeId.value = employee.id;
-    void loadTileCustomization(employee.id);
-    employeeForm.first_name = employee.first_name;
-    employeeForm.last_name = employee.last_name;
-    employeeForm.phone = employee.phone ?? "";
-    employeeForm.email = employee.email ?? "";
-    employeeForm.arrival_date = employee.arrival_date ?? "";
-    employeeForm.gender = employee.gender ?? "";
-    employeeForm.birth_date = employee.birth_date ?? "";
-    employeeForm.diploma = employee.diploma;
-    employeeForm.boat_license = employee.boat_license;
-    employeeForm.boat_license_date = employee.boat_license_date ?? "";
-    employeeForm.helicopter_license = employee.helicopter_license;
-    employeeForm.helicopter_license_date =
-      employee.helicopter_license_date ?? "";
-    employeeForm.grade_id = employee.grade_id ? String(employee.grade_id) : "";
+    editingEmployeeId.value = employee.id
+    void loadTileCustomization(employee.id)
+    employeeForm.first_name = employee.first_name
+    employeeForm.last_name = employee.last_name
+    employeeForm.phone = employee.phone ?? ''
+    employeeForm.email = employee.email ?? ''
+    employeeForm.arrival_date = employee.arrival_date ?? ''
+    employeeForm.gender = employee.gender ?? ''
+    employeeForm.birth_date = employee.birth_date ?? ''
+    employeeForm.diploma = employee.diploma
+    employeeForm.boat_license = employee.boat_license
+    employeeForm.boat_license_date = employee.boat_license_date ?? ''
+    employeeForm.helicopter_license = employee.helicopter_license
+    employeeForm.helicopter_license_date = employee.helicopter_license_date ?? ''
+    employeeForm.grade_id = employee.grade_id ? String(employee.grade_id) : ''
     employeeForm.account_id = employee.account_user_id
       ? String(employee.account_user_id)
-      : "";
+      : ''
   }
-  actionError.value = "";
-  employeeDialogVisible.value = true;
-  await nextTick();
+  actionError.value = ''
+  employeeDialogVisible.value = true
+  await nextTick()
 }
 
 function closeEmployeeDialog() {
-  if (savingEmployee.value) return;
-  employeeDialogVisible.value = false;
+  if (savingEmployee.value) return
+  employeeDialogVisible.value = false
 }
 
 function onEmployeeDialogVisibleChange(visible: boolean) {
   if (!visible) {
-    employeeDialogError.value = "";
+    employeeDialogError.value = ''
   }
 }
 
 function onEmployeeDialogClose() {
-  resetEmployeeForm();
-  employeeDialogError.value = "";
+  resetEmployeeForm()
+  employeeDialogError.value = ''
 }
 
 async function saveEmployee() {
-  if (savingEmployee.value) return;
-  employeeDialogError.value = "";
-  savingEmployee.value = true;
+  if (savingEmployee.value) return
+  employeeDialogError.value = ''
+  savingEmployee.value = true
   const payload = {
     first_name: employeeForm.first_name.trim(),
     last_name: employeeForm.last_name.trim(),
@@ -402,161 +393,145 @@ async function saveEmployee() {
         ? employeeForm.helicopter_license_date
         : null,
     grade_id: employeeForm.grade_id ? Number(employeeForm.grade_id) : null,
-    account_user_id: employeeForm.account_id
-      ? Number(employeeForm.account_id)
-      : null,
+    account_user_id: employeeForm.account_id ? Number(employeeForm.account_id) : null,
     ...(editingEmployeeId.value
       ? { display_name: employeeForm.display_name.trim() || null }
       : {}),
-  };
+  }
   try {
     const saved = editingEmployeeId.value
       ? await $fetch<Agent>(`/api/employees/${editingEmployeeId.value}`, {
-          method: "PATCH",
+          method: 'PATCH',
           body: payload,
-          credentials: "include",
+          credentials: 'include',
         })
-      : await $fetch<Agent>("/api/employees", {
-          method: "POST",
+      : await $fetch<Agent>('/api/employees', {
+          method: 'POST',
           body: payload,
-          credentials: "include",
-        });
+          credentials: 'include',
+        })
     const existingIndex = employees.value.findIndex(
       (employee) => employee.id === saved.id,
-    );
-    if (existingIndex < 0) employees.value.push(saved);
-    else employees.value.splice(existingIndex, 1, saved);
-    employeeDialogVisible.value = false;
+    )
+    if (existingIndex < 0) employees.value.push(saved)
+    else employees.value.splice(existingIndex, 1, saved)
+    employeeDialogVisible.value = false
   } catch (cause) {
     employeeDialogError.value = messageFromError(
       cause,
-      "Enregistrement de l’employé impossible.",
-    );
+      'Enregistrement de l’employé impossible.',
+    )
   } finally {
-    savingEmployee.value = false;
+    savingEmployee.value = false
   }
 }
 
 async function copyEmail(email: string) {
-  const toast = useAppToast();
+  const toast = useAppToast()
   try {
-    await navigator.clipboard.writeText(email);
-    toast.success("E-mail copié dans le presse-papier.");
+    await navigator.clipboard.writeText(email)
+    toast.success('E-mail copié dans le presse-papier.')
   } catch {
     // fallback pour les navigateurs qui ne supportent pas clipboard API
-    const textarea = document.createElement("textarea");
-    textarea.value = email;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "absolute";
-    textarea.style.left = "-9999px";
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand("copy");
-    document.body.removeChild(textarea);
-    toast.success("E-mail copié dans le presse-papier.");
+    const textarea = document.createElement('textarea')
+    textarea.value = email
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'absolute'
+    textarea.style.left = '-9999px'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+    toast.success('E-mail copié dans le presse-papier.')
   }
 }
 
 function formatDateFr(value: string | null) {
-  if (!value) return "";
-  const [year, month, day] = value.slice(0, 10).split("-");
-  return `${day}/${month}/${year}`;
+  if (!value) return ''
+  const [year, month, day] = value.slice(0, 10).split('-')
+  return `${day}/${month}/${year}`
 }
 
 function todayDateInput() {
-  const today = new Date();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${today.getFullYear()}-${month}-${day}`;
+  const today = new Date()
+  const month = String(today.getMonth() + 1).padStart(2, '0')
+  const day = String(today.getDate()).padStart(2, '0')
+  return `${today.getFullYear()}-${month}-${day}`
 }
 
 function ageFromBirthDate(value: string | null) {
-  if (!value) return null;
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-  if (!year || !month || !day) return null;
-  const today = new Date();
-  let age = today.getFullYear() - year;
-  const birthdayThisYear = new Date(today.getFullYear(), month - 1, day);
-  if (birthdayThisYear.getMonth() !== month - 1) birthdayThisYear.setDate(0);
-  if (today < birthdayThisYear) age -= 1;
-  return age >= 0 ? age : null;
+  if (!value) return null
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number)
+  if (!year || !month || !day) return null
+  const today = new Date()
+  let age = today.getFullYear() - year
+  const birthdayThisYear = new Date(today.getFullYear(), month - 1, day)
+  if (birthdayThisYear.getMonth() !== month - 1) birthdayThisYear.setDate(0)
+  if (today < birthdayThisYear) age -= 1
+  return age >= 0 ? age : null
 }
 
 function formatArrivalDate(value: string | null) {
-  if (!value) return "Date d’arrivée non renseignée";
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
-  const arrival = Date.UTC(year!, month! - 1, day!);
-  const today = new Date();
-  const todayUtc = Date.UTC(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate(),
-  );
-  const days = Math.floor((todayUtc - arrival) / 86_400_000);
+  if (!value) return 'Date d’arrivée non renseignée'
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number)
+  const arrival = Date.UTC(year!, month! - 1, day!)
+  const today = new Date()
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  const days = Math.floor((todayUtc - arrival) / 86_400_000)
   const duration =
     days >= 0
-      ? `${days} jour${days > 1 ? "s" : ""}`
-      : `dans ${Math.abs(days)} jour${Math.abs(days) > 1 ? "s" : ""}`;
-  return `Arrivée le ${formatDateFr(value)} · ${duration}`;
+      ? `${days} jour${days > 1 ? 's' : ''}`
+      : `dans ${Math.abs(days)} jour${Math.abs(days) > 1 ? 's' : ''}`
+  return `Arrivée le ${formatDateFr(value)} · ${duration}`
 }
 
 async function setEmployeeActive(employee: Agent) {
-  if (workingEmployeeIds.value.includes(employee.id)) return;
-  actionError.value = "";
-  workingEmployeeIds.value.push(employee.id);
+  if (workingEmployeeIds.value.includes(employee.id)) return
+  actionError.value = ''
+  workingEmployeeIds.value.push(employee.id)
   try {
     const updated = await $fetch<Agent>(`/api/employees/${employee.id}`, {
-      method: "PATCH",
+      method: 'PATCH',
       body: { is_active: !employee.is_active },
-      credentials: "include",
-    });
+      credentials: 'include',
+    })
     employees.value.splice(
       employees.value.findIndex((item) => item.id === updated.id),
       1,
       updated,
-    );
+    )
   } catch (cause) {
-    actionError.value = messageFromError(
-      cause,
-      "Changement de statut impossible.",
-    );
+    actionError.value = messageFromError(cause, 'Changement de statut impossible.')
   } finally {
-    workingEmployeeIds.value = workingEmployeeIds.value.filter(
-      (id) => id !== employee.id,
-    );
+    workingEmployeeIds.value = workingEmployeeIds.value.filter((id) => id !== employee.id)
   }
 }
 
 function deleteEmployee(employee: Agent) {
-  if (workingEmployeeIds.value.includes(employee.id)) return;
-  employeeToDelete.value = employee;
-  deleteConfirmVisible.value = true;
+  if (workingEmployeeIds.value.includes(employee.id)) return
+  employeeToDelete.value = employee
+  deleteConfirmVisible.value = true
 }
 
 async function confirmDeleteEmployee() {
-  const employee = employeeToDelete.value;
-  if (!employee) return;
-  if (workingEmployeeIds.value.includes(employee.id)) return;
-  actionError.value = "";
-  workingEmployeeIds.value.push(employee.id);
+  const employee = employeeToDelete.value
+  if (!employee) return
+  if (workingEmployeeIds.value.includes(employee.id)) return
+  actionError.value = ''
+  workingEmployeeIds.value.push(employee.id)
   try {
     await $fetch(`/api/employees/${employee.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    employees.value = employees.value.filter((item) => item.id !== employee.id);
-    if (editingEmployeeId.value === employee.id) closeEmployeeDialog();
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    employees.value = employees.value.filter((item) => item.id !== employee.id)
+    if (editingEmployeeId.value === employee.id) closeEmployeeDialog()
   } catch (cause) {
-    actionError.value = messageFromError(
-      cause,
-      "Suppression de l’employé impossible.",
-    );
+    actionError.value = messageFromError(cause, 'Suppression de l’employé impossible.')
   } finally {
-    workingEmployeeIds.value = workingEmployeeIds.value.filter(
-      (id) => id !== employee.id,
-    );
-    employeeToDelete.value = null;
-    deleteConfirmVisible.value = false;
+    workingEmployeeIds.value = workingEmployeeIds.value.filter((id) => id !== employee.id)
+    employeeToDelete.value = null
+    deleteConfirmVisible.value = false
   }
 }
 /*
@@ -566,21 +541,29 @@ async function confirmDeleteEmployee() {
 async function refreshHumanResources() {
   await Promise.allSettled([
     refreshCurrentUser(),
-    $fetch<Agent[]>("/api/employees", { credentials: "include" }).then((fresh) => {
-      employees.value = withoutTemporary(fresh);
+    $fetch<Agent[]>('/api/employees', { credentials: 'include' }).then((fresh) => {
+      employees.value = withoutTemporary(fresh)
     }),
-    $fetch<GradeOption[]>("/api/employee-grades", { credentials: "include" }).then(
+    $fetch<GradeOption[]>('/api/employee-grades', { credentials: 'include' }).then(
       (fresh) => {
-        initialGrades.value = fresh;
+        initialGrades.value = fresh
       },
     ),
     refreshAccounts(),
-  ]);
+  ])
 }
 
 useLiveRefresh(refreshHumanResources, {
-  paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/formation", "/api/trainings", "/api/me", "/api/auth"],
-});
+  paths: [
+    '/api/employee',
+    '/api/direction',
+    '/api/admin/users',
+    '/api/formation',
+    '/api/trainings',
+    '/api/me',
+    '/api/auth',
+  ],
+})
 </script>
 
 <template>
@@ -592,7 +575,11 @@ useLiveRefresh(refreshHumanResources, {
           <h1>Ressources humaines</h1>
           <p>Gérez les employés, leurs compétences et leur grade de service.</p>
         </div>
-        <div class="hr-overview" data-tour="hr-stats" aria-label="Effectif par genre et âge moyen">
+        <div
+          class="hr-overview"
+          data-tour="hr-stats"
+          aria-label="Effectif par genre et âge moyen"
+        >
           <article class="hr-stat hr-stat--total">
             <span class="hr-stat__icon"
               ><Icon name="lucide:users-round" size="18"
@@ -603,27 +590,20 @@ useLiveRefresh(refreshHumanResources, {
             >
           </article>
           <article class="hr-stat hr-stat--male">
-            <span class="hr-stat__icon"
-              ><Icon name="lucide:mars" size="18"
-            /></span>
+            <span class="hr-stat__icon"><Icon name="lucide:mars" size="18" /></span>
             <span class="hr-stat__value"
               ><strong>{{ maleEmployeeCount }}</strong
               ><small>Homme</small></span
             >
           </article>
           <article class="hr-stat hr-stat--female">
-            <span class="hr-stat__icon"
-              ><Icon name="lucide:venus" size="18"
-            /></span>
+            <span class="hr-stat__icon"><Icon name="lucide:venus" size="18" /></span>
             <span class="hr-stat__value"
               ><strong>{{ femaleEmployeeCount }}</strong
               ><small>Femme</small></span
             >
           </article>
-          <article
-            v-if="otherGenderEmployeeCount > 0"
-            class="hr-stat hr-stat--other"
-          >
+          <article v-if="otherGenderEmployeeCount > 0" class="hr-stat hr-stat--other">
             <span class="hr-stat__icon"
               ><Icon name="lucide:users-round" size="18"
             /></span>
@@ -636,9 +616,7 @@ useLiveRefresh(refreshHumanResources, {
             class="hr-stat hr-stat--age"
             :title="`Âge moyen calculé sur ${employeesWithBirthDateCount} date${employeesWithBirthDateCount > 1 ? 's' : ''} de naissance`"
           >
-            <span class="hr-stat__icon"
-              ><Icon name="lucide:cake" size="18"
-            /></span>
+            <span class="hr-stat__icon"><Icon name="lucide:cake" size="18" /></span>
             <span class="hr-stat__value"
               ><strong>{{ averageAgeDisplay }}</strong
               ><small>Moyen d’âge</small></span
@@ -660,9 +638,7 @@ useLiveRefresh(refreshHumanResources, {
             <h2>Répartition par grade</h2>
           </div>
           <span class="hr-grade-summary__total"
-            >{{ employees.length }} employé{{
-              employees.length > 1 ? "s" : ""
-            }}</span
+            >{{ employees.length }} employé{{ employees.length > 1 ? 's' : '' }}</span
           >
         </div>
         <template v-if="gradeDistribution.length">
@@ -692,24 +668,18 @@ useLiveRefresh(refreshHumanResources, {
                 <span class="hr-grade-stat__name"><i></i>{{ grade.name }}</span>
                 <strong
                   >{{
-                    grade.percent.toLocaleString("fr-FR", {
+                    grade.percent.toLocaleString('fr-FR', {
                       maximumFractionDigits: 1,
                     })
                   }}
                   %</strong
                 >
               </div>
-              <small
-                >{{ grade.count }} employé{{
-                  grade.count > 1 ? "s" : ""
-                }}</small
-              >
+              <small>{{ grade.count }} employé{{ grade.count > 1 ? 's' : '' }}</small>
             </div>
           </div>
         </template>
-        <p v-else class="hr-grade-summary__empty">
-          Aucun employé à répartir par grade.
-        </p>
+        <p v-else class="hr-grade-summary__empty">Aucun employé à répartir par grade.</p>
       </section>
     </header>
 
@@ -725,10 +695,7 @@ useLiveRefresh(refreshHumanResources, {
       <div class="hr-section__heading">
         <div class="hr-section__title" data-tour="hr-employees">
           <h2>Employés</h2>
-          <p>
-            Les employés peuvent être ajoutés avant d’avoir un compte
-            utilisateur.
-          </p>
+          <p>Les employés peuvent être ajoutés avant d’avoir un compte utilisateur.</p>
         </div>
         <div class="hr-section__tools">
           <label class="hr-filter" data-tour="hr-search">
@@ -755,9 +722,7 @@ useLiveRefresh(refreshHumanResources, {
       <ShareDialog
         v-if="canManageEmployees"
         v-model:visible="employeeDialogVisible"
-        :title="
-          editingEmployeeId ? 'Modifier un employé' : 'Ajouter un employé'
-        "
+        :title="editingEmployeeId ? 'Modifier un employé' : 'Ajouter un employé'"
         :error="employeeDialogError"
         confirm-label="Enregistrer"
         cancel-label="Annuler"
@@ -796,11 +761,7 @@ useLiveRefresh(refreshHumanResources, {
                 </label>
                 <label>
                   <span>Téléphone</span>
-                  <input
-                    v-model="employeeForm.phone"
-                    maxlength="20"
-                    autocomplete="tel"
-                  />
+                  <input v-model="employeeForm.phone" maxlength="20" autocomplete="tel" />
                 </label>
                 <label>
                   <span>E-mail</span>
@@ -859,8 +820,8 @@ useLiveRefresh(refreshHumanResources, {
                     ><strong>Diplôme obtenu</strong
                     ><small>{{
                       employeeForm.diploma
-                        ? "Diplôme renseigné"
-                        : "Aucun diplôme renseigné"
+                        ? 'Diplôme renseigné'
+                        : 'Aucun diplôme renseigné'
                     }}</small></span
                   >
                   <span class="hr-switch">
@@ -885,8 +846,8 @@ useLiveRefresh(refreshHumanResources, {
                       <h4>Licence bateau</h4>
                       <small>{{
                         employeeForm.boat_license
-                          ? "Licence détenue"
-                          : "Aucune licence renseignée"
+                          ? 'Licence détenue'
+                          : 'Aucune licence renseignée'
                       }}</small>
                     </div>
                     <label class="hr-switch">
@@ -898,15 +859,9 @@ useLiveRefresh(refreshHumanResources, {
                       <span class="hr-switch__track" aria-hidden="true"></span>
                     </label>
                   </header>
-                  <label
-                    v-if="employeeForm.boat_license"
-                    class="hr-license__date"
-                  >
+                  <label v-if="employeeForm.boat_license" class="hr-license__date">
                     <span>Date d’obtention</span>
-                    <input
-                      v-model="employeeForm.boat_license_date"
-                      type="date"
-                    />
+                    <input v-model="employeeForm.boat_license_date" type="date" />
                   </label>
                   <p v-else class="hr-license__hint">
                     Active la licence pour ajouter sa date.
@@ -925,8 +880,8 @@ useLiveRefresh(refreshHumanResources, {
                       <h4>Licence hélicoptère</h4>
                       <small>{{
                         employeeForm.helicopter_license
-                          ? "Licence détenue"
-                          : "Aucune licence renseignée"
+                          ? 'Licence détenue'
+                          : 'Aucune licence renseignée'
                       }}</small>
                     </div>
                     <label class="hr-switch">
@@ -938,15 +893,9 @@ useLiveRefresh(refreshHumanResources, {
                       <span class="hr-switch__track" aria-hidden="true"></span>
                     </label>
                   </header>
-                  <label
-                    v-if="employeeForm.helicopter_license"
-                    class="hr-license__date"
-                  >
+                  <label v-if="employeeForm.helicopter_license" class="hr-license__date">
                     <span>Date d’obtention</span>
-                    <input
-                      v-model="employeeForm.helicopter_license_date"
-                      type="date"
-                    />
+                    <input v-model="employeeForm.helicopter_license_date" type="date" />
                   </label>
                   <p v-else class="hr-license__hint">
                     Active la licence pour ajouter sa date.
@@ -1013,8 +962,8 @@ useLiveRefresh(refreshHumanResources, {
                 <div>
                   <h3>Personnalisation de la tuile</h3>
                   <p>
-                    Choisie par l’employé dans Ma tuile. La retirer ne l’empêche
-                    pas d’en choisir une autre.
+                    Choisie par l’employé dans Ma tuile. La retirer ne l’empêche pas d’en
+                    choisir une autre.
                   </p>
                 </div>
               </header>
@@ -1083,13 +1032,12 @@ useLiveRefresh(refreshHumanResources, {
       <div class="hr-list__toolbar">
         <span
           >{{ visibleEmployees.length }} résultat{{
-            visibleEmployees.length > 1 ? "s" : ""
+            visibleEmployees.length > 1 ? 's' : ''
           }}
           sur {{ employees.length }}</span
         >
         <label data-tour="hr-inactive"
-          ><input v-model="showInactive" type="checkbox" /> Afficher les
-          inactifs</label
+          ><input v-model="showInactive" type="checkbox" /> Afficher les inactifs</label
         >
       </div>
       <div v-if="visibleEmployees.length" class="hr-list">
@@ -1111,21 +1059,16 @@ useLiveRefresh(refreshHumanResources, {
           <div class="hr-employee__main">
             <div class="hr-employee__name">
               <h3>{{ employee.first_name }} {{ employee.last_name }}</h3>
-              <span
-                class="hr-status"
-                :class="{ 'is-inactive': !employee.is_active }"
-                >{{ employee.is_active ? "Actif" : "Inactif" }}</span
-              >
+              <span class="hr-status" :class="{ 'is-inactive': !employee.is_active }">{{
+                employee.is_active ? 'Actif' : 'Inactif'
+              }}</span>
             </div>
             <div class="hr-employee__meta">
               <span class="hr-meta-item">
                 <Icon name="lucide:phone" size="11" />
-                {{ employee.phone || "Pas de téléphone" }}
+                {{ employee.phone || 'Pas de téléphone' }}
               </span>
-              <span
-                v-if="employee.email"
-                class="hr-meta-item hr-meta-item--email"
-              >
+              <span v-if="employee.email" class="hr-meta-item hr-meta-item--email">
                 <Icon name="lucide:mail" size="11" />
                 <span
                   class="hr-email-blur"
@@ -1133,9 +1076,7 @@ useLiveRefresh(refreshHumanResources, {
                     'hr-email-revealed': revealedEmails.includes(employee.id),
                   }"
                   @mouseenter="
-                    revealedEmails = (revealedEmails || []).includes(
-                      employee.id ?? 0,
-                    )
+                    revealedEmails = (revealedEmails || []).includes(employee.id ?? 0)
                       ? revealedEmails || []
                       : [...(revealedEmails || []), employee.id ?? 0]
                   "
@@ -1154,10 +1095,7 @@ useLiveRefresh(refreshHumanResources, {
                 <Icon name="lucide:mail" size="11" />
                 Aucun e-mail
               </span>
-              <span
-                v-if="employee.grade_name"
-                class="hr-meta-item hr-meta-item--grade"
-              >
+              <span v-if="employee.grade_name" class="hr-meta-item hr-meta-item--grade">
                 <Icon name="lucide:award" size="11" />
                 {{ employee.grade_name }}
               </span>
@@ -1177,19 +1115,17 @@ useLiveRefresh(refreshHumanResources, {
                   size="11"
                 />
                 {{
-                  employee.gender === "homme"
-                    ? "Homme"
-                    : employee.gender === "femme"
-                      ? "Femme"
-                      : "Autre"
+                  employee.gender === 'homme'
+                    ? 'Homme'
+                    : employee.gender === 'femme'
+                      ? 'Femme'
+                      : 'Autre'
                 }}
               </span>
               <span v-if="employee.birth_date" class="hr-meta-item">
                 <Icon name="lucide:cake" size="11" />
                 {{ formatDateFr(employee.birth_date)
-                }}<template
-                  v-if="ageFromBirthDate(employee.birth_date) !== null"
-                >
+                }}<template v-if="ageFromBirthDate(employee.birth_date) !== null">
                   · {{ ageFromBirthDate(employee.birth_date) }} ans</template
                 >
               </span>
@@ -1216,7 +1152,7 @@ useLiveRefresh(refreshHumanResources, {
                 {{
                   employee.account_username
                     ? `Compte : ${employee.account_username}`
-                    : "Sans compte lié"
+                    : 'Sans compte lié'
                 }}
               </span>
             </div>
@@ -1242,9 +1178,7 @@ useLiveRefresh(refreshHumanResources, {
             >
               <Icon
                 :name="
-                  employee.is_active
-                    ? 'lucide:user-round-x'
-                    : 'lucide:user-round-check'
+                  employee.is_active ? 'lucide:user-round-x' : 'lucide:user-round-check'
                 "
                 size="16"
               />
@@ -1265,25 +1199,17 @@ useLiveRefresh(refreshHumanResources, {
         </article>
       </div>
       <div v-else class="hr-empty">
-        <Icon
-          :name="search ? 'lucide:search-x' : 'lucide:users-round'"
-          size="22"
-        />
+        <Icon :name="search ? 'lucide:search-x' : 'lucide:users-round'" size="22" />
         <p>
           {{
             search
-              ? "Aucun employé ne correspond à votre recherche."
+              ? 'Aucun employé ne correspond à votre recherche.'
               : showInactive
-                ? "Aucun employé à afficher."
-                : "Aucun employé actif pour le moment."
+                ? 'Aucun employé à afficher.'
+                : 'Aucun employé actif pour le moment.'
           }}
         </p>
-        <button
-          v-if="search"
-          type="button"
-          class="hr-quiet"
-          @click="search = ''"
-        >
+        <button v-if="search" type="button" class="hr-quiet" @click="search = ''">
           Effacer la recherche
         </button>
       </div>
@@ -1350,7 +1276,11 @@ useLiveRefresh(refreshHumanResources, {
       color-mix(in srgb, var(--dp-accent) 8%, transparent),
       transparent 46%
     ),
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 60%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 60%
+    ),
     var(--dp-panel);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
@@ -1428,7 +1358,11 @@ useLiveRefresh(refreshHumanResources, {
   border-radius: 15px;
   color: var(--hr-stat-color, var(--dp-accent));
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 3.5%, transparent), transparent 70%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 3.5%, transparent),
+      transparent 70%
+    ),
     color-mix(in srgb, var(--dp-bg) 55%, transparent);
   transition:
     border-color 0.16s ease,
@@ -1497,7 +1431,11 @@ useLiveRefresh(refreshHumanResources, {
   border: 1px solid var(--dp-line);
   border-radius: 17px;
   background:
-    linear-gradient(120deg, color-mix(in srgb, var(--dp-accent) 4.5%, transparent), transparent 55%),
+    linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--dp-accent) 4.5%, transparent),
+      transparent 55%
+    ),
     color-mix(in srgb, var(--dp-bg) 34%, transparent);
 }
 .hr-grade-summary__heading {
@@ -1614,8 +1552,7 @@ useLiveRefresh(refreshHumanResources, {
   flex: 0 0 7px;
   border-radius: 50%;
   background: var(--hr-stat-color);
-  box-shadow: 0 0 0 3px
-    color-mix(in srgb, var(--hr-stat-color) 14%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hr-stat-color) 14%, transparent);
 }
 .hr-grade-stat small {
   color: var(--dp-text-dim);
@@ -1674,7 +1611,7 @@ useLiveRefresh(refreshHumanResources, {
 .hr-filter input,
 .hr-fields input,
 .hr-fields select,
-.hr-role-create input:not([type="checkbox"]),
+.hr-role-create input:not([type='checkbox']),
 .hr-role input,
 .hr-user select {
   width: 100%;
@@ -1819,7 +1756,11 @@ useLiveRefresh(refreshHumanResources, {
   border: 1px solid var(--dp-line);
   border-radius: 14px;
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 65%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 65%
+    ),
     var(--dp-panel-2);
 }
 .hr-form-block__heading {
@@ -1871,7 +1812,7 @@ useLiveRefresh(refreshHumanResources, {
   color: var(--dp-danger);
   font-style: normal;
 }
-.hr-form-grid input:not([type="checkbox"]),
+.hr-form-grid input:not([type='checkbox']),
 .hr-form-grid select {
   width: 100%;
   min-width: 0;
@@ -2057,7 +1998,7 @@ useLiveRefresh(refreshHumanResources, {
   height: 16px;
   border-radius: 50%;
   background: var(--dp-text-dim);
-  content: "";
+  content: '';
   transition:
     transform 0.16s ease,
     background 0.16s ease;
@@ -2198,7 +2139,7 @@ useLiveRefresh(refreshHumanResources, {
   text-overflow: ellipsis;
 }
 .hr-employee__meta > span:not(:last-child)::after {
-  content: "•";
+  content: '•';
   color: var(--dp-line);
   margin-left: 4px;
   font-size: 9px;
@@ -2414,7 +2355,11 @@ useLiveRefresh(refreshHumanResources, {
 .hr-section {
   border-color: var(--dp-line);
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 55%
+    ),
     var(--dp-panel);
 }
 .hr-form {

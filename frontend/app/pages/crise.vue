@@ -1,103 +1,98 @@
 <script setup lang="ts">
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { demoVictims, useTutorialDemo } from "~/utils/tutorials/demo";
-import { groupColor, type AffiliationGroup } from "~/utils/groups";
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { demoVictims, useTutorialDemo } from '~/utils/tutorials/demo'
+import { groupColor, type AffiliationGroup } from '~/utils/groups'
 
-definePageMeta({ layout: "dispatch" });
+definePageMeta({ layout: 'dispatch' })
 
 /** Compte spectateur : la page se consulte sans rien pouvoir modifier. */
-const spectator = useSpectator();
+const spectator = useSpectator()
 /** Spectateur avec « Prendre en charge les blessés » : il modifie les lignes de blessés. */
-const canAdmit = useCanAdmitPatients();
-useHead({ title: "Crise" });
+const canAdmit = useCanAdmitPatients()
+useHead({ title: 'Crise' })
 
 interface CrisisEmployee {
-  id: number;
-  name: string;
+  id: number
+  name: string
 }
 
 interface CrisisBed {
-  id: number;
-  label: string;
-  patient_name: string | null;
+  id: number
+  label: string
+  patient_name: string | null
 }
 
 interface CrisisVictim {
-  id: number;
-  full_name: string;
-  affiliation: string;
-  coma: boolean;
-  severe: boolean;
-  unconscious: boolean;
-  injuries: string;
-  repatriating_doctor: string;
-  treating_doctor: string;
-  arrived_at: string | null;
-  care_done: boolean;
-  channel_added: boolean;
-  bed_id: number | null;
-  created_at: string;
+  id: number
+  full_name: string
+  affiliation: string
+  coma: boolean
+  severe: boolean
+  unconscious: boolean
+  injuries: string
+  repatriating_doctor: string
+  treating_doctor: string
+  arrived_at: string | null
+  care_done: boolean
+  /** Heure où « Soigné » a été coché ; `null` tant qu'il ne l'est pas. */
+  cared_at: string | null
+  channel_added: boolean
+  bed_id: number | null
+  created_at: string
 }
 
 interface CrisisData {
-  zip_code: string | null;
-  primo: CrisisEmployee | null;
-  helpers: CrisisEmployee[];
-  victims: CrisisVictim[];
-  employees: CrisisEmployee[];
-  beds: CrisisBed[];
-  groups: AffiliationGroup[];
+  zip_code: string | null
+  primo: CrisisEmployee | null
+  helpers: CrisisEmployee[]
+  victims: CrisisVictim[]
+  employees: CrisisEmployee[]
+  beds: CrisisBed[]
+  groups: AffiliationGroup[]
 }
 
 type VictimText =
-  | "full_name"
-  | "affiliation"
-  | "injuries"
-  | "repatriating_doctor"
-  | "treating_doctor";
-type VictimFlag =
-  "coma" | "severe" | "unconscious" | "care_done" | "channel_added";
-type VictimPatch = Partial<
-  Record<VictimText, string> & Record<VictimFlag, boolean>
-> & {
-  arrived?: boolean;
-  bed_id?: number | null;
-};
+  'full_name' | 'affiliation' | 'injuries' | 'repatriating_doctor' | 'treating_doctor'
+type VictimFlag = 'coma' | 'severe' | 'unconscious' | 'care_done' | 'channel_added'
+type VictimPatch = Partial<Record<VictimText, string> & Record<VictimFlag, boolean>> & {
+  arrived?: boolean
+  bed_id?: number | null
+}
 
-const toast = useAppToast();
+const toast = useAppToast()
 
 /** ZIP de la crise : celui de l'intervention « Primo » du Dispatch quand elle existe. */
-const zipCode = ref<string | null>(null);
-const zipDraft = ref("");
-const zipInput = ref<HTMLInputElement | null>(null);
-const primo = ref<CrisisEmployee | null>(null);
-const helpers = ref<CrisisEmployee[]>([]);
-const victims = ref<CrisisVictim[]>([]);
-const employees = ref<CrisisEmployee[]>([]);
-const beds = ref<CrisisBed[]>([]);
+const zipCode = ref<string | null>(null)
+const zipDraft = ref('')
+const zipInput = ref<HTMLInputElement | null>(null)
+const primo = ref<CrisisEmployee | null>(null)
+const helpers = ref<CrisisEmployee[]>([])
+const victims = ref<CrisisVictim[]>([])
+const employees = ref<CrisisEmployee[]>([])
+const beds = ref<CrisisBed[]>([])
 /** Groupes gérés dans Administration, proposés pour l'appartenance avec leur couleur. */
-const groups = ref<AffiliationGroup[]>([]);
-const groupNames = computed(() => groups.value.map((group) => group.name));
-const loaded = ref(false);
-const loadError = ref("");
+const groups = ref<AffiliationGroup[]>([])
+const groupNames = computed(() => groups.value.map((group) => group.name))
+const loaded = ref(false)
+const loadError = ref('')
 /** Requêtes en cours : le rafraîchissement attend qu'elles soient finies. */
-const pending = ref(0);
+const pending = ref(0)
 /**
  * Numéros de chargement et de modification : une réponse de chargement n'est
  * appliquée que si c'est la plus récente et qu'aucune modification n'a été
  * lancée entre-temps (sinon elle afficherait un état périmé ; la diffusion de
  * la modification relancera un chargement).
  */
-let loadSeq = 0;
-let mutationSeq = 0;
-const table = ref<HTMLElement | null>(null);
+let loadSeq = 0
+let mutationSeq = 0
+const table = ref<HTMLElement | null>(null)
 
-const resetVisible = ref(false);
-const resetting = ref(false);
-const victimToDelete = ref<CrisisVictim | null>(null);
+const resetVisible = ref(false)
+const resetting = ref(false)
+const victimToDelete = ref<CrisisVictim | null>(null)
 
 function groupKey(victim: CrisisVictim) {
-  return victim.affiliation.trim().toLocaleLowerCase("fr");
+  return victim.affiliation.trim().toLocaleLowerCase('fr')
 }
 
 /**
@@ -106,68 +101,59 @@ function groupKey(victim: CrisisVictim) {
  * récent en bas de son groupe). Les appartenances inconnues forment un groupe.
  */
 /** Visite guidée : des blessés d'exemple s'il n'y en a aucun (ce navigateur seulement). */
-const tutorialDemo = useTutorialDemo();
+const tutorialDemo = useTutorialDemo()
 const shownVictims = computed<CrisisVictim[]>(() =>
   tutorialDemo.value && !victims.value.length ? demoVictims() : victims.value,
-);
+)
 
 const sortedByCreation = computed(() =>
   [...shownVictims.value].sort(
-    (a, b) =>
-      Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id,
+    (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id,
   ),
-);
+)
 
 const sortedVictims = computed(() => {
-  const byCreation = sortedByCreation.value;
-  const groupRank = new Map<string, number>();
+  const byCreation = sortedByCreation.value
+  const groupRank = new Map<string, number>()
   for (const victim of byCreation) {
-    if (!groupRank.has(groupKey(victim)))
-      groupRank.set(groupKey(victim), groupRank.size);
+    if (!groupRank.has(groupKey(victim))) groupRank.set(groupKey(victim), groupRank.size)
   }
   return byCreation
     .map((victim, index) => ({ victim, index }))
     .sort(
       (a, b) =>
-        groupRank.get(groupKey(a.victim))! -
-          groupRank.get(groupKey(b.victim))! || a.index - b.index,
+        groupRank.get(groupKey(a.victim))! - groupRank.get(groupKey(b.victim))! ||
+        a.index - b.index,
     )
-    .map(({ victim }) => victim);
-});
+    .map(({ victim }) => victim)
+})
 
 /** Arrivé à l'hôpital depuis le plus longtemps sans médecin soignant : à prendre en charge en premier. */
 const nextToTreatId = computed(() => {
   const waiting = shownVictims.value.filter(
-    (victim) =>
-      victim.arrived_at && !victim.treating_doctor && !victim.care_done,
-  );
+    (victim) => victim.arrived_at && !victim.treating_doctor && !victim.care_done,
+  )
   waiting.sort(
-    (a, b) =>
-      Date.parse(a.arrived_at!) - Date.parse(b.arrived_at!) || a.id - b.id,
-  );
-  return waiting[0]?.id ?? null;
-});
+    (a, b) => Date.parse(a.arrived_at!) - Date.parse(b.arrived_at!) || a.id - b.id,
+  )
+  return waiting[0]?.id ?? null
+})
 
 /** Heure de saisie de la première ligne de la crise. */
-const firstEntryAt = computed(
-  () => sortedByCreation.value[0]?.created_at ?? null,
-);
+const firstEntryAt = computed(() => sortedByCreation.value[0]?.created_at ?? null)
 
 const counts = computed(() => ({
   total: shownVictims.value.length,
   severe: shownVictims.value.filter((victim) => victim.severe).length,
   arrived: shownVictims.value.filter((victim) => victim.arrived_at).length,
   cared: shownVictims.value.filter((victim) => victim.care_done).length,
-}));
+}))
 
 /** Agents qu'on peut encore ajouter à l'équipe. */
 const availableHelpers = computed(() => {
-  const taken = new Set([
-    primo.value?.id,
-    ...helpers.value.map((helper) => helper.id),
-  ]);
-  return employees.value.filter((employee) => !taken.has(employee.id));
-});
+  const taken = new Set([primo.value?.id, ...helpers.value.map((helper) => helper.id)])
+  return employees.value.filter((employee) => !taken.has(employee.id))
+})
 
 const doctorOptions = computed(() => [
   ...employees.value.map((employee) => employee.name),
@@ -175,66 +161,93 @@ const doctorOptions = computed(() => [
     victim.repatriating_doctor,
     victim.treating_doctor,
   ]),
-]);
+])
 
 /**
  * Lits proposés au blessé : les lits libres de l'onglet Chambres, plus le sien.
  * Un lit choisi ici y installe le blessé, il n'est donc plus libre pour les autres.
  */
 function bedChoices(victim: CrisisVictim) {
-  return beds.value.filter(
-    (bed) => !bed.patient_name || bed.id === victim.bed_id,
-  );
+  return beds.value.filter((bed) => !bed.patient_name || bed.id === victim.bed_id)
 }
 
 function messageFromError(cause: unknown, fallback: string) {
-  if (typeof cause === "object" && cause !== null && "data" in cause) {
-    const data = cause.data;
+  if (typeof cause === 'object' && cause !== null && 'data' in cause) {
+    const data = cause.data
     if (
-      typeof data === "object" &&
+      typeof data === 'object' &&
       data !== null &&
-      "detail" in data &&
-      typeof data.detail === "string"
+      'detail' in data &&
+      typeof data.detail === 'string'
     ) {
-      return data.detail;
+      return data.detail
     }
   }
-  return fallback;
+  return fallback
 }
 
+/** Heure courante, à la seconde, pour la durée de la crise en direct. */
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+
+/**
+ * Fin de la crise : tous les blessés soignés, à l'heure du dernier soin.
+ * `null` tant qu'il en reste un à soigner (le chrono tourne).
+ */
+const finishedAt = computed(() => {
+  const victims = shownVictims.value
+  if (!victims.length || !victims.every((victim) => victim.care_done)) return null
+  const latest = victims.reduce<number>((max, victim) => {
+    const at = victim.cared_at ? new Date(victim.cared_at).getTime() : 0
+    return Math.max(max, at)
+  }, 0)
+  // Heure de soin inconnue (serveur pas encore à jour) : le chrono continue.
+  return latest || null
+})
+
+/** Durée de la crise : « 04:05 », puis « 01:23:45 » passé une heure ; figée à la fin. */
+const elapsedLabel = computed(() => {
+  if (!firstEntryAt.value) return ''
+  const end = finishedAt.value || now.value
+  const total = Math.max(
+    0,
+    Math.floor((end - new Date(firstEntryAt.value).getTime()) / 1000),
+  )
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const hours = Math.floor(total / 3600)
+  const clock = `${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`
+  return hours ? `${pad(hours)}:${clock}` : clock
+})
+
 function formatTime(value: string) {
-  return new Date(value).toLocaleTimeString("fr-FR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return new Date(value).toLocaleTimeString('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 async function load() {
-  const seq = ++loadSeq;
-  const mutationsAtStart = mutationSeq;
+  const seq = ++loadSeq
+  const mutationsAtStart = mutationSeq
   try {
-    const data = await $fetch<CrisisData>("/api/crisis", {
-      credentials: "include",
-    });
-    if (seq !== loadSeq || mutationsAtStart !== mutationSeq) return;
-    zipCode.value = data.zip_code;
-    if (document.activeElement !== zipInput.value)
-      zipDraft.value = data.zip_code ?? "";
-    primo.value = data.primo;
-    helpers.value = data.helpers;
-    victims.value = data.victims;
-    employees.value = data.employees;
-    beds.value = data.beds;
-    groups.value = data.groups;
-    loadError.value = "";
+    const data = await $fetch<CrisisData>('/api/crisis', {
+      credentials: 'include',
+    })
+    if (seq !== loadSeq || mutationsAtStart !== mutationSeq) return
+    zipCode.value = data.zip_code
+    if (document.activeElement !== zipInput.value) zipDraft.value = data.zip_code ?? ''
+    primo.value = data.primo
+    helpers.value = data.helpers
+    victims.value = data.victims
+    employees.value = data.employees
+    beds.value = data.beds
+    groups.value = data.groups
+    loadError.value = ''
   } catch (cause) {
-    if (seq !== loadSeq) return;
-    loadError.value = messageFromError(
-      cause,
-      "Impossible de charger la crise.",
-    );
+    if (seq !== loadSeq) return
+    loadError.value = messageFromError(cause, 'Impossible de charger la crise.')
   } finally {
-    if (seq === loadSeq) loaded.value = true;
+    if (seq === loadSeq) loaded.value = true
   }
 }
 
@@ -244,110 +257,106 @@ async function load() {
  * useLiveRefresh. Une case cochée qui garde le focus ne bloque plus rien.
  */
 useLiveRefresh(load, {
-  isBusy: () =>
-    pending.value > 0 || resetVisible.value || Boolean(victimToDelete.value),
+  isBusy: () => pending.value > 0 || resetVisible.value || Boolean(victimToDelete.value),
   // Les victimes occupent des lits ; l'équipe de crise vient du Dispatch.
   paths: [
-    "/api/crisis",
-    "/api/hospital",
-    "/api/dispatch",
-    "/api/admin/groups",
-    "/api/employee",
-    "/api/direction",
-    "/api/admin/users",
+    '/api/crisis',
+    '/api/hospital',
+    '/api/dispatch',
+    '/api/admin/groups',
+    '/api/employee',
+    '/api/direction',
+    '/api/admin/users',
   ],
-});
+})
 onMounted(() => {
-  void load();
-});
+  void load()
+  clock = setInterval(() => (now.value = Date.now()), 1000)
+})
+onBeforeUnmount(() => clearInterval(clock))
 
 async function request<T>(
   action: () => Promise<T>,
   failure: string,
 ): Promise<T | undefined> {
-  pending.value += 1;
-  mutationSeq += 1;
+  pending.value += 1
+  mutationSeq += 1
   try {
-    return await action();
+    return await action()
   } catch (cause) {
-    toast.error(messageFromError(cause, failure));
-    await load();
-    return undefined;
+    toast.error(messageFromError(cause, failure))
+    await load()
+    return undefined
   } finally {
-    pending.value -= 1;
+    pending.value -= 1
   }
 }
 
 // --- Équipe ---
 
-async function saveTeam(
-  nextPrimo: CrisisEmployee | null,
-  nextHelpers: CrisisEmployee[],
-) {
-  const previous = { primo: primo.value, helpers: helpers.value };
-  primo.value = nextPrimo;
-  helpers.value = nextHelpers.filter((helper) => helper.id !== nextPrimo?.id);
+async function saveTeam(nextPrimo: CrisisEmployee | null, nextHelpers: CrisisEmployee[]) {
+  const previous = { primo: primo.value, helpers: helpers.value }
+  primo.value = nextPrimo
+  helpers.value = nextHelpers.filter((helper) => helper.id !== nextPrimo?.id)
   const done = await request(
     () =>
-      $fetch("/api/crisis/team", {
-        method: "PUT",
-        credentials: "include",
+      $fetch('/api/crisis/team', {
+        method: 'PUT',
+        credentials: 'include',
         body: {
           primo_id: nextPrimo?.id ?? null,
           helper_ids: helpers.value.map((helper) => helper.id),
         },
       }),
-    "Impossible de mettre à jour l’équipe.",
-  );
+    'Impossible de mettre à jour l’équipe.',
+  )
   if (done === undefined) {
-    primo.value = previous.primo;
-    helpers.value = previous.helpers;
+    primo.value = previous.primo
+    helpers.value = previous.helpers
   }
 }
 
 async function saveZip() {
-  const value = zipDraft.value.trim() || null;
-  zipDraft.value = value ?? "";
-  if (value === zipCode.value) return;
-  const previous = zipCode.value;
-  zipCode.value = value;
+  const value = zipDraft.value.trim() || null
+  zipDraft.value = value ?? ''
+  if (value === zipCode.value) return
+  const previous = zipCode.value
+  zipCode.value = value
   const done = await request(
     () =>
-      $fetch("/api/crisis/zip", {
-        method: "PUT",
-        credentials: "include",
+      $fetch('/api/crisis/zip', {
+        method: 'PUT',
+        credentials: 'include',
         body: { zip_code: value },
       }),
-    "Impossible d’enregistrer le ZIP.",
-  );
+    'Impossible d’enregistrer le ZIP.',
+  )
   if (done === undefined) {
-    zipCode.value = previous;
-    zipDraft.value = previous ?? "";
+    zipCode.value = previous
+    zipDraft.value = previous ?? ''
   }
 }
 
 function onPrimoChange(event: Event) {
-  const id = Number((event.target as HTMLSelectElement).value);
+  const id = Number((event.target as HTMLSelectElement).value)
   void saveTeam(
     employees.value.find((employee) => employee.id === id) ?? null,
     helpers.value,
-  );
+  )
 }
 
 function onHelperAdd(event: Event) {
-  const select = event.target as HTMLSelectElement;
-  const employee = employees.value.find(
-    (item) => item.id === Number(select.value),
-  );
-  select.value = "";
-  if (employee) void saveTeam(primo.value, [...helpers.value, employee]);
+  const select = event.target as HTMLSelectElement
+  const employee = employees.value.find((item) => item.id === Number(select.value))
+  select.value = ''
+  if (employee) void saveTeam(primo.value, [...helpers.value, employee])
 }
 
 function removeHelper(helper: CrisisEmployee) {
   void saveTeam(
     primo.value,
     helpers.value.filter((item) => item.id !== helper.id),
-  );
+  )
 }
 
 // --- Blessés ---
@@ -356,157 +365,174 @@ async function patchVictim(victim: CrisisVictim, patch: VictimPatch) {
   const updated = await request(
     () =>
       $fetch<CrisisVictim>(`/api/crisis/victims/${victim.id}`, {
-        method: "PATCH",
-        credentials: "include",
+        method: 'PATCH',
+        credentials: 'include',
         body: patch,
       }),
-    "Impossible d’enregistrer le blessé.",
-  );
+    'Impossible d’enregistrer le blessé.',
+  )
   // La liste a pu être rechargée pendant la requête : on met à jour la ligne affichée.
   if (updated) {
-    const row = victims.value.find((item) => item.id === updated.id);
-    Object.assign(row ?? victim, updated);
+    const row = victims.value.find((item) => item.id === updated.id)
+    Object.assign(row ?? victim, updated)
   }
   // Lit choisi, ou libéré une fois soigné : la liste des lits libres change.
-  if (updated && ("bed_id" in patch || patch.care_done)) await load();
+  if (updated && ('bed_id' in patch || patch.care_done)) await load()
 }
 
 function onText(victim: CrisisVictim, field: VictimText, event: Event) {
-  const value = (
-    event.target as HTMLInputElement | HTMLTextAreaElement
-  ).value.trim();
-  if (value === victim[field]) return;
-  victim[field] = value;
-  void patchVictim(victim, { [field]: value });
+  const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value.trim()
+  if (value === victim[field]) return
+  victim[field] = value
+  void patchVictim(victim, { [field]: value })
 }
 
 function setText(victim: CrisisVictim, field: VictimText, value: string) {
-  victim[field] = value;
-  void patchVictim(victim, { [field]: value });
+  victim[field] = value
+  void patchVictim(victim, { [field]: value })
 }
 
 function toggleFlag(victim: CrisisVictim, field: VictimFlag) {
-  victim[field] = !victim[field];
+  victim[field] = !victim[field]
   // « Canal » suit « Soigné » : le serveur le décoche aussi quand on décoche « Soigné ».
-  if (field === "care_done" && !victim.care_done) victim.channel_added = false;
+  if (field === 'care_done' && !victim.care_done) victim.channel_added = false
   // Soigné : le blessé quitte son lit de l'onglet Chambres.
-  if (field === "care_done" && victim.care_done) victim.bed_id = null;
-  void patchVictim(victim, { [field]: victim[field] });
+  if (field === 'care_done' && victim.care_done) victim.bed_id = null
+  void patchVictim(victim, { [field]: victim[field] })
 }
 
 /** Soigné et ajouté au canal : la ligne est terminée et grisée. Soigné seul : à ajouter au canal. */
 function rowState(victim: CrisisVictim) {
-  if (victim.care_done && victim.channel_added) return "is-done";
-  if (victim.care_done) return "is-cared";
-  return "";
+  if (victim.care_done && victim.channel_added) return 'is-done'
+  if (victim.care_done) return 'is-cared'
+  return ''
 }
 
 function toggleArrived(victim: CrisisVictim) {
-  void patchVictim(victim, { arrived: !victim.arrived_at });
+  void patchVictim(victim, { arrived: !victim.arrived_at })
 }
 
 function onBed(victim: CrisisVictim, event: Event) {
-  const raw = (event.target as HTMLSelectElement).value;
-  const bedId = raw ? Number(raw) : null;
-  victim.bed_id = bedId;
-  void patchVictim(victim, { bed_id: bedId });
+  const raw = (event.target as HTMLSelectElement).value
+  const bedId = raw ? Number(raw) : null
+  victim.bed_id = bedId
+  void patchVictim(victim, { bed_id: bedId })
 }
 
 async function addVictim() {
   const created = await request(
     () =>
-      $fetch<CrisisVictim>("/api/crisis/victims", {
-        method: "POST",
-        credentials: "include",
+      $fetch<CrisisVictim>('/api/crisis/victims', {
+        method: 'POST',
+        credentials: 'include',
         body: {},
       }),
-    "Impossible d’ajouter un blessé.",
-  );
-  if (!created) return;
-  if (!victims.value.some((item) => item.id === created.id))
-    victims.value.push(created);
-  await nextTick();
+    'Impossible d’ajouter un blessé.',
+  )
+  if (!created) return
+  if (!victims.value.some((item) => item.id === created.id)) victims.value.push(created)
+  await nextTick()
   table.value
     ?.querySelector<HTMLInputElement>(`#crisis-name-${created.id}`)
-    ?.focus({ preventScroll: true });
+    ?.focus({ preventScroll: true })
 }
 
 async function deleteVictim() {
-  const victim = victimToDelete.value;
-  victimToDelete.value = null;
-  if (!victim) return;
+  const victim = victimToDelete.value
+  victimToDelete.value = null
+  if (!victim) return
   const done = await request(
     () =>
       $fetch(`/api/crisis/victims/${victim.id}`, {
-        method: "DELETE",
-        credentials: "include",
+        method: 'DELETE',
+        credentials: 'include',
       }),
-    "Impossible de retirer le blessé.",
-  );
+    'Impossible de retirer le blessé.',
+  )
   if (done !== undefined) {
-    victims.value = victims.value.filter((item) => item.id !== victim.id);
-    if (victim.bed_id !== null) await load();
+    victims.value = victims.value.filter((item) => item.id !== victim.id)
+    if (victim.bed_id !== null) await load()
   }
 }
 
 async function resetCrisis() {
-  if (resetting.value) return;
-  resetting.value = true;
+  if (resetting.value) return
+  resetting.value = true
   const done = await request(
-    () =>
-      $fetch("/api/crisis/reset", { method: "POST", credentials: "include" }),
-    "Réinitialisation de la crise impossible.",
-  );
-  resetting.value = false;
-  if (done === undefined) return;
-  await load();
-  toast.success(
-    "Crise réinitialisée : liste des blessés et équipe vidées, lits libérés.",
-  );
+    () => $fetch('/api/crisis/reset', { method: 'POST', credentials: 'include' }),
+    'Réinitialisation de la crise impossible.',
+  )
+  resetting.value = false
+  if (done === undefined) return
+  await load()
+  toast.success('Crise réinitialisée : liste des blessés et équipe vidées, lits libérés.')
 }
 </script>
 
 <template>
   <main class="crisis-page" :class="{ 'is-readonly': spectator }">
+    <!-- Bilan dans le header commun, comme l'Agenda : la page garde l'équipe et le tableau. -->
+    <AppHeaderResources>
+      <div class="crisis-header" data-tour="crisis-summary">
+        <span class="crisis-header__chip">
+          <span
+            class="crisis-header__dot"
+            :class="{
+              'is-loading': !loaded,
+              'is-error': loadError,
+              'is-live': loaded && !loadError && counts.total && finishedAt === null,
+            }"
+            aria-hidden="true"
+          ></span>
+          {{
+            !loaded
+              ? 'Chargement…'
+              : loadError
+                ? 'Indisponible'
+                : finishedAt
+                  ? `Tous soignés à ${formatTime(new Date(finishedAt).toISOString())}`
+                  : firstEntryAt
+                    ? `En cours depuis ${formatTime(firstEntryAt)}`
+                    : 'Aucune crise en cours'
+          }}
+          <span
+            v-if="loaded && !loadError && firstEntryAt"
+            class="crisis-header__elapsed"
+            :class="{ 'is-finished': finishedAt }"
+            :title="`Durée de la crise depuis la première ligne (${formatTime(firstEntryAt)})`"
+          >
+            <Icon name="lucide:timer" size="12" />
+            <strong>{{ elapsedLabel }}</strong>
+          </span>
+        </span>
+        <ul class="crisis-header__stats" aria-label="Bilan de la crise">
+          <li class="crisis-header__chip">
+            <Icon name="lucide:users" size="12" />
+            <strong>{{ counts.total }}</strong>
+            blessé{{ counts.total > 1 ? 's' : '' }}
+          </li>
+          <li class="crisis-header__chip" :class="{ 'is-danger': counts.severe }">
+            <Icon name="lucide:triangle-alert" size="12" />
+            <strong>{{ counts.severe }}</strong>
+            grave{{ counts.severe > 1 ? 's' : '' }}
+          </li>
+          <li class="crisis-header__chip" :class="{ 'is-info': counts.arrived }">
+            <Icon name="lucide:hospital" size="12" />
+            <strong>{{ counts.arrived }}</strong>
+            arrivé{{ counts.arrived > 1 ? 's' : '' }}
+          </li>
+          <li class="crisis-header__chip" :class="{ 'is-accent': counts.cared }">
+            <Icon name="lucide:heart-pulse" size="12" />
+            <strong>{{ counts.cared }}</strong>
+            soigné{{ counts.cared > 1 ? 's' : '' }}
+          </li>
+        </ul>
+      </div>
+    </AppHeaderResources>
+
     <!-- Spectateur : champs du haut (ZIP, équipe) désactivés d'un coup. -->
     <fieldset class="crisis-lock" :disabled="spectator">
       <section class="crisis-bar">
-        <div class="crisis-bar__title" data-tour="crisis-summary">
-          <span class="crisis-bar__icon"
-            ><Icon name="lucide:siren" size="18"
-          /></span>
-          <div>
-            <h1>Crise</h1>
-            <p class="crisis-bar__start">
-              <Icon name="lucide:clock" size="12" />
-              {{
-                firstEntryAt
-                  ? `Première ligne à ${formatTime(firstEntryAt)}`
-                  : "Aucune ligne"
-              }}
-            </p>
-          </div>
-        </div>
-
-        <ul class="crisis-stats" aria-label="Bilan de la crise">
-          <li>
-            <strong>{{ counts.total }}</strong>
-            blessé{{ counts.total > 1 ? "s" : "" }}
-          </li>
-          <li :class="{ 'is-danger': counts.severe }">
-            <strong>{{ counts.severe }}</strong>
-            grave{{ counts.severe > 1 ? "s" : "" }}
-          </li>
-          <li :class="{ 'is-info': counts.arrived }">
-            <strong>{{ counts.arrived }}</strong>
-            arrivé{{ counts.arrived > 1 ? "s" : "" }}
-          </li>
-          <li :class="{ 'is-accent': counts.cared }">
-            <strong>{{ counts.cared }}</strong>
-            soigné{{ counts.cared > 1 ? "s" : "" }}
-          </li>
-        </ul>
-
         <div class="crisis-team">
           <label class="crisis-team__zip" data-tour="crisis-zip">
             <span>ZIP</span>
@@ -536,11 +562,7 @@ async function resetCrisis() {
           <div class="crisis-team__helpers" data-tour="crisis-helpers">
             <span>Agents en assistance</span>
             <div class="crisis-team__chips">
-              <span
-                v-for="helper in helpers"
-                :key="helper.id"
-                class="crisis-chip"
-              >
+              <span v-for="helper in helpers" :key="helper.id" class="crisis-chip">
                 {{ helper.name }}
                 <button
                   v-if="!spectator"
@@ -551,9 +573,7 @@ async function resetCrisis() {
                   <Icon name="lucide:x" size="12" />
                 </button>
               </span>
-              <span
-                v-if="spectator && !helpers.length"
-                class="crisis-team__none"
+              <span v-if="spectator && !helpers.length" class="crisis-team__none"
                 >Aucun</span
               >
               <select
@@ -594,7 +614,7 @@ async function resetCrisis() {
             @click="resetVisible = true"
           >
             <Icon name="lucide:tornado" size="14" />
-            {{ resetting ? "Réinitialisation…" : "Tempête" }}
+            {{ resetting ? 'Réinitialisation…' : 'Tempête' }}
           </button>
         </div>
       </section>
@@ -758,9 +778,7 @@ async function resetCrisis() {
                     :options="spectator ? [] : doctorOptions"
                     label="Médecin qui rapatrie"
                     :disabled="!canAdmit"
-                    @update:model-value="
-                      setText(victim, 'repatriating_doctor', $event)
-                    "
+                    @update:model-value="setText(victim, 'repatriating_doctor', $event)"
                   />
                 </td>
                 <td class="is-choice">
@@ -769,9 +787,7 @@ async function resetCrisis() {
                     :options="spectator ? [] : doctorOptions"
                     label="Médecin soignant"
                     :disabled="!canAdmit"
-                    @update:model-value="
-                      setText(victim, 'treating_doctor', $event)
-                    "
+                    @update:model-value="setText(victim, 'treating_doctor', $event)"
                   />
                 </td>
                 <td class="is-check" data-tour="crisis-victim-arrived">
@@ -784,7 +800,7 @@ async function resetCrisis() {
                   />
                 </td>
                 <td class="is-time">
-                  {{ victim.arrived_at ? formatTime(victim.arrived_at) : "" }}
+                  {{ victim.arrived_at ? formatTime(victim.arrived_at) : '' }}
                 </td>
                 <td class="is-check" data-tour="crisis-victim-cared">
                   <input
@@ -827,7 +843,7 @@ async function resetCrisis() {
       <ConfirmDialog
         v-model:visible="resetVisible"
         title="Réinitialiser la crise ?"
-        message="La liste des blessés sera vidée, le Primo et les agents retirés de l’équipe, les lits occupés par la crise libérés, et l’intervention « Primo » supprimée du Dispatch. Si le Primo est à la Centrale, il y reste : seules les infos de la case Centrale sont vidées."
+        message="Blessés, équipe et lits de la crise sont vidés, et l’intervention « Primo » quitte le Dispatch. Un Primo à la Centrale y reste."
         confirm-label="Tempête"
         danger
         @confirm="resetCrisis"
@@ -851,9 +867,7 @@ async function resetCrisis() {
    pour qu'on ne cherche pas à les modifier. */
 .crisis-page.is-readonly .crisis-team input:disabled,
 .crisis-page.is-readonly .crisis-team select:disabled,
-.crisis-page.is-readonly
-  .crisis-table
-  :deep(input:not([type="checkbox"]):disabled),
+.crisis-page.is-readonly .crisis-table :deep(input:not([type='checkbox']):disabled),
 .crisis-page.is-readonly .crisis-table :deep(select:disabled) {
   border-color: transparent;
   background: transparent;
@@ -870,7 +884,7 @@ async function resetCrisis() {
 .crisis-page.is-readonly .crisis-team :disabled::placeholder {
   color: var(--dp-text-dim);
 }
-.crisis-page.is-readonly .crisis-table input[type="checkbox"]:disabled {
+.crisis-page.is-readonly .crisis-table input[type='checkbox']:disabled {
   cursor: default;
 }
 /* Même rendu que « Aucun » du Primo en lecture seule. */
@@ -1142,7 +1156,7 @@ async function resetCrisis() {
     animation: none;
   }
 }
-.crisis-table input[type="checkbox"]:disabled {
+.crisis-table input[type='checkbox']:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
@@ -1177,7 +1191,7 @@ async function resetCrisis() {
   color: var(--dp-text-2);
   font-variant-numeric: tabular-nums;
 }
-.crisis-table input[type="text"],
+.crisis-table input[type='text'],
 .crisis-table select {
   width: 100%;
   min-width: 0;
@@ -1190,13 +1204,13 @@ async function resetCrisis() {
   font: inherit;
   font-size: 11px;
 }
-.crisis-table input[type="text"]:focus-visible,
+.crisis-table input[type='text']:focus-visible,
 .crisis-table select:focus-visible {
   border-color: var(--dp-accent-line);
   outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
 }
-.crisis-table input[type="checkbox"] {
+.crisis-table input[type='checkbox'] {
   width: 16px;
   height: 16px;
   accent-color: var(--dp-accent);
@@ -1479,7 +1493,7 @@ async function resetCrisis() {
   opacity: 0.55;
 }
 /* Valeur vide (« — ») : plus discrète qu'un nom choisi. */
-.crisis-table select:has(option[value=""]:checked) {
+.crisis-table select:has(option[value='']:checked) {
   color: var(--dp-text-dim);
 }
 .crisis-team__primo select option,
@@ -1495,7 +1509,7 @@ async function resetCrisis() {
   width: 1%;
   min-width: 170px;
 }
-.crisis-table .is-name input[type="text"] {
+.crisis-table .is-name input[type='text'] {
   field-sizing: content;
   width: auto;
   min-width: max(154px, 100%);
@@ -1521,7 +1535,7 @@ async function resetCrisis() {
 .crisis-table tbody tr:not(.crisis-table__empty):hover td {
   background: color-mix(in srgb, var(--dp-lift) 2.5%, transparent);
 }
-.crisis-table input[type="text"],
+.crisis-table input[type='text'],
 .crisis-table select {
   border-color: transparent;
   border-radius: 8px;
@@ -1530,11 +1544,11 @@ async function resetCrisis() {
     background 0.12s ease,
     border-color 0.12s ease;
 }
-.crisis-table input[type="text"]:hover:not(:disabled),
+.crisis-table input[type='text']:hover:not(:disabled),
 .crisis-table select:hover:not(:disabled) {
   border-color: var(--dp-line);
 }
-.crisis-table input[type="text"]:focus,
+.crisis-table input[type='text']:focus,
 .crisis-table select:focus {
   border-color: var(--dp-accent-line);
   background: var(--dp-bg);
@@ -1595,6 +1609,143 @@ async function resetCrisis() {
   .crisis-team__primo select {
     min-width: 0;
     width: 100%;
+  }
+}
+/* ==========================================================================
+   Bilan dans le header commun (comme l'Agenda) et barre d'équipe allégée.
+   ========================================================================== */
+.crisis-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.crisis-header__stats {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Mêmes mesures que les pastilles de l'Agenda (agenda-header__chip). */
+.crisis-header__chip {
+  --chip: currentColor;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--dp-text-2) 85%, var(--dp-text-dim));
+  background: var(--dp-panel);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.crisis-header__chip .iconify {
+  color: var(--chip);
+}
+.crisis-header__chip strong {
+  color: var(--dp-text);
+  font-weight: 750;
+}
+.crisis-header__chip.is-danger {
+  --chip: var(--dp-danger);
+  border-color: color-mix(in srgb, var(--chip) 35%, transparent);
+  background: color-mix(in srgb, var(--chip) 10%, var(--dp-panel));
+}
+.crisis-header__chip.is-info {
+  --chip: var(--dp-info);
+  border-color: color-mix(in srgb, var(--chip) 35%, transparent);
+  background: color-mix(in srgb, var(--chip) 10%, var(--dp-panel));
+}
+.crisis-header__chip.is-accent {
+  --chip: var(--dp-accent);
+  border-color: color-mix(in srgb, var(--chip) 35%, transparent);
+  background: color-mix(in srgb, var(--chip) 10%, var(--dp-panel));
+}
+.crisis-header__chip.is-danger strong,
+.crisis-header__chip.is-info strong,
+.crisis-header__chip.is-accent strong {
+  color: var(--chip);
+}
+/* Durée en direct : séparée du texte par un trait, chiffres fixes. */
+.crisis-header__elapsed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 2px;
+  padding-left: 9px;
+  border-left: 1px solid var(--dp-line);
+  color: var(--dp-danger);
+}
+/* Chrono arrêté : tous les blessés sont soignés. */
+.crisis-header__elapsed.is-finished {
+  color: var(--dp-accent);
+}
+.crisis-header__elapsed strong {
+  min-width: 4ch;
+  color: var(--dp-text);
+}
+.crisis-header__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dp-accent);
+}
+.crisis-header__dot.is-loading {
+  background: var(--dp-warn);
+}
+.crisis-header__dot.is-error {
+  background: var(--dp-danger);
+}
+/* Crise en cours : point rouge qui pulse. */
+.crisis-header__dot.is-live {
+  background: var(--dp-danger);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--dp-danger) 60%, transparent);
+  animation: crisis-live 1.8s ease-out infinite;
+}
+@keyframes crisis-live {
+  to {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crisis-header__dot.is-live {
+    animation: none;
+  }
+}
+@media (max-width: 1280px) {
+  .crisis-header__stats .iconify {
+    display: none;
+  }
+}
+
+/* Barre d'équipe : les champs à gauche, les actions à droite, sur une ligne. */
+.crisis-bar {
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 12px 16px 14px;
+}
+.crisis-team {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  padding-left: 0;
+  border-left: 0;
+}
+.crisis-team__zip input {
+  width: 96px;
+}
+.crisis-actions {
+  flex-shrink: 0;
+}
+@media (max-width: 1100px) {
+  .crisis-bar {
+    flex-wrap: wrap;
   }
 }
 </style>

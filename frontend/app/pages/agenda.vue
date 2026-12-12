@@ -1,94 +1,92 @@
 <script setup lang="ts">
-definePageMeta({ layout: "dispatch" });
-useHead({ title: "Agenda" });
+definePageMeta({ layout: 'dispatch' })
+useHead({ title: 'Agenda' })
 
-type View = "day" | "week" | "month" | "year" | "agenda";
+type View = 'day' | 'week' | 'month' | 'year' | 'agenda'
 type EventItem = {
-  id: number;
-  calendar_id?: number | null;
+  id: number
+  calendar_id?: number | null
   /** Employé visé (congé, anniversaire). */
-  employee_id?: number | null;
-  title: string;
-  starts_at: string;
-  ends_at: string | null;
-  all_day: boolean;
-  location: string | null;
-  description: string | null;
-  color: string;
-  is_automatic?: boolean;
-};
+  employee_id?: number | null
+  title: string
+  starts_at: string
+  ends_at: string | null
+  all_day: boolean
+  location: string | null
+  description: string | null
+  color: string
+  is_automatic?: boolean
+}
 
-const requestHeaders = import.meta.server
-  ? useRequestHeaders(["cookie"])
-  : undefined;
+const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
-  "agenda-current-user",
+  'agenda-current-user',
   async () => {
     try {
       return await $fetch<{
-        is_super_admin: boolean;
-        grade_permissions: string[];
-      }>("/api/me", { credentials: "include", headers: requestHeaders });
+        is_super_admin: boolean
+        grade_permissions: string[]
+      }>('/api/me', { credentials: 'include', headers: requestHeaders })
     } catch {
-      return null;
+      return null
     }
   },
-);
+)
 
 const views: { value: View; label: string; icon: string }[] = [
-  { value: "day", label: "Jour", icon: "lucide:calendar" },
-  { value: "week", label: "Semaine", icon: "lucide:columns-3" },
-  { value: "month", label: "Mois", icon: "lucide:calendar-days" },
-  { value: "year", label: "Année", icon: "lucide:calendar-range" },
-  { value: "agenda", label: "À venir", icon: "lucide:list" },
-];
+  { value: 'day', label: 'Jour', icon: 'lucide:calendar' },
+  { value: 'week', label: 'Semaine', icon: 'lucide:columns-3' },
+  { value: 'month', label: 'Mois', icon: 'lucide:calendar-days' },
+  { value: 'year', label: 'Année', icon: 'lucide:calendar-range' },
+  { value: 'agenda', label: 'À venir', icon: 'lucide:list' },
+]
 
-const dayNames = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-const cursor = ref(new Date());
-const view = ref<View>("month");
-const events = ref<EventItem[]>([]);
-const loading = ref(true);
-const loadError = ref("");
-const actionError = ref("");
-const authRequired = ref(false);
+const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
+const cursor = ref(new Date())
+const view = ref<View>('month')
+const events = ref<EventItem[]>([])
+const loading = ref(true)
+const loadError = ref('')
+const actionError = ref('')
+const authRequired = ref(false)
 const canManageEvents = computed(() =>
   Boolean(
     currentUser.value?.is_super_admin ||
-    currentUser.value?.grade_permissions.includes("agenda.manage_events"),
+    currentUser.value?.grade_permissions.includes('agenda.manage_events'),
   ),
-);
-const editorOpen = ref(false);
-const saving = ref(false);
-const deleting = ref(false);
-const birthdaysEnabled = ref(true);
-const editingEvent = ref<EventItem | null>(null);
-const viewingEvent = ref<EventItem | null>(null);
-const deleteTarget = ref<EventItem | null>(null);
+)
+const editorOpen = ref(false)
+const saving = ref(false)
+const deleting = ref(false)
+const birthdaysEnabled = ref(true)
+const editingEvent = ref<EventItem | null>(null)
+const viewingEvent = ref<EventItem | null>(null)
+const deleteTarget = ref<EventItem | null>(null)
 
 const form = reactive({
-  title: "",
-  starts_at: "",
-  ends_at: "",
+  title: '',
+  starts_at: '',
+  ends_at: '',
   all_day: false,
-  location: "",
-  description: "",
-  color: "#58ad7b",
+  location: '',
+  description: '',
+  color: '#58ad7b',
   calendar_id: null as number | null,
   /** Congé : employé visé (le titre se remplit tout seul, modifiable). */
   employee_id: null as number | null,
-});
+})
 
-type AgendaEmployee = { id: number; name: string };
+type AgendaEmployee = { id: number; name: string }
 /** Employés actifs proposés pour un congé (chargés à la première ouverture). */
-const leaveEmployees = ref<AgendaEmployee[]>([]);
-let leaveEmployeesLoaded = false;
+const leaveEmployees = ref<AgendaEmployee[]>([])
+let leaveEmployeesLoaded = false
 async function loadLeaveEmployees() {
-  if (leaveEmployeesLoaded) return;
+  if (leaveEmployeesLoaded) return
   try {
-    leaveEmployees.value = await $fetch<AgendaEmployee[]>("/api/agenda/employees", {
-      credentials: "include",
-    });
-    leaveEmployeesLoaded = true;
+    leaveEmployees.value = await $fetch<AgendaEmployee[]>('/api/agenda/employees', {
+      credentials: 'include',
+    })
+    leaveEmployeesLoaded = true
   } catch {
     /* Liste indisponible : le titre reste saisissable à la main. */
   }
@@ -97,382 +95,389 @@ async function loadLeaveEmployees() {
 /** L'agenda choisi dans la fenêtre est celui des congés. */
 const isLeaveForm = computed(
   () => calendars.value.find((item) => item.id === form.calendar_id)?.is_leave === true,
-);
+)
 
 function leaveTitle(employeeId: number | null) {
-  const employee = leaveEmployees.value.find((item) => item.id === employeeId);
-  return employee ? `Congé de ${employee.name}` : "";
+  const employee = leaveEmployees.value.find((item) => item.id === employeeId)
+  return employee ? `Congé de ${employee.name}` : ''
 }
 
 /** Choix de l'employé : le titre suit tant qu'il n'a pas été modifié à la main. */
 function pickLeaveEmployee(employeeId: number | null) {
-  const previous = leaveTitle(form.employee_id);
-  form.employee_id = employeeId;
-  if (!form.title.trim() || form.title === previous) form.title = leaveTitle(employeeId);
+  const previous = leaveTitle(form.employee_id)
+  form.employee_id = employeeId
+  if (!form.title.trim() || form.title === previous) form.title = leaveTitle(employeeId)
 }
 
-const monthFormatter = new Intl.DateTimeFormat("fr-FR", {
-  month: "long",
-  year: "numeric",
-});
-const yearMonthFormatter = new Intl.DateTimeFormat("fr-FR", { month: "long" });
-const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-const shortDateFormatter = new Intl.DateTimeFormat("fr-FR", {
-  day: "numeric",
-  month: "short",
-});
-const monthLabel = computed(() => monthFormatter.format(cursor.value));
+const monthFormatter = new Intl.DateTimeFormat('fr-FR', {
+  month: 'long',
+  year: 'numeric',
+})
+const yearMonthFormatter = new Intl.DateTimeFormat('fr-FR', { month: 'long' })
+const dateFormatter = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+const shortDateFormatter = new Intl.DateTimeFormat('fr-FR', {
+  day: 'numeric',
+  month: 'short',
+})
+const monthLabel = computed(() => monthFormatter.format(cursor.value))
 /** Change à minuit (useToday) : « aujourd'hui » se déplace sans F5. */
-const today = useToday();
+const today = useToday()
 const todayKey = computed(() => {
-  void today.value;
-  return dateKey(new Date());
-});
+  void today.value
+  return dateKey(new Date())
+})
 // La vue affichait aujourd'hui : elle suit le nouveau jour.
 watch(today, (_value, previous) => {
-  if (previous && dateKey(cursor.value) === previous)
-    cursor.value = new Date();
-});
+  if (previous && dateKey(cursor.value) === previous) cursor.value = new Date()
+})
 const periodLabel = computed(() => {
-  if (view.value === "year") return String(cursor.value.getFullYear());
-  if (view.value === "day") return dateFormatter.format(cursor.value);
-  if (view.value === "week") {
-    const first = weekDays.value[0];
-    const last = weekDays.value[6];
-    if (!first || !last) return monthLabel.value;
+  if (view.value === 'year') return String(cursor.value.getFullYear())
+  if (view.value === 'day') return dateFormatter.format(cursor.value)
+  if (view.value === 'week') {
+    const first = weekDays.value[0]
+    const last = weekDays.value[6]
+    if (!first || !last) return monthLabel.value
     return first.getMonth() === last.getMonth()
-      ? `${first.getDate()} – ${new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(last)}`
-      : `${shortDateFormatter.format(first)} – ${new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(last)}`;
+      ? `${first.getDate()} – ${new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(last)}`
+      : `${shortDateFormatter.format(first)} – ${new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(last)}`
   }
-  return monthLabel.value;
-});
+  return monthLabel.value
+})
 
 function pad(value: number) {
-  return String(value).padStart(2, "0");
+  return String(value).padStart(2, '0')
 }
 
 function dateKey(date: Date) {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function startOfWeek(date: Date) {
-  const result = new Date(date);
-  result.setHours(0, 0, 0, 0);
-  result.setDate(result.getDate() - ((result.getDay() + 6) % 7));
-  return result;
+  const result = new Date(date)
+  result.setHours(0, 0, 0, 0)
+  result.setDate(result.getDate() - ((result.getDay() + 6) % 7))
+  return result
 }
 
 const weekDays = computed(() => {
-  const first = startOfWeek(cursor.value);
+  const first = startOfWeek(cursor.value)
   return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(first);
-    date.setDate(first.getDate() + index);
-    return date;
-  });
-});
+    const date = new Date(first)
+    date.setDate(first.getDate() + index)
+    return date
+  })
+})
 
 const monthDays = computed(() => {
-  const first = new Date(
-    cursor.value.getFullYear(),
-    cursor.value.getMonth(),
-    1,
-  );
-  const start = startOfWeek(first);
+  const first = new Date(cursor.value.getFullYear(), cursor.value.getMonth(), 1)
+  const start = startOfWeek(first)
   const dayCount = new Date(
     cursor.value.getFullYear(),
     cursor.value.getMonth() + 1,
     0,
-  ).getDate();
-  const cellCount = Math.ceil((((first.getDay() + 6) % 7) + dayCount) / 7) * 7;
+  ).getDate()
+  const cellCount = Math.ceil((((first.getDay() + 6) % 7) + dayCount) / 7) * 7
 
   return Array.from({ length: cellCount }, (_, index) => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
-    return date;
-  });
-});
+    const date = new Date(start)
+    date.setDate(start.getDate() + index)
+    return date
+  })
+})
 
 const visibleEvents = computed(() =>
   events.value.filter((event) => {
-    if (event.is_automatic) return birthdaysEnabled.value;
-    const item = calendarOf(event);
-    return item ? isCalendarShown(item.id) : true;
+    if (event.is_automatic) return birthdaysEnabled.value
+    const item = calendarOf(event)
+    return item ? isCalendarShown(item.id) : true
   }),
-);
+)
 const upcomingEvents = computed(() =>
   visibleEvents.value
     .filter((event) => {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const startsAt = new Date(event.starts_at);
-      return event.ends_at
-        ? new Date(event.ends_at) > todayStart
-        : startsAt >= todayStart;
+      const todayStart = new Date()
+      todayStart.setHours(0, 0, 0, 0)
+      const startsAt = new Date(event.starts_at)
+      return event.ends_at ? new Date(event.ends_at) > todayStart : startsAt >= todayStart
     })
     .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
-);
+)
 const agendaDays = computed(() => {
-  const groups = new Map<string, { date: Date; events: EventItem[] }>();
+  const groups = new Map<string, { date: Date; events: EventItem[] }>()
   for (const event of upcomingEvents.value) {
-    const startsAt = new Date(event.starts_at);
-    const date = dateKey(startsAt) < todayKey.value ? new Date() : startsAt;
-    const key = dateKey(date);
-    const group = groups.get(key) ?? { date, events: [] };
-    group.events.push(event);
-    groups.set(key, group);
+    const startsAt = new Date(event.starts_at)
+    const date = dateKey(startsAt) < todayKey.value ? new Date() : startsAt
+    const key = dateKey(date)
+    const group = groups.get(key) ?? { date, events: [] }
+    group.events.push(event)
+    groups.set(key, group)
   }
-  return [...groups.values()];
-});
+  return [...groups.values()]
+})
 
 function eventsFor(date: Date) {
   return visibleEvents.value
     .filter((event) => eventOccursOnDate(event, date))
-    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
 }
 
 function miniDayLabel(date: Date) {
-  const dayEvents = eventsFor(date);
-  if (!dayEvents.length) return formatDay(date);
+  const dayEvents = eventsFor(date)
+  if (!dayEvents.length) return formatDay(date)
 
-  const eventCount = dayEvents.length;
+  const eventCount = dayEvents.length
   const titles = dayEvents
     .slice(0, 3)
     .map((event) => event.title)
-    .join(", ");
-  const remaining = eventCount > 3 ? ` et ${eventCount - 3} autre(s)` : "";
-  return `${formatDay(date)} · ${eventCount} événement${eventCount > 1 ? "s" : ""} : ${titles}${remaining}`;
+    .join(', ')
+  const remaining = eventCount > 3 ? ` et ${eventCount - 3} autre(s)` : ''
+  return `${formatDay(date)} · ${eventCount} événement${eventCount > 1 ? 's' : ''} : ${titles}${remaining}`
 }
 
 function eventOccursOnDate(event: EventItem, date: Date) {
-  const dayStart = new Date(date);
-  dayStart.setHours(0, 0, 0, 0);
-  const dayEnd = new Date(dayStart);
-  dayEnd.setDate(dayEnd.getDate() + 1);
+  const dayStart = new Date(date)
+  dayStart.setHours(0, 0, 0, 0)
+  const dayEnd = new Date(dayStart)
+  dayEnd.setDate(dayEnd.getDate() + 1)
 
-  const startsAt = new Date(event.starts_at);
-  if (!event.ends_at) return dateKey(startsAt) === dateKey(date);
+  const startsAt = new Date(event.starts_at)
+  if (!event.ends_at) return dateKey(startsAt) === dateKey(date)
 
-  const endsAt = new Date(event.ends_at);
-  return startsAt < dayEnd && endsAt > dayStart;
+  const endsAt = new Date(event.ends_at)
+  return startsAt < dayEnd && endsAt > dayStart
 }
 
 function eventTime(event: EventItem, date = new Date(event.starts_at)) {
-  if (event.all_day) return "";
+  if (event.all_day) return ''
 
-  const timeFormatter = new Intl.DateTimeFormat("fr-FR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const startsAt = new Date(event.starts_at);
-  if (!event.ends_at) return timeFormatter.format(startsAt);
+  const timeFormatter = new Intl.DateTimeFormat('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  const startsAt = new Date(event.starts_at)
+  if (!event.ends_at) return timeFormatter.format(startsAt)
 
-  const endsAt = new Date(event.ends_at);
-  const startDay = dateKey(startsAt);
-  const endDay = dateKey(endsAt);
-  const currentDay = dateKey(date);
+  const endsAt = new Date(event.ends_at)
+  const startDay = dateKey(startsAt)
+  const endDay = dateKey(endsAt)
+  const currentDay = dateKey(date)
 
   if (startDay === endDay)
-    return `${timeFormatter.format(startsAt)} à ${timeFormatter.format(endsAt)}`;
+    return `${timeFormatter.format(startsAt)} à ${timeFormatter.format(endsAt)}`
   if (currentDay === startDay) {
-    return `${timeFormatter.format(startsAt)} → jusqu’au ${shortDateFormatter.format(endsAt)} à ${timeFormatter.format(endsAt)}`;
+    return `${timeFormatter.format(startsAt)} → jusqu’au ${shortDateFormatter.format(endsAt)} à ${timeFormatter.format(endsAt)}`
   }
-  if (currentDay === endDay) return `Fin ${timeFormatter.format(endsAt)}`;
-  return "Suite";
+  if (currentDay === endDay) return `Fin ${timeFormatter.format(endsAt)}`
+  return 'Suite'
 }
 
 function formatEventDateRange(event: EventItem) {
-  const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  const timeFormatter = new Intl.DateTimeFormat("fr-FR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const dateFormatter = new Intl.DateTimeFormat('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+  const timeFormatter = new Intl.DateTimeFormat('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 
-  const startsAt = new Date(event.starts_at);
-  const startDate = dateFormatter.format(startsAt);
-  const startTime = timeFormatter.format(startsAt);
+  const startsAt = new Date(event.starts_at)
+  const startDate = dateFormatter.format(startsAt)
+  const startTime = timeFormatter.format(startsAt)
 
   if (event.all_day) {
     if (!event.ends_at || dateKey(startsAt) === dateKey(new Date(event.ends_at))) {
-      return `Toute la journée - ${startDate}`;
+      return `Toute la journée - ${startDate}`
     }
 
-    const endsAt = new Date(event.ends_at);
-    return `Toute la journée - du ${startDate} au ${dateFormatter.format(endsAt)}`;
+    const endsAt = new Date(event.ends_at)
+    return `Toute la journée - du ${startDate} au ${dateFormatter.format(endsAt)}`
   }
 
-  if (!event.ends_at) return `${startDate} à ${startTime}`;
+  if (!event.ends_at) return `${startDate} à ${startTime}`
 
-  const endsAt = new Date(event.ends_at);
-  const endDate = dateFormatter.format(endsAt);
-  const endTime = timeFormatter.format(endsAt);
+  const endsAt = new Date(event.ends_at)
+  const endDate = dateFormatter.format(endsAt)
+  const endTime = timeFormatter.format(endsAt)
 
   if (dateKey(startsAt) === dateKey(endsAt)) {
-    return `${startDate} de ${startTime} à ${endTime}`;
+    return `${startDate} de ${startTime} à ${endTime}`
   }
 
-  return `Du ${startDate} à ${startTime} au ${endDate} à ${endTime}`;
+  return `Du ${startDate} à ${startTime} au ${endDate} à ${endTime}`
 }
 
 function formatDay(date: Date) {
-  return dateFormatter.format(date);
+  return dateFormatter.format(date)
 }
 
 function movePeriod(amount: number) {
-  const next = new Date(cursor.value);
-  if (view.value === "year") next.setFullYear(next.getFullYear() + amount);
-  else if (view.value === "month" || view.value === "agenda")
-    next.setMonth(next.getMonth() + amount);
-  else if (view.value === "week") next.setDate(next.getDate() + amount * 7);
-  else next.setDate(next.getDate() + amount);
-  cursor.value = next;
+  const next = new Date(cursor.value)
+  if (view.value === 'year') next.setFullYear(next.getFullYear() + amount)
+  else if (view.value === 'month' || view.value === 'agenda')
+    next.setMonth(next.getMonth() + amount)
+  else if (view.value === 'week') next.setDate(next.getDate() + amount * 7)
+  else next.setDate(next.getDate() + amount)
+  cursor.value = next
 }
 
 function goToToday() {
-  cursor.value = new Date();
+  cursor.value = new Date()
 }
 
 function toLocalDateTime(value: string) {
-  const date = new Date(value);
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 16);
+  const date = new Date(value)
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 16)
 }
 
 function openEditor(date = cursor.value, event?: EventItem) {
-  if (!canManageEvents.value) return;
-  viewingEvent.value = null;
-  editingEvent.value = event ?? null;
-  form.title = event?.title ?? "";
-  form.employee_id = event?.employee_id ?? null;
-  void loadLeaveEmployees();
-  form.location = event?.location ?? "";
-  form.description = event?.description ?? "";
+  if (!canManageEvents.value) return
+  viewingEvent.value = null
+  editingEvent.value = event ?? null
+  form.title = event?.title ?? ''
+  form.employee_id = event?.employee_id ?? null
+  void loadLeaveEmployees()
+  form.location = event?.location ?? ''
+  form.description = event?.description ?? ''
   const defaultCalendar =
-    calendars.value.find((item) => isCalendarShown(item.id)) ?? calendars.value[0];
-  form.calendar_id = event ? (calendarOf(event)?.id ?? null) : (defaultCalendar?.id ?? null);
-  form.color = event?.color ?? defaultCalendar?.color ?? "#58ad7b";
-  form.all_day = event?.all_day ?? false;
+    calendars.value.find((item) => isCalendarShown(item.id)) ?? calendars.value[0]
+  form.calendar_id = event
+    ? (calendarOf(event)?.id ?? null)
+    : (defaultCalendar?.id ?? null)
+  form.color = event?.color ?? defaultCalendar?.color ?? '#58ad7b'
+  form.all_day = event?.all_day ?? false
   if (form.all_day) {
-    form.starts_at = event ? dateKey(new Date(event.starts_at)) : dateKey(date);
-    form.ends_at =
-      event?.ends_at ? dateKey(new Date(event.ends_at)) : dateKey(date);
+    form.starts_at = event ? dateKey(new Date(event.starts_at)) : dateKey(date)
+    form.ends_at = event?.ends_at ? dateKey(new Date(event.ends_at)) : dateKey(date)
   } else {
-    form.starts_at = event
-      ? toLocalDateTime(event.starts_at)
-      : `${dateKey(date)}T09:00`;
-    form.ends_at = event?.ends_at ? toLocalDateTime(event.ends_at) : "";
-    if (!event && defaultCalendar?.is_leave) applyDefaultHours(undefined, defaultCalendar);
+    form.starts_at = event ? toLocalDateTime(event.starts_at) : `${dateKey(date)}T09:00`
+    form.ends_at = event?.ends_at ? toLocalDateTime(event.ends_at) : ''
+    if (!event && defaultCalendar?.is_leave) applyDefaultHours(undefined, defaultCalendar)
   }
-  actionError.value = "";
-  editorOpen.value = true;
+  actionError.value = ''
+  editorOpen.value = true
 }
 
 function openEventDetails(event: EventItem) {
-  viewingEvent.value = event;
-  actionError.value = "";
+  viewingEvent.value = event
+  actionError.value = ''
 }
 
 function closeEventDetails() {
-  viewingEvent.value = null;
+  viewingEvent.value = null
 }
 
 function closeEditor() {
-  if (saving.value || deleting.value) return;
-  editorOpen.value = false;
-  editingEvent.value = null;
+  if (saving.value || deleting.value) return
+  editorOpen.value = false
+  editingEvent.value = null
 }
 
 function isUnauthorized(cause: unknown) {
-  if (typeof cause !== "object" || cause === null) return false;
+  if (typeof cause !== 'object' || cause === null) return false
   return (
-    ("status" in cause && cause.status === 401) ||
-    ("statusCode" in cause && cause.statusCode === 401)
-  );
+    ('status' in cause && cause.status === 401) ||
+    ('statusCode' in cause && cause.statusCode === 401)
+  )
 }
 
 async function loadEvents() {
-  loading.value = true;
-  loadError.value = "";
-  authRequired.value = false;
+  loading.value = true
+  loadError.value = ''
+  authRequired.value = false
   try {
-    const year = cursor.value.getFullYear();
-    const start = new Date(year - 1, 0, 1).toISOString();
-    const end = new Date(year + 3, 0, 1).toISOString();
-    events.value = await $fetch<EventItem[]>("/api/agenda/events", {
-      credentials: "include",
+    const year = cursor.value.getFullYear()
+    const start = new Date(year - 1, 0, 1).toISOString()
+    const end = new Date(year + 3, 0, 1).toISOString()
+    events.value = await $fetch<EventItem[]>('/api/agenda/events', {
+      credentials: 'include',
       query: { start, end },
-    });
+    })
   } catch (cause) {
-    events.value = [];
-    authRequired.value = isUnauthorized(cause);
+    events.value = []
+    authRequired.value = isUnauthorized(cause)
     loadError.value = authRequired.value
-      ? "Connectez-vous pour consulter l’agenda."
-      : "Les événements ne sont pas disponibles pour le moment.";
+      ? 'Connectez-vous pour consulter l’agenda.'
+      : 'Les événements ne sont pas disponibles pour le moment.'
   } finally {
-    loading.value = false;
+    loading.value = false
   }
 }
 
 watch(
   () => cursor.value.getFullYear(),
   () => void loadEvents(),
-);
-useLiveRefresh(() => loadEvents(), { paths: ["/api/agenda", "/api/employee"] });
-useLiveRefresh(() => loadCalendars(), { paths: ["/api/agenda", "/api/me", "/api/admin", "/api/auth", "/api/direction", "/api/employee"] });
+)
+useLiveRefresh(() => loadEvents(), { paths: ['/api/agenda', '/api/employee'] })
+useLiveRefresh(() => loadCalendars(), {
+  paths: [
+    '/api/agenda',
+    '/api/me',
+    '/api/admin',
+    '/api/auth',
+    '/api/direction',
+    '/api/employee',
+  ],
+})
 // Droits du compte en direct : un grade qui gagne ou perd un droit (Direction),
 // ou un employé qui change de grade, s'applique sans recharger la page.
-const LIVE_RIGHTS_PATHS = ["/api/me", "/api/direction", "/api/employee", "/api/admin", "/api/auth"];
-useLiveRefresh(() => refreshCurrentUser(), { paths: LIVE_RIGHTS_PATHS });
+const LIVE_RIGHTS_PATHS = [
+  '/api/me',
+  '/api/direction',
+  '/api/employee',
+  '/api/admin',
+  '/api/auth',
+]
+useLiveRefresh(() => refreshCurrentUser(), { paths: LIVE_RIGHTS_PATHS })
 
 function toggleAllDay() {
   if (form.all_day) {
-    const startDate = form.starts_at ? form.starts_at.slice(0, 10) : dateKey(cursor.value);
-    const endDate = form.ends_at ? form.ends_at.slice(0, 10) : startDate;
-    form.starts_at = startDate;
-    form.ends_at = endDate;
+    const startDate = form.starts_at ? form.starts_at.slice(0, 10) : dateKey(cursor.value)
+    const endDate = form.ends_at ? form.ends_at.slice(0, 10) : startDate
+    form.starts_at = startDate
+    form.ends_at = endDate
   } else {
-    const startDate = form.starts_at || `${dateKey(cursor.value)}T09:00`;
-    const endDate = form.ends_at || startDate;
-    form.starts_at = startDate.includes("T") ? startDate : `${startDate}T09:00`;
-    form.ends_at = endDate.includes("T") ? endDate : `${endDate}T10:00`;
+    const startDate = form.starts_at || `${dateKey(cursor.value)}T09:00`
+    const endDate = form.ends_at || startDate
+    form.starts_at = startDate.includes('T') ? startDate : `${startDate}T09:00`
+    form.ends_at = endDate.includes('T') ? endDate : `${endDate}T10:00`
   }
 }
 
 async function saveEvent() {
-  if (!canManageEvents.value) return;
-  actionError.value = "";
-  const leaveEmployee = isLeaveForm.value ? form.employee_id : null;
+  if (!canManageEvents.value) return
+  actionError.value = ''
+  const leaveEmployee = isLeaveForm.value ? form.employee_id : null
   if (isLeaveForm.value && leaveEmployee === null && !form.title.trim()) {
-    actionError.value = "Choisissez l’employé en congé.";
-    return;
+    actionError.value = 'Choisissez l’employé en congé.'
+    return
   }
   if ((!form.title.trim() && leaveEmployee === null) || !form.starts_at) {
-    actionError.value = "Renseignez un titre et une date de début.";
-    return;
+    actionError.value = 'Renseignez un titre et une date de début.'
+    return
   }
   if (form.ends_at && new Date(form.ends_at) < new Date(form.starts_at)) {
-    actionError.value = "La fin doit être après le début.";
-    return;
+    actionError.value = 'La fin doit être après le début.'
+    return
   }
 
-  saving.value = true;
+  saving.value = true
   const startsAt = form.all_day
     ? new Date(`${form.starts_at}T00:00:00`)
-    : new Date(form.starts_at);
+    : new Date(form.starts_at)
   const endsAt = form.ends_at
     ? form.all_day
       ? new Date(`${form.ends_at}T23:59:59`)
       : new Date(form.ends_at)
-    : null;
+    : null
   const body = {
     title: form.title.trim(),
     location: form.location.trim() || null,
@@ -483,149 +488,147 @@ async function saveEvent() {
     all_day: form.all_day,
     starts_at: startsAt.toISOString(),
     ends_at: endsAt?.toISOString() ?? null,
-  };
+  }
 
   try {
     if (editingEvent.value) {
       await $fetch(`/api/agenda/events/${editingEvent.value.id}`, {
-        method: "PATCH",
-        credentials: "include",
+        method: 'PATCH',
+        credentials: 'include',
         body,
-      });
+      })
     } else {
-      await $fetch("/api/agenda/events", {
-        method: "POST",
-        credentials: "include",
+      await $fetch('/api/agenda/events', {
+        method: 'POST',
+        credentials: 'include',
         body,
-      });
+      })
     }
-    editorOpen.value = false;
-    editingEvent.value = null;
-    await loadEvents();
+    editorOpen.value = false
+    editingEvent.value = null
+    await loadEvents()
   } catch {
     actionError.value =
-      "Enregistrement impossible. Vérifiez votre connexion puis réessayez.";
+      'Enregistrement impossible. Vérifiez votre connexion puis réessayez.'
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 function requestDeleteEvent(event: EventItem) {
-  if (!canManageEvents.value) return;
-  viewingEvent.value = null;
-  deleteTarget.value = event;
-  actionError.value = "";
+  if (!canManageEvents.value) return
+  viewingEvent.value = null
+  deleteTarget.value = event
+  actionError.value = ''
 }
 
 async function removeEvent() {
-  const event = deleteTarget.value;
-  if (!event || !canManageEvents.value || deleting.value) return;
-  deleting.value = true;
+  const event = deleteTarget.value
+  if (!event || !canManageEvents.value || deleting.value) return
+  deleting.value = true
   try {
     await $fetch(`/api/agenda/events/${event.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
+      method: 'DELETE',
+      credentials: 'include',
+    })
     if (editingEvent.value?.id === event.id) {
-      editorOpen.value = false;
-      editingEvent.value = null;
+      editorOpen.value = false
+      editingEvent.value = null
     }
-    deleteTarget.value = null;
-    await loadEvents();
+    deleteTarget.value = null
+    await loadEvents()
   } catch {
-    actionError.value = "Suppression impossible. Veuillez réessayer.";
+    actionError.value = 'Suppression impossible. Veuillez réessayer.'
   } finally {
-    deleting.value = false;
+    deleting.value = false
   }
 }
 
 function eventsInMonth(year: number, month: number) {
-  const firstDay = new Date(year, month, 1);
-  const firstDayOfNextMonth = new Date(year, month + 1, 1);
+  const firstDay = new Date(year, month, 1)
+  const firstDayOfNextMonth = new Date(year, month + 1, 1)
   return visibleEvents.value.filter((event) => {
-    const startsAt = new Date(event.starts_at);
-    if (!event.ends_at)
-      return startsAt >= firstDay && startsAt < firstDayOfNextMonth;
-    const endsAt = new Date(event.ends_at);
-    return startsAt < firstDayOfNextMonth && endsAt > firstDay;
-  });
+    const startsAt = new Date(event.starts_at)
+    if (!event.ends_at) return startsAt >= firstDay && startsAt < firstDayOfNextMonth
+    const endsAt = new Date(event.ends_at)
+    return startsAt < firstDayOfNextMonth && endsAt > firstDay
+  })
 }
 
 const yearMonths = computed(() => {
-  const year = cursor.value.getFullYear();
+  const year = cursor.value.getFullYear()
 
   return Array.from({ length: 12 }, (_, month) => {
-    const firstDay = new Date(year, month, 1);
-    const leadingDays = (firstDay.getDay() + 6) % 7;
-    const dayCount = new Date(year, month + 1, 0).getDate();
+    const firstDay = new Date(year, month, 1)
+    const leadingDays = (firstDay.getDay() + 6) % 7
+    const dayCount = new Date(year, month + 1, 0).getDate()
     const days = Array.from({ length: 42 }, (_, index) => {
-      const day = index - leadingDays + 1;
-      if (day < 1 || day > dayCount) return null;
+      const day = index - leadingDays + 1
+      if (day < 1 || day > dayCount) return null
 
-      const date = new Date(year, month, day);
-      const dayEvents = eventsFor(date);
+      const date = new Date(year, month, day)
+      const dayEvents = eventsFor(date)
       const titles = dayEvents
         .slice(0, 3)
         .map((event) => event.title)
-        .join(", ");
-      const remaining =
-        dayEvents.length > 3 ? ` et ${dayEvents.length - 3} autre(s)` : "";
+        .join(', ')
+      const remaining = dayEvents.length > 3 ? ` et ${dayEvents.length - 3} autre(s)` : ''
 
       return {
         day,
         date,
         eventCount: dayEvents.length,
         label: dayEvents.length
-          ? `${formatDay(date)} · ${dayEvents.length} événement${dayEvents.length > 1 ? "s" : ""} : ${titles}${remaining}`
+          ? `${formatDay(date)} · ${dayEvents.length} événement${dayEvents.length > 1 ? 's' : ''} : ${titles}${remaining}`
           : formatDay(date),
-      };
-    });
+      }
+    })
 
     return {
       name: yearMonthFormatter.format(firstDay),
       days,
       eventCount: eventsInMonth(year, month).length,
-    };
-  });
-});
+    }
+  })
+})
 
 function openMonth(month: number) {
-  cursor.value = new Date(cursor.value.getFullYear(), month, 1);
-  view.value = "month";
+  cursor.value = new Date(cursor.value.getFullYear(), month, 1)
+  view.value = 'month'
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  if (event.key !== "Escape") return;
+  if (event.key !== 'Escape') return
   if (dayPopover.value) {
-    closeDayPopover();
-    return;
+    closeDayPopover()
+    return
   }
   if (deleteTarget.value) {
-    if (!deleting.value) deleteTarget.value = null;
-    return;
+    if (!deleting.value) deleteTarget.value = null
+    return
   }
   if (viewingEvent.value) {
-    closeEventDetails();
-    return;
+    closeEventDetails()
+    return
   }
-  if (editorOpen.value) closeEditor();
+  if (editorOpen.value) closeEditor()
 }
 
 // --- Vue Mois : autant d'événements que la case en contient, puis « + x autres » ---
 
-const monthDaysEl = ref<HTMLElement | null>(null);
+const monthDaysEl = ref<HTMLElement | null>(null)
 /** Place des événements dans une case : hauteur dispo, d'un événement, écart, ligne « + x ». */
-const monthFit = ref({ available: 0, event: 22, gap: 3, more: 13 });
+const monthFit = ref({ available: 0, event: 22, gap: 3, more: 13 })
 
 function measureMonth() {
-  const day = monthDaysEl.value?.querySelector<HTMLElement>(".month-day");
-  if (!day) return;
-  const style = getComputedStyle(day);
-  const number = day.querySelector<HTMLElement>(".month-day__number");
-  const events = day.querySelector<HTMLElement>(".month-day__events");
-  const sample = monthDaysEl.value?.querySelector<HTMLElement>(".month-event");
-  const more = monthDaysEl.value?.querySelector<HTMLElement>(".month-day__more");
-  const eventsStyle = events ? getComputedStyle(events) : null;
+  const day = monthDaysEl.value?.querySelector<HTMLElement>('.month-day')
+  if (!day) return
+  const style = getComputedStyle(day)
+  const number = day.querySelector<HTMLElement>('.month-day__number')
+  const events = day.querySelector<HTMLElement>('.month-day__events')
+  const sample = monthDaysEl.value?.querySelector<HTMLElement>('.month-event')
+  const more = monthDaysEl.value?.querySelector<HTMLElement>('.month-day__more')
+  const eventsStyle = events ? getComputedStyle(events) : null
   monthFit.value = {
     available:
       day.clientHeight -
@@ -636,271 +639,272 @@ function measureMonth() {
     event: sample?.offsetHeight || monthFit.value.event,
     gap: eventsStyle ? parseFloat(eventsStyle.rowGap) || 0 : 3,
     more: more?.offsetHeight || monthFit.value.more,
-  };
+  }
 }
 
 /** Nombre d'événements affichés dans une case de `total` événements. */
 function monthVisibleCount(total: number) {
-  const { available, event, gap, more } = monthFit.value;
-  if (available <= 0) return Math.min(total, 3);
-  const all = Math.floor((available + gap) / (event + gap));
-  if (total <= all) return total;
+  const { available, event, gap, more } = monthFit.value
+  if (available <= 0) return Math.min(total, 3)
+  const all = Math.floor((available + gap) / (event + gap))
+  if (total <= all) return total
   // Il faut aussi la ligne « + x autres ».
-  return Math.max(0, Math.floor((available - more) / (event + gap)));
+  return Math.max(0, Math.floor((available - more) / (event + gap)))
 }
 
 /** « + x autres » : tous les événements du jour dans une fenêtre posée sur la case. */
-const dayPopover = ref<{ date: Date; top: number; left: number; width: number } | null>(null);
-const dayPopoverEl = ref<HTMLElement | null>(null);
+const dayPopover = ref<{ date: Date; top: number; left: number; width: number } | null>(
+  null,
+)
+const dayPopoverEl = ref<HTMLElement | null>(null)
 
 function openDayPopover(date: Date, event: MouseEvent) {
-  const cell = (event.currentTarget as HTMLElement).closest(".month-day") as HTMLElement | null;
-  const rect = (cell ?? (event.currentTarget as HTMLElement)).getBoundingClientRect();
-  const width = Math.max(rect.width + 24, 260);
+  const cell = (event.currentTarget as HTMLElement).closest(
+    '.month-day',
+  ) as HTMLElement | null
+  const rect = (cell ?? (event.currentTarget as HTMLElement)).getBoundingClientRect()
+  const width = Math.max(rect.width + 24, 260)
   dayPopover.value = {
     date,
     width,
     left: Math.min(Math.max(8, rect.left - 12), window.innerWidth - width - 8),
     top: Math.max(8, rect.top - 8),
-  };
+  }
   nextTick(() => {
     // Ne dépasse pas en bas de l'écran : remonte si besoin.
-    const element = dayPopoverEl.value;
-    if (!element || !dayPopover.value) return;
-    const overflow = element.getBoundingClientRect().bottom - (window.innerHeight - 8);
-    if (overflow > 0) dayPopover.value.top = Math.max(8, dayPopover.value.top - overflow);
-    element.focus();
-  });
+    const element = dayPopoverEl.value
+    if (!element || !dayPopover.value) return
+    const overflow = element.getBoundingClientRect().bottom - (window.innerHeight - 8)
+    if (overflow > 0) dayPopover.value.top = Math.max(8, dayPopover.value.top - overflow)
+    element.focus()
+  })
 }
 
 function closeDayPopover() {
-  dayPopover.value = null;
+  dayPopover.value = null
 }
 
 function addFromPopover() {
-  const date = dayPopover.value?.date;
-  closeDayPopover();
-  if (date) openEditor(date);
+  const date = dayPopover.value?.date
+  closeDayPopover()
+  if (date) openEditor(date)
 }
 
 function openFromPopover(event: EventItem) {
-  closeDayPopover();
-  openEventDetails(event);
+  closeDayPopover()
+  openEventDetails(event)
 }
 
 function onPopoverOutside(event: PointerEvent) {
-  if (dayPopover.value && !dayPopoverEl.value?.contains(event.target as Node)) closeDayPopover();
+  if (dayPopover.value && !dayPopoverEl.value?.contains(event.target as Node))
+    closeDayPopover()
 }
 
 // --- Vues Semaine et Jour : grille horaire ---
-const HOUR_HEIGHT = 52;
-const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
-const DAY_MS = 24 * 60 * 60 * 1000;
-const hourLabel = (hour: number) => `${pad(hour)}:00`;
+const HOUR_HEIGHT = 52
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
+const DAY_MS = 24 * 60 * 60 * 1000
+const hourLabel = (hour: number) => `${pad(hour)}:00`
 const timeGridDays = computed(() =>
-  view.value === "week" ? weekDays.value : [new Date(cursor.value)],
-);
+  view.value === 'week' ? weekDays.value : [new Date(cursor.value)],
+)
 
 function startOfDay(date: Date) {
-  const result = new Date(date);
-  result.setHours(0, 0, 0, 0);
-  return result;
+  const result = new Date(date)
+  result.setHours(0, 0, 0, 0)
+  return result
 }
 
 /** En haut de la grille : la journée entière, ou 24 h et plus. */
 function isBannerEvent(event: EventItem) {
-  if (event.all_day) return true;
-  if (!event.ends_at) return false;
-  return Date.parse(event.ends_at) - Date.parse(event.starts_at) >= DAY_MS;
+  if (event.all_day) return true
+  if (!event.ends_at) return false
+  return Date.parse(event.ends_at) - Date.parse(event.starts_at) >= DAY_MS
 }
 function bannerEventsFor(date: Date) {
-  return eventsFor(date).filter(isBannerEvent);
+  return eventsFor(date).filter(isBannerEvent)
 }
 
 type PlacedEvent = {
-  event: EventItem;
-  start: number;
-  end: number;
-  col: number;
-  cols: number;
-};
+  event: EventItem
+  start: number
+  end: number
+  col: number
+  cols: number
+}
 /**
  * Événements à l'heure du jour, placés dans la grille : minutes depuis minuit
  * (coupées au jour), et colonnes côte à côte quand ils se chevauchent.
  */
 function timedFor(date: Date): PlacedEvent[] {
-  const dayStart = startOfDay(date).getTime();
-  const dayEnd = dayStart + DAY_MS;
+  const dayStart = startOfDay(date).getTime()
+  const dayEnd = dayStart + DAY_MS
   const items = eventsFor(date)
     .filter((event) => !isBannerEvent(event))
     .map((event) => {
-      const rawStart = Date.parse(event.starts_at);
-      const start = Math.max(rawStart, dayStart);
-      const rawEnd = event.ends_at ? Date.parse(event.ends_at) : rawStart + 3600_000;
-      const end = Math.min(Math.max(rawEnd, start + 30 * 60_000), dayEnd);
+      const rawStart = Date.parse(event.starts_at)
+      const start = Math.max(rawStart, dayStart)
+      const rawEnd = event.ends_at ? Date.parse(event.ends_at) : rawStart + 3600_000
+      const end = Math.min(Math.max(rawEnd, start + 30 * 60_000), dayEnd)
       return {
         event,
         start: (start - dayStart) / 60_000,
         end: (end - dayStart) / 60_000,
-      };
+      }
     })
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-  const placed: PlacedEvent[] = [];
-  let cluster: PlacedEvent[] = [];
-  let columnEnds: number[] = [];
-  let clusterEnd = -1;
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+  const placed: PlacedEvent[] = []
+  let cluster: PlacedEvent[] = []
+  let columnEnds: number[] = []
+  let clusterEnd = -1
   const flush = () => {
-    for (const item of cluster) item.cols = columnEnds.length;
-    cluster = [];
-    columnEnds = [];
-  };
+    for (const item of cluster) item.cols = columnEnds.length
+    cluster = []
+    columnEnds = []
+  }
   for (const item of items) {
     if (item.start >= clusterEnd) {
-      flush();
-      clusterEnd = -1;
+      flush()
+      clusterEnd = -1
     }
-    let col = columnEnds.findIndex((end) => end <= item.start);
+    let col = columnEnds.findIndex((end) => end <= item.start)
     if (col === -1) {
-      col = columnEnds.length;
-      columnEnds.push(item.end);
+      col = columnEnds.length
+      columnEnds.push(item.end)
     } else {
-      columnEnds[col] = item.end;
+      columnEnds[col] = item.end
     }
-    clusterEnd = Math.max(clusterEnd, item.end);
-    const entry = { ...item, col, cols: 1 };
-    placed.push(entry);
-    cluster.push(entry);
+    clusterEnd = Math.max(clusterEnd, item.end)
+    const entry = { ...item, col, cols: 1 }
+    placed.push(entry)
+    cluster.push(entry)
   }
-  flush();
-  return placed;
+  flush()
+  return placed
 }
 const timedByDay = computed(
   () => new Map(timeGridDays.value.map((date) => [dateKey(date), timedFor(date)])),
-);
+)
 const hasBanners = computed(() =>
   timeGridDays.value.some((date) => bannerEventsFor(date).length > 0),
-);
+)
 
 function placedStyle(item: PlacedEvent) {
-  const height = Math.max(((item.end - item.start) / 60) * HOUR_HEIGHT - 3, 22);
+  const height = Math.max(((item.end - item.start) / 60) * HOUR_HEIGHT - 3, 22)
   return {
-    "--event-color": item.event.color || "#58ad7b",
+    '--event-color': item.event.color || '#58ad7b',
     top: `${(item.start / 60) * HOUR_HEIGHT + 1}px`,
     height: `${height}px`,
     left: `calc(${(item.col / item.cols) * 100}% + 2px)`,
     width: `calc(${100 / item.cols}% - 4px)`,
-  };
+  }
 }
-const placedIsShort = (item: PlacedEvent) => item.end - item.start < 50;
+const placedIsShort = (item: PlacedEvent) => item.end - item.start < 50
 
 /** Ligne rouge de l'heure actuelle (mise à jour chaque minute). */
-const nowMinutes = ref(0);
+const nowMinutes = ref(0)
 function updateNow() {
-  const now = new Date();
-  nowMinutes.value = now.getHours() * 60 + now.getMinutes();
+  const now = new Date()
+  nowMinutes.value = now.getHours() * 60 + now.getMinutes()
 }
-let nowTimer: ReturnType<typeof setInterval> | null = null;
+let nowTimer: ReturnType<typeof setInterval> | null = null
 
-const timeGridEl = ref<HTMLElement | null>(null);
+const timeGridEl = ref<HTMLElement | null>(null)
 /** En arrivant sur la grille : une heure avant maintenant, sinon 8 h. */
 function scrollTimeGrid() {
-  const element = timeGridEl.value;
-  if (!element) return;
-  const showsToday = timeGridDays.value.some((date) => dateKey(date) === todayKey.value);
-  const hour = showsToday ? Math.max(Math.floor(nowMinutes.value / 60) - 1, 0) : 8;
-  element.scrollTop = hour * HOUR_HEIGHT;
+  const element = timeGridEl.value
+  if (!element) return
+  const showsToday = timeGridDays.value.some((date) => dateKey(date) === todayKey.value)
+  const hour = showsToday ? Math.max(Math.floor(nowMinutes.value / 60) - 1, 0) : 8
+  element.scrollTop = hour * HOUR_HEIGHT
 }
-watch(
-  [view, timeGridEl],
-  () => {
-    if (view.value === "week" || view.value === "day") nextTick(scrollTimeGrid);
-  },
-);
+watch([view, timeGridEl], () => {
+  if (view.value === 'week' || view.value === 'day') nextTick(scrollTimeGrid)
+})
 
 /** Clic sur une case vide : nouvel événement à cette heure-là. */
 function onSlotClick(date: Date, mouse: MouseEvent) {
-  if (!canManageEvents.value) return;
-  const target = mouse.currentTarget as HTMLElement;
-  const offset = mouse.clientY - target.getBoundingClientRect().top;
-  const half = Math.min(Math.max(Math.floor(offset / (HOUR_HEIGHT / 2)), 0), 47);
-  const hour = Math.floor(half / 2);
-  const minutes = half % 2 ? "30" : "00";
-  openEditor(date);
-  form.starts_at = `${dateKey(date)}T${pad(hour)}:${minutes}`;
-  const endHalf = Math.min(half + 2, 47);
-  form.ends_at = `${dateKey(date)}T${pad(Math.floor(endHalf / 2))}:${endHalf % 2 ? "30" : "00"}`;
+  if (!canManageEvents.value) return
+  const target = mouse.currentTarget as HTMLElement
+  const offset = mouse.clientY - target.getBoundingClientRect().top
+  const half = Math.min(Math.max(Math.floor(offset / (HOUR_HEIGHT / 2)), 0), 47)
+  const hour = Math.floor(half / 2)
+  const minutes = half % 2 ? '30' : '00'
+  openEditor(date)
+  form.starts_at = `${dateKey(date)}T${pad(hour)}:${minutes}`
+  const endHalf = Math.min(half + 2, 47)
+  form.ends_at = `${dateKey(date)}T${pad(Math.floor(endHalf / 2))}:${endHalf % 2 ? '30' : '00'}`
 }
 
 // --- Vue À venir ---
-const upcomingDayFormatter = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-});
+const upcomingDayFormatter = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+})
 /** « Aujourd'hui », « Demain », « Dans 3 jours »… */
 function relativeDay(date: Date) {
-  void todayKey.value;
+  void todayKey.value
   const diff = Math.round(
     (startOfDay(date).getTime() - startOfDay(new Date()).getTime()) / DAY_MS,
-  );
-  if (diff <= 0) return "Aujourd’hui";
-  if (diff === 1) return "Demain";
-  if (diff < 7) return `Dans ${diff} jours`;
-  if (diff < 14) return "La semaine prochaine";
-  return `Dans ${Math.round(diff / 7)} semaines`;
+  )
+  if (diff <= 0) return 'Aujourd’hui'
+  if (diff === 1) return 'Demain'
+  if (diff < 7) return `Dans ${diff} jours`
+  if (diff < 14) return 'La semaine prochaine'
+  return `Dans ${Math.round(diff / 7)} semaines`
 }
 function upcomingTime(event: EventItem, date: Date) {
-  if (event.all_day) return "Journée";
-  return eventTime(event, date);
+  if (event.all_day) return 'Journée'
+  return eventTime(event, date)
 }
 
 // --- Agendas (Événements, Congés…) ---
 type CalendarItem = {
-  id: number;
-  name: string;
-  color: string;
-  position: number;
-  event_count: number;
+  id: number
+  name: string
+  color: string
+  position: number
+  event_count: number
   /** Agenda des congés : permanent, ses événements visent un employé. */
-  is_leave?: boolean;
-};
-const calendars = ref<CalendarItem[]>([]);
+  is_leave?: boolean
+}
+const calendars = ref<CalendarItem[]>([])
 /** « Gérer l'hôpital » (ou Direction, super-admin) : ajouter, modifier, supprimer. */
-const canManageCalendars = ref(false);
-const HIDDEN_CALENDARS_KEY = "agenda-hidden-calendars";
+const canManageCalendars = ref(false)
+const HIDDEN_CALENDARS_KEY = 'agenda-hidden-calendars'
 /** Agendas masqués : gardés dans ce navigateur. */
-const hiddenCalendars = ref<number[]>([]);
+const hiddenCalendars = ref<number[]>([])
 
 async function loadCalendars() {
   try {
     const data = await $fetch<{ calendars: CalendarItem[]; can_manage: boolean }>(
-      "/api/agenda/calendars",
-      { credentials: "include" },
-    );
-    calendars.value = data.calendars;
-    canManageCalendars.value = data.can_manage;
+      '/api/agenda/calendars',
+      { credentials: 'include' },
+    )
+    calendars.value = data.calendars
+    canManageCalendars.value = data.can_manage
   } catch {
-    calendars.value = [];
-    canManageCalendars.value = false;
+    calendars.value = []
+    canManageCalendars.value = false
   }
 }
 
 /** Agenda d'un événement (le premier quand il n'en a pas). */
 function calendarOf(event: EventItem) {
   return (
-    calendars.value.find((item) => item.id === event.calendar_id) ??
-    calendars.value[0]
-  );
+    calendars.value.find((item) => item.id === event.calendar_id) ?? calendars.value[0]
+  )
 }
 function isCalendarShown(id: number) {
-  return !hiddenCalendars.value.includes(id);
+  return !hiddenCalendars.value.includes(id)
 }
 function toggleCalendar(id: number) {
   hiddenCalendars.value = isCalendarShown(id)
     ? [...hiddenCalendars.value, id]
-    : hiddenCalendars.value.filter((value) => value !== id);
+    : hiddenCalendars.value.filter((value) => value !== id)
   try {
-    localStorage.setItem(HIDDEN_CALENDARS_KEY, JSON.stringify(hiddenCalendars.value));
+    localStorage.setItem(HIDDEN_CALENDARS_KEY, JSON.stringify(hiddenCalendars.value))
   } catch {
     // Stockage indisponible : le choix vaut pour cette visite.
   }
@@ -909,152 +913,158 @@ function toggleCalendar(id: number) {
 const calendarDialog = reactive({
   visible: false,
   editingId: null as number | null,
-  name: "",
-  color: "#58ad7b" as string | null,
-  error: "",
+  name: '',
+  color: '#58ad7b' as string | null,
+  error: '',
   busy: false,
-});
+})
 function openCalendarDialog(item?: CalendarItem) {
-  if (!canManageCalendars.value) return;
-  calendarDialog.editingId = item?.id ?? null;
-  calendarDialog.name = item?.name ?? "";
-  calendarDialog.color = item?.color ?? "#5b8def";
-  calendarDialog.error = "";
-  calendarDialog.visible = true;
+  if (!canManageCalendars.value) return
+  calendarDialog.editingId = item?.id ?? null
+  calendarDialog.name = item?.name ?? ''
+  calendarDialog.color = item?.color ?? '#5b8def'
+  calendarDialog.error = ''
+  calendarDialog.visible = true
 }
 function closeCalendarDialog() {
-  if (calendarDialog.busy) return;
-  calendarDialog.visible = false;
+  if (calendarDialog.busy) return
+  calendarDialog.visible = false
 }
 function fetchErrorMessage(cause: unknown, fallback: string) {
-  const data = (cause as { data?: { detail?: unknown } })?.data;
-  return typeof data?.detail === "string" ? data.detail : fallback;
+  const data = (cause as { data?: { detail?: unknown } })?.data
+  return typeof data?.detail === 'string' ? data.detail : fallback
 }
 async function saveCalendar() {
-  const name = calendarDialog.name.trim();
+  const name = calendarDialog.name.trim()
   if (!name) {
-    calendarDialog.error = "Donnez un nom à l’agenda.";
-    return;
+    calendarDialog.error = 'Donnez un nom à l’agenda.'
+    return
   }
-  calendarDialog.busy = true;
-  calendarDialog.error = "";
-  const body = { name, color: calendarDialog.color || "#58ad7b" };
+  calendarDialog.busy = true
+  calendarDialog.error = ''
+  const body = { name, color: calendarDialog.color || '#58ad7b' }
   try {
     if (calendarDialog.editingId)
       await $fetch(`/api/agenda/calendars/${calendarDialog.editingId}`, {
-        method: "PATCH",
-        credentials: "include",
+        method: 'PATCH',
+        credentials: 'include',
         body,
-      });
+      })
     else
-      await $fetch("/api/agenda/calendars", {
-        method: "POST",
-        credentials: "include",
+      await $fetch('/api/agenda/calendars', {
+        method: 'POST',
+        credentials: 'include',
         body,
-      });
-    calendarDialog.visible = false;
-    await loadCalendars();
+      })
+    calendarDialog.visible = false
+    await loadCalendars()
   } catch (cause) {
-    calendarDialog.error = fetchErrorMessage(cause, "L’agenda n’a pas pu être enregistré.");
+    calendarDialog.error = fetchErrorMessage(
+      cause,
+      'L’agenda n’a pas pu être enregistré.',
+    )
   } finally {
-    calendarDialog.busy = false;
+    calendarDialog.busy = false
   }
 }
 
-const calendarDeleteTarget = ref<CalendarItem | null>(null);
-const calendarDeleteError = ref("");
-const calendarDeleting = ref(false);
+const calendarDeleteTarget = ref<CalendarItem | null>(null)
+const calendarDeleteError = ref('')
+const calendarDeleting = ref(false)
 function requestDeleteCalendar(item: CalendarItem) {
-  calendarDeleteError.value = "";
-  calendarDeleteTarget.value = item;
+  calendarDeleteError.value = ''
+  calendarDeleteTarget.value = item
 }
 async function confirmDeleteCalendar() {
-  const item = calendarDeleteTarget.value;
-  if (!item) return;
-  calendarDeleting.value = true;
+  const item = calendarDeleteTarget.value
+  if (!item) return
+  calendarDeleting.value = true
   try {
     await $fetch(`/api/agenda/calendars/${item.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    calendarDeleteTarget.value = null;
-    await Promise.all([loadCalendars(), loadEvents()]);
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    calendarDeleteTarget.value = null
+    await Promise.all([loadCalendars(), loadEvents()])
   } catch (cause) {
-    calendarDeleteError.value = fetchErrorMessage(cause, "L’agenda n’a pas pu être supprimé.");
+    calendarDeleteError.value = fetchErrorMessage(
+      cause,
+      'L’agenda n’a pas pu être supprimé.',
+    )
   } finally {
-    calendarDeleting.value = false;
+    calendarDeleting.value = false
   }
 }
 
 /** Dans la fenêtre d'un nouvel événement : changer d'agenda reprend sa couleur. */
 function pickEventCalendar(item: CalendarItem) {
-  const current = calendars.value.find((entry) => entry.id === form.calendar_id);
+  const current = calendars.value.find((entry) => entry.id === form.calendar_id)
   // La couleur suit l'agenda tant qu'on ne l'a pas changée à la main.
   if (!editingEvent.value && (!current || form.color === current.color))
-    form.color = item.color;
-  form.calendar_id = item.id;
-  if (!editingEvent.value && !form.all_day) applyDefaultHours(current, item);
+    form.color = item.color
+  form.calendar_id = item.id
+  if (!editingEvent.value && !form.all_day) applyDefaultHours(current, item)
 }
 
 /** Horaires par défaut d'un congé : 20 h 30 – 23 h 59, le jour choisi. */
-const LEAVE_HOURS = { start: "20:30", end: "23:59" } as const;
-const EVENT_START_HOUR = "09:00";
+const LEAVE_HOURS = { start: '20:30', end: '23:59' } as const
+const EVENT_START_HOUR = '09:00'
 
 /** Nouvel événement : passer à Congés (ou en revenir) change les heures tant qu'elles n'ont pas été modifiées. */
 function applyDefaultHours(previous: CalendarItem | undefined, next: CalendarItem) {
-  if (!form.starts_at || Boolean(previous?.is_leave) === Boolean(next.is_leave)) return;
-  const day = form.starts_at.slice(0, 10);
+  if (!form.starts_at || Boolean(previous?.is_leave) === Boolean(next.is_leave)) return
+  const day = form.starts_at.slice(0, 10)
   if (next.is_leave) {
-    if (form.starts_at !== `${day}T${EVENT_START_HOUR}` || form.ends_at) return;
-    form.starts_at = `${day}T${LEAVE_HOURS.start}`;
-    form.ends_at = `${day}T${LEAVE_HOURS.end}`;
+    if (form.starts_at !== `${day}T${EVENT_START_HOUR}` || form.ends_at) return
+    form.starts_at = `${day}T${LEAVE_HOURS.start}`
+    form.ends_at = `${day}T${LEAVE_HOURS.end}`
   } else {
     if (
       form.starts_at !== `${day}T${LEAVE_HOURS.start}` ||
       form.ends_at !== `${day}T${LEAVE_HOURS.end}`
     )
-      return;
-    form.starts_at = `${day}T${EVENT_START_HOUR}`;
-    form.ends_at = "";
+      return
+    form.starts_at = `${day}T${EVENT_START_HOUR}`
+    form.ends_at = ''
   }
 }
 
-let monthObserver: ResizeObserver | null = null;
+let monthObserver: ResizeObserver | null = null
 watch(monthDaysEl, (element, previous) => {
-  if (previous) monthObserver?.unobserve(previous);
+  if (previous) monthObserver?.unobserve(previous)
   if (element) {
-    monthObserver ??= new ResizeObserver(() => measureMonth());
-    monthObserver.observe(element);
-    nextTick(measureMonth);
+    monthObserver ??= new ResizeObserver(() => measureMonth())
+    monthObserver.observe(element)
+    nextTick(measureMonth)
   }
-});
+})
 // Une case avec des événements donne leur vraie hauteur (police, écran).
-watch([monthDays, view], () => nextTick(measureMonth));
+watch([monthDays, view], () => nextTick(measureMonth))
 
 onMounted(() => {
-  window.addEventListener("keydown", onKeyDown);
-  document.addEventListener("pointerdown", onPopoverOutside, true);
-  window.addEventListener("resize", closeDayPopover);
-  updateNow();
-  nowTimer = setInterval(updateNow, 60_000);
+  window.addEventListener('keydown', onKeyDown)
+  document.addEventListener('pointerdown', onPopoverOutside, true)
+  window.addEventListener('resize', closeDayPopover)
+  updateNow()
+  nowTimer = setInterval(updateNow, 60_000)
   try {
-    const saved = JSON.parse(localStorage.getItem(HIDDEN_CALENDARS_KEY) ?? "[]");
-    if (Array.isArray(saved)) hiddenCalendars.value = saved.filter(Number.isInteger);
+    const saved = JSON.parse(localStorage.getItem(HIDDEN_CALENDARS_KEY) ?? '[]')
+    if (Array.isArray(saved)) hiddenCalendars.value = saved.filter(Number.isInteger)
   } catch {
     // Valeur illisible : tous les agendas restent affichés.
   }
-  loadCalendars();
-  loadEvents();
-});
+  loadCalendars()
+  loadEvents()
+})
 onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeyDown);
-  document.removeEventListener("pointerdown", onPopoverOutside, true);
-  window.removeEventListener("resize", closeDayPopover);
-  monthObserver?.disconnect();
-  if (nowTimer) clearInterval(nowTimer);
-});
+  window.removeEventListener('keydown', onKeyDown)
+  document.removeEventListener('pointerdown', onPopoverOutside, true)
+  window.removeEventListener('resize', closeDayPopover)
+  monthObserver?.disconnect()
+  if (nowTimer) clearInterval(nowTimer)
+})
 // Changer de mois ou de vue referme la fenêtre du jour.
-watch([cursor, view], closeDayPopover);
+watch([cursor, view], closeDayPopover)
 </script>
 
 <template>
@@ -1071,18 +1081,12 @@ watch([cursor, view], closeDayPopover);
               }"
               aria-hidden="true"
             ></span>
-            {{
-              loading
-                ? "Synchronisation…"
-                : loadError
-                  ? "Indisponible"
-                  : "À jour"
-            }}
+            {{ loading ? 'Synchronisation…' : loadError ? 'Indisponible' : 'À jour' }}
           </span>
           <span class="agenda-header__chip agenda-header__chip--info">
             <Icon name="lucide:calendar" size="12" />
             <strong>{{ events.length }}</strong> événement{{
-              events.length > 1 ? "s" : ""
+              events.length > 1 ? 's' : ''
             }}
           </span>
         </div>
@@ -1108,28 +1112,16 @@ watch([cursor, view], closeDayPopover);
           aria-label="Calendrier mensuel"
         >
           <div class="mini-calendar__header">
-            <button
-              type="button"
-              aria-label="Mois précédent"
-              @click="movePeriod(-1)"
-            >
+            <button type="button" aria-label="Mois précédent" @click="movePeriod(-1)">
               <Icon name="lucide:chevron-left" size="16" />
             </button>
             <strong>{{ monthLabel }}</strong>
-            <button
-              type="button"
-              aria-label="Mois suivant"
-              @click="movePeriod(1)"
-            >
+            <button type="button" aria-label="Mois suivant" @click="movePeriod(1)">
               <Icon name="lucide:chevron-right" size="16" />
             </button>
           </div>
           <div class="mini-calendar__grid">
-            <span
-              v-for="name in dayNames"
-              :key="name"
-              class="mini-calendar__weekday"
-            >
+            <span v-for="name in dayNames" :key="name" class="mini-calendar__weekday">
               {{ name.slice(0, 1) }}
             </span>
             <button
@@ -1144,8 +1136,10 @@ watch([cursor, view], closeDayPopover);
               :aria-label="miniDayLabel(date)"
               :title="miniDayLabel(date)"
               @click="
-                cursor = date;
-                view = 'day';
+                () => {
+                  cursor = date
+                  view = 'day'
+                }
               "
             >
               {{ date.getDate() }}
@@ -1218,9 +1212,7 @@ watch([cursor, view], closeDayPopover);
               </button>
             </span>
           </div>
-          <label
-            class="agenda-calendar-toggle agenda-calendar-toggle--birthdays"
-          >
+          <label class="agenda-calendar-toggle agenda-calendar-toggle--birthdays">
             <input v-model="birthdaysEnabled" type="checkbox" />
             <span class="agenda-calendar-toggle__swatch"></span>
             <span>Anniversaires</span>
@@ -1234,7 +1226,7 @@ watch([cursor, view], closeDayPopover);
           </span>
           <p>
             <strong>{{ upcomingEvents.length }}</strong> événement{{
-              upcomingEvents.length > 1 ? "s" : ""
+              upcomingEvents.length > 1 ? 's' : ''
             }}
             à venir
           </p>
@@ -1244,10 +1236,7 @@ watch([cursor, view], closeDayPopover);
       <section class="agenda-main" aria-label="Calendrier partagé">
         <div class="agenda-toolbar">
           <div class="agenda-toolbar__period">
-            <div
-              class="agenda-toolbar__navigation"
-              data-tour="agenda-navigation"
-            >
+            <div class="agenda-toolbar__navigation" data-tour="agenda-navigation">
               <button
                 type="button"
                 aria-label="Période précédente"
@@ -1258,11 +1247,7 @@ watch([cursor, view], closeDayPopover);
               <button type="button" class="agenda-today" @click="goToToday">
                 Aujourd’hui
               </button>
-              <button
-                type="button"
-                aria-label="Période suivante"
-                @click="movePeriod(1)"
-              >
+              <button type="button" aria-label="Période suivante" @click="movePeriod(1)">
                 <Icon name="lucide:chevron-right" size="18" />
               </button>
             </div>
@@ -1302,21 +1287,14 @@ watch([cursor, view], closeDayPopover);
           </span>
           <div>
             <strong>{{
-              authRequired
-                ? "Connexion requise"
-                : "Agenda momentanément indisponible"
+              authRequired ? 'Connexion requise' : 'Agenda momentanément indisponible'
             }}</strong>
             <p>{{ loadError }}</p>
           </div>
           <NuxtLink v-if="authRequired" to="/" class="agenda-notice__link"
             >Se connecter</NuxtLink
           >
-          <button
-            v-else
-            type="button"
-            class="agenda-notice__link"
-            @click="loadEvents"
-          >
+          <button v-else type="button" class="agenda-notice__link" @click="loadEvents">
             Réessayer
           </button>
         </div>
@@ -1324,11 +1302,7 @@ watch([cursor, view], closeDayPopover);
         <div v-if="actionError" class="agenda-action-error" role="alert">
           <Icon name="lucide:circle-alert" size="16" />
           <span>{{ actionError }}</span>
-          <button
-            type="button"
-            aria-label="Fermer le message"
-            @click="actionError = ''"
-          >
+          <button type="button" aria-label="Fermer le message" @click="actionError = ''">
             <Icon name="lucide:x" size="15" />
           </button>
         </div>
@@ -1387,24 +1361,19 @@ watch([cursor, view], closeDayPopover);
                 </button>
                 <button
                   v-if="
-                    eventsFor(date).length >
-                    monthVisibleCount(eventsFor(date).length)
+                    eventsFor(date).length > monthVisibleCount(eventsFor(date).length)
                   "
                   type="button"
                   class="month-day__more"
                   :aria-label="`Voir les ${eventsFor(date).length} événements du ${formatDay(date)}`"
                   @click.stop="openDayPopover(date, $event)"
                 >
-                  + {{
-                    eventsFor(date).length -
-                    monthVisibleCount(eventsFor(date).length)
-                  }}
+                  +
+                  {{ eventsFor(date).length - monthVisibleCount(eventsFor(date).length) }}
                   autre{{
-                    eventsFor(date).length -
-                      monthVisibleCount(eventsFor(date).length) >
-                    1
-                      ? "s"
-                      : ""
+                    eventsFor(date).length - monthVisibleCount(eventsFor(date).length) > 1
+                      ? 's'
+                      : ''
                   }}
                 </button>
               </div>
@@ -1424,14 +1393,12 @@ watch([cursor, view], closeDayPopover);
             <span class="year-month__heading">
               <strong>{{ month.name }}</strong>
               <span class="year-month__count">
-                {{ month.eventCount || "Aucun" }}
-                événement{{ month.eventCount > 1 ? "s" : "" }}
+                {{ month.eventCount || 'Aucun' }}
+                événement{{ month.eventCount > 1 ? 's' : '' }}
               </span>
             </span>
             <span class="year-month__weekdays" aria-hidden="true">
-              <span v-for="name in dayNames" :key="name">{{
-                name.slice(0, 1)
-              }}</span>
+              <span v-for="name in dayNames" :key="name">{{ name.slice(0, 1) }}</span>
             </span>
             <span class="year-month__days" aria-hidden="true">
               <span
@@ -1444,15 +1411,11 @@ watch([cursor, view], closeDayPopover);
                 }"
                 :title="day?.label"
               >
-                {{ day?.day ?? "" }}
+                {{ day?.day ?? '' }}
                 <i v-if="day?.eventCount"></i>
               </span>
             </span>
-            <Icon
-              name="lucide:arrow-up-right"
-              size="14"
-              class="year-month__arrow"
-            />
+            <Icon name="lucide:arrow-up-right" size="14" class="year-month__arrow" />
           </button>
         </div>
 
@@ -1484,7 +1447,7 @@ watch([cursor, view], closeDayPopover);
               </span>
               <span class="upcoming-day__count"
                 >{{ group.events.length }} événement{{
-                  group.events.length > 1 ? "s" : ""
+                  group.events.length > 1 ? 's' : ''
                 }}</span
               >
             </header>
@@ -1507,11 +1470,7 @@ watch([cursor, view], closeDayPopover);
                   <span class="upcoming-event__bar" aria-hidden="true"></span>
                   <span class="upcoming-event__body">
                     <strong>
-                      <Icon
-                        v-if="event.is_automatic"
-                        name="lucide:cake"
-                        size="13"
-                      />
+                      <Icon v-if="event.is_automatic" name="lucide:cake" size="13" />
                       {{ event.title }}
                     </strong>
                     <small v-if="event.location?.trim()"
@@ -1561,97 +1520,97 @@ watch([cursor, view], closeDayPopover);
           }"
         >
           <div class="time-grid__sticky">
-          <div class="time-grid__head">
-            <span class="time-grid__corner"></span>
-            <div
-              v-for="date in timeGridDays"
-              :key="dateKey(date)"
-              class="time-grid__day-head"
-              :class="{ 'is-today': dateKey(date) === todayKey }"
-            >
-              <span>{{
-                new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(
-                  date,
-                )
-              }}</span>
-              <strong>{{ date.getDate() }}</strong>
-              <small v-if="view === 'day'">{{
-                new Intl.DateTimeFormat("fr-FR", {
-                  month: "long",
-                  year: "numeric",
-                }).format(date)
-              }}</small>
-            </div>
-          </div>
-          <div v-if="hasBanners" class="time-grid__banners">
-            <span class="time-grid__corner time-grid__corner--label"
-              >Journée</span
-            >
-            <div
-              v-for="date in timeGridDays"
-              :key="dateKey(date)"
-              class="time-grid__banner-cell"
-            >
-              <button
-                v-for="event in bannerEventsFor(date)"
-                :key="event.id"
-                type="button"
-                class="time-grid__banner"
-                data-tour="agenda-event"
-                :style="{ '--event-color': event.color || '#58ad7b' }"
-                :title="event.title"
-                @click="openEventDetails(event)"
-              >
-                <Icon v-if="event.is_automatic" name="lucide:cake" size="11" />
-                {{ event.title }}
-              </button>
-            </div>
-          </div>
-          </div>
-            <div class="time-grid__body">
-              <div class="time-grid__hours" aria-hidden="true">
-                <span v-for="hour in HOURS" :key="hour">{{
-                  hour ? hourLabel(hour) : ""
-                }}</span>
-              </div>
+            <div class="time-grid__head">
+              <span class="time-grid__corner"></span>
               <div
                 v-for="date in timeGridDays"
                 :key="dateKey(date)"
-                class="time-grid__col"
-                :class="{
-                  'is-today': dateKey(date) === todayKey,
-                  'can-add': canManageEvents,
-                }"
-                :title="canManageEvents ? 'Cliquez pour ajouter un événement à cette heure' : undefined"
-                @click.self="onSlotClick(date, $event)"
+                class="time-grid__day-head"
+                :class="{ 'is-today': dateKey(date) === todayKey }"
               >
-                <span
-                  v-if="dateKey(date) === todayKey"
-                  class="time-grid__now"
-                  :style="{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }"
-                  aria-hidden="true"
-                ></span>
+                <span>{{
+                  new Intl.DateTimeFormat('fr-FR', { weekday: 'short' }).format(date)
+                }}</span>
+                <strong>{{ date.getDate() }}</strong>
+                <small v-if="view === 'day'">{{
+                  new Intl.DateTimeFormat('fr-FR', {
+                    month: 'long',
+                    year: 'numeric',
+                  }).format(date)
+                }}</small>
+              </div>
+            </div>
+            <div v-if="hasBanners" class="time-grid__banners">
+              <span class="time-grid__corner time-grid__corner--label">Journée</span>
+              <div
+                v-for="date in timeGridDays"
+                :key="dateKey(date)"
+                class="time-grid__banner-cell"
+              >
                 <button
-                  v-for="item in timedByDay.get(dateKey(date)) ?? []"
-                  :key="item.event.id"
+                  v-for="event in bannerEventsFor(date)"
+                  :key="event.id"
                   type="button"
-                  class="time-grid__event"
-                  :class="{ 'is-short': placedIsShort(item) }"
+                  class="time-grid__banner"
                   data-tour="agenda-event"
-                  :style="placedStyle(item)"
-                  @click="openEventDetails(item.event)"
+                  :style="{ '--event-color': event.color || '#58ad7b' }"
+                  :title="event.title"
+                  @click="openEventDetails(event)"
                 >
-                  <strong>{{ item.event.title }}</strong>
-                  <span>{{ eventTime(item.event, date) }}</span>
-                  <span
-                    v-if="item.event.location?.trim() && !placedIsShort(item)"
-                    class="time-grid__event-place"
-                    ><Icon name="lucide:map-pin" size="10" />
-                    {{ item.event.location }}</span
-                  >
+                  <Icon v-if="event.is_automatic" name="lucide:cake" size="11" />
+                  {{ event.title }}
                 </button>
               </div>
             </div>
+          </div>
+          <div class="time-grid__body">
+            <div class="time-grid__hours" aria-hidden="true">
+              <span v-for="hour in HOURS" :key="hour">{{
+                hour ? hourLabel(hour) : ''
+              }}</span>
+            </div>
+            <div
+              v-for="date in timeGridDays"
+              :key="dateKey(date)"
+              class="time-grid__col"
+              :class="{
+                'is-today': dateKey(date) === todayKey,
+                'can-add': canManageEvents,
+              }"
+              :title="
+                canManageEvents
+                  ? 'Cliquez pour ajouter un événement à cette heure'
+                  : undefined
+              "
+              @click.self="onSlotClick(date, $event)"
+            >
+              <span
+                v-if="dateKey(date) === todayKey"
+                class="time-grid__now"
+                :style="{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }"
+                aria-hidden="true"
+              ></span>
+              <button
+                v-for="item in timedByDay.get(dateKey(date)) ?? []"
+                :key="item.event.id"
+                type="button"
+                class="time-grid__event"
+                :class="{ 'is-short': placedIsShort(item) }"
+                data-tour="agenda-event"
+                :style="placedStyle(item)"
+                @click="openEventDetails(item.event)"
+              >
+                <strong>{{ item.event.title }}</strong>
+                <span>{{ eventTime(item.event, date) }}</span>
+                <span
+                  v-if="item.event.location?.trim() && !placedIsShort(item)"
+                  class="time-grid__event-place"
+                  ><Icon name="lucide:map-pin" size="10" />
+                  {{ item.event.location }}</span
+                >
+              </button>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -1678,7 +1637,10 @@ watch([cursor, view], closeDayPopover);
             />
           </label>
           <div class="agenda-cal-form__color">
-            <AdminColorSwatch v-model="calendarDialog.color" label="Couleur de l’agenda" />
+            <AdminColorSwatch
+              v-model="calendarDialog.color"
+              label="Couleur de l’agenda"
+            />
             <span>Couleur proposée pour ses nouveaux événements.</span>
           </div>
           <button type="submit" hidden></button>
@@ -1699,8 +1661,9 @@ watch([cursor, view], closeDayPopover);
       <template #content>
         <p class="agenda-cal-delete">
           <template v-if="calendarDeleteTarget?.event_count">
-            Ses <strong>{{ calendarDeleteTarget.event_count }}</strong>
-            événement{{ calendarDeleteTarget.event_count > 1 ? "s" : "" }}
+            Ses <strong>{{ calendarDeleteTarget.event_count }}</strong> événement{{
+              calendarDeleteTarget.event_count > 1 ? 's' : ''
+            }}
             seront aussi supprimés. Cette action est définitive.
           </template>
           <template v-else>Cet agenda n’a aucun événement.</template>
@@ -1727,7 +1690,7 @@ watch([cursor, view], closeDayPopover);
             <h3 id="day-popover-title">{{ formatDay(dayPopover.date) }}</h3>
             <small
               >{{ eventsFor(dayPopover.date).length }} événement{{
-                eventsFor(dayPopover.date).length > 1 ? "s" : ""
+                eventsFor(dayPopover.date).length > 1 ? 's' : ''
               }}</small
             >
           </div>
@@ -1746,9 +1709,7 @@ watch([cursor, view], closeDayPopover);
             @click="openFromPopover(event)"
           >
             <span>{{ event.title }}</span>
-            <time v-if="!event.all_day">{{
-              eventTime(event, dayPopover.date)
-            }}</time>
+            <time v-if="!event.all_day">{{ eventTime(event, dayPopover.date) }}</time>
           </button>
         </div>
         <button
@@ -1762,11 +1723,7 @@ watch([cursor, view], closeDayPopover);
       </section>
     </Teleport>
 
-    <div
-      v-if="viewingEvent"
-      class="agenda-modal"
-      @click.self="closeEventDetails"
-    >
+    <div v-if="viewingEvent" class="agenda-modal" @click.self="closeEventDetails">
       <section
         class="agenda-dialog agenda-dialog--detail"
         data-tour="agenda-event-detail"
@@ -1779,11 +1736,7 @@ watch([cursor, view], closeDayPopover);
             ><Icon name="lucide:calendar-days" size="18"
           /></span>
           <div class="agenda-dialog__heading agenda-dialog__heading--detail">
-            <h2
-              id="agenda-detail-title"
-              :title="viewingEvent.title"
-              tabindex="0"
-            >
+            <h2 id="agenda-detail-title" :title="viewingEvent.title" tabindex="0">
               {{ viewingEvent.title }}
             </h2>
             <p>Détails de l’événement</p>
@@ -1799,24 +1752,18 @@ watch([cursor, view], closeDayPopover);
               {{ formatEventDateRange(viewingEvent) }}
             </strong>
           </section>
-          <section
-            v-if="viewingEvent.location?.trim()"
-            class="agenda-detail__section"
-          >
+          <section v-if="viewingEvent.location?.trim()" class="agenda-detail__section">
             <span>Lieu</span>
             <p>{{ viewingEvent.location }}</p>
           </section>
           <section class="agenda-detail__section">
             <span>Description</span>
             <p>
-              {{ viewingEvent.description?.trim() || "Aucune description." }}
+              {{ viewingEvent.description?.trim() || 'Aucune description.' }}
             </p>
           </section>
         </div>
-        <footer
-          class="agenda-dialog__footer"
-          data-tour="agenda-event-actions"
-        >
+        <footer class="agenda-dialog__footer" data-tour="agenda-event-actions">
           <button
             v-if="canManageEvents && !viewingEvent.is_automatic"
             type="button"
@@ -1855,15 +1802,13 @@ watch([cursor, view], closeDayPopover);
           /></span>
           <div class="agenda-dialog__heading">
             <h2>
-              {{
-                editingEvent ? "Modifier le rendez-vous" : "Créer un événement"
-              }}
+              {{ editingEvent ? 'Modifier le rendez-vous' : 'Créer un événement' }}
             </h2>
             <p>
               {{
                 editingEvent
-                  ? "Modifiez les informations de l’événement."
-                  : "Ajoutez un événement à l’un des agendas."
+                  ? 'Modifiez les informations de l’événement.'
+                  : 'Ajoutez un événement à l’un des agendas.'
               }}
             </p>
           </div>
@@ -1901,7 +1846,11 @@ watch([cursor, view], closeDayPopover);
               "
             >
               <option value="" disabled>Choisir un employé…</option>
-              <option v-for="employee in leaveEmployees" :key="employee.id" :value="employee.id">
+              <option
+                v-for="employee in leaveEmployees"
+                :key="employee.id"
+                :value="employee.id"
+              >
                 {{ employee.name }}
               </option>
             </select>
@@ -1913,13 +1862,14 @@ watch([cursor, view], closeDayPopover);
               :required="!isLeaveForm"
               maxlength="120"
               :autofocus="!isLeaveForm"
-              :placeholder="isLeaveForm ? 'Rempli d’après l’employé, modifiable' : 'Ex. Réunion d’équipe'"
+              :placeholder="
+                isLeaveForm
+                  ? 'Rempli d’après l’employé, modifiable'
+                  : 'Ex. Réunion d’équipe'
+              "
             />
           </label>
-          <article
-            class="agenda-all-day"
-            :class="{ 'is-checked': form.all_day }"
-          >
+          <article class="agenda-all-day" :class="{ 'is-checked': form.all_day }">
             <header class="agenda-all-day__header">
               <span class="agenda-all-day__symbol">
                 <Icon name="lucide:sun" size="17" />
@@ -1929,8 +1879,8 @@ watch([cursor, view], closeDayPopover);
                 <small>
                   {{
                     form.all_day
-                      ? "Aucune heure de début ou de fin."
-                      : "Activer pour un événement sans horaire précis."
+                      ? 'Aucune heure de début ou de fin.'
+                      : 'Activer pour un événement sans horaire précis.'
                   }}
                 </small>
               </div>
@@ -2005,7 +1955,7 @@ watch([cursor, view], closeDayPopover);
               class="is-spinning"
             />
             <Icon v-else name="lucide:trash-2" size="15" />
-            {{ deleting ? "Suppression…" : "Supprimer" }}
+            {{ deleting ? 'Suppression…' : 'Supprimer' }}
           </button>
           <span class="agenda-dialog__footer-spacer"></span>
           <button
@@ -2029,10 +1979,10 @@ watch([cursor, view], closeDayPopover);
             />
             {{
               saving
-                ? "Enregistrement…"
+                ? 'Enregistrement…'
                 : editingEvent
-                  ? "Enregistrer"
-                  : "Créer l’événement"
+                  ? 'Enregistrer'
+                  : 'Créer l’événement'
             }}
           </button>
         </footer>
@@ -2063,8 +2013,10 @@ watch([cursor, view], closeDayPopover);
             aria-label="Fermer"
             :disabled="deleting"
             @click="
-              deleteTarget = null;
-              actionError = '';
+              () => {
+                deleteTarget = null
+                actionError = ''
+              }
             "
           >
             <Icon name="lucide:x" size="19" />
@@ -2086,8 +2038,10 @@ watch([cursor, view], closeDayPopover);
             class="agenda-button agenda-button--quiet"
             :disabled="deleting"
             @click="
-              deleteTarget = null;
-              actionError = '';
+              () => {
+                deleteTarget = null
+                actionError = ''
+              }
             "
           >
             Annuler
@@ -2105,7 +2059,7 @@ watch([cursor, view], closeDayPopover);
               class="is-spinning"
             />
             <Icon v-else name="lucide:trash-2" size="15" />
-            {{ deleting ? "Suppression…" : "Supprimer" }}
+            {{ deleting ? 'Suppression…' : 'Supprimer' }}
           </button>
         </footer>
       </section>
@@ -2174,14 +2128,14 @@ watch([cursor, view], closeDayPopover);
 
 .agenda-header__chip-dot--loading {
   background: color-mix(in srgb, var(--dp-warn) 75%, white);
-  box-shadow: 0 0 10px color-mix(in srgb, color-mix(in srgb, var(--dp-warn) 75%, white) 35%, transparent);
+  box-shadow: 0 0 10px
+    color-mix(in srgb, color-mix(in srgb, var(--dp-warn) 75%, white) 35%, transparent);
 }
 
 .agenda-header__chip-dot--error {
   background: color-mix(in srgb, var(--dp-danger) 80%, white);
   box-shadow: 0 0 10px color-mix(in srgb, var(--dp-danger) 30%, transparent);
 }
-
 
 .agenda-create {
   display: inline-flex;
@@ -2501,9 +2455,7 @@ watch([cursor, view], closeDayPopover);
   border-color: #d69e38;
   background: #d69e38;
 }
-.agenda-calendar-toggle--birthdays
-  input:not(:checked)
-  + .agenda-calendar-toggle__swatch {
+.agenda-calendar-toggle--birthdays input:not(:checked) + .agenda-calendar-toggle__swatch {
   background: transparent;
 }
 .agenda-calendar-toggle--birthdays > svg {
@@ -3373,7 +3325,7 @@ watch([cursor, view], closeDayPopover);
   height: 10px;
   border-radius: 50%;
   background: var(--dp-danger);
-  content: "";
+  content: '';
 }
 .time-grid__event {
   position: absolute;
@@ -3574,7 +3526,7 @@ watch([cursor, view], closeDayPopover);
   color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   font-style: normal;
 }
-.agenda-field input:not([type="color"]),
+.agenda-field input:not([type='color']),
 .agenda-field select,
 .agenda-field textarea {
   width: 100%;
@@ -3709,7 +3661,7 @@ watch([cursor, view], closeDayPopover);
   height: 16px;
   border-radius: 50%;
   background: var(--dp-text-dim);
-  content: "";
+  content: '';
   transition:
     transform 0.16s ease,
     background 0.16s ease;
@@ -3788,7 +3740,11 @@ watch([cursor, view], closeDayPopover);
   color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
 }
 .agenda-button--danger:hover:not(:disabled) {
-  border-color: color-mix(in srgb, color-mix(in srgb, var(--dp-danger) 80%, var(--dp-lift)) 50%, transparent);
+  border-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--dp-danger) 80%, var(--dp-lift)) 50%,
+    transparent
+  );
   background: color-mix(in srgb, var(--dp-danger) 9%, transparent);
 }
 .agenda-button--danger-solid {
@@ -4255,7 +4211,7 @@ watch([cursor, view], closeDayPopover);
   height: 6px;
   border-radius: 50%;
   background: var(--event-color);
-  content: "";
+  content: '';
   transform: translateY(-50%);
 }
 
@@ -4656,24 +4612,24 @@ watch([cursor, view], closeDayPopover);
 
 <style>
 /* Preset à fond clair : l'accent lui-même, assez foncé, à la place des verts éclaircis. */
-:root[data-scheme="light"] .agenda-page,
-:root[data-scheme="light"] .agenda-header-resources {
+:root[data-scheme='light'] .agenda-page,
+:root[data-scheme='light'] .agenda-header-resources {
   --agenda-accent: var(--dp-accent);
 }
 
-:root[data-scheme="light"] .agenda-create--side {
+:root[data-scheme='light'] .agenda-create--side {
   color: var(--dp-accent);
 }
 
-:root[data-scheme="light"] .agenda-create--side:hover {
+:root[data-scheme='light'] .agenda-create--side:hover {
   color: color-mix(in srgb, var(--dp-accent) 15%, white);
 }
 
-:root[data-scheme="light"] .agenda-notice__link:hover {
+:root[data-scheme='light'] .agenda-notice__link:hover {
   color: color-mix(in srgb, var(--dp-accent) 80%, var(--dp-lift));
 }
 
-:root[data-scheme="light"] .agenda-button--primary:hover:not(:disabled) {
+:root[data-scheme='light'] .agenda-button--primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--dp-accent) 88%, var(--dp-lift));
 }
 </style>

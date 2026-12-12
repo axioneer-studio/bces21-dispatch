@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import ShareDialog from "~/components/ShareDialog.vue";
-import { useAppToast } from "~/composables/useAppToast";
+import ShareDialog from '~/components/ShareDialog.vue'
+import { useAppToast } from '~/composables/useAppToast'
 import {
   LSES_DONATION_THRESHOLD,
   addDaysIso,
@@ -16,7 +16,7 @@ import {
   type BloodSettings,
   type StockCompany,
   type StockLocation,
-} from "~/utils/stock";
+} from '~/utils/stock'
 
 /**
  * Poches de sang, comme les colonnes AB:AC du tableur : une liste de 30 jours
@@ -25,42 +25,42 @@ import {
  * (DestructionPoche.gs).
  */
 const props = defineProps<{
-  batches: BloodBagBatch[];
-  settings: BloodSettings;
-  companies: StockCompany[];
+  batches: BloodBagBatch[]
+  settings: BloodSettings
+  companies: StockCompany[]
   /** Emplacement « sang » : dernière mise à jour des poches. */
-  location: StockLocation | null;
+  location: StockLocation | null
   /** Pôle Stock : choisir l'entreprise qui détruit les poches périmées. */
-  canManage: boolean;
-}>();
+  canManage: boolean
+}>()
 const emit = defineEmits<{
-  (e: "changed"): void;
-  (e: "editing", value: boolean): void;
-}>();
+  (e: 'changed'): void
+  (e: 'editing', value: boolean): void
+}>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 /** Change à minuit : périmées, « Demain »… sans F5. */
-const today = useToday();
+const today = useToday()
 
-const windowStart = computed(() => props.settings.window_start || today.value);
+const windowStart = computed(() => props.settings.window_start || today.value)
 /** Une poche de sang donnée est valable 5 jours. */
-const UPCOMING_DAYS = 5;
-const windowEnd = computed(() => addDaysIso(today.value, UPCOMING_DAYS));
+const UPCOMING_DAYS = 5
+const windowEnd = computed(() => addDaysIso(today.value, UPCOMING_DAYS))
 const quantityByDate = computed(
   () => new Map(props.batches.map((batch) => [batch.expires_on, batch.quantity])),
-);
+)
 function dayRow(iso: string, outside: boolean) {
-  const [y, m, d] = iso.split("-").map(Number);
+  const [y, m, d] = iso.split('-').map(Number)
   return {
     iso,
     outside,
-    weekday: new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("fr-FR", {
-      weekday: "short",
-      timeZone: "UTC",
+    weekday: new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('fr-FR', {
+      weekday: 'short',
+      timeZone: 'UTC',
     }),
-    label: `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`,
+    label: `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`,
     quantity: quantityByDate.value.get(iso) ?? 0,
-  };
+  }
 }
 /**
  * Les 30 jours de la liste, plus toute date hors de la liste qui a encore des
@@ -70,30 +70,30 @@ const days = computed(() => {
   // Partie « Périmées » : les jours passés de la liste recalée.
   const fromWindow = Array.from({ length: props.settings.window_days }, (_, index) =>
     addDaysIso(windowStart.value, index),
-  ).filter((iso) => iso < today.value);
+  ).filter((iso) => iso < today.value)
   // « À venir » : d'aujourd'hui à J+5, une poche donnée étant valable 5 jours.
   const upcoming = Array.from({ length: UPCOMING_DAYS + 1 }, (_, index) =>
     addDaysIso(today.value, index),
-  );
-  const inWindow = [...new Set([...fromWindow, ...upcoming])];
-  const inSet = new Set(inWindow);
+  )
+  const inWindow = [...new Set([...fromWindow, ...upcoming])]
+  const inSet = new Set(inWindow)
   const outside = props.batches
     .filter((batch) => batch.quantity > 0 && !inSet.has(batch.expires_on))
-    .map((batch) => batch.expires_on);
+    .map((batch) => batch.expires_on)
   return [
     ...inWindow.map((iso) => dayRow(iso, false)),
     ...outside.map((iso) => dayRow(iso, true)),
-  ].sort((a, b) => a.iso.localeCompare(b.iso));
-});
+  ].sort((a, b) => a.iso.localeCompare(b.iso))
+})
 /** « Masquer les 0 » : n'afficher que les jours qui ont des poches (mémorisé). */
-const HIDE_EMPTY_KEY = "bces:stock-blood-hide-empty";
-const hideEmpty = ref(false);
-onMounted(() => (hideEmpty.value = localStorage.getItem(HIDE_EMPTY_KEY) === "1"));
+const HIDE_EMPTY_KEY = 'bces:stock-blood-hide-empty'
+const hideEmpty = ref(false)
+onMounted(() => (hideEmpty.value = localStorage.getItem(HIDE_EMPTY_KEY) === '1'))
 function toggleHideEmpty() {
-  hideEmpty.value = !hideEmpty.value;
-  localStorage.setItem(HIDE_EMPTY_KEY, hideEmpty.value ? "1" : "0");
+  hideEmpty.value = !hideEmpty.value
+  localStorage.setItem(HIDE_EMPTY_KEY, hideEmpty.value ? '1' : '0')
 }
-const stale = computed(() => isStale(props.location?.updated_at ?? null));
+const stale = computed(() => isStale(props.location?.updated_at ?? null))
 
 /** Les jours périmés en premier, puis ceux à venir. */
 const groups = computed(() => {
@@ -102,176 +102,170 @@ const groups = computed(() => {
     (day) =>
       day.iso < today.value &&
       (!hideEmpty.value || day.quantity > 0 || drafts[day.iso] !== undefined),
-  );
-  const upcomingDays = days.value.filter((day) => day.iso >= today.value);
+  )
+  const upcomingDays = days.value.filter((day) => day.iso >= today.value)
   return [
     {
-      key: "expired",
-      title: "Périmées",
-      icon: "lucide:trash-2",
+      key: 'expired',
+      title: 'Périmées',
+      icon: 'lucide:trash-2',
       rows: expiredDays,
       total: expiredDays.reduce((total, day) => total + day.quantity, 0),
     },
     {
-      key: "upcoming",
-      title: "À venir",
-      icon: "lucide:droplet",
+      key: 'upcoming',
+      title: 'À venir',
+      icon: 'lucide:droplet',
       rows: upcomingDays,
       total: upcomingDays.reduce((total, day) => total + day.quantity, 0),
     },
-  ].filter((group) => group.rows.length || (group.key === "expired" && hideEmpty.value));
-});
-const maxQuantity = computed(() =>
-  Math.max(1, ...days.value.map((day) => day.quantity)),
-);
+  ].filter((group) => group.rows.length || (group.key === 'expired' && hideEmpty.value))
+})
+const maxQuantity = computed(() => Math.max(1, ...days.value.map((day) => day.quantity)))
 
 function daysUntil(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const [ty, tm, td] = today.value.split("-").map(Number);
-  return Math.round(
-    (Date.UTC(y!, m! - 1, d!) - Date.UTC(ty!, tm! - 1, td!)) / 86_400_000,
-  );
+  const [y, m, d] = iso.split('-').map(Number)
+  const [ty, tm, td] = today.value.split('-').map(Number)
+  return Math.round((Date.UTC(y!, m! - 1, d!) - Date.UTC(ty!, tm! - 1, td!)) / 86_400_000)
 }
 function dayState(iso: string) {
-  const days = daysUntil(iso);
-  if (days < -1) return `Périmée depuis ${-days} j`;
-  if (days === -1) return "Périmée hier";
-  if (days === 0) return "Périme aujourd’hui";
-  if (days === 1) return "Demain";
-  return `Dans ${days} j`;
+  const days = daysUntil(iso)
+  if (days < -1) return `Périmée depuis ${-days} j`
+  if (days === -1) return 'Périmée hier'
+  if (days === 0) return 'Périme aujourd’hui'
+  if (days === 1) return 'Demain'
+  return `Dans ${days} j`
 }
 function dayTone(iso: string) {
-  const days = daysUntil(iso);
-  if (days < 0) return "expired";
-  if (days === 0) return "today";
-  if (days <= 3) return "soon";
-  return "ok";
+  const days = daysUntil(iso)
+  if (days < 0) return 'expired'
+  if (days === 0) return 'today'
+  if (days <= 3) return 'soon'
+  return 'ok'
 }
 
 /* ---------- Totaux ---------- */
 const sum = (batches: BloodBagBatch[]) =>
-  batches.reduce((total, batch) => total + batch.quantity, 0);
+  batches.reduce((total, batch) => total + batch.quantity, 0)
 const usable = computed(() =>
   sum(props.batches.filter((batch) => batch.expires_on >= today.value)),
-);
+)
 const expired = computed(() =>
   sum(props.batches.filter((batch) => batch.expires_on < today.value)),
-);
+)
 /** Poches qui périment aujourd'hui : à utiliser en priorité. */
 const expiringToday = computed(() =>
   sum(props.batches.filter((batch) => daysUntil(batch.expires_on) === 0)),
-);
+)
 const donationThreshold = computed(
   () => props.settings.donation_threshold ?? LSES_DONATION_THRESHOLD,
-);
-const donation = computed(() =>
-  Math.max(0, usable.value - donationThreshold.value),
-);
+)
+const donation = computed(() => Math.max(0, usable.value - donationThreshold.value))
 const destroyer = computed(
   () =>
     props.companies.find(
       (company) => company.id === props.settings.destroyer_company_id,
     ) ?? null,
-);
+)
 
 /* ---------- Quantités modifiables sur place ---------- */
 /* Saisie comme le stock actuel des articles : nombre, ou « +5 » / « -2 » ;
  * Entrée enregistre et passe à la ligne suivante. */
-const drafts = reactive<Record<string, string>>({});
-const focused = ref(false);
-const savingDays = ref(new Set<string>());
-const savedDays = ref(new Set<string>());
-const listRef = ref<HTMLElement | null>(null);
+const drafts = reactive<Record<string, string>>({})
+const focused = ref(false)
+const savingDays = ref(new Set<string>())
+const savedDays = ref(new Set<string>())
+const listRef = ref<HTMLElement | null>(null)
 
 function parseQuantity(raw: string, current: number): number | null {
-  const text = raw.replace(/\s/g, "");
-  if (text === "") return 0;
-  const relative = /^([+-])(\d+)$/.exec(text);
+  const text = raw.replace(/\s/g, '')
+  if (text === '') return 0
+  const relative = /^([+-])(\d+)$/.exec(text)
   if (relative) {
-    const delta = Number(relative[2]) * (relative[1] === "-" ? -1 : 1);
-    return Math.max(0, current + delta);
+    const delta = Number(relative[2]) * (relative[1] === '-' ? -1 : 1)
+    return Math.max(0, current + delta)
   }
-  return /^\d+$/.test(text) ? Number(text) : null;
+  return /^\d+$/.test(text) ? Number(text) : null
 }
 function isDirtyDay(iso: string, current: number) {
-  const raw = drafts[iso];
-  return raw !== undefined && parseQuantity(raw, current) !== current;
+  const raw = drafts[iso]
+  return raw !== undefined && parseQuantity(raw, current) !== current
 }
 function relativePreview(iso: string, current: number) {
-  const raw = drafts[iso];
-  if (!raw || !/^[+-]/.test(raw.trim())) return null;
-  return parseQuantity(raw, current);
+  const raw = drafts[iso]
+  if (!raw || !/^[+-]/.test(raw.trim())) return null
+  return parseQuantity(raw, current)
 }
 function toggleSet(target: typeof savingDays, iso: string, on: boolean) {
-  const next = new Set(target.value);
-  if (on) next.add(iso);
-  else next.delete(iso);
-  target.value = next;
+  const next = new Set(target.value)
+  if (on) next.add(iso)
+  else next.delete(iso)
+  target.value = next
 }
 async function commit(iso: string, current: number) {
-  const raw = drafts[iso];
-  if (raw === undefined) return;
-  delete drafts[iso];
-  const quantity = parseQuantity(raw, current);
+  const raw = drafts[iso]
+  if (raw === undefined) return
+  delete drafts[iso]
+  const quantity = parseQuantity(raw, current)
   if (quantity === null) {
-    toast.error("Tapez un nombre (ou +5 / -2 pour ajouter ou retirer).");
-    return;
+    toast.error('Tapez un nombre (ou +5 / -2 pour ajouter ou retirer).')
+    return
   }
-  if (quantity === current) return;
-  toggleSet(savingDays, iso, true);
+  if (quantity === current) return
+  toggleSet(savingDays, iso, true)
   try {
-    await stockApi("/blood-batches", "POST", { expires_on: iso, quantity });
-    toggleSet(savedDays, iso, true);
-    setTimeout(() => toggleSet(savedDays, iso, false), 1600);
-    emit("changed");
+    await stockApi('/blood-batches', 'POST', { expires_on: iso, quantity })
+    toggleSet(savedDays, iso, true)
+    setTimeout(() => toggleSet(savedDays, iso, false), 1600)
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Mise à jour impossible."));
+    toast.error(apiError(err, 'Mise à jour impossible.'))
   } finally {
-    toggleSet(savingDays, iso, false);
+    toggleSet(savingDays, iso, false)
   }
 }
 function focusSibling(event: KeyboardEvent, delta: 1 | -1) {
   const inputs = [
-    ...(listRef.value?.querySelectorAll<HTMLInputElement>("input[data-bag-input]") ?? []),
-  ];
-  const next = inputs[inputs.indexOf(event.target as HTMLInputElement) + delta];
-  if (next) next.focus();
-  else (event.target as HTMLInputElement).blur();
+    ...(listRef.value?.querySelectorAll<HTMLInputElement>('input[data-bag-input]') ?? []),
+  ]
+  const next = inputs[inputs.indexOf(event.target as HTMLInputElement) + delta]
+  if (next) next.focus()
+  else (event.target as HTMLInputElement).blur()
 }
 function onBagKey(iso: string, event: KeyboardEvent) {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    focusSibling(event, event.shiftKey ? -1 : 1);
-  } else if (event.key === "ArrowDown") {
-    event.preventDefault();
-    focusSibling(event, 1);
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    focusSibling(event, -1);
-  } else if (event.key === "Escape") {
-    delete drafts[iso];
-    (event.target as HTMLInputElement).blur();
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    focusSibling(event, event.shiftKey ? -1 : 1)
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    focusSibling(event, 1)
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    focusSibling(event, -1)
+  } else if (event.key === 'Escape') {
+    delete drafts[iso]
+    ;(event.target as HTMLInputElement).blur()
   }
 }
 
 /* ---------- Recalage (popup, comme MenuRecalageDate.html) ---------- */
-const recalVisible = ref(false);
-const recalDate = ref("");
-const recalBusy = ref(false);
-const recalError = ref("");
+const recalVisible = ref(false)
+const recalDate = ref('')
+const recalBusy = ref(false)
+const recalError = ref('')
 function openRecal() {
-  recalDate.value = windowStart.value;
-  recalError.value = "";
-  recalVisible.value = true;
+  recalDate.value = windowStart.value
+  recalError.value = ''
+  recalVisible.value = true
 }
 /** Poches encore en stock avant la date choisie. */
 const bagsBeforeRecal = computed(() =>
   recalDate.value
     ? sum(props.batches.filter((batch) => batch.expires_on < recalDate.value))
     : 0,
-);
+)
 /** Hors pôle Stock : pas de recalage après des poches encore en stock. */
-const recalBlocked = computed(() => !props.canManage && bagsBeforeRecal.value > 0);
+const recalBlocked = computed(() => !props.canManage && bagsBeforeRecal.value > 0)
 /** Date la plus loin autorisée hors pôle Stock : celle de la première poche. */
 const firstBagDate = computed(
   () =>
@@ -279,100 +273,100 @@ const firstBagDate = computed(
       .filter((batch) => batch.quantity > 0)
       .map((batch) => batch.expires_on)
       .sort()[0] ?? null,
-);
-watch(recalDate, () => (recalError.value = ""));
+)
+watch(recalDate, () => (recalError.value = ''))
 async function recaler() {
   if (!recalDate.value) {
-    recalError.value = "Choisissez la nouvelle date de départ.";
-    return;
+    recalError.value = 'Choisissez la nouvelle date de départ.'
+    return
   }
   // Le message est déjà affiché dans la popup : pas de doublon en bas.
-  if (recalBlocked.value) return;
-  recalBusy.value = true;
-  recalError.value = "";
+  if (recalBlocked.value) return
+  recalBusy.value = true
+  recalError.value = ''
   try {
-    await stockApi("/blood/window", "PUT", { start: recalDate.value });
-    recalVisible.value = false;
+    await stockApi('/blood/window', 'PUT', { start: recalDate.value })
+    recalVisible.value = false
     toast.success(
       `Dates recalées du ${formatShortDate(recalDate.value)} au ${formatShortDate(addDaysIso(recalDate.value, props.settings.window_days - 1))}.`,
-    );
-    emit("changed");
+    )
+    emit('changed')
   } catch (err) {
-    recalError.value = apiError(err, "Recalage impossible.");
+    recalError.value = apiError(err, 'Recalage impossible.')
   } finally {
-    recalBusy.value = false;
+    recalBusy.value = false
   }
 }
 
 /* ---------- Inventaire ---------- */
 async function markUpdated() {
   try {
-    await stockApi("/locations/sang/updated", "POST");
-    toast.success("Inventaire des poches de sang enregistré.");
-    emit("changed");
+    await stockApi('/locations/sang/updated', 'POST')
+    toast.success('Inventaire des poches de sang enregistré.')
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Mise à jour impossible."));
+    toast.error(apiError(err, 'Mise à jour impossible.'))
   }
 }
 
 /* ---------- Seuil des dons au LSES ---------- */
-const donationVisible = ref(false);
-const donationBusy = ref(false);
-const donationError = ref("");
-const donationDraft = ref("");
+const donationVisible = ref(false)
+const donationBusy = ref(false)
+const donationError = ref('')
+const donationDraft = ref('')
 function openDonation() {
-  donationDraft.value = String(donationThreshold.value);
-  donationError.value = "";
-  donationVisible.value = true;
+  donationDraft.value = String(donationThreshold.value)
+  donationError.value = ''
+  donationVisible.value = true
 }
 async function saveDonation() {
-  const value = Math.floor(Number(donationDraft.value));
-  if (donationDraft.value.trim() === "" || !Number.isFinite(value) || value < 0) {
-    donationError.value = "Le seuil doit être un nombre positif.";
-    return;
+  const value = Math.floor(Number(donationDraft.value))
+  if (donationDraft.value.trim() === '' || !Number.isFinite(value) || value < 0) {
+    donationError.value = 'Le seuil doit être un nombre positif.'
+    return
   }
-  donationBusy.value = true;
+  donationBusy.value = true
   try {
-    await stockApi("/blood/donation", "PUT", { threshold: value });
-    donationVisible.value = false;
-    toast.success(`Dons au LSES au-delà de ${value} poches utilisables.`);
-    emit("changed");
+    await stockApi('/blood/donation', 'PUT', { threshold: value })
+    donationVisible.value = false
+    toast.success(`Dons au LSES au-delà de ${value} poches utilisables.`)
+    emit('changed')
   } catch (err) {
-    donationError.value = apiError(err, "Enregistrement impossible.");
+    donationError.value = apiError(err, 'Enregistrement impossible.')
   } finally {
-    donationBusy.value = false;
+    donationBusy.value = false
   }
 }
 
 /* ---------- Entreprise de destruction ---------- */
-const destroyerVisible = ref(false);
-const destroyerBusy = ref(false);
-const destroyerError = ref("");
-const destroyerForm = reactive({ company_id: "" as number | "", price: "100" });
+const destroyerVisible = ref(false)
+const destroyerBusy = ref(false)
+const destroyerError = ref('')
+const destroyerForm = reactive({ company_id: '' as number | '', price: '100' })
 function openDestroyer() {
-  destroyerForm.company_id = props.settings.destroyer_company_id ?? "";
-  destroyerForm.price = String(props.settings.price_per_bag);
-  destroyerError.value = "";
-  destroyerVisible.value = true;
+  destroyerForm.company_id = props.settings.destroyer_company_id ?? ''
+  destroyerForm.price = String(props.settings.price_per_bag)
+  destroyerError.value = ''
+  destroyerVisible.value = true
 }
 async function saveDestroyer() {
-  const price = Number(destroyerForm.price);
+  const price = Number(destroyerForm.price)
   if (!Number.isFinite(price) || price < 0) {
-    destroyerError.value = "Prix invalide.";
-    return;
+    destroyerError.value = 'Prix invalide.'
+    return
   }
-  destroyerBusy.value = true;
+  destroyerBusy.value = true
   try {
-    await stockApi("/blood/destroyer", "PUT", {
-      company_id: destroyerForm.company_id === "" ? null : destroyerForm.company_id,
+    await stockApi('/blood/destroyer', 'PUT', {
+      company_id: destroyerForm.company_id === '' ? null : destroyerForm.company_id,
       price_per_bag: price,
-    });
-    destroyerVisible.value = false;
-    emit("changed");
+    })
+    destroyerVisible.value = false
+    emit('changed')
   } catch (err) {
-    destroyerError.value = apiError(err, "Enregistrement impossible.");
+    destroyerError.value = apiError(err, 'Enregistrement impossible.')
   } finally {
-    destroyerBusy.value = false;
+    destroyerBusy.value = false
   }
 }
 
@@ -383,21 +377,26 @@ const editing = computed(
     destroyerVisible.value ||
     donationVisible.value ||
     recalVisible.value,
-);
-watch(editing, (value) => emit("editing", value));
-onBeforeUnmount(() => emit("editing", false));
+)
+watch(editing, (value) => emit('editing', value))
+onBeforeUnmount(() => emit('editing', false))
 </script>
 
 <template>
   <div class="stk-blood">
-    <section ref="listRef" class="stk-bags" data-tour="stock-blood-list" aria-label="Poches de sang par date de péremption">
+    <section
+      ref="listRef"
+      class="stk-bags"
+      data-tour="stock-blood-list"
+      aria-label="Poches de sang par date de péremption"
+    >
       <header class="stk-bags__head">
         <div>
           <h3>Poches par date de péremption</h3>
           <p>
             Liste du {{ formatShortDate(windowStart) }} au
-            {{ formatShortDate(windowEnd) }} · tapez la quantité (ou +5 / -2),
-            Entrée passe à la ligne suivante.
+            {{ formatShortDate(windowEnd) }} · tapez la quantité (ou +5 / -2), Entrée
+            passe à la ligne suivante.
           </p>
         </div>
         <span class="stk-bags__actions">
@@ -409,13 +408,23 @@ onBeforeUnmount(() => emit("editing", false));
           >
             <Icon name="lucide:clipboard-check" size="15" /> Inventaire fait
           </button>
-          <button type="button" class="stk-button" data-tour="stock-blood-recal" @click="openRecal">
+          <button
+            type="button"
+            class="stk-button"
+            data-tour="stock-blood-recal"
+            @click="openRecal"
+          >
             <Icon name="lucide:calendar-range" size="15" /> Recaler les dates
           </button>
         </span>
       </header>
 
-      <div v-for="group in groups" :key="group.key" class="stk-bags__group" :class="`is-${group.key}`">
+      <div
+        v-for="group in groups"
+        :key="group.key"
+        class="stk-bags__group"
+        :class="`is-${group.key}`"
+      >
         <div class="stk-bags__group-head">
           <span><Icon :name="group.icon" size="14" /> {{ group.title }}</span>
           <button
@@ -427,9 +436,11 @@ onBeforeUnmount(() => emit("editing", false));
             @click="toggleHideEmpty"
           >
             <Icon :name="hideEmpty ? 'lucide:eye' : 'lucide:eye-off'" size="13" />
-            {{ hideEmpty ? "Afficher les 0" : "Masquer les 0" }}
+            {{ hideEmpty ? 'Afficher les 0' : 'Masquer les 0' }}
           </button>
-          <strong>{{ formatCount(group.total) }} poche{{ group.total > 1 ? "s" : "" }}</strong>
+          <strong
+            >{{ formatCount(group.total) }} poche{{ group.total > 1 ? 's' : '' }}</strong
+          >
         </div>
         <p v-if="!group.rows.length" class="stk-bags__none">Aucune poche.</p>
         <ul v-else>
@@ -463,8 +474,11 @@ onBeforeUnmount(() => emit("editing", false));
                   class="stk-spin"
                 />
                 <Icon v-else-if="savedDays.has(day.iso)" name="lucide:check" size="13" />
-                <span v-else-if="relativePreview(day.iso, day.quantity) !== null" class="stk-bag__preview">
-                  → {{ relativePreview(day.iso, day.quantity) ?? "?" }}
+                <span
+                  v-else-if="relativePreview(day.iso, day.quantity) !== null"
+                  class="stk-bag__preview"
+                >
+                  → {{ relativePreview(day.iso, day.quantity) ?? '?' }}
                 </span>
               </span>
               <input
@@ -476,14 +490,16 @@ onBeforeUnmount(() => emit("editing", false));
                 :aria-label="`Poches qui périment le ${day.label}`"
                 title="Tapez le nombre de poches, ou +5 / -2. Entrée : ligne suivante."
                 @focus="
-                  focused = true;
-                  ($event.target as HTMLInputElement).select();
+                  focused = true
+                  ;($event.target as HTMLInputElement).select()
                 "
                 @input="drafts[day.iso] = ($event.target as HTMLInputElement).value"
                 @keydown="onBagKey(day.iso, $event)"
                 @blur="
-                  focused = false;
-                  commit(day.iso, day.quantity);
+                  () => {
+                    focused = false
+                    commit(day.iso, day.quantity)
+                  }
                 "
               />
             </span>
@@ -499,30 +515,47 @@ onBeforeUnmount(() => emit("editing", false));
           <strong class="stk-blood__date">{{
             formatDateTime(props.location?.updated_at ?? null)
           }}</strong>
-          <small v-if="props.location?.updated_by">par {{ props.location.updated_by }}</small>
+          <small v-if="props.location?.updated_by"
+            >par {{ props.location.updated_by }}</small
+          >
           <small v-else>Aucune mise à jour enregistrée.</small>
-          <small v-if="stale" class="stk-blood__stale">Plus de 24 h : à mettre à jour.</small>
+          <small v-if="stale" class="stk-blood__stale"
+            >Plus de 24 h : à mettre à jour.</small
+          >
         </div>
         <div class="stk-meter">
           <span>🧮 Total</span>
           <strong>{{ formatCount(usable + expired) }}</strong>
-          <small>{{ formatCount(usable) }} utilisables · {{ formatCount(expired) }} périmées</small>
+          <small
+            >{{ formatCount(usable) }} utilisables ·
+            {{ formatCount(expired) }} périmées</small
+          >
         </div>
         <div class="stk-meter stk-meter--accent">
           <span>🩸 Utilisables</span>
           <strong>{{ formatCount(usable) }}</strong>
-          <small v-if="expiringToday">dont {{ formatCount(expiringToday) }} à utiliser aujourd’hui</small>
+          <small v-if="expiringToday"
+            >dont {{ formatCount(expiringToday) }} à utiliser aujourd’hui</small
+          >
           <small v-else>Aucune à utiliser en priorité aujourd’hui.</small>
         </div>
         <div class="stk-meter" :class="{ 'stk-meter--danger': expired > 0 }">
           <span>🗑️ Périmées</span>
           <strong>{{ formatCount(expired) }}</strong>
-          <small>{{ formatPrice(expired * props.settings.price_per_bag) }} à la destruction</small>
+          <small
+            >{{ formatPrice(expired * props.settings.price_per_bag) }} à la
+            destruction</small
+          >
         </div>
         <div class="stk-meter" :class="{ 'stk-meter--warn': donation > 0 }">
           <span class="stk-blood__meter-head">
             🎁 Dons LSES
-            <button v-if="props.canManage" type="button" class="stk-link" @click="openDonation">
+            <button
+              v-if="props.canManage"
+              type="button"
+              class="stk-link"
+              @click="openDonation"
+            >
               Modifier
             </button>
           </span>
@@ -534,19 +567,24 @@ onBeforeUnmount(() => emit("editing", false));
       <div class="stk-blood__card" data-tour="stock-blood-destroyer">
         <div class="stk-blood__card-head">
           <span class="stk-blood__title">Entreprise de destruction</span>
-          <button v-if="props.canManage" type="button" class="stk-link" @click="openDestroyer">
+          <button
+            v-if="props.canManage"
+            type="button"
+            class="stk-link"
+            @click="openDestroyer"
+          >
             Modifier
           </button>
         </div>
         <p class="stk-blood__destroyer">
           <Icon name="lucide:building-2" size="15" />
-          <strong>{{ destroyer?.name ?? "Aucune entreprise choisie" }}</strong>
+          <strong>{{ destroyer?.name ?? 'Aucune entreprise choisie' }}</strong>
           <small>{{ formatPrice(props.settings.price_per_bag) }} / poche</small>
         </p>
         <p class="stk-blood__hint">
           <Icon name="lucide:shopping-cart" size="13" />
-          La destruction se fait avec une commande à cette entreprise, dans
-          l’onglet Commandes.
+          La destruction se fait avec une commande à cette entreprise, dans l’onglet
+          Commandes.
         </p>
       </div>
     </aside>
@@ -580,10 +618,12 @@ onBeforeUnmount(() => emit("editing", false));
             <div>
               <strong>Date trop loin</strong>
               <p>
-                {{ formatCount(bagsBeforeRecal) }} poche{{ bagsBeforeRecal > 1 ? "s" : "" }}
-                en stock périme{{ bagsBeforeRecal > 1 ? "nt" : "" }} avant le
-                {{ formatShortDate(recalDate) }}. Seul le pôle Stock peut recaler
-                après des poches.
+                {{ formatCount(bagsBeforeRecal) }} poche{{
+                  bagsBeforeRecal > 1 ? 's' : ''
+                }}
+                en stock périme{{ bagsBeforeRecal > 1 ? 'nt' : '' }} avant le
+                {{ formatShortDate(recalDate) }}. Seul le pôle Stock peut recaler après
+                des poches.
               </p>
               <button
                 v-if="firstBagDate"
@@ -598,9 +638,10 @@ onBeforeUnmount(() => emit("editing", false));
           </div>
           <p v-else-if="recalDate" class="stk-note is-wide">
             La liste ira du <strong>{{ formatShortDate(recalDate) }}</strong> au
-            <strong>{{ formatShortDate(addDaysIso(recalDate, props.settings.window_days - 1)) }}</strong>.
-            Les poches restent sur leur date de péremption ; les périmées restent
-            affichées jusqu’à leur destruction.
+            <strong>{{
+              formatShortDate(addDaysIso(recalDate, props.settings.window_days - 1))
+            }}</strong>. Les poches restent sur leur date de péremption ; les périmées
+            restent affichées jusqu’à leur destruction.
           </p>
         </div>
       </template>
@@ -626,8 +667,8 @@ onBeforeUnmount(() => emit("editing", false));
             />
           </label>
           <p class="stk-note is-wide">
-            Au-delà de ce nombre de poches utilisables, le surplus peut être
-            donné au LSES. Aujourd’hui :
+            Au-delà de ce nombre de poches utilisables, le surplus peut être donné au
+            LSES. Aujourd’hui :
             <strong>{{
               formatCount(Math.max(0, usable - (Math.floor(Number(donationDraft)) || 0)))
             }}</strong>
@@ -777,7 +818,7 @@ onBeforeUnmount(() => emit("editing", false));
   opacity: 0.85;
 }
 .stk-bags__toggle:hover,
-.stk-bags__toggle[aria-pressed="true"] {
+.stk-bags__toggle[aria-pressed='true'] {
   opacity: 1;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
@@ -854,7 +895,10 @@ onBeforeUnmount(() => emit("editing", false));
   font-variant-numeric: tabular-nums;
   text-align: right;
   cursor: text;
-  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background 0.15s;
 }
 .stk-bag input:hover {
   border-color: var(--dp-line);

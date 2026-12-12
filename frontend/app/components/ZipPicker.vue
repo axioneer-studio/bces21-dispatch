@@ -1,42 +1,42 @@
 <script setup lang="ts">
 const props = defineProps<{
-  modelValue: string | null;
-}>();
+  modelValue: string | null
+}>()
 
 const emit = defineEmits<{
-  "update:modelValue": [value: string | null];
-}>();
+  'update:modelValue': [value: string | null]
+}>()
 
 // Lecture seule sans le droit du grade « gérer les interventions » (ou en spectateur).
-const locked = computed(() => !useDispatchRights().interventions.value);
-const draft = ref<string>(props.modelValue ?? "");
-const editing = ref(false);
+const locked = computed(() => !useDispatchRights().interventions.value)
+const draft = ref<string>(props.modelValue ?? '')
+const editing = ref(false)
 
 // Les changements reçus (WebSocket) n'écrasent jamais la saisie en cours :
 // on les prend dès que le champ n'a plus le focus.
 watch(
   () => props.modelValue,
   (v) => {
-    if (!editing.value) draft.value = v ?? "";
+    if (!editing.value) draft.value = v ?? ''
   },
-);
+)
 
 /** Envoie le ZIP seulement quand la saisie est finie (sortie du champ ou Entrée). */
 function commit() {
-  editing.value = false;
-  const v = draft.value.trim();
-  const next = v === "" ? null : v;
-  if (next !== (props.modelValue ?? null)) emit("update:modelValue", next);
-  else draft.value = props.modelValue ?? "";
+  editing.value = false
+  const v = draft.value.trim()
+  const next = v === '' ? null : v
+  if (next !== (props.modelValue ?? null)) emit('update:modelValue', next)
+  else draft.value = props.modelValue ?? ''
 }
 
 function onEnter(event: KeyboardEvent) {
-  (event.target as HTMLInputElement).blur();
+  ;(event.target as HTMLInputElement).blur()
 }
 
 function onEscape(event: KeyboardEvent) {
-  draft.value = props.modelValue ?? "";
-  (event.target as HTMLInputElement).blur();
+  draft.value = props.modelValue ?? ''
+  ;(event.target as HTMLInputElement).blur()
 }
 </script>
 
@@ -45,7 +45,7 @@ function onEscape(event: KeyboardEvent) {
     <span class="zp__label">ZIP</span>
     <span class="zp__separator" aria-hidden="true">|</span>
     <span v-if="locked" class="zp__input zp__input--readonly">{{
-      modelValue ?? ""
+      modelValue ?? ''
     }}</span>
     <input
       v-else

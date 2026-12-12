@@ -1,42 +1,42 @@
 <script setup lang="ts">
-import { agentDisplayName, type Agent } from "~/utils/agent";
-import { useDispatchStore } from "~/composables/useDispatchStore";
-import { fetchSnapshot } from "~/composables/useDispatchApi";
-import { useTileDetail } from "~/composables/useTileDetail";
+import { agentDisplayName, type Agent } from '~/utils/agent'
+import { useDispatchStore } from '~/composables/useDispatchStore'
+import { fetchSnapshot } from '~/composables/useDispatchApi'
+import { useTileDetail } from '~/composables/useTileDetail'
 
 interface ProfileTraining {
-  id: number;
-  name: string;
-  emoji: string | null;
-  category: string;
-  status: "lead" | "second" | "validated" | "in_progress" | string;
+  id: number
+  name: string
+  emoji: string | null
+  category: string
+  status: 'lead' | 'second' | 'validated' | 'in_progress' | string
 }
 
 interface EmployeeProfile {
-  id: number;
-  first_name: string;
-  last_name: string;
-  display_name: string | null;
-  phone: string | null;
-  birth_date: string | null;
-  age: number | null;
-  grade_name: string | null;
-  grade_color: string | null;
-  competencies: string[];
-  avatar_url: string | null;
+  id: number
+  first_name: string
+  last_name: string
+  display_name: string | null
+  phone: string | null
+  birth_date: string | null
+  age: number | null
+  grade_name: string | null
+  grade_color: string | null
+  competencies: string[]
+  avatar_url: string | null
   /** Description du compte lié, choisie dans Ma tuile. */
-  profile_message: string | null;
-  trainings: ProfileTraining[];
-  astreinte_validated: boolean;
-  can_validate_astreinte: boolean;
+  profile_message: string | null
+  trainings: ProfileTraining[]
+  astreinte_validated: boolean
+  can_validate_astreinte: boolean
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  lead: "Responsable",
-  second: "Second",
-  validated: "Validé",
-  in_progress: "En cours",
-};
+  lead: 'Responsable',
+  second: 'Second',
+  validated: 'Validé',
+  in_progress: 'En cours',
+}
 
 /** Ordre d'affichage des statuts de formation. */
 const STATUS_ORDER: Record<string, number> = {
@@ -44,91 +44,90 @@ const STATUS_ORDER: Record<string, number> = {
   second: 1,
   validated: 2,
   in_progress: 3,
-};
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
-  pole: "Pôles",
-  specialty: "Spécialités",
-};
+  pole: 'Pôles',
+  specialty: 'Spécialités',
+}
 
-const { employeeId, close, slotKind } = useTileDetail();
-const dispatchStore = useDispatchStore();
+const { employeeId, close, slotKind } = useTileDetail()
+const dispatchStore = useDispatchStore()
 
-const spectator = useSpectator();
-const astreintePending = computed(() =>
-  !spectator.value &&
-  employeeId.value !== null &&
-  slotKind.value === "astreinte" &&
-  profile.value?.can_validate_astreinte === true,
-);
+const spectator = useSpectator()
+const astreintePending = computed(
+  () =>
+    !spectator.value &&
+    employeeId.value !== null &&
+    slotKind.value === 'astreinte' &&
+    profile.value?.can_validate_astreinte === true,
+)
 
-const astreinteError = ref("");
+const astreinteError = ref('')
 
 async function validateAstretien() {
-  if (employeeId.value === null) return;
-  astreinteError.value = "";
+  if (employeeId.value === null) return
+  astreinteError.value = ''
   try {
-    const result = await dispatchStore.validateAstretien(employeeId.value);
-    if (profile.value) profile.value.astreinte_validated = result.astreinte_validated;
+    const result = await dispatchStore.validateAstretien(employeeId.value)
+    if (profile.value) profile.value.astreinte_validated = result.astreinte_validated
     // Rafraîchir le snapshot pour que l'icône disparaisse immédiatement des tuiles.
-    const snap = await fetchSnapshot();
-    dispatchStore.applySnapshot(snap);
+    const snap = await fetchSnapshot()
+    dispatchStore.applySnapshot(snap)
     // Le snapshot ne contient pas les employés : actualiser aussi leur état
     // pour retirer l’icône de la tuile après chaque validation.
-    await refreshNuxtData("dispatch-employees");
+    await refreshNuxtData('dispatch-employees')
   } catch (cause: any) {
-    astreinteError.value = cause?.data?.detail || "Validation impossible.";
+    astreinteError.value = cause?.data?.detail || 'Validation impossible.'
   }
 }
 
-const profile = ref<EmployeeProfile | null>(null);
-const loading = ref(false);
-const error = ref("");
-const avatarFailed = ref(false);
-const closeButton = ref<HTMLButtonElement | null>(null);
+const profile = ref<EmployeeProfile | null>(null)
+const loading = ref(false)
+const error = ref('')
+const avatarFailed = ref(false)
+const closeButton = ref<HTMLButtonElement | null>(null)
 
-const visible = computed(() => employeeId.value !== null);
+const visible = computed(() => employeeId.value !== null)
 
 const tileName = computed(() =>
-  profile.value ? agentDisplayName(profile.value as unknown as Agent) : "",
-);
+  profile.value ? agentDisplayName(profile.value as unknown as Agent) : '',
+)
 const fullName = computed(() =>
   profile.value
-    ? [profile.value.first_name, profile.value.last_name]
-        .filter(Boolean)
-        .join(" ")
-    : "",
-);
+    ? [profile.value.first_name, profile.value.last_name].filter(Boolean).join(' ')
+    : '',
+)
 const initials = computed(() =>
   fullName.value
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((word) => word[0]?.toLocaleUpperCase("fr"))
-    .join(""),
-);
+    .map((word) => word[0]?.toLocaleUpperCase('fr'))
+    .join(''),
+)
 const avatar = computed(() =>
   avatarFailed.value ? null : (profile.value?.avatar_url ?? null),
-);
+)
 
 /** Date ISO (AAAA-MM-JJ) lue en UTC : pas de décalage d'un jour selon le fuseau. */
 const birthDate = computed(() => {
-  const value = profile.value?.birth_date;
-  if (!value) return null;
-  return new Intl.DateTimeFormat("fr-FR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${value}T00:00:00Z`));
-});
+  const value = profile.value?.birth_date
+  if (!value) return null
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${value}T00:00:00Z`))
+})
 
 const trainingGroups = computed(() => {
-  const groups = new Map<string, ProfileTraining[]>();
+  const groups = new Map<string, ProfileTraining[]>()
   for (const training of profile.value?.trainings ?? []) {
-    const list = groups.get(training.category) ?? [];
-    list.push(training);
-    groups.set(training.category, list);
+    const list = groups.get(training.category) ?? []
+    list.push(training)
+    groups.set(training.category, list)
   }
   return [...groups.entries()].map(([category, trainings]) => ({
     category,
@@ -136,56 +135,46 @@ const trainingGroups = computed(() => {
     trainings: [...trainings].sort(
       (a, b) => (STATUS_ORDER[a.status] ?? 99) - (STATUS_ORDER[b.status] ?? 99),
     ),
-  }));
-});
+  }))
+})
 
 async function load(id: number) {
-  loading.value = true;
-  error.value = "";
-  profile.value = null;
-  avatarFailed.value = false;
+  loading.value = true
+  error.value = ''
+  profile.value = null
+  avatarFailed.value = false
   try {
-    const result = await $fetch<EmployeeProfile>(
-      `/api/employees/${id}/profile`,
-      { credentials: "include" },
-    );
+    const result = await $fetch<EmployeeProfile>(`/api/employees/${id}/profile`, {
+      credentials: 'include',
+    })
     // Une autre tuile a pu être ouverte entre-temps.
-    if (employeeId.value === id) profile.value = result;
+    if (employeeId.value === id) profile.value = result
   } catch {
     if (employeeId.value === id)
-      error.value = "Impossible de charger le détail de cette tuile.";
+      error.value = 'Impossible de charger le détail de cette tuile.'
   } finally {
-    if (employeeId.value === id) loading.value = false;
+    if (employeeId.value === id) loading.value = false
   }
 }
 
 watch(employeeId, async (id) => {
-  if (id === null) return;
-  await load(id);
-  await nextTick();
-  closeButton.value?.focus();
-});
+  if (id === null) return
+  await load(id)
+  await nextTick()
+  closeButton.value?.focus()
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="visible"
-      class="td-overlay"
-      @click.self="close"
-      @keydown.esc="close"
-    >
+    <div v-if="visible" class="td-overlay" @click.self="close" @keydown.esc="close">
       <section
         class="td-card"
         data-tour="tile-detail"
         role="dialog"
         aria-modal="true"
         aria-labelledby="td-name"
-        :style="
-          profile?.grade_color
-            ? { '--td-grade': profile.grade_color }
-            : undefined
-        "
+        :style="profile?.grade_color ? { '--td-grade': profile.grade_color } : undefined"
       >
         <div class="td-banner" aria-hidden="true" />
         <button
@@ -207,14 +196,11 @@ watch(employeeId, async (id) => {
         >
           <Icon name="lucide:shield-check" size="16" />
         </button>
-        <span v-if="astreinteError" class="td-state td-state--error">{{ astreinteError }}</span>
+        <span v-if="astreinteError" class="td-state td-state--error">{{
+          astreinteError
+        }}</span>
         <span class="td-avatar" aria-hidden="true">
-          <img
-            v-if="avatar"
-            :src="avatar"
-            alt=""
-            @error="avatarFailed = true"
-          />
+          <img v-if="avatar" :src="avatar" alt="" @error="avatarFailed = true" />
           <template v-else>{{ initials }}</template>
         </span>
 
@@ -256,7 +242,7 @@ watch(employeeId, async (id) => {
                 <div>
                   <dt><Icon name="lucide:phone" size="13" /> Téléphone</dt>
                   <dd :class="{ 'td-empty': !profile.phone }">
-                    {{ profile.phone || "Non renseigné" }}
+                    {{ profile.phone || 'Non renseigné' }}
                   </dd>
                 </div>
                 <div>
@@ -285,9 +271,7 @@ watch(employeeId, async (id) => {
               aria-labelledby="td-training-title"
             >
               <h3 id="td-training-title">Formations</h3>
-              <p v-if="!trainingGroups.length" class="td-empty">
-                Aucune formation.
-              </p>
+              <p v-if="!trainingGroups.length" class="td-empty">Aucune formation.</p>
               <!-- Seule la liste défile ; les titres de groupe restent en haut. -->
               <div v-else class="td-trainings-scroll" tabindex="0">
                 <div
@@ -299,21 +283,13 @@ watch(employeeId, async (id) => {
                   <ul class="td-trainings">
                     <li v-for="training in group.trainings" :key="training.id">
                       <span class="td-trainings__emoji" aria-hidden="true">
-                        <template v-if="training.emoji">{{
-                          training.emoji
-                        }}</template>
+                        <template v-if="training.emoji">{{ training.emoji }}</template>
                         <Icon v-else name="lucide:badge-check" size="15" />
                       </span>
-                      <span class="td-trainings__name">{{
-                        training.name
+                      <span class="td-trainings__name">{{ training.name }}</span>
+                      <span class="td-status" :class="`td-status--${training.status}`">{{
+                        STATUS_LABELS[training.status] ?? training.status
                       }}</span>
-                      <span
-                        class="td-status"
-                        :class="`td-status--${training.status}`"
-                        >{{
-                          STATUS_LABELS[training.status] ?? training.status
-                        }}</span
-                      >
                     </li>
                   </ul>
                 </div>
@@ -738,11 +714,11 @@ watch(employeeId, async (id) => {
 
 <style>
 /* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
-:root[data-scheme="light"] .td-status--second {
+:root[data-scheme='light'] .td-status--second {
   color: var(--dp-info);
 }
 
-:root[data-scheme="light"] .td-status--in_progress {
+:root[data-scheme='light'] .td-status--in_progress {
   color: var(--dp-warn);
 }
 </style>

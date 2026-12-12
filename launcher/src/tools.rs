@@ -41,7 +41,11 @@ impl CommandLine {
 /// npm is a batch script on Windows (`npm.cmd`), which `Command` does not
 /// resolve on its own.
 pub fn npm_program() -> &'static str {
-    if cfg!(windows) { "npm.cmd" } else { "npm" }
+    if cfg!(windows) {
+        "npm.cmd"
+    } else {
+        "npm"
+    }
 }
 
 /// The tool answers `args` (usually `--version`) successfully.
@@ -80,7 +84,8 @@ mod tests {
 
     #[test]
     fn missing_tools_are_reported_unavailable() {
-        let missing = CommandLine::new("bces-dev-tool-that-does-not-exist", &["--version"]);
+        let missing =
+            CommandLine::new("bces-dev-tool-that-does-not-exist", &["--version"]);
         assert!(!tool_available(&missing, Path::new(".")));
         assert!(run_visible(&missing, Path::new(".")).is_err());
     }

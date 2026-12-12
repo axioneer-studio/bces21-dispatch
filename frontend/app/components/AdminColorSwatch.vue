@@ -6,12 +6,12 @@
  */
 const props = withDefaults(
   defineProps<{ label: string; fallback?: string; disabled?: boolean }>(),
-  { fallback: "#46996d", disabled: false },
-);
-const color = defineModel<string | null>({ required: true });
+  { fallback: '#46996d', disabled: false },
+)
+const color = defineModel<string | null>({ required: true })
 
 function onInput(event: Event) {
-  color.value = (event.target as HTMLInputElement).value;
+  color.value = (event.target as HTMLInputElement).value
 }
 </script>
 
@@ -20,7 +20,9 @@ function onInput(event: Event) {
     <label
       class="color-swatch__dot"
       :style="color ? { '--swatch': color } : undefined"
-      :title="color ? `${label} : ${color}` : `${label} : aucune (cliquez pour en choisir une)`"
+      :title="
+        color ? `${label} : ${color}` : `${label} : aucune (cliquez pour en choisir une)`
+      "
     >
       <input
         type="color"

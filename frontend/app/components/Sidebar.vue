@@ -1,207 +1,202 @@
 <script setup lang="ts">
-const { logoUrl, siteName } = useBranding();
-import { NAV_ITEMS, type NavGroup, type NavItem } from "~/utils/navigation";
+const { logoUrl, siteName } = useBranding()
+import { NAV_ITEMS, type NavGroup, type NavItem } from '~/utils/navigation'
 
-type SidebarMode = "collapsed" | "expanded" | "hover";
+type SidebarMode = 'collapsed' | 'expanded' | 'hover'
 
-const STORAGE_KEY = "bces:sidebar-mode";
-const mode = ref<SidebarMode>("hover");
-const hovering = ref(false);
-const settingsOpen = ref(false);
-const modeWrap = ref<HTMLElement | null>(null);
-let hoverTimer: ReturnType<typeof setTimeout> | null = null;
-const requestHeaders = import.meta.server
-  ? useRequestHeaders(["cookie"])
-  : undefined;
+const STORAGE_KEY = 'bces:sidebar-mode'
+const mode = ref<SidebarMode>('hover')
+const hovering = ref(false)
+const settingsOpen = ref(false)
+const modeWrap = ref<HTMLElement | null>(null)
+let hoverTimer: ReturnType<typeof setTimeout> | null = null
+const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
-  "sidebar-current-user",
+  'sidebar-current-user',
   async () => {
     try {
-      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch
       return await requestFetch<{
-        is_super_admin: boolean;
-        is_spectator?: boolean;
-        super_admin_available: boolean;
-        super_admin_enabled: boolean;
-        page_access: string[];
-        training_permissions: string[];
-      }>("/api/me", { credentials: "include", headers: requestHeaders });
+        is_super_admin: boolean
+        is_spectator?: boolean
+        super_admin_available: boolean
+        super_admin_enabled: boolean
+        page_access: string[]
+        training_permissions: string[]
+      }>('/api/me', { credentials: 'include', headers: requestHeaders })
     } catch {
-      return null;
+      return null
     }
   },
-);
+)
 const canViewRegistrations = computed(() =>
   Boolean(
     currentUser.value?.is_super_admin ||
-    currentUser.value?.page_access.includes("administration"),
+    currentUser.value?.page_access.includes('administration'),
   ),
-);
-const {
-  data: pendingRegistrationCount,
-  refresh: refreshPendingRegistrationCount,
-} = await useAsyncData("sidebar-pending-registrations", async () => {
-  if (!canViewRegistrations.value) return 0;
-  try {
-    const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
-    const result = await requestFetch<{ count: number }>("/api/auth/pending", {
-      credentials: "include",
-      headers: requestHeaders,
-    });
-    return result.count;
-  } catch {
-    return 0;
-  }
-});
-/** Stock : emplacements sans mise à jour depuis plus de 24 h. */
-const { data: staleStockCount, refresh: refreshStaleStockCount } =
-  await useAsyncData("sidebar-stale-stock", async () => {
-    if (!currentUser.value) return 0;
+)
+const { data: pendingRegistrationCount, refresh: refreshPendingRegistrationCount } =
+  await useAsyncData('sidebar-pending-registrations', async () => {
+    if (!canViewRegistrations.value) return 0
     try {
-      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
-      const result = await requestFetch<{ count: number }>("/api/stock/stale", {
-        credentials: "include",
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch
+      const result = await requestFetch<{ count: number }>('/api/auth/pending', {
+        credentials: 'include',
         headers: requestHeaders,
-      });
-      return result.count;
+      })
+      return result.count
     } catch {
-      return 0;
+      return 0
     }
-  });
+  })
+/** Stock : emplacements sans mise à jour depuis plus de 24 h. */
+const { data: staleStockCount, refresh: refreshStaleStockCount } = await useAsyncData(
+  'sidebar-stale-stock',
+  async () => {
+    if (!currentUser.value) return 0
+    try {
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch
+      const result = await requestFetch<{ count: number }>('/api/stock/stale', {
+        credentials: 'include',
+        headers: requestHeaders,
+      })
+      return result.count
+    } catch {
+      return 0
+    }
+  },
+)
 
 const modeOptions: ReadonlyArray<{
-  value: SidebarMode;
-  label: string;
-  icon: string;
+  value: SidebarMode
+  label: string
+  icon: string
 }> = [
-  { value: "collapsed", label: "Réduite", icon: "lucide:panel-left-close" },
-  { value: "expanded", label: "Étendue", icon: "lucide:panel-left-open" },
-  { value: "hover", label: "Au survol", icon: "lucide:mouse-pointer-2" },
-];
+  { value: 'collapsed', label: 'Réduite', icon: 'lucide:panel-left-close' },
+  { value: 'expanded', label: 'Étendue', icon: 'lucide:panel-left-open' },
+  { value: 'hover', label: 'Au survol', icon: 'lucide:mouse-pointer-2' },
+]
 const fallbackMode: { value: SidebarMode; label: string; icon: string } = {
-  value: "hover",
-  label: "Au survol",
-  icon: "lucide:mouse-pointer-2",
-};
+  value: 'hover',
+  label: 'Au survol',
+  icon: 'lucide:mouse-pointer-2',
+}
 
 const expanded = computed(
-  () => mode.value === "expanded" || (mode.value === "hover" && hovering.value),
-);
+  () => mode.value === 'expanded' || (mode.value === 'hover' && hovering.value),
+)
 
 const visibleItems = computed<NavItem[]>(() =>
   NAV_ITEMS.filter((item) => canSeePage(currentUser.value, item.page)),
-);
+)
 
 /** Pages visibles, par section, dans l'ordre de NAV_ITEMS. */
 const navGroups = computed(() => {
-  const groups: { name: NavGroup; items: NavItem[] }[] = [];
+  const groups: { name: NavGroup; items: NavItem[] }[] = []
   for (const item of visibleItems.value) {
-    const last = groups.at(-1);
-    if (last?.name === item.group) last.items.push(item);
-    else groups.push({ name: item.group, items: [item] });
+    const last = groups.at(-1)
+    if (last?.name === item.group) last.items.push(item)
+    else groups.push({ name: item.group, items: [item] })
   }
-  return groups;
-});
+  return groups
+})
 
 function setMode(next: SidebarMode) {
-  mode.value = next;
-  hovering.value = false;
-  settingsOpen.value = false;
-  if (import.meta.client) localStorage.setItem(STORAGE_KEY, next);
+  mode.value = next
+  hovering.value = false
+  settingsOpen.value = false
+  if (import.meta.client) localStorage.setItem(STORAGE_KEY, next)
 }
 
 function onMouseEnter() {
-  if (mode.value !== "hover") return;
+  if (mode.value !== 'hover') return
   hoverTimer = setTimeout(() => {
-    hovering.value = true;
-  }, 500);
+    hovering.value = true
+  }, 500)
 }
 
 function onMouseLeave() {
-  if (hoverTimer) clearTimeout(hoverTimer);
-  hoverTimer = null;
-  hovering.value = false;
-  settingsOpen.value = false;
+  if (hoverTimer) clearTimeout(hoverTimer)
+  hoverTimer = null
+  hovering.value = false
+  settingsOpen.value = false
 }
 
 onMounted(() => {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === "collapsed" || stored === "expanded" || stored === "hover")
-    mode.value = stored;
-});
+  const stored = localStorage.getItem(STORAGE_KEY)
+  if (stored === 'collapsed' || stored === 'expanded' || stored === 'hover')
+    mode.value = stored
+})
 
 onBeforeUnmount(() => {
-  if (hoverTimer) clearTimeout(hoverTimer);
+  if (hoverTimer) clearTimeout(hoverTimer)
   if (import.meta.client)
-    document.removeEventListener("pointerdown", onDocumentPointerDown);
-});
+    document.removeEventListener('pointerdown', onDocumentPointerDown)
+})
 
 const currentMode = computed(
-  () =>
-    modeOptions.find((option) => option.value === mode.value) ?? fallbackMode,
-);
+  () => modeOptions.find((option) => option.value === mode.value) ?? fallbackMode,
+)
 
 function toggleSettings() {
-  settingsOpen.value = !settingsOpen.value;
+  settingsOpen.value = !settingsOpen.value
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
-  if (!settingsOpen.value) return;
+  if (!settingsOpen.value) return
   if (modeWrap.value && !modeWrap.value.contains(event.target as Node))
-    settingsOpen.value = false;
+    settingsOpen.value = false
 }
 
 watch(settingsOpen, (open) => {
   if (import.meta.client) {
-    if (open) document.addEventListener("pointerdown", onDocumentPointerDown);
-    else document.removeEventListener("pointerdown", onDocumentPointerDown);
+    if (open) document.addEventListener('pointerdown', onDocumentPointerDown)
+    else document.removeEventListener('pointerdown', onDocumentPointerDown)
   }
-});
+})
 
 // --- Bouton « Superadmin » : le super-admin coupe ou rétablit ses propres droits ---
 
-const toast = useAppToast();
-const route = useRoute();
+const toast = useAppToast()
+const route = useRoute()
 watch(
   () => route.fullPath,
   () => {
-    if (canViewRegistrations.value) void refreshPendingRegistrationCount();
-    void refreshStaleStockCount();
+    if (canViewRegistrations.value) void refreshPendingRegistrationCount()
+    void refreshStaleStockCount()
   },
-);
+)
 // En direct : droits du compte (pages visibles), demandes d'inscription et
 // stock à mettre à jour (cf. useLiveRefresh).
 useLiveRefresh(refreshCurrentUser, {
-  paths: ["/api/me", "/api/admin", "/api/direction", "/api/auth"],
-});
+  paths: ['/api/me', '/api/admin', '/api/direction', '/api/auth'],
+})
 useLiveRefresh(
   () => (canViewRegistrations.value ? refreshPendingRegistrationCount() : null),
   {
     onFocus: false,
-    paths: ["/api/auth", "/api/admin/registrations", "/api/admin/users"],
+    paths: ['/api/auth', '/api/admin/registrations', '/api/admin/users'],
   },
-);
+)
 useLiveRefresh(refreshStaleStockCount, {
   onFocus: false,
-  paths: ["/api/stock"],
-});
+  paths: ['/api/stock'],
+})
 // Le délai de 24 h passe aussi sans aucune modification : on revérifie.
-let staleTimer: ReturnType<typeof setInterval> | null = null;
+let staleTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
-  staleTimer = setInterval(() => void refreshStaleStockCount(), 5 * 60 * 1000);
-});
+  staleTimer = setInterval(() => void refreshStaleStockCount(), 5 * 60 * 1000)
+})
 onBeforeUnmount(() => {
-  if (staleTimer) clearInterval(staleTimer);
-});
-const togglingSuperAdmin = ref(false);
-const superAdminEnabled = computed(() =>
-  Boolean(currentUser.value?.super_admin_enabled),
-);
+  if (staleTimer) clearInterval(staleTimer)
+})
+const togglingSuperAdmin = ref(false)
+const superAdminEnabled = computed(() => Boolean(currentUser.value?.super_admin_enabled))
 const superAdminLabel = computed(() =>
   superAdminEnabled.value
-    ? "Superadmin activé : cliquer pour n’avoir que les accès de votre rôle"
-    : "Superadmin désactivé : cliquer pour récupérer tous les accès",
-);
+    ? 'Superadmin activé : cliquer pour n’avoir que les accès de votre rôle'
+    : 'Superadmin désactivé : cliquer pour récupérer tous les accès',
+)
 
 /**
  * Un seul changement à la fois : le bouton reste grisé, avec un indicateur de
@@ -209,24 +204,24 @@ const superAdminLabel = computed(() =>
  * cliquable qu'en cas d'erreur.
  */
 async function toggleSuperAdmin() {
-  if (togglingSuperAdmin.value) return;
-  togglingSuperAdmin.value = true;
+  if (togglingSuperAdmin.value) return
+  togglingSuperAdmin.value = true
   try {
     currentUser.value = await $fetch<NonNullable<typeof currentUser.value>>(
-      "/api/me/super-admin",
+      '/api/me/super-admin',
       {
-        method: "PATCH",
+        method: 'PATCH',
         body: { enabled: !superAdminEnabled.value },
-        credentials: "include",
+        credentials: 'include',
       },
-    );
+    )
   } catch {
-    toast.error("Changement du mode superadmin impossible.");
-    togglingSuperAdmin.value = false;
-    return;
+    toast.error('Changement du mode superadmin impossible.')
+    togglingSuperAdmin.value = false
+    return
   }
   // Le changement de droits recharge tout (cf. watch sur rightsSignature).
-  togglingSuperAdmin.value = false;
+  togglingSuperAdmin.value = false
 }
 
 /**
@@ -236,34 +231,34 @@ async function toggleSuperAdmin() {
  * TOUT, et on revérifie l'accès à la page actuelle (redirection si le rôle
  * seul n'y donne plus accès).
  */
-const router = useRouter();
-const liveRevision = useState<number>("realtime-data-revision", () => 0);
+const router = useRouter()
+const liveRevision = useState<number>('realtime-data-revision', () => 0)
 const rightsSignature = computed(() => {
-  const user = currentUser.value;
-  if (!user) return "";
+  const user = currentUser.value
+  if (!user) return ''
   return JSON.stringify([
     user.is_super_admin,
     Boolean(user.is_spectator),
     [...user.page_access].sort(),
     [...user.training_permissions].sort(),
-  ]);
-});
+  ])
+})
 watch(rightsSignature, (next, previous) => {
-  if (!import.meta.client || !previous || !next || next === previous) return;
-  liveRevision.value += 1;
-  void refreshNuxtData();
+  if (!import.meta.client || !previous || !next || next === previous) return
+  liveRevision.value += 1
+  void refreshNuxtData()
   void router.replace({
     path: route.path,
     query: route.query,
     hash: route.hash,
     force: true,
-  });
-});
+  })
+})
 
-const { logout, loggingOut } = useLogout();
+const { logout, loggingOut } = useLogout()
 
-const config = useRuntimeConfig();
-const appVersion = config.public.appVersion;
+const config = useRuntimeConfig()
+const appVersion = config.public.appVersion
 </script>
 
 <template>
@@ -274,13 +269,7 @@ const appVersion = config.public.appVersion;
     @mouseleave="onMouseLeave"
   >
     <div class="sidebar__brand">
-      <img
-        :src="logoUrl"
-        :alt="siteName"
-        class="sidebar__logo"
-        width="28"
-        height="28"
-      />
+      <img :src="logoUrl" :alt="siteName" class="sidebar__logo" width="28" height="28" />
       <span v-if="expanded" class="sidebar__brand-name" :title="siteName">{{
         siteName
       }}</span>
@@ -316,10 +305,7 @@ const appVersion = config.public.appVersion;
           </span>
           <span v-if="expanded" class="sidebar__label">{{ item.label }}</span>
           <span
-            v-if="
-              item.page === 'administration' &&
-              (pendingRegistrationCount ?? 0) > 0
-            "
+            v-if="item.page === 'administration' && (pendingRegistrationCount ?? 0) > 0"
             class="sidebar__badge"
             :class="{ 'sidebar__badge--expanded': expanded }"
             :aria-label="`${pendingRegistrationCount ?? 0} inscription${(pendingRegistrationCount ?? 0) > 1 ? 's' : ''} à valider`"
@@ -346,9 +332,7 @@ const appVersion = config.public.appVersion;
         role="switch"
         :aria-checked="superAdminEnabled"
         :aria-label="
-          togglingSuperAdmin
-            ? 'Changement du mode superadmin en cours'
-            : superAdminLabel
+          togglingSuperAdmin ? 'Changement du mode superadmin en cours' : superAdminLabel
         "
         :aria-busy="togglingSuperAdmin"
         :title="togglingSuperAdmin ? 'Changement en cours…' : superAdminLabel"
@@ -364,21 +348,15 @@ const appVersion = config.public.appVersion;
           />
           <Icon
             v-else
-            :name="
-              superAdminEnabled ? 'lucide:shield-check' : 'lucide:shield-off'
-            "
+            :name="superAdminEnabled ? 'lucide:shield-check' : 'lucide:shield-off'"
             size="18"
           />
         </span>
         <template v-if="expanded">
           <span class="sidebar__label">{{
-            togglingSuperAdmin ? "Changement…" : "Superadmin"
+            togglingSuperAdmin ? 'Changement…' : 'Superadmin'
           }}</span>
-          <span
-            v-if="!togglingSuperAdmin"
-            class="sidebar__switch"
-            aria-hidden="true"
-          />
+          <span v-if="!togglingSuperAdmin" class="sidebar__switch" aria-hidden="true" />
         </template>
       </button>
       <div class="sidebar__footer">
@@ -970,7 +948,7 @@ const appVersion = config.public.appVersion;
   height: 14px;
   border-radius: 50%;
   background: var(--dp-text-dim);
-  content: "";
+  content: '';
   transition:
     transform 0.16s ease,
     background 0.16s ease;

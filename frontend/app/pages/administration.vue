@@ -1,156 +1,154 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from "vue";
-import type { Ref } from "vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { demoRegistration, useTutorialDemo } from "~/utils/tutorials/demo";
-import { useTouchSort } from "~/composables/useTouchSort";
-import { CARD_CATEGORIES, STATUS_KINDS } from "~/utils/statuses";
-import type { CardCategory } from "~/utils/statuses";
-import type { InterventionStatusKind } from "~/utils/statuses";
-import type { AffiliationGroup } from "~/utils/groups";
-import type { Branding } from "~/composables/useBranding";
+import { computed, onBeforeUnmount, onMounted } from 'vue'
+import type { Ref } from 'vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { demoRegistration, useTutorialDemo } from '~/utils/tutorials/demo'
+import { useTouchSort } from '~/composables/useTouchSort'
+import { CARD_CATEGORIES, STATUS_KINDS } from '~/utils/statuses'
+import type { CardCategory } from '~/utils/statuses'
+import type { InterventionStatusKind } from '~/utils/statuses'
+import type { AffiliationGroup } from '~/utils/groups'
+import type { Branding } from '~/composables/useBranding'
 
-definePageMeta({ layout: "dispatch" });
-useHead({ title: "Administration" });
+definePageMeta({ layout: 'dispatch' })
+useHead({ title: 'Administration' })
 
 interface AppRole {
-  id: number;
-  name: string;
-  pages: string[];
-  permissions: string[];
+  id: number
+  name: string
+  pages: string[]
+  permissions: string[]
   /** Spectateur : Dispatch et Hôpital en lecture seule, sans page ni permission. */
-  read_only: boolean;
-  users_count: number;
+  read_only: boolean
+  users_count: number
 }
 
 interface AppPermission {
-  key: string;
-  label: string;
+  key: string
+  label: string
   /** Se coche aussi sur un rôle Spectateur (« Prendre en charge les blessés »). */
-  spectator?: boolean;
+  spectator?: boolean
 }
 
 /** Ce que le compte ne peut pas changer (`GET /api/admin/role-locks`). */
 interface RoleLocks {
-  user_id: number;
+  user_id: number
   /** Permissions et pages qu'il ne peut ni ajouter ni retirer à un rôle. */
-  permissions: string[];
-  pages: string[];
+  permissions: string[]
+  pages: string[]
   /** Il ne peut pas changer ses propres rôles. */
-  own_roles: boolean;
+  own_roles: boolean
 }
 
 interface AppUser {
-  id: number;
-  discord_username: string;
-  first_name: string | null;
-  last_name: string | null;
-  status: string;
-  role_ids: number[];
-  role_names: string[];
-  is_super_admin: boolean;
-  super_admin_enabled: boolean;
+  id: number
+  discord_username: string
+  first_name: string | null
+  last_name: string | null
+  status: string
+  role_ids: number[]
+  role_names: string[]
+  is_super_admin: boolean
+  super_admin_enabled: boolean
   /** Direction (grade « Fait partie de la Direction ») : super-admin par son grade. */
-  is_service_chief: boolean;
+  is_service_chief: boolean
   /** Rôles Discord spéciaux : super-admin automatique via le .env. */
-  is_dev: boolean;
-  is_staff_21: boolean;
-  created_at: string;
+  is_dev: boolean
+  is_staff_21: boolean
+  created_at: string
 }
 
 interface Registration {
-  id: number;
-  discord_username: string;
-  discord_avatar: string | null;
-  prenom_rp: string | null;
-  nom_rp: string | null;
-  phone: string | null;
-  created_at: string;
+  id: number
+  discord_username: string
+  discord_avatar: string | null
+  prenom_rp: string | null
+  nom_rp: string | null
+  phone: string | null
+  created_at: string
 }
 
 interface AppSettings {
-  registration_open: boolean;
-  astreinte_alert_delay_minutes: number;
-  astreinte_fin_alert_delay_minutes: number;
-  astreinte_to_fin_alert_delay_minutes: number;
-  astreinte_fin_alert_enabled: boolean;
-  astreinte_to_fin_alert_enabled: boolean;
-  astreinte_alert_enabled: boolean;
+  registration_open: boolean
+  astreinte_alert_delay_minutes: number
+  astreinte_fin_alert_delay_minutes: number
+  astreinte_to_fin_alert_delay_minutes: number
+  astreinte_fin_alert_enabled: boolean
+  astreinte_to_fin_alert_enabled: boolean
+  astreinte_alert_enabled: boolean
 }
 
 /** Tempête automatique du Dispatch : `time` (HH:MM) dans le fuseau `timezone`. */
 interface StormSettings {
-  enabled: boolean;
-  time: string;
-  timezone: string;
-  next_storm_at: string | null;
+  enabled: boolean
+  time: string
+  timezone: string
+  next_storm_at: string | null
 }
 
 interface GoogleSheetsConfig {
-  configured: boolean;
-  enabled: boolean;
-  spreadsheet_id: string;
-  sheet_name: string;
-  timeout_seconds: number;
-  service_account_configured: boolean;
-  connection_status: string;
-  connection_error: string | null;
+  configured: boolean
+  enabled: boolean
+  spreadsheet_id: string
+  sheet_name: string
+  timeout_seconds: number
+  service_account_configured: boolean
+  connection_status: string
+  connection_error: string | null
 
   // Configuration de lecture (disponibilités LSES/BCES/SAFD), stockée séparément.
-  read_enabled: boolean;
-  read_spreadsheet_id: string;
-  read_sheet_name: string;
-  read_lses_cell: string;
-  read_safd_cell: string;
+  read_enabled: boolean
+  read_spreadsheet_id: string
+  read_sheet_name: string
+  read_lses_cell: string
+  read_safd_cell: string
   /** Centrale du LSES, affichée dans l'en-tête quand le LSES est ouvert ou de nuit ; vide : non lue. */
-  read_lses_central_cell: string;
+  read_lses_central_cell: string
 
   // Configuration d'écriture (statut Dispatch), stockée séparément.
-  write_name_cell: string;
-  write_phone_cell: string;
-  write_hospital_cell: string;
-  write_info_cell: string;
-  write_info_text: string;
-  write_info_auto_text: string;
+  write_name_cell: string
+  write_phone_cell: string
+  write_hospital_cell: string
+  write_info_cell: string
+  write_info_text: string
+  write_info_auto_text: string
 }
 
 interface FleetVehicle {
-  id: number;
-  name: string;
-  plate: string | null;
-  model: string | null;
+  id: number
+  name: string
+  plate: string | null
+  model: string | null
 }
 
 interface VehicleImportResult {
-  created: number;
-  updated: number;
-  deleted: number;
-  vehicles: FleetVehicle[];
+  created: number
+  updated: number
+  deleted: number
+  vehicles: FleetVehicle[]
 }
 
 interface ParkingSpot {
-  id: number;
-  name: string;
+  id: number
+  name: string
 }
 
 interface AdminInterventionStatus {
-  id: number;
-  key: string;
-  label: string;
-  emoji: string;
-  color: string | null;
-  is_primo: boolean;
-  kind: InterventionStatusKind;
+  id: number
+  key: string
+  label: string
+  emoji: string
+  color: string | null
+  is_primo: boolean
+  kind: InterventionStatusKind
 }
 
 const pageOptions = [
-  { key: "direction", label: "Direction" },
-  { key: "administration", label: "Administration" },
-];
+  { key: 'direction', label: 'Direction' },
+  { key: 'administration', label: 'Administration' },
+]
 
-const requestHeaders = import.meta.server
-  ? useRequestHeaders(["cookie"])
-  : undefined;
+const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const [
   { data: initialUsers },
   { data: initialRoles },
@@ -164,85 +162,83 @@ const [
   { data: initialStatuses },
   { data: initialStorm },
 ] = await Promise.all([
-  useAsyncData("admin-users", () =>
-    $fetch<AppUser[]>("/api/admin/users", {
-      credentials: "include",
+  useAsyncData('admin-users', () =>
+    $fetch<AppUser[]>('/api/admin/users', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-roles", () =>
-    $fetch<AppRole[]>("/api/admin/roles", {
-      credentials: "include",
+  useAsyncData('admin-roles', () =>
+    $fetch<AppRole[]>('/api/admin/roles', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-permissions", () =>
-    $fetch<AppPermission[]>("/api/admin/permissions", {
-      credentials: "include",
+  useAsyncData('admin-permissions', () =>
+    $fetch<AppPermission[]>('/api/admin/permissions', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-role-locks", () =>
-    $fetch<RoleLocks>("/api/admin/role-locks", {
-      credentials: "include",
+  useAsyncData('admin-role-locks', () =>
+    $fetch<RoleLocks>('/api/admin/role-locks', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-registrations", () =>
-    $fetch<{ users: Registration[]; count: number }>("/api/auth/pending", {
-      credentials: "include",
+  useAsyncData('admin-registrations', () =>
+    $fetch<{ users: Registration[]; count: number }>('/api/auth/pending', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-settings", () =>
-    $fetch<AppSettings>("/api/admin/settings", {
-      credentials: "include",
+  useAsyncData('admin-settings', () =>
+    $fetch<AppSettings>('/api/admin/settings', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-vehicles", () =>
-    $fetch<FleetVehicle[]>("/api/admin/vehicles", {
-      credentials: "include",
+  useAsyncData('admin-vehicles', () =>
+    $fetch<FleetVehicle[]>('/api/admin/vehicles', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-parking-spots", () =>
-    $fetch<ParkingSpot[]>("/api/admin/parking-spots", {
-      credentials: "include",
+  useAsyncData('admin-parking-spots', () =>
+    $fetch<ParkingSpot[]>('/api/admin/parking-spots', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-groups", () =>
-    $fetch<AffiliationGroup[]>("/api/admin/groups", {
-      credentials: "include",
+  useAsyncData('admin-groups', () =>
+    $fetch<AffiliationGroup[]>('/api/admin/groups', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-intervention-statuses", () =>
-    $fetch<AdminInterventionStatus[]>("/api/admin/intervention-statuses", {
-      credentials: "include",
+  useAsyncData('admin-intervention-statuses', () =>
+    $fetch<AdminInterventionStatus[]>('/api/admin/intervention-statuses', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-  useAsyncData("admin-storm", () =>
-    $fetch<StormSettings>("/api/admin/settings/storm", {
-      credentials: "include",
+  useAsyncData('admin-storm', () =>
+    $fetch<StormSettings>('/api/admin/settings/storm', {
+      credentials: 'include',
       headers: requestHeaders,
     }),
   ),
-]);
+])
 
-const users = ref<AppUser[]>(initialUsers.value ?? []);
-const roles = ref<AppRole[]>(initialRoles.value ?? []);
-const lockedPermissionKeys = computed(
-  () => new Set(roleLocks.value?.permissions ?? []),
-);
-const lockedPageKeys = computed(() => new Set(roleLocks.value?.pages ?? []));
+const users = ref<AppUser[]>(initialUsers.value ?? [])
+const roles = ref<AppRole[]>(initialRoles.value ?? [])
+const lockedPermissionKeys = computed(() => new Set(roleLocks.value?.permissions ?? []))
+const lockedPageKeys = computed(() => new Set(roleLocks.value?.pages ?? []))
 const editablePermissions = computed(() =>
   (permissionOptions.value ?? []).filter(
     (permission) => !lockedPermissionKeys.value.has(permission.key),
   ),
-);
+)
 /**
  * Permissions à cocher : celles qui passent le mode Spectateur (Prendre en
  * charge les blessés) ne se proposent que sur un rôle Spectateur, et lui
@@ -251,69 +247,66 @@ const editablePermissions = computed(() =>
 function permissionsFor(readOnly: boolean) {
   return editablePermissions.value.filter(
     (permission) => Boolean(permission.spectator) === readOnly,
-  );
+  )
 }
 const editablePages = computed(() =>
   pageOptions.filter((page) => !lockedPageKeys.value.has(page.key)),
-);
+)
 /** Pages et permissions du rôle que le compte ne peut pas changer : affichées sans case, et le rôle ne se supprime pas. */
 function lockedPagesOf(role: AppRole) {
   return pageOptions.filter(
-    (page) =>
-      lockedPageKeys.value.has(page.key) && role.pages.includes(page.key),
-  );
+    (page) => lockedPageKeys.value.has(page.key) && role.pages.includes(page.key),
+  )
 }
 function lockedPermissionsOf(role: AppRole) {
   return (permissionOptions.value ?? []).filter(
     (permission) =>
       lockedPermissionKeys.value.has(permission.key) &&
       role.permissions.includes(permission.key),
-  );
+  )
 }
 /** Aperçu d'un rôle dans sa ligne repliée : ses pages et ses permissions. */
 function roleTags(role: AppRole) {
   return [
     ...(role.read_only
-      ? [{ key: "spectator", label: "Spectateur", icon: "lucide:eye" }]
+      ? [{ key: 'spectator', label: 'Spectateur', icon: 'lucide:eye' }]
       : []),
     ...pageOptions
       .filter((page) => !role.read_only && role.pages.includes(page.key))
       .map((page) => ({
         key: page.key,
         label: page.label,
-        icon: "lucide:layout-panel-left",
+        icon: 'lucide:layout-panel-left',
       })),
     ...(permissionOptions.value ?? [])
       .filter((permission) => role.permissions.includes(permission.key))
       .map((permission) => ({
         key: permission.key,
         label: permission.label,
-        icon: "lucide:key-round",
+        icon: 'lucide:key-round',
       })),
-  ];
+  ]
 }
 function roleHasLocks(role: AppRole) {
-  return lockedPagesOf(role).length > 0 || lockedPermissionsOf(role).length > 0;
+  return lockedPagesOf(role).length > 0 || lockedPermissionsOf(role).length > 0
 }
 /** Un rôle qui donne une page verrouillée ne se donne ni ne se retire. */
 function roleAssignmentLocked(role: AppRole) {
-  return role.pages.some((page) => lockedPageKeys.value.has(page));
+  return role.pages.some((page) => lockedPageKeys.value.has(page))
 }
 function ownRolesLocked(user: AppUser) {
-  return Boolean(
-    roleLocks.value?.own_roles && roleLocks.value.user_id === user.id,
-  );
+  return Boolean(roleLocks.value?.own_roles && roleLocks.value.user_id === user.id)
 }
-const registrations = ref<Registration[]>(initialRequests.value?.users ?? []);
+const registrations = ref<Registration[]>(initialRequests.value?.users ?? [])
 async function refreshRegistrations() {
   try {
     const result = await $fetch<{ users: Registration[]; count: number }>(
-      "/api/auth/pending",
+      '/api/auth/pending',
       {
-        credentials: "include",
+        credentials: 'include',
       },
-    );
-    registrations.value = result.users;
+    )
+    registrations.value = result.users
   } catch {
     // Une erreur temporaire ne doit pas effacer les demandes déjà affichées.
   }
@@ -328,8 +321,8 @@ const settings = reactive<AppSettings>(
     astreinte_to_fin_alert_enabled: true,
     astreinte_alert_enabled: true,
   },
-);
-const persistedSettings = ref({ ...settings });
+)
+const persistedSettings = ref({ ...settings })
 const settingsDirty = computed(
   () =>
     settings.registration_open !== persistedSettings.value.registration_open ||
@@ -343,146 +336,144 @@ const settingsDirty = computed(
       persistedSettings.value.astreinte_fin_alert_enabled ||
     settings.astreinte_to_fin_alert_enabled !==
       persistedSettings.value.astreinte_to_fin_alert_enabled ||
-    settings.astreinte_alert_enabled !==
-      persistedSettings.value.astreinte_alert_enabled,
-);
+    settings.astreinte_alert_enabled !== persistedSettings.value.astreinte_alert_enabled,
+)
 
 // --- Tempête automatique ---
 const storm = reactive<StormSettings>(
   initialStorm.value ?? {
     enabled: true,
-    time: "03:00",
-    timezone: "Europe/Paris",
+    time: '03:00',
+    timezone: 'Europe/Paris',
     next_storm_at: null,
   },
-);
-const savedStorm = ref({ enabled: storm.enabled, time: storm.time });
-const stormSaving = ref(false);
+)
+const savedStorm = ref({ enabled: storm.enabled, time: storm.time })
+const stormSaving = ref(false)
 const stormDirty = computed(
   () =>
-    storm.enabled !== savedStorm.value.enabled ||
-    storm.time !== savedStorm.value.time,
-);
+    storm.enabled !== savedStorm.value.enabled || storm.time !== savedStorm.value.time,
+)
 const nextStormLabel = computed(() => {
-  if (!storm.next_storm_at) return "";
-  return new Intl.DateTimeFormat("fr-FR", {
+  if (!storm.next_storm_at) return ''
+  return new Intl.DateTimeFormat('fr-FR', {
     timeZone: storm.timezone,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(storm.next_storm_at));
-});
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(storm.next_storm_at))
+})
 
 async function saveStorm() {
-  if (stormSaving.value || !stormDirty.value || !storm.time) return;
-  stormSaving.value = true;
-  adminError.value = "";
+  if (stormSaving.value || !stormDirty.value || !storm.time) return
+  stormSaving.value = true
+  adminError.value = ''
   try {
-    const saved = await $fetch<StormSettings>("/api/admin/settings/storm", {
-      method: "PUT",
+    const saved = await $fetch<StormSettings>('/api/admin/settings/storm', {
+      method: 'PUT',
       body: { enabled: storm.enabled, time: storm.time },
-      credentials: "include",
-    });
-    Object.assign(storm, saved);
-    savedStorm.value = { enabled: saved.enabled, time: saved.time };
+      credentials: 'include',
+    })
+    Object.assign(storm, saved)
+    savedStorm.value = { enabled: saved.enabled, time: saved.time }
   } catch (cause) {
     adminError.value = messageFromError(
       cause,
-      "Enregistrement de la Tempête automatique impossible.",
-    );
+      'Enregistrement de la Tempête automatique impossible.',
+    )
   } finally {
-    stormSaving.value = false;
+    stormSaving.value = false
   }
 }
 
 // Load Google Sheets config after component is mounted to ensure proper initialization
 onMounted(() => {
-  loadGoogleSheetsConfig();
-});
+  loadGoogleSheetsConfig()
+})
 
 // --- Google Sheets configuration ---
 const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   configured: false,
   enabled: false,
-  spreadsheet_id: "",
-  sheet_name: "",
+  spreadsheet_id: '',
+  sheet_name: '',
   timeout_seconds: 15,
   service_account_configured: false,
-  connection_status: "non_configuré",
+  connection_status: 'non_configuré',
   connection_error: null,
 
   // Configuration de lecture (disponibilités LSES/BCES/SAFD)
   read_enabled: false,
-  read_spreadsheet_id: "",
-  read_sheet_name: "",
-  read_lses_cell: "B3",
-  read_safd_cell: "D3",
-  read_lses_central_cell: "C6",
+  read_spreadsheet_id: '',
+  read_sheet_name: '',
+  read_lses_cell: 'B3',
+  read_safd_cell: 'D3',
+  read_lses_central_cell: 'C6',
 
   // Configuration d'écriture (statut Dispatch)
-  write_name_cell: "A1",
-  write_phone_cell: "B1",
-  write_hospital_cell: "C1",
-  write_info_cell: "D1",
-  write_info_text: "",
-  write_info_auto_text: "En service : {grade}.",
-});
-const googleSheetsLoading = ref(false);
-const googleSheetsError = ref("");
-const adminError = ref("");
+  write_name_cell: 'A1',
+  write_phone_cell: 'B1',
+  write_hospital_cell: 'C1',
+  write_info_cell: 'D1',
+  write_info_text: '',
+  write_info_auto_text: 'En service : {grade}.',
+})
+const googleSheetsLoading = ref(false)
+const googleSheetsError = ref('')
+const adminError = ref('')
 
-const googleSheetsSaving = ref(false);
-const googleSheetsUploading = ref(false);
-const serviceAccountDragging = ref(false);
-const serviceAccountFile = ref<File | null>(null);
-const serviceAccountInput = ref<HTMLInputElement | null>(null);
+const googleSheetsSaving = ref(false)
+const googleSheetsUploading = ref(false)
+const serviceAccountDragging = ref(false)
+const serviceAccountFile = ref<File | null>(null)
+const serviceAccountInput = ref<HTMLInputElement | null>(null)
 function chooseServiceAccountFile() {
-  if (!serviceAccountInput.value) return;
-  serviceAccountInput.value.value = "";
-  serviceAccountInput.value.click();
+  if (!serviceAccountInput.value) return
+  serviceAccountInput.value.value = ''
+  serviceAccountInput.value.click()
 }
 type GoogleSheetsConfigValues = Pick<
   GoogleSheetsConfig,
-  | "enabled"
-  | "spreadsheet_id"
-  | "sheet_name"
-  | "timeout_seconds"
-  | "read_enabled"
-  | "read_spreadsheet_id"
-  | "read_sheet_name"
-  | "read_lses_cell"
-  | "read_safd_cell"
-  | "read_lses_central_cell"
-  | "write_name_cell"
-  | "write_phone_cell"
-  | "write_hospital_cell"
-  | "write_info_cell"
-  | "write_info_text"
-  | "write_info_auto_text"
->;
+  | 'enabled'
+  | 'spreadsheet_id'
+  | 'sheet_name'
+  | 'timeout_seconds'
+  | 'read_enabled'
+  | 'read_spreadsheet_id'
+  | 'read_sheet_name'
+  | 'read_lses_cell'
+  | 'read_safd_cell'
+  | 'read_lses_central_cell'
+  | 'write_name_cell'
+  | 'write_phone_cell'
+  | 'write_hospital_cell'
+  | 'write_info_cell'
+  | 'write_info_text'
+  | 'write_info_auto_text'
+>
 
 const writeConfigKeys = [
-  "spreadsheet_id",
-  "sheet_name",
-  "write_name_cell",
-  "write_phone_cell",
-  "write_hospital_cell",
-  "write_info_cell",
-  "write_info_text",
-  "write_info_auto_text",
-  "enabled",
-  "timeout_seconds",
-] as const satisfies readonly (keyof GoogleSheetsConfigValues)[];
+  'spreadsheet_id',
+  'sheet_name',
+  'write_name_cell',
+  'write_phone_cell',
+  'write_hospital_cell',
+  'write_info_cell',
+  'write_info_text',
+  'write_info_auto_text',
+  'enabled',
+  'timeout_seconds',
+] as const satisfies readonly (keyof GoogleSheetsConfigValues)[]
 const readConfigKeys = [
-  "read_spreadsheet_id",
-  "read_sheet_name",
-  "read_lses_cell",
-  "read_safd_cell",
-  "read_lses_central_cell",
-  "read_enabled",
-] as const satisfies readonly (keyof GoogleSheetsConfigValues)[];
+  'read_spreadsheet_id',
+  'read_sheet_name',
+  'read_lses_cell',
+  'read_safd_cell',
+  'read_lses_central_cell',
+  'read_enabled',
+] as const satisfies readonly (keyof GoogleSheetsConfigValues)[]
 
 const googleSheetsConfigSnapshot = (): GoogleSheetsConfigValues => ({
   enabled: googleSheetsConfig.enabled,
@@ -501,7 +492,7 @@ const googleSheetsConfigSnapshot = (): GoogleSheetsConfigValues => ({
   write_info_cell: googleSheetsConfig.write_info_cell,
   write_info_text: googleSheetsConfig.write_info_text,
   write_info_auto_text: googleSheetsConfig.write_info_auto_text,
-});
+})
 function googleSheetsConfigValuesFrom(
   config: GoogleSheetsConfig,
 ): GoogleSheetsConfigValues {
@@ -522,200 +513,190 @@ function googleSheetsConfigValuesFrom(
     write_info_cell: config.write_info_cell,
     write_info_text: config.write_info_text,
     write_info_auto_text: config.write_info_auto_text,
-  };
+  }
 }
-const savedGoogleSheetsConfig = ref<GoogleSheetsConfigValues | null>(null);
+const savedGoogleSheetsConfig = ref<GoogleSheetsConfigValues | null>(null)
 const googleSheetsWriteDirty = computed(() => {
-  const saved = savedGoogleSheetsConfig.value;
+  const saved = savedGoogleSheetsConfig.value
   return Boolean(
-    saved &&
-    writeConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
-  );
-});
+    saved && writeConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
+  )
+})
 const googleSheetsReadDirty = computed(() => {
-  const saved = savedGoogleSheetsConfig.value;
+  const saved = savedGoogleSheetsConfig.value
   return Boolean(
-    saved &&
-    readConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
-  );
-});
+    saved && readConfigKeys.some((key) => googleSheetsConfig[key] !== saved[key]),
+  )
+})
 const roleForm = reactive({
-  name: "",
+  name: '',
   pages: [] as string[],
   permissions: [] as string[],
   read_only: false,
-});
-const savingSettings = ref(false);
-const userSearch = ref("");
-const registrationSearch = ref("");
-const processingRegistrationIds = ref<number[]>([]);
-const workingUserIds = ref<number[]>([]);
-const savingRole = ref(false);
-const deletingRoleIds = ref<number[]>([]);
+})
+const savingSettings = ref(false)
+const userSearch = ref('')
+const registrationSearch = ref('')
+const processingRegistrationIds = ref<number[]>([])
+const workingUserIds = ref<number[]>([])
+const savingRole = ref(false)
+const deletingRoleIds = ref<number[]>([])
 const adminSections = [
-  "registrations",
-  "users",
-  "roles",
-  "vehicles",
-  "parking",
-  "statuses",
-  "groups",
-  "settings",
-] as const;
+  'registrations',
+  'users',
+  'roles',
+  'vehicles',
+  'parking',
+  'statuses',
+  'groups',
+  'settings',
+] as const
 const { active: activeAdminSection, select: selectAdminSection } = useHashTab(
   adminSections,
-  registrations.value.length ? "registrations" : "users",
-);
+  registrations.value.length ? 'registrations' : 'users',
+)
 
 // --- Flotte : véhicules et emplacements de stationnement ---
 /** Par modèle (Z → A) puis par plaque (A → Z) ; sans modèle ou sans plaque en dernier (même ordre que l'API). */
 const byModelAndPlate = (a: FleetVehicle, b: FleetVehicle) =>
   Number(a.model === null) - Number(b.model === null) ||
-  (a.model ?? "").localeCompare(b.model ?? "", "fr", { sensitivity: "base" }) ||
+  (a.model ?? '').localeCompare(b.model ?? '', 'fr', { sensitivity: 'base' }) ||
   Number(a.plate === null) - Number(b.plate === null) ||
-  (a.plate ?? "").localeCompare(b.plate ?? "", "fr", { sensitivity: "base" }) ||
-  a.name.localeCompare(b.name, "fr") ||
-  a.id - b.id;
-const bySpotName = (a: ParkingSpot, b: ParkingSpot) =>
-  a.name.localeCompare(b.name, "fr");
+  (a.plate ?? '').localeCompare(b.plate ?? '', 'fr', { sensitivity: 'base' }) ||
+  a.name.localeCompare(b.name, 'fr') ||
+  a.id - b.id
+const bySpotName = (a: ParkingSpot, b: ParkingSpot) => a.name.localeCompare(b.name, 'fr')
 
 const vehicles = ref<FleetVehicle[]>(
   [...(initialVehicles.value ?? [])].sort(byModelAndPlate),
-);
-const parkingSpots = ref<ParkingSpot[]>(initialParkingSpots.value ?? []);
+)
+const parkingSpots = ref<ParkingSpot[]>(initialParkingSpots.value ?? [])
 /*
  * Véhicules et emplacements se modifient sur place : la ligne garde sa dernière
  * version enregistrée pour n'afficher « Enregistrer » et « Annuler » qu'après
  * une modification. Reprise à chaque nouvelle liste (chargement, ajout,
  * enregistrement, mise à jour en direct).
  */
-const catalogBaseline = ref<Record<string, string>>({});
+const catalogBaseline = ref<Record<string, string>>({})
 const vehicleKey = (vehicle: FleetVehicle) =>
-  JSON.stringify([
-    vehicle.name.trim(),
-    vehicle.plate ?? "",
-    vehicle.model ?? "",
-  ]);
-const spotKey = (spot: ParkingSpot) => JSON.stringify([spot.name.trim()]);
+  JSON.stringify([vehicle.name.trim(), vehicle.plate ?? '', vehicle.model ?? ''])
+const spotKey = (spot: ParkingSpot) => JSON.stringify([spot.name.trim()])
 watch(
   vehicles,
   (list) => {
-    const next = { ...catalogBaseline.value };
-    for (const vehicle of list) next[`v${vehicle.id}`] = vehicleKey(vehicle);
-    catalogBaseline.value = next;
+    const next = { ...catalogBaseline.value }
+    for (const vehicle of list) next[`v${vehicle.id}`] = vehicleKey(vehicle)
+    catalogBaseline.value = next
   },
   { immediate: true },
-);
+)
 watch(
   parkingSpots,
   (list) => {
-    const next = { ...catalogBaseline.value };
-    for (const spot of list) next[`s${spot.id}`] = spotKey(spot);
-    catalogBaseline.value = next;
+    const next = { ...catalogBaseline.value }
+    for (const spot of list) next[`s${spot.id}`] = spotKey(spot)
+    catalogBaseline.value = next
   },
   { immediate: true },
-);
+)
 const vehicleDirty = (vehicle: FleetVehicle) =>
-  catalogBaseline.value[`v${vehicle.id}`] !== vehicleKey(vehicle);
+  catalogBaseline.value[`v${vehicle.id}`] !== vehicleKey(vehicle)
 const spotDirty = (spot: ParkingSpot) =>
-  catalogBaseline.value[`s${spot.id}`] !== spotKey(spot);
+  catalogBaseline.value[`s${spot.id}`] !== spotKey(spot)
 function resetVehicle(vehicle: FleetVehicle) {
-  const saved = catalogBaseline.value[`v${vehicle.id}`];
-  if (!saved) return;
-  const [name, plate, model] = JSON.parse(saved) as [string, string, string];
-  vehicle.name = name;
-  vehicle.plate = plate || null;
-  vehicle.model = model || null;
+  const saved = catalogBaseline.value[`v${vehicle.id}`]
+  if (!saved) return
+  const [name, plate, model] = JSON.parse(saved) as [string, string, string]
+  vehicle.name = name
+  vehicle.plate = plate || null
+  vehicle.model = model || null
 }
 function resetSpot(spot: ParkingSpot) {
-  const saved = catalogBaseline.value[`s${spot.id}`];
-  if (saved) spot.name = (JSON.parse(saved) as [string])[0];
+  const saved = catalogBaseline.value[`s${spot.id}`]
+  if (saved) spot.name = (JSON.parse(saved) as [string])[0]
 }
-const vehicleSearch = ref("");
-type VehicleSortKey = "name" | "plate" | "model";
+const vehicleSearch = ref('')
+type VehicleSortKey = 'name' | 'plate' | 'model'
 const vehicleSort = ref<{ key: VehicleSortKey; dir: 1 | -1 }>({
-  key: "model",
+  key: 'model',
   dir: 1,
-});
+})
 const VEHICLE_COLUMNS: { key: VehicleSortKey; label: string }[] = [
-  { key: "name", label: "Véhicule" },
-  { key: "plate", label: "Plaque" },
-  { key: "model", label: "Modèle" },
-];
+  { key: 'name', label: 'Véhicule' },
+  { key: 'plate', label: 'Plaque' },
+  { key: 'model', label: 'Modèle' },
+]
 /** Un clic sur une colonne trie par elle (A → Z), un second inverse (Z → A). */
 function sortVehiclesBy(key: VehicleSortKey) {
   vehicleSort.value =
     vehicleSort.value.key === key
       ? { key, dir: vehicleSort.value.dir === 1 ? -1 : 1 }
-      : { key, dir: 1 };
+      : { key, dir: 1 }
 }
 /** Texte de tri : sans les tirets, puces et emojis du début (« - 🚑 BCES… »). */
-const sortText = (value: string | null) =>
-  (value ?? "").replace(/^[^\p{L}\p{N}]+/u, "");
+const sortText = (value: string | null) => (value ?? '').replace(/^[^\p{L}\p{N}]+/u, '')
 const sortedVehicles = computed(() => {
-  const { key, dir } = vehicleSort.value;
-  const others = (["model", "plate", "name"] as const).filter((k) => k !== key);
+  const { key, dir } = vehicleSort.value
+  const others = (['model', 'plate', 'name'] as const).filter((k) => k !== key)
   return [...vehicles.value].sort((a, b) => {
     // Les champs vides restent en fin de liste, dans les deux sens.
-    const empty = Number(!a[key]) - Number(!b[key]);
-    if (empty) return empty;
+    const empty = Number(!a[key]) - Number(!b[key])
+    if (empty) return empty
     const main =
       dir *
-      sortText(a[key]).localeCompare(sortText(b[key]), "fr", {
-        sensitivity: "base",
+      sortText(a[key]).localeCompare(sortText(b[key]), 'fr', {
+        sensitivity: 'base',
         numeric: true,
-      });
-    if (main) return main;
+      })
+    if (main) return main
     for (const other of others) {
-      const next = sortText(a[other]).localeCompare(sortText(b[other]), "fr", {
-        sensitivity: "base",
+      const next = sortText(a[other]).localeCompare(sortText(b[other]), 'fr', {
+        sensitivity: 'base',
         numeric: true,
-      });
-      if (next) return next;
+      })
+      if (next) return next
     }
-    return a.id - b.id;
-  });
-});
+    return a.id - b.id
+  })
+})
 const filteredVehicles = computed(() => {
-  const query = vehicleSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return sortedVehicles.value;
+  const query = vehicleSearch.value.trim().toLocaleLowerCase('fr')
+  if (!query) return sortedVehicles.value
   return sortedVehicles.value.filter((vehicle) =>
-    [vehicle.name, vehicle.plate ?? "", vehicle.model ?? ""]
-      .join(" ")
-      .toLocaleLowerCase("fr")
+    [vehicle.name, vehicle.plate ?? '', vehicle.model ?? '']
+      .join(' ')
+      .toLocaleLowerCase('fr')
       .includes(query),
-  );
-});
-const vehicleForm = reactive({ name: "", plate: "", model: "" });
-const spotForm = reactive({ name: "" });
-const savingVehicle = ref(false);
-const savingSpot = ref(false);
-const workingVehicleIds = ref<number[]>([]);
-const workingSpotIds = ref<number[]>([]);
+  )
+})
+const vehicleForm = reactive({ name: '', plate: '', model: '' })
+const spotForm = reactive({ name: '' })
+const savingVehicle = ref(false)
+const savingSpot = ref(false)
+const workingVehicleIds = ref<number[]>([])
+const workingSpotIds = ref<number[]>([])
 
 /** Ordre de la liste : Staff 21, Dev, Direction, puis les autres (par nom). */
 function userRank(user: AppUser) {
-  if (user.is_staff_21) return 0;
-  if (user.is_dev) return 1;
-  if (user.is_service_chief) return 2;
-  return 3;
+  if (user.is_staff_21) return 0
+  if (user.is_dev) return 1
+  if (user.is_service_chief) return 2
+  return 3
 }
 function userName(user: AppUser) {
   return (
-    [user.first_name, user.last_name].filter(Boolean).join(" ") ||
-    user.discord_username
-  );
+    [user.first_name, user.last_name].filter(Boolean).join(' ') || user.discord_username
+  )
 }
 const sortedUsers = computed(() =>
   [...users.value].sort(
-    (a, b) =>
-      userRank(a) - userRank(b) || userName(a).localeCompare(userName(b), "fr"),
+    (a, b) => userRank(a) - userRank(b) || userName(a).localeCompare(userName(b), 'fr'),
   ),
-);
+)
 
 const filteredUsers = computed(() => {
-  const query = userSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return sortedUsers.value;
+  const query = userSearch.value.trim().toLocaleLowerCase('fr')
+  if (!query) return sortedUsers.value
   return sortedUsers.value.filter((user) =>
     [
       user.first_name,
@@ -725,23 +706,23 @@ const filteredUsers = computed(() => {
       statusLabel(user.status),
     ]
       .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase("fr")
+      .join(' ')
+      .toLocaleLowerCase('fr')
       .includes(query),
-  );
-});
+  )
+})
 
 /** Visite guidée : une demande d'exemple s'il n'y en a aucune (ce navigateur seulement). */
-const tutorialDemo = useTutorialDemo();
+const tutorialDemo = useTutorialDemo()
 const shownRegistrations = computed<Registration[]>(() =>
   tutorialDemo.value && !registrations.value.length
     ? [demoRegistration()]
     : registrations.value,
-);
+)
 
 const filteredRegistrations = computed(() => {
-  const query = registrationSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return shownRegistrations.value;
+  const query = registrationSearch.value.trim().toLocaleLowerCase('fr')
+  if (!query) return shownRegistrations.value
   return shownRegistrations.value.filter((registration) =>
     [
       registration.prenom_rp,
@@ -750,160 +731,152 @@ const filteredRegistrations = computed(() => {
       registration.phone,
     ]
       .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase("fr")
+      .join(' ')
+      .toLocaleLowerCase('fr')
       .includes(query),
-  );
-});
+  )
+})
 
 const activeUserCount = computed(
-  () => users.value.filter((user) => user.status === "active").length,
-);
+  () => users.value.filter((user) => user.status === 'active').length,
+)
 
 function moveAdminTab(direction: -1 | 1) {
-  const currentIndex = adminSections.indexOf(activeAdminSection.value);
+  const currentIndex = adminSections.indexOf(activeAdminSection.value)
   const nextIndex =
-    (currentIndex + direction + adminSections.length) % adminSections.length;
-  const nextSection = adminSections[nextIndex];
-  if (!nextSection) return;
-  selectAdminSection(nextSection);
+    (currentIndex + direction + adminSections.length) % adminSections.length
+  const nextSection = adminSections[nextIndex]
+  if (!nextSection) return
+  selectAdminSection(nextSection)
   nextTick(() =>
     document
       .querySelector<HTMLElement>(`#admin-tab-${activeAdminSection.value}`)
       ?.focus(),
-  );
+  )
 }
 
 function messageFromError(cause: unknown, fallback: string) {
-  if (typeof cause === "object" && cause !== null && "data" in cause) {
-    const data = cause.data;
+  if (typeof cause === 'object' && cause !== null && 'data' in cause) {
+    const data = cause.data
     if (
-      typeof data === "object" &&
+      typeof data === 'object' &&
       data !== null &&
-      "detail" in data &&
-      typeof data.detail === "string"
+      'detail' in data &&
+      typeof data.detail === 'string'
     ) {
-      return data.detail;
+      return data.detail
     }
   }
-  return fallback;
+  return fallback
 }
 
-const roleDialogVisible = ref(false);
-const roleDialogError = ref("");
-const editingRoleId = ref<number | null>(null);
+const roleDialogVisible = ref(false)
+const roleDialogError = ref('')
+const editingRoleId = ref<number | null>(null)
 const editingRole = computed(
   () => roles.value.find((role) => role.id === editingRoleId.value) ?? null,
-);
+)
 /** Ouvre la popup du rôle : vide pour en créer un, remplie pour le modifier. */
 function openRoleDialog(role?: AppRole) {
-  editingRoleId.value = role?.id ?? null;
+  editingRoleId.value = role?.id ?? null
   Object.assign(roleForm, {
-    name: role?.name ?? "",
+    name: role?.name ?? '',
     pages: [...(role?.pages ?? [])],
     permissions: [...(role?.permissions ?? [])],
     read_only: role?.read_only ?? false,
-  });
-  roleDialogError.value = "";
-  roleDialogVisible.value = true;
+  })
+  roleDialogError.value = ''
+  roleDialogVisible.value = true
 }
 function submitRoleDialog() {
-  return editingRole.value
-    ? updateRoleFromDialog(editingRole.value)
-    : createRole();
+  return editingRole.value ? updateRoleFromDialog(editingRole.value) : createRole()
 }
 async function updateRoleFromDialog(role: AppRole) {
-  if (savingRole.value) return;
+  if (savingRole.value) return
   if (!roleForm.name.trim()) {
-    roleDialogError.value = "Donnez un nom au rôle.";
-    return;
+    roleDialogError.value = 'Donnez un nom au rôle.'
+    return
   }
-  roleDialogError.value = "";
-  savingRole.value = true;
+  roleDialogError.value = ''
+  savingRole.value = true
   try {
     const updated = await $fetch<AppRole>(`/api/admin/roles/${role.id}`, {
-      method: "PATCH",
+      method: 'PATCH',
       body: {
         name: roleForm.name,
         pages: roleForm.pages,
         permissions: roleForm.permissions,
         read_only: roleForm.read_only,
       },
-      credentials: "include",
-    });
-    Object.assign(role, updated);
-    savingRole.value = false;
-    roleDialogVisible.value = false;
-    await refreshRoles();
+      credentials: 'include',
+    })
+    Object.assign(role, updated)
+    savingRole.value = false
+    roleDialogVisible.value = false
+    await refreshRoles()
   } catch (cause) {
-    roleDialogError.value = messageFromError(
-      cause,
-      "Modification du rôle impossible.",
-    );
+    roleDialogError.value = messageFromError(cause, 'Modification du rôle impossible.')
   } finally {
-    savingRole.value = false;
+    savingRole.value = false
   }
 }
 /** Icône et phrase des pages et permissions d'un rôle (popup et liste). */
 const ROLE_DETAILS: Record<string, { icon: string; text: string }> = {
   direction: {
-    icon: "lucide:landmark",
-    text: "Grades, radios, fréquences et super-admins.",
+    icon: 'lucide:landmark',
+    text: 'Grades, radios, fréquences et super-admins.',
   },
   administration: {
-    icon: "lucide:settings",
-    text: "Comptes, rôles, véhicules, statuts et paramètres.",
+    icon: 'lucide:settings',
+    text: 'Comptes, rôles, véhicules, statuts et paramètres.',
   },
-  "hospital.manage": {
-    icon: "lucide:hospital",
-    text: "Chambres et lits de l’Hôpital, formations de Pôles & Spé.",
+  'hospital.manage': {
+    icon: 'lucide:hospital',
+    text: 'Chambres et lits de l’Hôpital, formations de Pôles & Spé.',
   },
-  "patients.admit": {
-    icon: "lucide:heart-pulse",
-    text: "Remplir les blessés en Crise et affecter les lits, même en Spectateur.",
+  'patients.admit': {
+    icon: 'lucide:heart-pulse',
+    text: 'Remplir les blessés en Crise et affecter les lits, même en Spectateur.',
   },
-};
+}
 function roleDetail(key: string) {
-  return ROLE_DETAILS[key] ?? { icon: "lucide:key-round", text: "" };
+  return ROLE_DETAILS[key] ?? { icon: 'lucide:key-round', text: '' }
 }
 function closeRoleDialog() {
-  if (savingRole.value) return;
-  roleDialogVisible.value = false;
+  if (savingRole.value) return
+  roleDialogVisible.value = false
 }
 
 async function createRole() {
-  if (savingRole.value) return;
+  if (savingRole.value) return
   if (!roleForm.name.trim()) {
-    roleDialogError.value = "Donnez un nom au rôle.";
-    return;
+    roleDialogError.value = 'Donnez un nom au rôle.'
+    return
   }
-  roleDialogError.value = "";
-  savingRole.value = true;
+  roleDialogError.value = ''
+  savingRole.value = true
   try {
-    const role = await $fetch<AppRole>("/api/admin/roles", {
-      method: "POST",
+    const role = await $fetch<AppRole>('/api/admin/roles', {
+      method: 'POST',
       body: roleForm,
-      credentials: "include",
-    });
-    roles.value.push(role);
-    savingRole.value = false;
-    roleDialogVisible.value = false;
+      credentials: 'include',
+    })
+    roles.value.push(role)
+    savingRole.value = false
+    roleDialogVisible.value = false
   } catch (cause) {
-    roleDialogError.value = messageFromError(
-      cause,
-      "Création du rôle impossible.",
-    );
+    roleDialogError.value = messageFromError(cause, 'Création du rôle impossible.')
   } finally {
-    savingRole.value = false;
+    savingRole.value = false
   }
 }
 
 async function refreshRoles() {
   const [nextRoles] = await Promise.all([
-    $fetch<AppRole[]>("/api/admin/roles", { credentials: "include" }),
+    $fetch<AppRole[]>('/api/admin/roles', { credentials: 'include' }),
     refreshRoleLocks(),
-  ]);
-  rolesLive.apply(nextRoles);
+  ])
+  rolesLive.apply(nextRoles)
 }
 
 /*
@@ -911,381 +884,341 @@ async function refreshRoles() {
  * navigateur : `await askConfirm(...)` renvoie true si l'utilisateur confirme.
  */
 interface ConfirmRequest {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  danger?: boolean;
-  icon?: string;
+  title: string
+  message: string
+  confirmLabel: string
+  danger?: boolean
+  icon?: string
   /** Aperçu détaillé sous le message (ex. import de véhicules). */
-  details?: ConfirmDetails;
+  details?: ConfirmDetails
 }
-type ConfirmTone = "add" | "edit" | "same" | "remove";
+type ConfirmTone = 'add' | 'edit' | 'same' | 'remove'
 interface ConfirmDetails {
-  file?: string;
-  stats: { label: string; count: number; tone: ConfirmTone; icon: string }[];
+  file?: string
+  stats: { label: string; count: number; tone: ConfirmTone; icon: string }[]
   sections: {
-    title: string;
-    tone: ConfirmTone;
-    icon: string;
-    rows: { name: string; plate?: string | null; detail?: string }[];
-  }[];
+    title: string
+    tone: ConfirmTone
+    icon: string
+    rows: { name: string; plate?: string | null; detail?: string }[]
+  }[]
 }
-const confirmRequest = ref<ConfirmRequest | null>(null);
-const confirmVisible = ref(false);
-let confirmResolve: ((value: boolean) => void) | null = null;
+const confirmRequest = ref<ConfirmRequest | null>(null)
+const confirmVisible = ref(false)
+let confirmResolve: ((value: boolean) => void) | null = null
 
 function askConfirm(request: ConfirmRequest): Promise<boolean> {
-  confirmResolve?.(false);
-  confirmRequest.value = request;
-  confirmVisible.value = true;
+  confirmResolve?.(false)
+  confirmRequest.value = request
+  confirmVisible.value = true
   return new Promise((resolve) => {
-    confirmResolve = resolve;
-  });
+    confirmResolve = resolve
+  })
 }
 function settleConfirm(value: boolean) {
-  const resolve = confirmResolve;
-  confirmResolve = null;
-  confirmVisible.value = false;
-  resolve?.(value);
+  const resolve = confirmResolve
+  confirmResolve = null
+  confirmVisible.value = false
+  resolve?.(value)
 }
 
 async function deleteRole(role: AppRole) {
-  if (deletingRoleIds.value.includes(role.id)) return;
-  const usersCount = role.users_count || 0;
+  if (deletingRoleIds.value.includes(role.id)) return
+  const usersCount = role.users_count || 0
   if (
     !(await askConfirm({
-      title: "Supprimer le rôle",
-      message: `Supprimer le rôle « ${role.name} » ? Il sera retiré de ${usersCount} compte${usersCount > 1 ? "s" : ""} qui le possèdent.`,
-      confirmLabel: "Supprimer",
+      title: 'Supprimer le rôle',
+      message: `Supprimer le rôle « ${role.name} » ? Il sera retiré de ${usersCount} compte${usersCount > 1 ? 's' : ''} qui le possèdent.`,
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:trash-2",
+      icon: 'lucide:trash-2',
     }))
   )
-    return;
-  adminError.value = "";
-  deletingRoleIds.value.push(role.id);
+    return
+  adminError.value = ''
+  deletingRoleIds.value.push(role.id)
   try {
     await $fetch(`/api/admin/roles/${role.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    roles.value = roles.value.filter((item) => item.id !== role.id);
-    await Promise.all([refreshUsers(), refreshRoleLocks()]);
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    roles.value = roles.value.filter((item) => item.id !== role.id)
+    await Promise.all([refreshUsers(), refreshRoleLocks()])
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Suppression du rôle impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Suppression du rôle impossible.')
   } finally {
-    deletingRoleIds.value = deletingRoleIds.value.filter(
-      (id) => id !== role.id,
-    );
+    deletingRoleIds.value = deletingRoleIds.value.filter((id) => id !== role.id)
   }
 }
 
 function closeRoleMenus(event: MouseEvent) {
   for (const menu of document.querySelectorAll<HTMLDetailsElement>(
-    "details.admin-role[open]",
+    'details.admin-role[open]',
   )) {
-    if (!menu.contains(event.target as Node)) menu.open = false;
+    if (!menu.contains(event.target as Node)) menu.open = false
   }
 }
 
-onMounted(() => document.addEventListener("click", closeRoleMenus));
-onBeforeUnmount(() => document.removeEventListener("click", closeRoleMenus));
+onMounted(() => document.addEventListener('click', closeRoleMenus))
+onBeforeUnmount(() => document.removeEventListener('click', closeRoleMenus))
 
 async function toggleUserRole(user: AppUser, roleId: number, event: Event) {
-  if (workingUserIds.value.includes(user.id)) return;
-  const checked = (event.target as HTMLInputElement).checked;
+  if (workingUserIds.value.includes(user.id)) return
+  const checked = (event.target as HTMLInputElement).checked
   const roleIds = checked
     ? [...user.role_ids, roleId]
-    : user.role_ids.filter((id) => id !== roleId);
-  adminError.value = "";
-  workingUserIds.value.push(user.id);
+    : user.role_ids.filter((id) => id !== roleId)
+  adminError.value = ''
+  workingUserIds.value.push(user.id)
   try {
     const updated = await $fetch<AppUser>(`/api/admin/users/${user.id}/roles`, {
-      method: "PUT",
+      method: 'PUT',
       body: { role_ids: roleIds },
-      credentials: "include",
-    });
-    const role = roles.value.find((item) => item.id === roleId);
-    if (role) role.users_count += updated.role_ids.includes(roleId) ? 1 : -1;
-    user.role_ids = updated.role_ids;
-    user.role_names = updated.role_names;
-    await refreshRoleLocks();
+      credentials: 'include',
+    })
+    const role = roles.value.find((item) => item.id === roleId)
+    if (role) role.users_count += updated.role_ids.includes(roleId) ? 1 : -1
+    user.role_ids = updated.role_ids
+    user.role_names = updated.role_names
+    await refreshRoleLocks()
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Attribution du rôle impossible.",
-    );
-    await refreshUsers();
+    adminError.value = messageFromError(cause, 'Attribution du rôle impossible.')
+    await refreshUsers()
   } finally {
-    workingUserIds.value = workingUserIds.value.filter((id) => id !== user.id);
+    workingUserIds.value = workingUserIds.value.filter((id) => id !== user.id)
   }
 }
 
 async function refreshUsers() {
-  usersLive.apply(
-    await $fetch<AppUser[]>("/api/admin/users", { credentials: "include" }),
-  );
+  usersLive.apply(await $fetch<AppUser[]>('/api/admin/users', { credentials: 'include' }))
 }
 
 async function setActivation(user: AppUser) {
-  if (workingUserIds.value.includes(user.id)) return;
-  const isActive = user.status !== "active";
-  adminError.value = "";
-  workingUserIds.value.push(user.id);
+  if (workingUserIds.value.includes(user.id)) return
+  const isActive = user.status !== 'active'
+  adminError.value = ''
+  workingUserIds.value.push(user.id)
   try {
     await $fetch(`/api/admin/users/${user.id}/activation`, {
-      method: "PATCH",
+      method: 'PATCH',
       body: { is_active: isActive },
-      credentials: "include",
-    });
-    user.status = isActive ? "active" : "disabled";
+      credentials: 'include',
+    })
+    user.status = isActive ? 'active' : 'disabled'
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Modification du compte impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Modification du compte impossible.')
   } finally {
-    workingUserIds.value = workingUserIds.value.filter((id) => id !== user.id);
+    workingUserIds.value = workingUserIds.value.filter((id) => id !== user.id)
   }
 }
 
 async function deleteUser(user: AppUser) {
-  if (workingUserIds.value.includes(user.id)) return;
+  if (workingUserIds.value.includes(user.id)) return
   const displayName =
-    [user.first_name, user.last_name].filter(Boolean).join(" ") ||
-    user.discord_username;
+    [user.first_name, user.last_name].filter(Boolean).join(' ') || user.discord_username
   if (
     !(await askConfirm({
-      title: "Supprimer le compte",
+      title: 'Supprimer le compte',
       message: `Supprimer définitivement le compte de ${displayName} ? Sa tuile employé sera conservée sans compte lié.`,
-      confirmLabel: "Supprimer",
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:user-x",
+      icon: 'lucide:user-x',
     }))
   )
-    return;
-  adminError.value = "";
-  workingUserIds.value.push(user.id);
+    return
+  adminError.value = ''
+  workingUserIds.value.push(user.id)
   try {
     await $fetch(`/api/admin/users/${user.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    users.value = users.value.filter((item) => item.id !== user.id);
-    registrations.value = registrations.value.filter(
-      (item) => item.id !== user.id,
-    );
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    users.value = users.value.filter((item) => item.id !== user.id)
+    registrations.value = registrations.value.filter((item) => item.id !== user.id)
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Suppression du compte impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Suppression du compte impossible.')
   } finally {
-    workingUserIds.value = workingUserIds.value.filter((id) => id !== user.id);
+    workingUserIds.value = workingUserIds.value.filter((id) => id !== user.id)
   }
 }
 
 async function resolveRegistration(
   registration: Registration,
-  action: "approve" | "reject",
+  action: 'approve' | 'reject',
 ) {
-  if (processingRegistrationIds.value.includes(registration.id)) return;
-  adminError.value = "";
-  processingRegistrationIds.value.push(registration.id);
+  if (processingRegistrationIds.value.includes(registration.id)) return
+  adminError.value = ''
+  processingRegistrationIds.value.push(registration.id)
   try {
     await $fetch(`/api/admin/registrations/${registration.id}/${action}`, {
-      method: "POST",
-      credentials: "include",
-    });
+      method: 'POST',
+      credentials: 'include',
+    })
     registrations.value = registrations.value.filter(
       (item) => item.id !== registration.id,
-    );
-    await refreshNuxtData("sidebar-pending-registrations");
-    const user = users.value.find((item) => item.id === registration.id);
-    if (user) user.status = action === "approve" ? "active" : "rejected";
-    else await refreshUsers();
+    )
+    await refreshNuxtData('sidebar-pending-registrations')
+    const user = users.value.find((item) => item.id === registration.id)
+    if (user) user.status = action === 'approve' ? 'active' : 'rejected'
+    else await refreshUsers()
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Traitement de la demande impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Traitement de la demande impossible.')
   } finally {
     processingRegistrationIds.value = processingRegistrationIds.value.filter(
       (id) => id !== registration.id,
-    );
+    )
   }
 }
 
 async function saveSettings() {
-  if (savingSettings.value || !settingsDirty.value) return;
-  savingSettings.value = true;
-  adminError.value = "";
+  if (savingSettings.value || !settingsDirty.value) return
+  savingSettings.value = true
+  adminError.value = ''
   try {
-    const saved = await $fetch<AppSettings>("/api/admin/settings", {
-      method: "PUT",
+    const saved = await $fetch<AppSettings>('/api/admin/settings', {
+      method: 'PUT',
       body: {
         registration_open: settings.registration_open,
         astreinte_alert_delay_minutes: settings.astreinte_alert_delay_minutes,
-        astreinte_fin_alert_delay_minutes:
-          settings.astreinte_fin_alert_delay_minutes,
+        astreinte_fin_alert_delay_minutes: settings.astreinte_fin_alert_delay_minutes,
         astreinte_to_fin_alert_delay_minutes:
           settings.astreinte_to_fin_alert_delay_minutes,
         astreinte_fin_alert_enabled: settings.astreinte_fin_alert_enabled,
         astreinte_to_fin_alert_enabled: settings.astreinte_to_fin_alert_enabled,
         astreinte_alert_enabled: settings.astreinte_alert_enabled,
       },
-      credentials: "include",
-    });
-    Object.assign(settings, saved);
-    persistedSettings.value = { ...saved };
+      credentials: 'include',
+    })
+    Object.assign(settings, saved)
+    persistedSettings.value = { ...saved }
   } catch (cause) {
-    Object.assign(settings, persistedSettings.value);
+    Object.assign(settings, persistedSettings.value)
     adminError.value = messageFromError(
       cause,
-      "Enregistrement des paramètres impossible.",
-    );
+      'Enregistrement des paramètres impossible.',
+    )
   } finally {
-    savingSettings.value = false;
+    savingSettings.value = false
   }
 }
 
-async function withWorking(
-  ids: Ref<number[]>,
-  id: number,
-  task: () => Promise<void>,
-) {
-  if (ids.value.includes(id)) return;
-  adminError.value = "";
-  ids.value.push(id);
+async function withWorking(ids: Ref<number[]>, id: number, task: () => Promise<void>) {
+  if (ids.value.includes(id)) return
+  adminError.value = ''
+  ids.value.push(id)
   try {
-    await task();
+    await task()
   } finally {
-    ids.value = ids.value.filter((item) => item !== id);
+    ids.value = ids.value.filter((item) => item !== id)
   }
 }
 
 async function createVehicle() {
-  if (savingVehicle.value || !vehicleForm.name.trim()) return;
-  adminError.value = "";
-  savingVehicle.value = true;
+  if (savingVehicle.value || !vehicleForm.name.trim()) return
+  adminError.value = ''
+  savingVehicle.value = true
   try {
-    const vehicle = await $fetch<FleetVehicle>("/api/admin/vehicles", {
-      method: "POST",
+    const vehicle = await $fetch<FleetVehicle>('/api/admin/vehicles', {
+      method: 'POST',
       body: {
         name: vehicleForm.name,
         plate: vehicleForm.plate || null,
         model: vehicleForm.model || null,
       },
-      credentials: "include",
-    });
-    vehicles.value = [...vehicles.value, vehicle].sort(byModelAndPlate);
-    vehicleForm.name = "";
-    vehicleForm.plate = "";
-    vehicleForm.model = "";
+      credentials: 'include',
+    })
+    vehicles.value = [...vehicles.value, vehicle].sort(byModelAndPlate)
+    vehicleForm.name = ''
+    vehicleForm.plate = ''
+    vehicleForm.model = ''
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Création du véhicule impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Création du véhicule impossible.')
   } finally {
-    savingVehicle.value = false;
+    savingVehicle.value = false
   }
 }
 
 async function saveVehicle(vehicle: FleetVehicle) {
   await withWorking(workingVehicleIds, vehicle.id, async () => {
     try {
-      const saved = await $fetch<FleetVehicle>(
-        `/api/admin/vehicles/${vehicle.id}`,
-        {
-          method: "PATCH",
-          body: {
-            name: vehicle.name,
-            plate: vehicle.plate || null,
-            model: vehicle.model || null,
-          },
-          credentials: "include",
+      const saved = await $fetch<FleetVehicle>(`/api/admin/vehicles/${vehicle.id}`, {
+        method: 'PATCH',
+        body: {
+          name: vehicle.name,
+          plate: vehicle.plate || null,
+          model: vehicle.model || null,
         },
-      );
-      Object.assign(vehicle, saved);
-      vehicles.value = [...vehicles.value].sort(byModelAndPlate);
+        credentials: 'include',
+      })
+      Object.assign(vehicle, saved)
+      vehicles.value = [...vehicles.value].sort(byModelAndPlate)
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Modification du véhicule impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Modification du véhicule impossible.')
     }
-  });
+  })
 }
 
 async function deleteVehicle(vehicle: FleetVehicle) {
   if (
     !(await askConfirm({
-      title: "Supprimer le véhicule",
+      title: 'Supprimer le véhicule',
       message: `Supprimer le véhicule « ${vehicle.name} » ? Il sera retiré des lignes de la flotte.`,
-      confirmLabel: "Supprimer",
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:trash-2",
+      icon: 'lucide:trash-2',
     }))
   )
-    return;
+    return
   await withWorking(workingVehicleIds, vehicle.id, async () => {
     try {
       await $fetch(`/api/admin/vehicles/${vehicle.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      vehicles.value = vehicles.value.filter((item) => item.id !== vehicle.id);
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      vehicles.value = vehicles.value.filter((item) => item.id !== vehicle.id)
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Suppression du véhicule impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Suppression du véhicule impossible.')
     }
-  });
+  })
 }
 
 // --- Import du garage (JSON exporté du jeu) : seuls nom, plaque et modèle sont repris ---
 
 type ImportedVehicle = {
-  name: string;
-  plate: string | null;
-  model: string | null;
-};
+  name: string
+  plate: string | null
+  model: string | null
+}
 
-const toast = useAppToast();
-const vehicleFileInput = ref<HTMLInputElement | null>(null);
-const importingVehicles = ref(false);
+const toast = useAppToast()
+const vehicleFileInput = ref<HTMLInputElement | null>(null)
+const importingVehicles = ref(false)
 
 const optionalText = (value: unknown) =>
-  typeof value === "string" && value.trim() ? value.trim() : null;
+  typeof value === 'string' && value.trim() ? value.trim() : null
 
 function parseGarageJson(text: string): ImportedVehicle[] {
-  let data: unknown;
+  let data: unknown
   try {
-    data = JSON.parse(text);
+    data = JSON.parse(text)
   } catch {
-    throw new Error("Le fichier n’est pas un JSON valide.");
+    throw new Error('Le fichier n’est pas un JSON valide.')
   }
   if (!Array.isArray(data))
-    throw new Error("Le JSON doit contenir une liste de véhicules.");
+    throw new Error('Le JSON doit contenir une liste de véhicules.')
   return data.map((item, index) => {
-    const entry = (item ?? {}) as Record<string, unknown>;
-    const name = optionalText(entry.name);
-    if (!name) throw new Error(`Le véhicule n°${index + 1} n’a pas de nom.`);
-    if (name.length > 64)
-      throw new Error(`Le nom « ${name} » dépasse 64 caractères.`);
-    const plate = optionalText(entry.plateText)?.toUpperCase() ?? null;
+    const entry = (item ?? {}) as Record<string, unknown>
+    const name = optionalText(entry.name)
+    if (!name) throw new Error(`Le véhicule n°${index + 1} n’a pas de nom.`)
+    if (name.length > 64) throw new Error(`Le nom « ${name} » dépasse 64 caractères.`)
+    const plate = optionalText(entry.plateText)?.toUpperCase() ?? null
     if (plate && plate.length > 16)
-      throw new Error(`La plaque « ${plate} » dépasse 16 caractères.`);
-    const model = optionalText(entry.model);
+      throw new Error(`La plaque « ${plate} » dépasse 16 caractères.`)
+    const model = optionalText(entry.model)
     if (model && model.length > 64)
-      throw new Error(`Le modèle « ${model} » dépasse 64 caractères.`);
-    return { name, plate, model };
-  });
+      throw new Error(`Le modèle « ${model} » dépasse 64 caractères.`)
+    return { name, plate, model }
+  })
 }
 
 /**
@@ -1297,287 +1230,260 @@ function previewVehicleImport(imported: ImportedVehicle[]) {
     vehicles.value.flatMap((vehicle) =>
       vehicle.plate ? [[vehicle.plate.toUpperCase(), vehicle] as const] : [],
     ),
-  );
-  const withoutPlate = new Map<string, FleetVehicle[]>();
+  )
+  const withoutPlate = new Map<string, FleetVehicle[]>()
   for (const vehicle of vehicles.value) {
-    if (vehicle.plate) continue;
-    withoutPlate.set(vehicle.name, [
-      ...(withoutPlate.get(vehicle.name) ?? []),
-      vehicle,
-    ]);
+    if (vehicle.plate) continue
+    withoutPlate.set(vehicle.name, [...(withoutPlate.get(vehicle.name) ?? []), vehicle])
   }
-  const kept = new Set<number>();
-  const added: ImportedVehicle[] = [];
-  const changed: { before: FleetVehicle; after: ImportedVehicle }[] = [];
-  let unchanged = 0;
+  const kept = new Set<number>()
+  const added: ImportedVehicle[] = []
+  const changed: { before: FleetVehicle; after: ImportedVehicle }[] = []
+  let unchanged = 0
   for (const item of imported) {
     const vehicle = item.plate
       ? byPlate.get(item.plate)
-      : withoutPlate.get(item.name)?.shift();
+      : withoutPlate.get(item.name)?.shift()
     if (!vehicle) {
-      added.push(item);
-      continue;
+      added.push(item)
+      continue
     }
-    kept.add(vehicle.id);
+    kept.add(vehicle.id)
     if (
       vehicle.name !== item.name ||
       (vehicle.plate ?? null) !== item.plate ||
       (vehicle.model ?? null) !== item.model
     )
-      changed.push({ before: vehicle, after: item });
-    else unchanged += 1;
+      changed.push({ before: vehicle, after: item })
+    else unchanged += 1
   }
-  const removed = vehicles.value.filter((vehicle) => !kept.has(vehicle.id));
-  return { added, changed, unchanged, removed };
+  const removed = vehicles.value.filter((vehicle) => !kept.has(vehicle.id))
+  return { added, changed, unchanged, removed }
 }
 
 /** Ce qui change sur un véhicule : « Ancien nom → Nouveau nom · modèle ». */
 function vehicleChange(before: FleetVehicle, after: ImportedVehicle): string {
-  const parts: string[] = [];
-  if (before.name !== after.name) parts.push(`ancien nom : ${before.name}`);
+  const parts: string[] = []
+  if (before.name !== after.name) parts.push(`ancien nom : ${before.name}`)
   if ((before.plate ?? null) !== after.plate)
-    parts.push(
-      `plaque : ${before.plate || "aucune"} → ${after.plate || "aucune"}`,
-    );
+    parts.push(`plaque : ${before.plate || 'aucune'} → ${after.plate || 'aucune'}`)
   if ((before.model ?? null) !== after.model)
-    parts.push(
-      `modèle : ${before.model || "aucun"} → ${after.model || "aucun"}`,
-    );
-  return parts.join(" · ");
+    parts.push(`modèle : ${before.model || 'aucun'} → ${after.model || 'aucun'}`)
+  return parts.join(' · ')
 }
 
 async function importVehicles(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || importingVehicles.value) return;
-  adminError.value = "";
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || importingVehicles.value) return
+  adminError.value = ''
 
-  let imported: ImportedVehicle[];
+  let imported: ImportedVehicle[]
   try {
-    imported = parseGarageJson(await file.text());
+    imported = parseGarageJson(await file.text())
   } catch (cause) {
     adminError.value =
-      cause instanceof Error ? cause.message : "Lecture du fichier impossible.";
-    return;
+      cause instanceof Error ? cause.message : 'Lecture du fichier impossible.'
+    return
   }
 
-  const preview = previewVehicleImport(imported);
-  const sections: ConfirmDetails["sections"] = [];
+  const preview = previewVehicleImport(imported)
+  const sections: ConfirmDetails['sections'] = []
   if (preview.removed.length)
     sections.push({
-      title: "Supprimés et retirés des lignes de la flotte",
-      tone: "remove",
-      icon: "lucide:minus",
+      title: 'Supprimés et retirés des lignes de la flotte',
+      tone: 'remove',
+      icon: 'lucide:minus',
       rows: preview.removed.map((vehicle) => ({
         name: vehicle.name,
         plate: vehicle.plate,
         detail: vehicle.model ?? undefined,
       })),
-    });
+    })
   if (preview.added.length)
     sections.push({
-      title: "Ajoutés",
-      tone: "add",
-      icon: "lucide:plus",
+      title: 'Ajoutés',
+      tone: 'add',
+      icon: 'lucide:plus',
       rows: preview.added.map((vehicle) => ({
         name: vehicle.name,
         plate: vehicle.plate,
         detail: vehicle.model ?? undefined,
       })),
-    });
+    })
   if (preview.changed.length)
     sections.push({
-      title: "Modifiés",
-      tone: "edit",
-      icon: "lucide:pencil",
+      title: 'Modifiés',
+      tone: 'edit',
+      icon: 'lucide:pencil',
       rows: preview.changed.map(({ before, after }) => ({
         name: after.name,
         plate: after.plate,
         detail: vehicleChange(before, after),
       })),
-    });
-  const nothingChanges = !sections.length;
+    })
+  const nothingChanges = !sections.length
   if (
     !(await askConfirm({
-      title: "Importer les véhicules",
+      title: 'Importer les véhicules',
       message: nothingChanges
-        ? "Le fichier correspond déjà à la liste actuelle : rien ne changera."
+        ? 'Le fichier correspond déjà à la liste actuelle : rien ne changera.'
         : `La liste des véhicules sera remplacée par les ${imported.length} véhicules du fichier.`,
       confirmLabel: preview.removed.length
         ? `Importer et supprimer ${preview.removed.length}`
-        : "Importer",
+        : 'Importer',
       danger: preview.removed.length > 0,
-      icon: "lucide:file-up",
+      icon: 'lucide:file-up',
       details: {
         file: file.name,
         stats: [
           {
-            label: "Ajoutés",
+            label: 'Ajoutés',
             count: preview.added.length,
-            tone: "add",
-            icon: "lucide:plus",
+            tone: 'add',
+            icon: 'lucide:plus',
           },
           {
-            label: "Modifiés",
+            label: 'Modifiés',
             count: preview.changed.length,
-            tone: "edit",
-            icon: "lucide:pencil",
+            tone: 'edit',
+            icon: 'lucide:pencil',
           },
           {
-            label: "Inchangés",
+            label: 'Inchangés',
             count: preview.unchanged,
-            tone: "same",
-            icon: "lucide:check",
+            tone: 'same',
+            icon: 'lucide:check',
           },
           {
-            label: "Supprimés",
+            label: 'Supprimés',
             count: preview.removed.length,
-            tone: "remove",
-            icon: "lucide:minus",
+            tone: 'remove',
+            icon: 'lucide:minus',
           },
         ],
         sections,
       },
     }))
   )
-    return;
+    return
 
-  importingVehicles.value = true;
+  importingVehicles.value = true
   try {
-    const result = await $fetch<VehicleImportResult>(
-      "/api/admin/vehicles/import",
-      {
-        method: "PUT",
-        body: { vehicles: imported },
-        credentials: "include",
-      },
-    );
-    vehicles.value = result.vehicles;
+    const result = await $fetch<VehicleImportResult>('/api/admin/vehicles/import', {
+      method: 'PUT',
+      body: { vehicles: imported },
+      credentials: 'include',
+    })
+    vehicles.value = result.vehicles
     toast.success(
       `Import terminé : ${result.created} ajouté(s), ${result.updated} modifié(s), ${result.deleted} supprimé(s).`,
-    );
+    )
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Import des véhicules impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Import des véhicules impossible.')
   } finally {
-    importingVehicles.value = false;
+    importingVehicles.value = false
   }
 }
 
 async function createSpot() {
-  if (savingSpot.value || !spotForm.name.trim()) return;
-  adminError.value = "";
-  savingSpot.value = true;
+  if (savingSpot.value || !spotForm.name.trim()) return
+  adminError.value = ''
+  savingSpot.value = true
   try {
-    const spot = await $fetch<ParkingSpot>("/api/admin/parking-spots", {
-      method: "POST",
+    const spot = await $fetch<ParkingSpot>('/api/admin/parking-spots', {
+      method: 'POST',
       body: { name: spotForm.name },
-      credentials: "include",
-    });
-    parkingSpots.value = [...parkingSpots.value, spot].sort(bySpotName);
-    spotForm.name = "";
+      credentials: 'include',
+    })
+    parkingSpots.value = [...parkingSpots.value, spot].sort(bySpotName)
+    spotForm.name = ''
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Création de l’emplacement impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Création de l’emplacement impossible.')
   } finally {
-    savingSpot.value = false;
+    savingSpot.value = false
   }
 }
 
 async function saveSpot(spot: ParkingSpot) {
   await withWorking(workingSpotIds, spot.id, async () => {
     try {
-      const saved = await $fetch<ParkingSpot>(
-        `/api/admin/parking-spots/${spot.id}`,
-        {
-          method: "PATCH",
-          body: { name: spot.name },
-          credentials: "include",
-        },
-      );
-      Object.assign(spot, saved);
-      parkingSpots.value = [...parkingSpots.value].sort(bySpotName);
+      const saved = await $fetch<ParkingSpot>(`/api/admin/parking-spots/${spot.id}`, {
+        method: 'PATCH',
+        body: { name: spot.name },
+        credentials: 'include',
+      })
+      Object.assign(spot, saved)
+      parkingSpots.value = [...parkingSpots.value].sort(bySpotName)
     } catch (cause) {
       adminError.value = messageFromError(
         cause,
-        "Modification de l’emplacement impossible.",
-      );
+        'Modification de l’emplacement impossible.',
+      )
     }
-  });
+  })
 }
 
 async function deleteSpot(spot: ParkingSpot) {
   if (
     !(await askConfirm({
-      title: "Supprimer l’emplacement",
+      title: 'Supprimer l’emplacement',
       message: `Supprimer l’emplacement « ${spot.name} » ?`,
-      confirmLabel: "Supprimer",
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:trash-2",
+      icon: 'lucide:trash-2',
     }))
   )
-    return;
+    return
   await withWorking(workingSpotIds, spot.id, async () => {
     try {
       await $fetch(`/api/admin/parking-spots/${spot.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      parkingSpots.value = parkingSpots.value.filter(
-        (item) => item.id !== spot.id,
-      );
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      parkingSpots.value = parkingSpots.value.filter((item) => item.id !== spot.id)
     } catch (cause) {
       adminError.value = messageFromError(
         cause,
-        "Suppression de l’emplacement impossible.",
-      );
+        'Suppression de l’emplacement impossible.',
+      )
     }
-  });
+  })
 }
 
 /** Couleur proposée quand on active la couleur d'un statut ou d'un groupe. */
-const DEFAULT_COLOR = "#46996d";
+const DEFAULT_COLOR = '#46996d'
 
 function toggleColor(item: { color: string | null }, event: Event) {
-  item.color = (event.target as HTMLInputElement).checked
-    ? DEFAULT_COLOR
-    : null;
+  item.color = (event.target as HTMLInputElement).checked ? DEFAULT_COLOR : null
 }
 
 // --- Statuts d'intervention du Dispatch ---
-const interventionStatuses = ref<AdminInterventionStatus[]>(
-  initialStatuses.value ?? [],
-);
+const interventionStatuses = ref<AdminInterventionStatus[]>(initialStatuses.value ?? [])
 const statusForm = reactive({
-  label: "",
-  emoji: "",
+  label: '',
+  emoji: '',
   color: null as string | null,
   is_primo: false,
-  kind: "status" as InterventionStatusKind,
-});
+  kind: 'status' as InterventionStatusKind,
+})
 /** Statuts puis lieux, chacun dans sa liste, dans l'ordre du menu du Dispatch. */
 const statusGroups = computed(() =>
   STATUS_KINDS.map((kind) => ({
     ...kind,
-    items: interventionStatuses.value.filter(
-      (status) => status.kind === kind.value,
-    ),
+    items: interventionStatuses.value.filter((status) => status.kind === kind.value),
   })),
-);
-const savingStatus = ref(false);
-const workingStatusIds = ref<number[]>([]);
+)
+const savingStatus = ref(false)
+const workingStatusIds = ref<number[]>([])
 
 function statusBody(status: {
-  label: string;
-  emoji: string;
-  color: string | null;
-  is_primo: boolean;
-  kind: InterventionStatusKind;
+  label: string
+  emoji: string
+  color: string | null
+  is_primo: boolean
+  kind: InterventionStatusKind
 }) {
   return {
     label: status.label,
@@ -1585,75 +1491,72 @@ function statusBody(status: {
     color: status.color,
     is_primo: status.is_primo,
     kind: status.kind,
-  };
+  }
 }
 
 async function createStatus() {
-  if (savingStatus.value || !statusForm.label.trim()) return;
-  adminError.value = "";
-  savingStatus.value = true;
+  if (savingStatus.value || !statusForm.label.trim()) return
+  adminError.value = ''
+  savingStatus.value = true
   try {
     const created = await $fetch<AdminInterventionStatus>(
-      "/api/admin/intervention-statuses",
+      '/api/admin/intervention-statuses',
       {
-        method: "POST",
+        method: 'POST',
         body: statusBody(statusForm),
-        credentials: "include",
+        credentials: 'include',
       },
-    );
+    )
     // En fin de tableau : il arrive en dernier dans la liste de son type.
-    interventionStatuses.value = [...interventionStatuses.value, created];
+    interventionStatuses.value = [...interventionStatuses.value, created]
     Object.assign(statusForm, {
-      label: "",
-      emoji: "",
+      label: '',
+      emoji: '',
       color: null,
       is_primo: false,
       kind: statusForm.kind,
-    });
+    })
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Création du statut impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Création du statut impossible.')
   } finally {
-    savingStatus.value = false;
+    savingStatus.value = false
   }
 }
 
 const statusKey = (status: AdminInterventionStatus) =>
   JSON.stringify([
-    status.emoji ?? "",
+    status.emoji ?? '',
     status.label.trim(),
-    status.color ?? "",
+    status.color ?? '',
     status.is_primo,
-  ]);
-const statusBaseline = ref<Record<number, string>>({});
+  ])
+const statusBaseline = ref<Record<number, string>>({})
 watch(
   interventionStatuses,
   (list) => {
-    const next = { ...statusBaseline.value };
-    for (const status of list) next[status.id] = statusKey(status);
-    statusBaseline.value = next;
+    const next = { ...statusBaseline.value }
+    for (const status of list) next[status.id] = statusKey(status)
+    statusBaseline.value = next
   },
   { immediate: true },
-);
+)
 const statusDirty = (status: AdminInterventionStatus) =>
-  statusBaseline.value[status.id] !== statusKey(status);
+  statusBaseline.value[status.id] !== statusKey(status)
 function resetStatus(status: AdminInterventionStatus) {
-  const saved = statusBaseline.value[status.id];
-  if (!saved) return;
+  const saved = statusBaseline.value[status.id]
+  if (!saved) return
   const [emoji, label, color, isPrimo] = JSON.parse(saved) as [
     string,
     string,
     string,
     boolean,
-  ];
+  ]
   Object.assign(status, {
     emoji,
     label,
     color: color || null,
     is_primo: isPrimo,
-  });
+  })
 }
 
 async function saveStatus(status: AdminInterventionStatus) {
@@ -1662,47 +1565,41 @@ async function saveStatus(status: AdminInterventionStatus) {
       const saved = await $fetch<AdminInterventionStatus>(
         `/api/admin/intervention-statuses/${status.id}`,
         {
-          method: "PATCH",
+          method: 'PATCH',
           body: statusBody(status),
-          credentials: "include",
+          credentials: 'include',
         },
-      );
-      Object.assign(status, saved);
+      )
+      Object.assign(status, saved)
       statusBaseline.value = {
         ...statusBaseline.value,
         [status.id]: statusKey(status),
-      };
+      }
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Modification du statut impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Modification du statut impossible.')
     }
-  });
+  })
 }
 
 /** Change le type d'un statut (statut, lieu, consultation) : enregistré tout de suite, il arrive en fin de liste. */
 async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
-  const previous = status.kind;
-  status.kind = (event.target as HTMLSelectElement)
-    .value as InterventionStatusKind;
-  adminError.value = "";
-  await saveStatus(status);
+  const previous = status.kind
+  status.kind = (event.target as HTMLSelectElement).value as InterventionStatusKind
+  adminError.value = ''
+  await saveStatus(status)
   if (adminError.value) {
-    status.kind = previous;
-    return;
+    status.kind = previous
+    return
   }
   interventionStatuses.value = [
     ...interventionStatuses.value.filter((item) => item.id !== status.id),
     status,
-  ];
+  ]
 }
 
 // --- Ordre des cartes d'intervention sur le Dispatch ---
-const cardOrder = ref<CardCategory[]>(
-  CARD_CATEGORIES.map((category) => category.value),
-);
-const savingCardOrder = ref(false);
+const cardOrder = ref<CardCategory[]>(CARD_CATEGORIES.map((category) => category.value))
+const savingCardOrder = ref(false)
 const cardOrderItems = computed(() =>
   cardOrder.value.map(
     (value) =>
@@ -1710,18 +1607,18 @@ const cardOrderItems = computed(() =>
         value,
         label: value,
         short: value,
-        hint: "",
+        hint: '',
       },
   ),
-);
+)
 
 async function loadCardOrder() {
   try {
     const result = await $fetch<{ order: CardCategory[] }>(
-      "/api/admin/intervention-statuses/card-order",
-      { credentials: "include" },
-    );
-    cardOrder.value = result.order;
+      '/api/admin/intervention-statuses/card-order',
+      { credentials: 'include' },
+    )
+    cardOrder.value = result.order
   } catch {
     // Garde l'ordre par défaut : il reste modifiable.
   }
@@ -1729,60 +1626,53 @@ async function loadCardOrder() {
 
 /** Monte (-1) ou descend (1) une catégorie, puis enregistre le nouvel ordre. */
 async function moveCardCategory(index: number, direction: -1 | 1) {
-  const target = index + direction;
-  if (target < 0 || target >= cardOrder.value.length) return;
-  const previous = [...cardOrder.value];
-  const next = [...previous];
-  next.splice(target, 0, ...next.splice(index, 1));
-  cardOrder.value = next;
-  savingCardOrder.value = true;
+  const target = index + direction
+  if (target < 0 || target >= cardOrder.value.length) return
+  const previous = [...cardOrder.value]
+  const next = [...previous]
+  next.splice(target, 0, ...next.splice(index, 1))
+  cardOrder.value = next
+  savingCardOrder.value = true
   try {
     const result = await $fetch<{ order: CardCategory[] }>(
-      "/api/admin/intervention-statuses/card-order",
-      { method: "PUT", body: { order: next }, credentials: "include" },
-    );
-    cardOrder.value = result.order;
+      '/api/admin/intervention-statuses/card-order',
+      { method: 'PUT', body: { order: next }, credentials: 'include' },
+    )
+    cardOrder.value = result.order
   } catch (cause) {
-    cardOrder.value = previous;
+    cardOrder.value = previous
     adminError.value = messageFromError(
       cause,
       "Enregistrement de l'ordre des cartes impossible.",
-    );
+    )
   } finally {
-    savingCardOrder.value = false;
+    savingCardOrder.value = false
   }
 }
 
-onMounted(loadCardOrder);
+onMounted(loadCardOrder)
 
 /** Place le statut au rang voulu (1 = en tête) dans la liste de son type. */
 async function moveStatusToPosition(
   status: AdminInterventionStatus,
   position: number,
 ): Promise<boolean> {
-  let moved = false;
+  let moved = false
   await withWorking(workingStatusIds, status.id, async () => {
     try {
       const ordered = await $fetch<AdminInterventionStatus[]>(
         `/api/admin/intervention-statuses/${status.id}/move`,
-        { method: "POST", query: { position }, credentials: "include" },
-      );
+        { method: 'POST', query: { position }, credentials: 'include' },
+      )
       // Garde les saisies en cours : seul l'ordre vient du serveur.
-      const byId = new Map(
-        interventionStatuses.value.map((item) => [item.id, item]),
-      );
-      interventionStatuses.value = ordered.map(
-        (item) => byId.get(item.id) ?? item,
-      );
-      moved = true;
+      const byId = new Map(interventionStatuses.value.map((item) => [item.id, item]))
+      interventionStatuses.value = ordered.map((item) => byId.get(item.id) ?? item)
+      moved = true
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Déplacement du statut impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Déplacement du statut impossible.')
     }
-  });
-  return moved;
+  })
+  return moved
 }
 
 /** Champ « position » : le statut va directement au rang tapé. */
@@ -1791,14 +1681,13 @@ async function moveStatusTo(
   index: number,
   event: Event,
 ) {
-  const input = event.target as HTMLInputElement;
-  const position = Math.round(Number(input.value));
+  const input = event.target as HTMLInputElement
+  const position = Math.round(Number(input.value))
   if (!Number.isFinite(position) || position < 1 || position === index + 1) {
-    input.value = String(index + 1);
-    return;
+    input.value = String(index + 1)
+    return
   }
-  if (!(await moveStatusToPosition(status, position)))
-    input.value = String(index + 1);
+  if (!(await moveStatusToPosition(status, position))) input.value = String(index + 1)
 }
 
 /*
@@ -1806,251 +1695,226 @@ async function moveStatusTo(
  * un trait montre où le statut va tomber, et on lâche. Seulement à
  * l'intérieur de son type (statuts, lieux, consultations).
  */
-const statusArmedId = ref<number | null>(null);
-const statusDragId = ref<number | null>(null);
-const statusDrop = ref<{ id: number; after: boolean } | null>(null);
+const statusArmedId = ref<number | null>(null)
+const statusDragId = ref<number | null>(null)
+const statusDrop = ref<{ id: number; after: boolean } | null>(null)
 
 function draggedStatus() {
-  return interventionStatuses.value.find(
-    (item) => item.id === statusDragId.value,
-  );
+  return interventionStatuses.value.find((item) => item.id === statusDragId.value)
 }
 
 function onStatusDragStart(status: AdminInterventionStatus, event: DragEvent) {
   if (statusArmedId.value !== status.id) {
-    event.preventDefault();
-    return;
+    event.preventDefault()
+    return
   }
-  statusDragId.value = status.id;
+  statusDragId.value = status.id
   if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", String(status.id));
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(status.id))
   }
 }
 
 function onStatusDragOver(status: AdminInterventionStatus, event: DragEvent) {
-  const dragged = draggedStatus();
-  if (!dragged || dragged.kind !== status.kind) return;
-  event.preventDefault();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const dragged = draggedStatus()
+  if (!dragged || dragged.kind !== status.kind) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
   statusDrop.value = {
     id: status.id,
     after: event.clientY > box.top + box.height / 2,
-  };
+  }
 }
 
 function onStatusDragEnd() {
-  statusArmedId.value = null;
-  statusDragId.value = null;
-  statusDrop.value = null;
+  statusArmedId.value = null
+  statusDragId.value = null
+  statusDrop.value = null
 }
 
 async function onStatusDrop(items: AdminInterventionStatus[]) {
-  const dragged = draggedStatus();
-  const drop = statusDrop.value;
-  onStatusDragEnd();
-  if (!dragged || !drop) return;
-  const from = items.findIndex((item) => item.id === dragged.id);
-  let to =
-    items.findIndex((item) => item.id === drop.id) + (drop.after ? 1 : 0);
-  if (from < 0 || to < 0) return;
-  if (from < to) to -= 1;
-  if (to === from) return;
-  await moveStatusToPosition(dragged, to + 1);
+  const dragged = draggedStatus()
+  const drop = statusDrop.value
+  onStatusDragEnd()
+  if (!dragged || !drop) return
+  const from = items.findIndex((item) => item.id === dragged.id)
+  let to = items.findIndex((item) => item.id === drop.id) + (drop.after ? 1 : 0)
+  if (from < 0 || to < 0) return
+  if (from < to) to -= 1
+  if (to === from) return
+  await moveStatusToPosition(dragged, to + 1)
 }
 
 /** Trait de dépose au-dessus ou en dessous de la ligne survolée. */
 function statusDropClass(status: AdminInterventionStatus) {
-  if (statusDragId.value === null) return {};
+  if (statusDragId.value === null) return {}
   return {
-    "is-dragging": statusDragId.value === status.id,
-    "is-drop-before":
+    'is-dragging': statusDragId.value === status.id,
+    'is-drop-before':
       statusDrop.value?.id === status.id &&
       !statusDrop.value.after &&
       statusDragId.value !== status.id,
-    "is-drop-after":
+    'is-drop-after':
       statusDrop.value?.id === status.id &&
       statusDrop.value.after &&
       statusDragId.value !== status.id,
-  };
+  }
 }
 
 /** Même tri au doigt : appui long sur la poignée, puis glisser. */
-const statusSection = ref<HTMLElement | null>(null);
+const statusSection = ref<HTMLElement | null>(null)
 useTouchSort(statusSection, {
   canStart: (id) => !workingStatusIds.value.includes(id),
   onStart: (id) => {
-    statusDragId.value = id;
+    statusDragId.value = id
   },
   onOver: (id, after) => {
-    const dragged = draggedStatus();
-    const target = interventionStatuses.value.find((item) => item.id === id);
+    const dragged = draggedStatus()
+    const target = interventionStatuses.value.find((item) => item.id === id)
     statusDrop.value =
-      dragged && target && target.kind === dragged.kind
-        ? { id: target.id, after }
-        : null;
+      dragged && target && target.kind === dragged.kind ? { id: target.id, after } : null
   },
   onDrop: () => {
-    const dragged = draggedStatus();
-    const group = statusGroups.value.find(
-      (item) => item.value === dragged?.kind,
-    );
-    if (group) void onStatusDrop(group.items);
-    else onStatusDragEnd();
+    const dragged = draggedStatus()
+    const group = statusGroups.value.find((item) => item.value === dragged?.kind)
+    if (group) void onStatusDrop(group.items)
+    else onStatusDragEnd()
   },
   onCancel: onStatusDragEnd,
-});
+})
 
 async function deleteStatus(status: AdminInterventionStatus) {
   if (
     !(await askConfirm({
-      title: "Supprimer le statut",
+      title: 'Supprimer le statut',
       message: `Supprimer le statut « ${status.emoji} ${status.label} » ?`,
-      confirmLabel: "Supprimer",
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:trash-2",
+      icon: 'lucide:trash-2',
     }))
   )
-    return;
+    return
   await withWorking(workingStatusIds, status.id, async () => {
     try {
       await $fetch(`/api/admin/intervention-statuses/${status.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
+        method: 'DELETE',
+        credentials: 'include',
+      })
       interventionStatuses.value = interventionStatuses.value.filter(
         (item) => item.id !== status.id,
-      );
+      )
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Suppression du statut impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Suppression du statut impossible.')
     }
-  });
+  })
 }
 
 // --- Groupes : appartenance proposée dans la Crise et la Morgue ---
 const byGroupName = (a: AffiliationGroup, b: AffiliationGroup) =>
-  a.name.localeCompare(b.name, "fr", { sensitivity: "base" });
-const groups = ref<AffiliationGroup[]>(initialGroups.value ?? []);
-const groupForm = reactive({ name: "", color: null as string | null });
-const savingGroup = ref(false);
-const workingGroupIds = ref<number[]>([]);
+  a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })
+const groups = ref<AffiliationGroup[]>(initialGroups.value ?? [])
+const groupForm = reactive({ name: '', color: null as string | null })
+const savingGroup = ref(false)
+const workingGroupIds = ref<number[]>([])
 
 const groupKey = (group: AffiliationGroup) =>
-  JSON.stringify([group.name.trim(), group.color ?? ""]);
+  JSON.stringify([group.name.trim(), group.color ?? ''])
 watch(
   groups,
   (list) => {
-    const next = { ...catalogBaseline.value };
-    for (const group of list) next[`g${group.id}`] = groupKey(group);
-    catalogBaseline.value = next;
+    const next = { ...catalogBaseline.value }
+    for (const group of list) next[`g${group.id}`] = groupKey(group)
+    catalogBaseline.value = next
   },
   { immediate: true },
-);
+)
 const groupDirty = (group: AffiliationGroup) =>
-  catalogBaseline.value[`g${group.id}`] !== groupKey(group);
+  catalogBaseline.value[`g${group.id}`] !== groupKey(group)
 function resetGroup(group: AffiliationGroup) {
-  const saved = catalogBaseline.value[`g${group.id}`];
-  if (!saved) return;
-  const [name, color] = JSON.parse(saved) as [string, string];
-  group.name = name;
-  group.color = color || null;
+  const saved = catalogBaseline.value[`g${group.id}`]
+  if (!saved) return
+  const [name, color] = JSON.parse(saved) as [string, string]
+  group.name = name
+  group.color = color || null
 }
 
 function groupBody(group: { name: string; color: string | null }) {
-  return { name: group.name, color: group.color };
+  return { name: group.name, color: group.color }
 }
 
 async function createGroup() {
-  if (savingGroup.value || !groupForm.name.trim()) return;
-  adminError.value = "";
-  savingGroup.value = true;
+  if (savingGroup.value || !groupForm.name.trim()) return
+  adminError.value = ''
+  savingGroup.value = true
   try {
-    const group = await $fetch<AffiliationGroup>("/api/admin/groups", {
-      method: "POST",
+    const group = await $fetch<AffiliationGroup>('/api/admin/groups', {
+      method: 'POST',
       body: groupBody(groupForm),
-      credentials: "include",
-    });
-    groups.value = [...groups.value, group].sort(byGroupName);
-    Object.assign(groupForm, { name: "", color: null });
+      credentials: 'include',
+    })
+    groups.value = [...groups.value, group].sort(byGroupName)
+    Object.assign(groupForm, { name: '', color: null })
   } catch (cause) {
-    adminError.value = messageFromError(
-      cause,
-      "Création du groupe impossible.",
-    );
+    adminError.value = messageFromError(cause, 'Création du groupe impossible.')
   } finally {
-    savingGroup.value = false;
+    savingGroup.value = false
   }
 }
 
 async function saveGroup(group: AffiliationGroup) {
   await withWorking(workingGroupIds, group.id, async () => {
     try {
-      const saved = await $fetch<AffiliationGroup>(
-        `/api/admin/groups/${group.id}`,
-        {
-          method: "PATCH",
-          body: groupBody(group),
-          credentials: "include",
-        },
-      );
-      Object.assign(group, saved);
-      groups.value = [...groups.value].sort(byGroupName);
+      const saved = await $fetch<AffiliationGroup>(`/api/admin/groups/${group.id}`, {
+        method: 'PATCH',
+        body: groupBody(group),
+        credentials: 'include',
+      })
+      Object.assign(group, saved)
+      groups.value = [...groups.value].sort(byGroupName)
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Modification du groupe impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Modification du groupe impossible.')
     }
-  });
+  })
 }
 
 async function deleteGroup(group: AffiliationGroup) {
   if (
     !(await askConfirm({
-      title: "Supprimer le groupe",
+      title: 'Supprimer le groupe',
       message: `Supprimer le groupe « ${group.name} » ? Les blessés et défunts gardent leur appartenance.`,
-      confirmLabel: "Supprimer",
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:trash-2",
+      icon: 'lucide:trash-2',
     }))
   )
-    return;
+    return
   await withWorking(workingGroupIds, group.id, async () => {
     try {
       await $fetch(`/api/admin/groups/${group.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      groups.value = groups.value.filter((item) => item.id !== group.id);
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      groups.value = groups.value.filter((item) => item.id !== group.id)
     } catch (cause) {
-      adminError.value = messageFromError(
-        cause,
-        "Suppression du groupe impossible.",
-      );
+      adminError.value = messageFromError(cause, 'Suppression du groupe impossible.')
     }
-  });
+  })
 }
 
 /** `quiet` : mise à jour en direct, sans indicateur de chargement ni message d'erreur. */
 async function loadGoogleSheetsConfig(preserveUnsaved = false, quiet = false) {
-  const valuesBeforeLoad = googleSheetsConfigSnapshot();
-  const preserveWrite = preserveUnsaved && googleSheetsWriteDirty.value;
-  const preserveRead = preserveUnsaved && googleSheetsReadDirty.value;
+  const valuesBeforeLoad = googleSheetsConfigSnapshot()
+  const preserveWrite = preserveUnsaved && googleSheetsWriteDirty.value
+  const preserveRead = preserveUnsaved && googleSheetsReadDirty.value
   if (!quiet) {
-    googleSheetsLoading.value = true;
-    googleSheetsError.value = "";
+    googleSheetsLoading.value = true
+    googleSheetsError.value = ''
   }
   try {
-    const config = await $fetch<GoogleSheetsConfig>(
-      "/api/admin/settings/google-sheets",
-      {
-        credentials: "include",
-      },
-    );
+    const config = await $fetch<GoogleSheetsConfig>('/api/admin/settings/google-sheets', {
+      credentials: 'include',
+    })
     Object.assign(googleSheetsConfig, {
       configured: config.configured,
       enabled: config.enabled ?? false,
@@ -2061,327 +1925,311 @@ async function loadGoogleSheetsConfig(preserveUnsaved = false, quiet = false) {
       connection_status: config.connection_status,
       connection_error: config.connection_error,
       read_enabled: config.read_enabled ?? false,
-      read_spreadsheet_id: config.read_spreadsheet_id ?? "",
-      read_sheet_name: config.read_sheet_name ?? "",
-      read_lses_cell: config.read_lses_cell ?? "B3",
-      read_safd_cell: config.read_safd_cell ?? "D3",
-      read_lses_central_cell: config.read_lses_central_cell ?? "C6",
-      write_name_cell: config.write_name_cell ?? "A1",
-      write_phone_cell: config.write_phone_cell ?? "B1",
-      write_hospital_cell: config.write_hospital_cell ?? "C1",
-      write_info_cell: config.write_info_cell ?? "D1",
-      write_info_text: config.write_info_text ?? "",
-      write_info_auto_text:
-        config.write_info_auto_text ?? "En service : {grade}.",
-    });
+      read_spreadsheet_id: config.read_spreadsheet_id ?? '',
+      read_sheet_name: config.read_sheet_name ?? '',
+      read_lses_cell: config.read_lses_cell ?? 'B3',
+      read_safd_cell: config.read_safd_cell ?? 'D3',
+      read_lses_central_cell: config.read_lses_central_cell ?? 'C6',
+      write_name_cell: config.write_name_cell ?? 'A1',
+      write_phone_cell: config.write_phone_cell ?? 'B1',
+      write_hospital_cell: config.write_hospital_cell ?? 'C1',
+      write_info_cell: config.write_info_cell ?? 'D1',
+      write_info_text: config.write_info_text ?? '',
+      write_info_auto_text: config.write_info_auto_text ?? 'En service : {grade}.',
+    })
     if (preserveWrite) {
       Object.assign(
         googleSheetsConfig,
-        Object.fromEntries(
-          writeConfigKeys.map((key) => [key, valuesBeforeLoad[key]]),
-        ),
-      );
+        Object.fromEntries(writeConfigKeys.map((key) => [key, valuesBeforeLoad[key]])),
+      )
     }
     if (preserveRead) {
       Object.assign(
         googleSheetsConfig,
-        Object.fromEntries(
-          readConfigKeys.map((key) => [key, valuesBeforeLoad[key]]),
-        ),
-      );
+        Object.fromEntries(readConfigKeys.map((key) => [key, valuesBeforeLoad[key]])),
+      )
     }
-    savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(config);
+    savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(config)
   } catch (cause) {
     if (!quiet)
       googleSheetsError.value = messageFromError(
         cause,
-        "Impossible de charger la configuration Google Sheets.",
-      );
+        'Impossible de charger la configuration Google Sheets.',
+      )
   } finally {
-    if (!quiet) googleSheetsLoading.value = false;
+    if (!quiet) googleSheetsLoading.value = false
   }
 }
 
-async function saveGoogleSheetsSection(section: "write" | "read") {
+async function saveGoogleSheetsSection(section: 'write' | 'read') {
   if (
     googleSheetsSaving.value ||
-    (section === "write"
-      ? !googleSheetsWriteDirty.value
-      : !googleSheetsReadDirty.value)
+    (section === 'write' ? !googleSheetsWriteDirty.value : !googleSheetsReadDirty.value)
   )
-    return;
+    return
 
-  const saved = savedGoogleSheetsConfig.value;
-  if (!saved) return;
+  const saved = savedGoogleSheetsConfig.value
+  if (!saved) return
 
-  googleSheetsSaving.value = true;
-  googleSheetsError.value = "";
+  googleSheetsSaving.value = true
+  googleSheetsError.value = ''
   try {
-    const current = googleSheetsConfigSnapshot();
-    const keys = section === "write" ? writeConfigKeys : readConfigKeys;
+    const current = googleSheetsConfigSnapshot()
+    const keys = section === 'write' ? writeConfigKeys : readConfigKeys
     const sectionValues = Object.fromEntries(
       keys.map((key) => [key, current[key]]),
-    ) as Partial<GoogleSheetsConfigValues>;
+    ) as Partial<GoogleSheetsConfigValues>
     const response = await $fetch<GoogleSheetsConfig>(
-      "/api/admin/settings/google-sheets",
+      '/api/admin/settings/google-sheets',
       {
-        method: "PUT",
+        method: 'PUT',
         body: {
           ...saved,
           ...sectionValues,
         },
-        credentials: "include",
+        credentials: 'include',
       },
-    );
-    savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(response);
+    )
+    savedGoogleSheetsConfig.value = googleSheetsConfigValuesFrom(response)
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
-      "Impossible de sauvegarder la configuration Google Sheets.",
-    );
+      'Impossible de sauvegarder la configuration Google Sheets.',
+    )
   } finally {
-    googleSheetsSaving.value = false;
+    googleSheetsSaving.value = false
   }
 }
 
 async function handleServiceAccountInput(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0] ?? null;
-  input.value = "";
-  if (file) await uploadGoogleServiceAccount(file);
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  input.value = ''
+  if (file) await uploadGoogleServiceAccount(file)
 }
 
 async function handleServiceAccountDrop(event: DragEvent) {
-  serviceAccountDragging.value = false;
-  const file = event.dataTransfer?.files[0];
-  if (file) await uploadGoogleServiceAccount(file);
+  serviceAccountDragging.value = false
+  const file = event.dataTransfer?.files[0]
+  if (file) await uploadGoogleServiceAccount(file)
 }
 
 async function uploadGoogleServiceAccount(file = serviceAccountFile.value) {
-  if (googleSheetsUploading.value) return;
+  if (googleSheetsUploading.value) return
   if (!file) {
-    googleSheetsError.value = "Sélectionnez ou déposez un fichier JSON.";
-    return;
+    googleSheetsError.value = 'Sélectionnez ou déposez un fichier JSON.'
+    return
   }
-  if (!file.name.toLowerCase().endsWith(".json")) {
-    googleSheetsError.value = "Le fichier doit être au format JSON (.json).";
-    return;
+  if (!file.name.toLowerCase().endsWith('.json')) {
+    googleSheetsError.value = 'Le fichier doit être au format JSON (.json).'
+    return
   }
-  serviceAccountFile.value = file;
-  googleSheetsUploading.value = true;
-  googleSheetsError.value = "";
+  serviceAccountFile.value = file
+  googleSheetsUploading.value = true
+  googleSheetsError.value = ''
   try {
-    const formData = new FormData();
-    formData.append("file", file);
-    await $fetch("/api/admin/settings/google-sheets/service-account", {
-      method: "POST",
+    const formData = new FormData()
+    formData.append('file', file)
+    await $fetch('/api/admin/settings/google-sheets/service-account', {
+      method: 'POST',
       body: formData,
-      credentials: "include",
-    });
-    await loadGoogleSheetsConfig(true);
-    serviceAccountFile.value = null;
+      credentials: 'include',
+    })
+    await loadGoogleSheetsConfig(true)
+    serviceAccountFile.value = null
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
-      "Échec du upload du compte de service.",
-    );
+      'Échec du upload du compte de service.',
+    )
   } finally {
-    googleSheetsUploading.value = false;
+    googleSheetsUploading.value = false
   }
 }
 
 function cancelServiceAccountUpload() {
-  if (!googleSheetsUploading.value) serviceAccountFile.value = null;
+  if (!googleSheetsUploading.value) serviceAccountFile.value = null
 }
 
 async function deleteGoogleServiceAccount() {
   if (
     !(await askConfirm({
-      title: "Supprimer le compte de service",
-      message:
-        "Voulez-vous vraiment supprimer le compte de service Google de S3 ?",
-      confirmLabel: "Supprimer",
+      title: 'Supprimer le compte de service',
+      message: 'Voulez-vous vraiment supprimer le compte de service Google de S3 ?',
+      confirmLabel: 'Supprimer',
       danger: true,
-      icon: "lucide:trash-2",
+      icon: 'lucide:trash-2',
     }))
   )
-    return;
-  googleSheetsError.value = "";
+    return
+  googleSheetsError.value = ''
   try {
-    await $fetch("/api/admin/settings/google-sheets/service-account", {
-      method: "DELETE",
-      credentials: "include",
-    });
-    await loadGoogleSheetsConfig(true);
+    await $fetch('/api/admin/settings/google-sheets/service-account', {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    await loadGoogleSheetsConfig(true)
   } catch (cause) {
     googleSheetsError.value = messageFromError(
       cause,
-      "Échec de la suppression du compte de service.",
-    );
+      'Échec de la suppression du compte de service.',
+    )
   }
 }
 
 // --- Logo et image de fond du site (S3 : images/logos/, images/backgrounds/) ---
-type BrandingKind = "logo" | "background";
+type BrandingKind = 'logo' | 'background'
 const BRANDING_LABELS: Record<BrandingKind, string> = {
-  logo: "le logo",
+  logo: 'le logo',
   background: "l'image de fond",
-};
-const { branding, set: setBranding } = useBranding();
+}
+const { branding, set: setBranding } = useBranding()
 const brandingInputs: Record<BrandingKind, HTMLInputElement | null> = {
   logo: null,
   background: null,
-};
-const brandingBusy = ref<BrandingKind | null>(null);
+}
+const brandingBusy = ref<BrandingKind | null>(null)
 
-const appVersion = useRuntimeConfig().public.appVersion;
-const siteNameDraft = ref(branding.value.name);
-const siteNameSaving = ref(false);
+const appVersion = useRuntimeConfig().public.appVersion
+const siteNameDraft = ref(branding.value.name)
+const siteNameSaving = ref(false)
 watch(
   () => branding.value.name,
   (name) => {
-    siteNameDraft.value = name;
+    siteNameDraft.value = name
   },
-);
+)
 const siteNameDirty = computed(
-  () => (siteNameDraft.value.trim() || "BCES") !== branding.value.name,
-);
+  () => (siteNameDraft.value.trim() || 'BCES') !== branding.value.name,
+)
 
 async function saveSiteName() {
-  if (siteNameSaving.value || !siteNameDirty.value) return;
-  siteNameSaving.value = true;
+  if (siteNameSaving.value || !siteNameDirty.value) return
+  siteNameSaving.value = true
   try {
-    const saved = await $fetch<Branding>("/api/admin/settings/branding/name", {
-      method: "PUT",
+    const saved = await $fetch<Branding>('/api/admin/settings/branding/name', {
+      method: 'PUT',
       body: { name: siteNameDraft.value },
-      credentials: "include",
-    });
-    setBranding(saved);
-    siteNameDraft.value = saved.name;
-    toast.success("Nom du site enregistré.");
+      credentials: 'include',
+    })
+    setBranding(saved)
+    siteNameDraft.value = saved.name
+    toast.success('Nom du site enregistré.')
   } catch (cause) {
-    toast.error(messageFromError(cause, "Échec de l'enregistrement du nom."));
+    toast.error(messageFromError(cause, "Échec de l'enregistrement du nom."))
   } finally {
-    siteNameSaving.value = false;
+    siteNameSaving.value = false
   }
 }
 
 function setBrandingInput(kind: BrandingKind, el: unknown) {
-  brandingInputs[kind] = el instanceof HTMLInputElement ? el : null;
+  brandingInputs[kind] = el instanceof HTMLInputElement ? el : null
 }
 
 function pickBrandingFile(kind: BrandingKind) {
-  const input = brandingInputs[kind];
-  if (!input || brandingBusy.value) return;
-  input.value = "";
-  input.click();
+  const input = brandingInputs[kind]
+  if (!input || brandingBusy.value) return
+  input.value = ''
+  input.click()
 }
 
 async function handleBrandingInput(kind: BrandingKind, event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || brandingBusy.value) return;
-  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-    toast.error("Format non pris en charge : PNG, JPEG ou WebP.");
-    return;
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || brandingBusy.value) return
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    toast.error('Format non pris en charge : PNG, JPEG ou WebP.')
+    return
   }
-  brandingBusy.value = kind;
+  brandingBusy.value = kind
   try {
-    const formData = new FormData();
-    formData.append("file", file);
-    const saved = await $fetch<Branding>(
-      `/api/admin/settings/branding/${kind}`,
-      { method: "POST", body: formData, credentials: "include" },
-    );
-    setBranding(saved);
-    toast.success(
-      kind === "logo" ? "Logo mis à jour." : "Image de fond mise à jour.",
-    );
+    const formData = new FormData()
+    formData.append('file', file)
+    const saved = await $fetch<Branding>(`/api/admin/settings/branding/${kind}`, {
+      method: 'POST',
+      body: formData,
+      credentials: 'include',
+    })
+    setBranding(saved)
+    toast.success(kind === 'logo' ? 'Logo mis à jour.' : 'Image de fond mise à jour.')
   } catch (cause) {
-    toast.error(
-      messageFromError(cause, `Échec de l'envoi de ${BRANDING_LABELS[kind]}.`),
-    );
+    toast.error(messageFromError(cause, `Échec de l'envoi de ${BRANDING_LABELS[kind]}.`))
   } finally {
-    brandingBusy.value = null;
+    brandingBusy.value = null
   }
 }
 
 async function resetBranding(kind: BrandingKind) {
-  if (brandingBusy.value) return;
+  if (brandingBusy.value) return
   if (
     !(await askConfirm({
       title:
-        kind === "logo"
-          ? "Rétablir le logo par défaut"
+        kind === 'logo'
+          ? 'Rétablir le logo par défaut'
           : "Rétablir l'image de fond par défaut",
       message: `L'image envoyée sera supprimée du S3 et ${BRANDING_LABELS[kind]} d'origine reviendra sur toutes les pages.`,
-      confirmLabel: "Rétablir",
-      icon: "lucide:rotate-ccw",
+      confirmLabel: 'Rétablir',
+      icon: 'lucide:rotate-ccw',
     }))
   )
-    return;
-  brandingBusy.value = kind;
+    return
+  brandingBusy.value = kind
   try {
-    const saved = await $fetch<Branding>(
-      `/api/admin/settings/branding/${kind}`,
-      { method: "DELETE", credentials: "include" },
-    );
-    setBranding(saved);
+    const saved = await $fetch<Branding>(`/api/admin/settings/branding/${kind}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    setBranding(saved)
     toast.success(
-      kind === "logo"
-        ? "Logo par défaut rétabli."
-        : "Image de fond par défaut rétablie.",
-    );
+      kind === 'logo' ? 'Logo par défaut rétabli.' : 'Image de fond par défaut rétablie.',
+    )
   } catch (cause) {
     toast.error(
-      messageFromError(
-        cause,
-        `Échec du retour à ${BRANDING_LABELS[kind]} par défaut.`,
-      ),
-    );
+      messageFromError(cause, `Échec du retour à ${BRANDING_LABELS[kind]} par défaut.`),
+    )
   } finally {
-    brandingBusy.value = null;
+    brandingBusy.value = null
   }
 }
 
 function statusLabel(status: string) {
-  if (status === "pending") return "En attente";
-  if (status === "disabled") return "Désactivé";
-  if (status === "rejected") return "Refusé";
-  return "Actif";
+  if (status === 'pending') return 'En attente'
+  if (status === 'disabled') return 'Désactivé'
+  if (status === 'rejected') return 'Refusé'
+  return 'Actif'
 }
 /*
  * Tout se met à jour en direct (cf. useLiveRefresh) : chaque liste garde les
  * lignes modifiées et pas encore enregistrées, et les réglages en cours de
  * modification ne sont pas écrasés.
  */
-const usersLive = useLiveList(users);
-const rolesLive = useLiveList(roles);
-const vehiclesLive = useLiveList(vehicles);
-const parkingSpotsLive = useLiveList(parkingSpots);
-const statusesLive = useLiveList(interventionStatuses);
-const groupsLive = useLiveList(groups);
+const usersLive = useLiveList(users)
+const rolesLive = useLiveList(roles)
+const vehiclesLive = useLiveList(vehicles)
+const parkingSpotsLive = useLiveList(parkingSpots)
+const statusesLive = useLiveList(interventionStatuses)
+const groupsLive = useLiveList(groups)
 
 function fetchAdmin<T>(path: string) {
-  return $fetch<T>(path, { credentials: "include" });
+  return $fetch<T>(path, { credentials: 'include' })
 }
 
 async function refreshSettings() {
-  const fresh = await fetchAdmin<AppSettings>("/api/admin/settings");
-  if (settingsDirty.value) return;
-  Object.assign(settings, fresh);
-  persistedSettings.value = { ...fresh };
+  const fresh = await fetchAdmin<AppSettings>('/api/admin/settings')
+  if (settingsDirty.value) return
+  Object.assign(settings, fresh)
+  persistedSettings.value = { ...fresh }
 }
 
 async function refreshStorm() {
-  const fresh = await fetchAdmin<StormSettings>("/api/admin/settings/storm");
-  storm.next_storm_at = fresh.next_storm_at;
-  storm.timezone = fresh.timezone;
-  if (stormDirty.value) return;
-  storm.enabled = fresh.enabled;
-  storm.time = fresh.time;
-  savedStorm.value = { enabled: fresh.enabled, time: fresh.time };
+  const fresh = await fetchAdmin<StormSettings>('/api/admin/settings/storm')
+  storm.next_storm_at = fresh.next_storm_at
+  storm.timezone = fresh.timezone
+  if (stormDirty.value) return
+  storm.enabled = fresh.enabled
+  storm.time = fresh.time
+  savedStorm.value = { enabled: fresh.enabled, time: fresh.time }
 }
 
 async function refreshAdministration() {
@@ -2391,161 +2239,154 @@ async function refreshAdministration() {
     refreshRegistrations(),
     refreshSettings(),
     refreshStorm(),
-    fetchAdmin<FleetVehicle[]>("/api/admin/vehicles").then(vehiclesLive.apply),
-    fetchAdmin<ParkingSpot[]>("/api/admin/parking-spots").then(
-      parkingSpotsLive.apply,
+    fetchAdmin<FleetVehicle[]>('/api/admin/vehicles').then(vehiclesLive.apply),
+    fetchAdmin<ParkingSpot[]>('/api/admin/parking-spots').then(parkingSpotsLive.apply),
+    fetchAdmin<AdminInterventionStatus[]>('/api/admin/intervention-statuses').then(
+      statusesLive.apply,
     ),
-    fetchAdmin<AdminInterventionStatus[]>(
-      "/api/admin/intervention-statuses",
-    ).then(statusesLive.apply),
-    fetchAdmin<AffiliationGroup[]>("/api/admin/groups").then(groupsLive.apply),
+    fetchAdmin<AffiliationGroup[]>('/api/admin/groups').then(groupsLive.apply),
     loadCardOrder(),
     loadGoogleSheetsConfig(true, true),
     loadBloodSheet(true),
-  ]);
+  ])
 }
 
 // --- Poches de sang → Google Sheets ---
 interface BloodSheetValues {
-  enabled: boolean;
-  spreadsheet_id: string;
-  sheet_name: string;
-  updated_cell: string;
-  usable_cell: string;
-  list_range: string;
-  updated_label_cell: string;
-  usable_label_cell: string;
-  title_cell: string;
-  header_range: string;
+  enabled: boolean
+  spreadsheet_id: string
+  sheet_name: string
+  updated_cell: string
+  usable_cell: string
+  list_range: string
+  updated_label_cell: string
+  usable_label_cell: string
+  title_cell: string
+  header_range: string
 }
 interface BloodSheetConfig extends BloodSheetValues {
-  last_synced_at: string | null;
-  last_error: string | null;
-  truncated: number;
+  last_synced_at: string | null
+  last_error: string | null
+  truncated: number
 }
 const bloodSheet = reactive<BloodSheetValues>({
   enabled: false,
-  spreadsheet_id: "",
-  sheet_name: "",
-  updated_cell: "D2",
-  usable_cell: "D4",
-  list_range: "D7:E45",
-  updated_label_cell: "D1",
-  usable_label_cell: "D3",
-  title_cell: "D5",
-  header_range: "D6:E6",
-});
-const bloodSheetSaved = ref<BloodSheetValues | null>(null);
+  spreadsheet_id: '',
+  sheet_name: '',
+  updated_cell: 'D2',
+  usable_cell: 'D4',
+  list_range: 'D7:E45',
+  updated_label_cell: 'D1',
+  usable_label_cell: 'D3',
+  title_cell: 'D5',
+  header_range: 'D6:E6',
+})
+const bloodSheetSaved = ref<BloodSheetValues | null>(null)
 const bloodSheetStatus = ref<Pick<
   BloodSheetConfig,
-  "last_synced_at" | "last_error" | "truncated"
-> | null>(null);
-const bloodSheetSaving = ref(false);
-const bloodSheetSyncing = ref(false);
-const bloodSheetError = ref("");
-const bloodSheetKeys = Object.keys(bloodSheet) as (keyof BloodSheetValues)[];
+  'last_synced_at' | 'last_error' | 'truncated'
+> | null>(null)
+const bloodSheetSaving = ref(false)
+const bloodSheetSyncing = ref(false)
+const bloodSheetError = ref('')
+const bloodSheetKeys = Object.keys(bloodSheet) as (keyof BloodSheetValues)[]
 const bloodSheetDirty = computed(
   () =>
     !!bloodSheetSaved.value &&
-    bloodSheetKeys.some(
-      (key) => bloodSheet[key] !== bloodSheetSaved.value![key],
-    ),
-);
+    bloodSheetKeys.some((key) => bloodSheet[key] !== bloodSheetSaved.value![key]),
+)
 
 function applyBloodSheet(config: BloodSheetConfig, keepUnsaved = false) {
   bloodSheetStatus.value = {
     last_synced_at: config.last_synced_at,
     last_error: config.last_error,
     truncated: config.truncated,
-  };
+  }
   const values = Object.fromEntries(
     bloodSheetKeys.map((key) => [key, config[key]]),
-  ) as unknown as BloodSheetValues;
-  if (!(keepUnsaved && bloodSheetDirty.value))
-    Object.assign(bloodSheet, values);
-  bloodSheetSaved.value = values;
+  ) as unknown as BloodSheetValues
+  if (!(keepUnsaved && bloodSheetDirty.value)) Object.assign(bloodSheet, values)
+  bloodSheetSaved.value = values
 }
 
 async function loadBloodSheet(keepUnsaved = false) {
   applyBloodSheet(
-    await fetchAdmin<BloodSheetConfig>("/api/admin/settings/blood-sheet"),
+    await fetchAdmin<BloodSheetConfig>('/api/admin/settings/blood-sheet'),
     keepUnsaved,
-  );
+  )
 }
 
 async function saveBloodSheet() {
-  if (bloodSheetSaving.value || !bloodSheetDirty.value) return;
-  bloodSheetSaving.value = true;
-  bloodSheetError.value = "";
+  if (bloodSheetSaving.value || !bloodSheetDirty.value) return
+  bloodSheetSaving.value = true
+  bloodSheetError.value = ''
   try {
     applyBloodSheet(
-      await $fetch<BloodSheetConfig>("/api/admin/settings/blood-sheet", {
-        method: "PUT",
-        credentials: "include",
+      await $fetch<BloodSheetConfig>('/api/admin/settings/blood-sheet', {
+        method: 'PUT',
+        credentials: 'include',
         body: { ...bloodSheet },
       }),
-    );
+    )
     if (bloodSheetStatus.value?.last_error)
-      toast.error(
-        "Réglages enregistrés, mais l'envoi vers Google Sheets a échoué.",
-      );
-    else toast.success("Réglages des poches de sang enregistrés.");
+      toast.error("Réglages enregistrés, mais l'envoi vers Google Sheets a échoué.")
+    else toast.success('Réglages des poches de sang enregistrés.')
   } catch (cause) {
     bloodSheetError.value = messageFromError(
       cause,
       "Impossible d'enregistrer les réglages des poches de sang.",
-    );
+    )
   } finally {
-    bloodSheetSaving.value = false;
+    bloodSheetSaving.value = false
   }
 }
 
 async function syncBloodSheet() {
-  if (bloodSheetSyncing.value) return;
-  bloodSheetSyncing.value = true;
-  bloodSheetError.value = "";
+  if (bloodSheetSyncing.value) return
+  bloodSheetSyncing.value = true
+  bloodSheetError.value = ''
   try {
     applyBloodSheet(
-      await $fetch<BloodSheetConfig>("/api/admin/settings/blood-sheet/sync", {
-        method: "POST",
-        credentials: "include",
+      await $fetch<BloodSheetConfig>('/api/admin/settings/blood-sheet/sync', {
+        method: 'POST',
+        credentials: 'include',
       }),
       true,
-    );
+    )
     if (bloodSheetStatus.value?.last_error)
-      toast.error("L'envoi vers Google Sheets a échoué.");
-    else toast.success("Poches de sang envoyées sur Google Sheets.");
+      toast.error("L'envoi vers Google Sheets a échoué.")
+    else toast.success('Poches de sang envoyées sur Google Sheets.')
   } catch (cause) {
-    bloodSheetError.value = messageFromError(cause, "Envoi impossible.");
+    bloodSheetError.value = messageFromError(cause, 'Envoi impossible.')
   } finally {
-    bloodSheetSyncing.value = false;
+    bloodSheetSyncing.value = false
   }
 }
 
 function formatSyncDate(iso: string) {
-  return new Date(iso).toLocaleString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return new Date(iso).toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 onMounted(() => {
   loadBloodSheet().catch((cause) => {
     bloodSheetError.value = messageFromError(
       cause,
-      "Impossible de charger les réglages des poches de sang.",
-    );
-  });
-});
+      'Impossible de charger les réglages des poches de sang.',
+    )
+  })
+})
 
 useLiveRefresh(refreshAdministration, {
-  paths: ["/api/admin", "/api/auth", "/api/me"],
+  paths: ['/api/admin', '/api/auth', '/api/me'],
   // Pas pendant un glisser-déposer de statut.
   isBusy: () => statusDragId.value !== null,
-});
+})
 </script>
 
 <template>
@@ -2555,15 +2396,12 @@ useLiveRefresh(refreshAdministration, {
         <p class="admin-eyebrow">BCES · CONFIGURATION</p>
         <h1>Administration</h1>
         <p>
-          Gérez les comptes, les rôles applicatifs et les paramètres de
-          l’application.
+          Gérez les comptes, les rôles applicatifs et les paramètres de l’application.
         </p>
       </div>
       <div class="admin-overview" aria-label="Résumé des comptes">
         <div class="admin-count">
-          <Icon name="lucide:users" size="17" /><strong>{{
-            users.length
-          }}</strong
+          <Icon name="lucide:users" size="17" /><strong>{{ users.length }}</strong
           ><span>comptes</span>
         </div>
         <div class="admin-count admin-count--muted">
@@ -2573,9 +2411,7 @@ useLiveRefresh(refreshAdministration, {
           ><span>actifs</span>
         </div>
         <div class="admin-count admin-count--warning">
-          <Icon name="lucide:inbox" size="17" /><strong>{{
-            registrations.length
-          }}</strong
+          <Icon name="lucide:inbox" size="17" /><strong>{{ registrations.length }}</strong
           ><span>à valider</span>
         </div>
       </div>
@@ -2710,9 +2546,7 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Demandes d’inscription</h2>
             <p>
-              {{ registrations.length }} demande{{
-                registrations.length > 1 ? "s" : ""
-              }}
+              {{ registrations.length }} demande{{ registrations.length > 1 ? 's' : '' }}
               en attente de validation.
             </p>
           </div>
@@ -2735,15 +2569,12 @@ useLiveRefresh(refreshAdministration, {
       >
         <div class="admin-row__identity">
           <strong>{{
-            [registration.prenom_rp, registration.nom_rp]
-              .filter(Boolean)
-              .join(" ") || registration.discord_username
+            [registration.prenom_rp, registration.nom_rp].filter(Boolean).join(' ') ||
+            registration.discord_username
           }}</strong>
           <small
             >{{ registration.discord_username
-            }}<span v-if="registration.phone">
-              · {{ registration.phone }}</span
-            ></small
+            }}<span v-if="registration.phone"> · {{ registration.phone }}</span></small
           >
         </div>
         <div class="admin-row__actions">
@@ -2757,8 +2588,8 @@ useLiveRefresh(refreshAdministration, {
             <Icon name="lucide:check" size="14" />
             {{
               processingRegistrationIds.includes(registration.id)
-                ? "Traitement…"
-                : "Valider"
+                ? 'Traitement…'
+                : 'Valider'
             }}
           </button>
           <button
@@ -2773,15 +2604,12 @@ useLiveRefresh(refreshAdministration, {
         </div>
       </article>
       <div v-if="!filteredRegistrations.length" class="admin-empty">
-        <Icon
-          :name="registrationSearch ? 'lucide:search-x' : 'lucide:inbox'"
-          size="21"
-        />
+        <Icon :name="registrationSearch ? 'lucide:search-x' : 'lucide:inbox'" size="21" />
         <p>
           {{
             registrationSearch
-              ? "Aucune demande ne correspond à cette recherche."
-              : "Aucune demande en attente."
+              ? 'Aucune demande ne correspond à cette recherche.'
+              : 'Aucune demande en attente.'
           }}
         </p>
         <button
@@ -2811,11 +2639,9 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Comptes utilisateurs</h2>
             <p>
-              {{ activeUserCount }} actif{{
-                activeUserCount > 1 ? "s" : ""
-              }}
-              sur {{ users.length }} compte{{ users.length > 1 ? "s" : "" }}.
-              Attribuez les rôles et gérez les accès.
+              {{ activeUserCount }} actif{{ activeUserCount > 1 ? 's' : '' }} sur
+              {{ users.length }} compte{{ users.length > 1 ? 's' : '' }}. Attribuez les
+              rôles et gérez les accès.
             </p>
           </div>
         </div>
@@ -2838,7 +2664,7 @@ useLiveRefresh(refreshAdministration, {
         <div class="admin-row__identity">
           <strong
             >{{ user.first_name || user.discord_username }}
-            {{ user.last_name || "" }}</strong
+            {{ user.last_name || '' }}</strong
           >
           <small>{{ user.discord_username }}</small>
         </div>
@@ -2872,9 +2698,7 @@ useLiveRefresh(refreshAdministration, {
             "
             ><Icon
               :name="
-                user.super_admin_enabled
-                  ? 'lucide:shield-check'
-                  : 'lucide:shield-off'
+                user.super_admin_enabled ? 'lucide:shield-check' : 'lucide:shield-off'
               "
               size="10"
             />
@@ -2886,11 +2710,7 @@ useLiveRefresh(refreshAdministration, {
             :title="`Statut du compte : ${statusLabel(user.status)}`"
           >
             <Icon
-              :name="
-                user.status === 'active'
-                  ? 'lucide:circle-check'
-                  : 'lucide:circle-x'
-              "
+              :name="user.status === 'active' ? 'lucide:circle-check' : 'lucide:circle-x'"
               size="10"
             />
             {{ statusLabel(user.status) }}
@@ -2904,7 +2724,7 @@ useLiveRefresh(refreshAdministration, {
           title="Vous avez « Gérer l’hôpital » : vous ne pouvez pas changer vos propres rôles."
         >
           <span>{{
-            user.role_names.length ? user.role_names.join(", ") : "Aucun rôle"
+            user.role_names.length ? user.role_names.join(', ') : 'Aucun rôle'
           }}</span>
         </div>
         <details v-else class="admin-role" data-tour="admin-user-roles">
@@ -2913,16 +2733,12 @@ useLiveRefresh(refreshAdministration, {
             :title="user.role_names.join(', ') || undefined"
           >
             <span class="admin-role__label">{{
-              user.role_names[0] ?? "Aucun rôle"
+              user.role_names[0] ?? 'Aucun rôle'
             }}</span>
             <span v-if="user.role_names.length > 1" class="admin-role__more"
               >+{{ user.role_names.length - 1 }}</span
             >
-            <Icon
-              class="admin-role__chevron"
-              name="lucide:chevron-down"
-              size="14"
-            />
+            <Icon class="admin-role__chevron" name="lucide:chevron-down" size="14" />
           </summary>
           <div class="admin-role__menu">
             <template v-for="role in roles" :key="role.id">
@@ -2950,9 +2766,7 @@ useLiveRefresh(refreshAdministration, {
           type="button"
           class="admin-button"
           :class="
-            user.status === 'active'
-              ? 'admin-button--danger'
-              : 'admin-button--allow'
+            user.status === 'active' ? 'admin-button--danger' : 'admin-button--allow'
           "
           data-tour="admin-user-activation"
           :disabled="workingUserIds.includes(user.id)"
@@ -2960,13 +2774,11 @@ useLiveRefresh(refreshAdministration, {
         >
           <Icon
             :name="
-              user.status === 'active'
-                ? 'lucide:user-round-x'
-                : 'lucide:user-round-check'
+              user.status === 'active' ? 'lucide:user-round-x' : 'lucide:user-round-check'
             "
             size="14"
           />
-          {{ user.status === "active" ? "Désactiver" : "Activer" }}
+          {{ user.status === 'active' ? 'Désactiver' : 'Activer' }}
         </button>
         <button
           type="button"
@@ -2980,15 +2792,12 @@ useLiveRefresh(refreshAdministration, {
         </button>
       </article>
       <div v-if="!filteredUsers.length" class="admin-empty">
-        <Icon
-          :name="userSearch ? 'lucide:search-x' : 'lucide:users-round'"
-          size="21"
-        />
+        <Icon :name="userSearch ? 'lucide:search-x' : 'lucide:users-round'" size="21" />
         <p>
           {{
             userSearch
-              ? "Aucun utilisateur ne correspond à cette recherche."
-              : "Aucun utilisateur à afficher."
+              ? 'Aucun utilisateur ne correspond à cette recherche.'
+              : 'Aucun utilisateur à afficher.'
           }}
         </p>
         <button
@@ -3018,8 +2827,7 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Rôles applicatifs</h2>
             <p>
-              Définissez les pages accessibles et les actions autorisées pour
-              chaque rôle.
+              Définissez les pages accessibles et les actions autorisées pour chaque rôle.
             </p>
           </div>
         </div>
@@ -3045,8 +2853,8 @@ useLiveRefresh(refreshAdministration, {
         <template #content>
           <form class="admin-role-create" @submit.prevent="submitRoleDialog">
             <p class="admin-role-create__intro">
-              Les pages qu’il ouvre et ce qu’il permet. Un compte cumule ce que
-              donnent tous ses rôles.
+              Les pages qu’il ouvre et ce qu’il permet. Un compte cumule ce que donnent
+              tous ses rôles.
             </p>
             <label class="admin-role-create__name"
               ><span>Nom du rôle</span
@@ -3074,8 +2882,8 @@ useLiveRefresh(refreshAdministration, {
                   <span class="admin-right__body">
                     <strong>Spectateur</strong>
                     <small
-                      >Voit le Dispatch, l’Hôpital et la Crise sans pouvoir rien
-                      modifier. L’emporte sur les autres rôles du compte.</small
+                      >Voit le Dispatch, l’Hôpital et la Crise sans pouvoir rien modifier.
+                      L’emporte sur les autres rôles du compte.</small
                     >
                   </span>
                   <Icon
@@ -3105,11 +2913,7 @@ useLiveRefresh(refreshAdministration, {
                   class="admin-right"
                   :class="{ 'is-on': roleForm.pages.includes(page.key) }"
                 >
-                  <input
-                    v-model="roleForm.pages"
-                    type="checkbox"
-                    :value="page.key"
-                  />
+                  <input v-model="roleForm.pages" type="checkbox" :value="page.key" />
                   <span class="admin-right__icon"
                     ><Icon :name="roleDetail(page.key).icon" size="16"
                   /></span>
@@ -3120,9 +2924,7 @@ useLiveRefresh(refreshAdministration, {
                   <Icon
                     class="admin-right__check"
                     :name="
-                      roleForm.pages.includes(page.key)
-                        ? 'lucide:check'
-                        : 'lucide:plus'
+                      roleForm.pages.includes(page.key) ? 'lucide:check' : 'lucide:plus'
                     "
                     size="14"
                   />
@@ -3140,11 +2942,7 @@ useLiveRefresh(refreshAdministration, {
                     <strong>{{ page.label }}</strong>
                     <small>Verrouillée pour votre compte.</small>
                   </span>
-                  <Icon
-                    class="admin-right__check"
-                    name="lucide:lock"
-                    size="14"
-                  />
+                  <Icon class="admin-right__check" name="lucide:lock" size="14" />
                 </span>
               </div>
             </fieldset>
@@ -3206,11 +3004,7 @@ useLiveRefresh(refreshAdministration, {
                       <strong>{{ permission.label }}</strong>
                       <small>Verrouillée pour votre compte.</small>
                     </span>
-                    <Icon
-                      class="admin-right__check"
-                      name="lucide:lock"
-                      size="14"
-                    />
+                    <Icon class="admin-right__check" name="lucide:lock" size="14" />
                   </span>
                 </template>
               </div>
@@ -3227,9 +3021,7 @@ useLiveRefresh(refreshAdministration, {
         data-tour="admin-role-card"
       >
         <span class="admin-role-item__badge" aria-hidden="true"
-          ><Icon
-            :name="role.read_only ? 'lucide:eye' : 'lucide:shield'"
-            size="20"
+          ><Icon :name="role.read_only ? 'lucide:eye' : 'lucide:shield'" size="20"
         /></span>
         <div class="admin-role-item__main">
           <div class="admin-role-item__title">
@@ -3238,9 +3030,7 @@ useLiveRefresh(refreshAdministration, {
               ><Icon name="lucide:eye" size="11" /> Spectateur</span
             >
             <span class="admin-role-item__count"
-              >{{ role.users_count }} compte{{
-                role.users_count > 1 ? "s" : ""
-              }}</span
+              >{{ role.users_count }} compte{{ role.users_count > 1 ? 's' : '' }}</span
             >
           </div>
           <div class="admin-role-item__chips">
@@ -3251,22 +3041,15 @@ useLiveRefresh(refreshAdministration, {
               <Icon :name="roleDetail(tag.key).icon" size="12" />
               {{ tag.label }}
             </span>
-            <small
-              v-if="!roleTags(role).filter((t) => t.key !== 'spectator').length"
-              >{{
-                role.read_only
-                  ? "Lecture seule, sans permission en plus"
-                  : "Aucune page ni permission"
-              }}</small
-            >
+            <small v-if="!roleTags(role).filter((t) => t.key !== 'spectator').length">{{
+              role.read_only
+                ? 'Lecture seule, sans permission en plus'
+                : 'Aucune page ni permission'
+            }}</small>
           </div>
         </div>
         <div class="admin-role-item__actions">
-          <button
-            type="button"
-            class="admin-button"
-            @click="openRoleDialog(role)"
-          >
+          <button type="button" class="admin-button" @click="openRoleDialog(role)">
             <Icon name="lucide:pencil" size="14" /> Modifier
           </button>
           <button
@@ -3277,15 +3060,11 @@ useLiveRefresh(refreshAdministration, {
             @click="deleteRole(role)"
           >
             <Icon name="lucide:trash-2" size="14" />
-            {{
-              deletingRoleIds.includes(role.id) ? "Suppression…" : "Supprimer"
-            }}
+            {{ deletingRoleIds.includes(role.id) ? 'Suppression…' : 'Supprimer' }}
           </button>
         </div>
       </article>
-      <div v-if="!roles.length" class="admin-empty">
-        Aucun rôle applicatif créé.
-      </div>
+      <div v-if="!roles.length" class="admin-empty">Aucun rôle applicatif créé.</div>
     </section>
 
     <section
@@ -3304,9 +3083,8 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Véhicules de la flotte</h2>
             <p>
-              Véhicules proposés dans l’encart « Flotte de véhicules » du
-              Dispatch. L’import d’un JSON du garage remplace la liste (nom,
-              plaque et modèle).
+              Véhicules proposés dans l’encart « Flotte de véhicules » du Dispatch.
+              L’import d’un JSON du garage remplace la liste (nom, plaque et modèle).
             </p>
           </div>
         </div>
@@ -3326,13 +3104,11 @@ useLiveRefresh(refreshAdministration, {
           @click="vehicleFileInput?.click()"
         >
           <Icon
-            :name="
-              importingVehicles ? 'lucide:loader-circle' : 'lucide:file-up'
-            "
+            :name="importingVehicles ? 'lucide:loader-circle' : 'lucide:file-up'"
             size="14"
             :class="{ 'admin-spin': importingVehicles }"
           />
-          {{ importingVehicles ? "Import…" : "Importer un JSON" }}
+          {{ importingVehicles ? 'Import…' : 'Importer un JSON' }}
         </button>
       </div>
       <form class="admin-catalog-create" @submit.prevent="createVehicle">
@@ -3349,17 +3125,11 @@ useLiveRefresh(refreshAdministration, {
         /></label>
         <label
           ><span>Plaque d’immatriculation</span
-          ><input
-            v-model="vehicleForm.plate"
-            maxlength="16"
-            placeholder="Facultative"
+          ><input v-model="vehicleForm.plate" maxlength="16" placeholder="Facultative"
         /></label>
         <label
           ><span>Modèle</span
-          ><input
-            v-model="vehicleForm.model"
-            maxlength="64"
-            placeholder="Facultatif"
+          ><input v-model="vehicleForm.model" maxlength="64" placeholder="Facultatif"
         /></label>
         <button
           class="admin-button admin-button--primary"
@@ -3371,7 +3141,7 @@ useLiveRefresh(refreshAdministration, {
             size="14"
             :class="{ 'admin-spin': savingVehicle }"
           />
-          {{ savingVehicle ? "Création…" : "Ajouter ce véhicule" }}
+          {{ savingVehicle ? 'Création…' : 'Ajouter ce véhicule' }}
         </button>
       </form>
       <div v-if="vehicles.length" class="admin-list-toolbar">
@@ -3386,12 +3156,11 @@ useLiveRefresh(refreshAdministration, {
         </label>
         <span class="admin-list-toolbar__count"
           >{{ filteredVehicles.length }} véhicule{{
-            filteredVehicles.length > 1 ? "s" : ""
+            filteredVehicles.length > 1 ? 's' : ''
           }}</span
         >
         <span class="admin-list-toolbar__hint">
-          <Icon name="lucide:pencil" size="12" /> Cliquez sur un champ pour le
-          modifier.
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un champ pour le modifier.
         </span>
       </div>
       <div v-if="filteredVehicles.length" class="admin-vehicle-cols">
@@ -3438,11 +3207,7 @@ useLiveRefresh(refreshAdministration, {
         /></span>
         <label
           ><span class="sr-only">Nom du véhicule</span
-          ><input
-            v-model="vehicle.name"
-            class="admin-ghost"
-            required
-            maxlength="64"
+          ><input v-model="vehicle.name" class="admin-ghost" required maxlength="64"
         /></label>
         <label
           ><span class="sr-only">Plaque de {{ vehicle.name }}</span
@@ -3477,9 +3242,7 @@ useLiveRefresh(refreshAdministration, {
               class="admin-icon-button admin-icon-button--save"
               title="Enregistrer"
               aria-label="Enregistrer"
-              :disabled="
-                workingVehicleIds.includes(vehicle.id) || !vehicle.name.trim()
-              "
+              :disabled="workingVehicleIds.includes(vehicle.id) || !vehicle.name.trim()"
             >
               <Icon
                 :name="
@@ -3506,10 +3269,7 @@ useLiveRefresh(refreshAdministration, {
           </button>
         </div>
       </form>
-      <div
-        v-if="vehicles.length && !filteredVehicles.length"
-        class="admin-empty"
-      >
+      <div v-if="vehicles.length && !filteredVehicles.length" class="admin-empty">
         <Icon name="lucide:search-x" size="21" />
         <p>Aucun véhicule ne correspond à cette recherche.</p>
       </div>
@@ -3535,8 +3295,8 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Emplacements de stationnement</h2>
             <p>
-              Lieux proposés pour la flotte. La liste n’est pas exhaustive : le
-              Dispatch peut aussi saisir un lieu librement.
+              Lieux proposés pour la flotte. La liste n’est pas exhaustive : le Dispatch
+              peut aussi saisir un lieu librement.
             </p>
           </div>
         </div>
@@ -3566,18 +3326,17 @@ useLiveRefresh(refreshAdministration, {
             size="14"
             :class="{ 'admin-spin': savingSpot }"
           />
-          {{ savingSpot ? "Création…" : "Ajouter cet emplacement" }}
+          {{ savingSpot ? 'Création…' : 'Ajouter cet emplacement' }}
         </button>
       </form>
       <div v-if="parkingSpots.length" class="admin-list-toolbar">
         <span class="admin-list-toolbar__count"
           >{{ parkingSpots.length }} emplacement{{
-            parkingSpots.length > 1 ? "s" : ""
+            parkingSpots.length > 1 ? 's' : ''
           }}</span
         >
         <span class="admin-list-toolbar__hint">
-          <Icon name="lucide:pencil" size="12" /> Cliquez sur un nom pour le
-          modifier.
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un nom pour le modifier.
         </span>
       </div>
       <div v-if="parkingSpots.length" class="admin-spots">
@@ -3593,11 +3352,7 @@ useLiveRefresh(refreshAdministration, {
           /></span>
           <label
             ><span class="sr-only">Nom de l’emplacement</span
-            ><input
-              v-model="spot.name"
-              class="admin-ghost"
-              required
-              maxlength="64"
+            ><input v-model="spot.name" class="admin-ghost" required maxlength="64"
           /></label>
           <div class="admin-inline-actions">
             <template v-if="spotDirty(spot)">
@@ -3616,9 +3371,7 @@ useLiveRefresh(refreshAdministration, {
                 class="admin-icon-button admin-icon-button--save"
                 title="Enregistrer"
                 aria-label="Enregistrer"
-                :disabled="
-                  workingSpotIds.includes(spot.id) || !spot.name.trim()
-                "
+                :disabled="workingSpotIds.includes(spot.id) || !spot.name.trim()"
               >
                 <Icon
                   :name="
@@ -3668,11 +3421,11 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Statuts d’intervention</h2>
             <p>
-              Statuts, rendez-vous, formations, consultations et lieux proposés
-              sur les interventions du Dispatch, dans cet ordre. Une couleur
-              teinte l’intervention ; « Primo Inter » lie l’intervention à la
-              page Crise. Une consultation remplace le ZIP de l’intervention par
-              une salle (chambres et lits cochés « Lieu de consultation »).
+              Statuts, rendez-vous, formations, consultations et lieux proposés sur les
+              interventions du Dispatch, dans cet ordre. Une couleur teinte l’intervention
+              ; « Primo Inter » lie l’intervention à la page Crise. Une consultation
+              remplace le ZIP de l’intervention par une salle (chambres et lits cochés «
+              Lieu de consultation »).
             </p>
           </div>
         </div>
@@ -3685,10 +3438,7 @@ useLiveRefresh(refreshAdministration, {
           <span class="admin-card-order__heading">
             <strong>Ordre des cartes sur le Dispatch</strong>
             <span class="admin-card-order__preview">
-              <template
-                v-for="(category, index) in cardOrderItems"
-                :key="category.value"
-              >
+              <template v-for="(category, index) in cardOrderItems" :key="category.value">
                 <Icon
                   v-if="index"
                   name="lucide:chevron-right"
@@ -3705,17 +3455,13 @@ useLiveRefresh(refreshAdministration, {
             size="15"
             class="admin-spin admin-card-order__saving"
           />
-          <Icon
-            class="admin-card-order__chevron"
-            name="lucide:chevron-down"
-            size="16"
-          />
+          <Icon class="admin-card-order__chevron" name="lucide:chevron-down" size="16" />
         </summary>
         <div class="admin-card-order__content">
           <p class="admin-muted">
-            Les cartes d’intervention sont rangées par catégorie, dans cet
-            ordre, et numérotées dans chacune. Le changement s’applique tout de
-            suite sur le Dispatch.
+            Les cartes d’intervention sont rangées par catégorie, dans cet ordre, et
+            numérotées dans chacune. Le changement s’applique tout de suite sur le
+            Dispatch.
           </p>
           <ol class="admin-card-order__list">
             <li
@@ -3728,9 +3474,7 @@ useLiveRefresh(refreshAdministration, {
                 <strong>{{ category.label }}</strong>
                 <small>{{ category.hint }}</small>
               </span>
-              <span class="admin-card-order__sample"
-                >{{ category.short }} 1</span
-              >
+              <span class="admin-card-order__sample">{{ category.short }} 1</span>
               <span class="admin-card-order__moves">
                 <button
                   type="button"
@@ -3745,9 +3489,7 @@ useLiveRefresh(refreshAdministration, {
                 <button
                   type="button"
                   class="admin-card-order__move"
-                  :disabled="
-                    savingCardOrder || index === cardOrderItems.length - 1
-                  "
+                  :disabled="savingCardOrder || index === cardOrderItems.length - 1"
                   :aria-label="`Descendre ${category.label}`"
                   title="Descendre"
                   @click="moveCardCategory(index, 1)"
@@ -3770,11 +3512,7 @@ useLiveRefresh(refreshAdministration, {
         <label
           ><span>Type</span>
           <select v-model="statusForm.kind">
-            <option
-              v-for="kind in STATUS_KINDS"
-              :key="kind.value"
-              :value="kind.value"
-            >
+            <option v-for="kind in STATUS_KINDS" :key="kind.value" :value="kind.value">
               {{ kind.singular }}
             </option>
           </select>
@@ -3801,13 +3539,8 @@ useLiveRefresh(refreshAdministration, {
                       : 'Ex. Consultation'
             "
         /></label>
-        <AdminColorSwatch
-          v-model="statusForm.color"
-          label="Couleur du statut"
-        />
-        <label
-          class="admin-pill-toggle"
-          title="Lie l’intervention à la page Crise"
+        <AdminColorSwatch v-model="statusForm.color" label="Couleur du statut" />
+        <label class="admin-pill-toggle" title="Lie l’intervention à la page Crise"
           ><input v-model="statusForm.is_primo" type="checkbox" />
           <Icon name="lucide:siren" size="12" /> Primo Inter</label
         >
@@ -3823,16 +3556,16 @@ useLiveRefresh(refreshAdministration, {
           />
           {{
             savingStatus
-              ? "Création…"
-              : statusForm.kind === "status"
-                ? "Ajouter ce statut"
-                : statusForm.kind === "appointment"
-                  ? "Ajouter ce rendez-vous"
-                  : statusForm.kind === "training"
-                    ? "Ajouter cette formation"
-                    : statusForm.kind === "place"
-                      ? "Ajouter ce lieu"
-                      : "Ajouter cette consultation"
+              ? 'Création…'
+              : statusForm.kind === 'status'
+                ? 'Ajouter ce statut'
+                : statusForm.kind === 'appointment'
+                  ? 'Ajouter ce rendez-vous'
+                  : statusForm.kind === 'training'
+                    ? 'Ajouter cette formation'
+                    : statusForm.kind === 'place'
+                      ? 'Ajouter ce lieu'
+                      : 'Ajouter cette consultation'
           }}
         </button>
       </form>
@@ -3846,10 +3579,7 @@ useLiveRefresh(refreshAdministration, {
           class="admin-status-item"
           data-tour="admin-status-row"
           :style="status.color ? { '--row-color': status.color } : undefined"
-          :class="[
-            { 'is-dirty': statusDirty(status) },
-            statusDropClass(status),
-          ]"
+          :class="[{ 'is-dirty': statusDirty(status) }, statusDropClass(status)]"
           :data-sort-id="status.id"
           :draggable="statusArmedId === status.id"
           @submit.prevent="saveStatus(status)"
@@ -3865,9 +3595,7 @@ useLiveRefresh(refreshAdministration, {
             aria-hidden="true"
             data-sort-handle
             @mousedown="
-              statusArmedId = workingStatusIds.includes(status.id)
-                ? null
-                : status.id
+              statusArmedId = workingStatusIds.includes(status.id) ? null : status.id
             "
             @mouseup="statusArmedId = null"
           >
@@ -3886,9 +3614,7 @@ useLiveRefresh(refreshAdministration, {
               :max="group.items.length"
               :value="index + 1"
               :disabled="workingStatusIds.includes(status.id)"
-              @keydown.enter.prevent="
-                ($event.target as HTMLInputElement).blur()
-              "
+              @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
               @change="moveStatusTo(status, index, $event)"
             />
           </label>
@@ -3902,11 +3628,7 @@ useLiveRefresh(refreshAdministration, {
           /></label>
           <label
             ><span class="sr-only">Libellé</span
-            ><input
-              v-model="status.label"
-              class="admin-ghost"
-              required
-              maxlength="64"
+            ><input v-model="status.label" class="admin-ghost" required maxlength="64"
           /></label>
           <label
             class="admin-status-item__kind"
@@ -3917,11 +3639,7 @@ useLiveRefresh(refreshAdministration, {
               :disabled="workingStatusIds.includes(status.id)"
               @change="changeStatusKind(status, $event)"
             >
-              <option
-                v-for="kind in STATUS_KINDS"
-                :key="kind.value"
-                :value="kind.value"
-              >
+              <option v-for="kind in STATUS_KINDS" :key="kind.value" :value="kind.value">
                 {{ kind.singular }}
               </option>
             </select>
@@ -3931,9 +3649,7 @@ useLiveRefresh(refreshAdministration, {
             :label="`Couleur de ${status.label}`"
             :disabled="workingStatusIds.includes(status.id)"
           />
-          <label
-            class="admin-pill-toggle"
-            title="Lie l’intervention à la page Crise"
+          <label class="admin-pill-toggle" title="Lie l’intervention à la page Crise"
             ><input v-model="status.is_primo" type="checkbox" />
             <Icon name="lucide:siren" size="12" /> Primo</label
           >
@@ -3954,9 +3670,7 @@ useLiveRefresh(refreshAdministration, {
                 class="admin-icon-button admin-icon-button--save"
                 title="Enregistrer"
                 aria-label="Enregistrer"
-                :disabled="
-                  workingStatusIds.includes(status.id) || !status.label.trim()
-                "
+                :disabled="workingStatusIds.includes(status.id) || !status.label.trim()"
               >
                 <Icon
                   :name="
@@ -3984,16 +3698,13 @@ useLiveRefresh(refreshAdministration, {
             </button>
           </div>
         </form>
-        <p
-          v-if="!group.items.length"
-          class="admin-muted admin-status-group__empty"
-        >
+        <p v-if="!group.items.length" class="admin-muted admin-status-group__empty">
           {{
-            group.value === "status"
-              ? "Aucun statut."
-              : group.value === "place"
-                ? "Aucun lieu."
-                : "Aucune consultation."
+            group.value === 'status'
+              ? 'Aucun statut.'
+              : group.value === 'place'
+                ? 'Aucun lieu.'
+                : 'Aucune consultation.'
           }}
         </p>
       </template>
@@ -4009,16 +3720,13 @@ useLiveRefresh(refreshAdministration, {
     >
       <div class="admin-section__heading">
         <div class="admin-section__intro">
-          <span class="admin-section__icon"
-            ><Icon name="lucide:flag" size="18"
-          /></span>
+          <span class="admin-section__icon"><Icon name="lucide:flag" size="18" /></span>
           <div>
             <h2>Groupes</h2>
             <p>
-              Groupes proposés pour l’appartenance d’un blessé (Crise) et d’un
-              défunt (Morgue). La liste n’est pas exhaustive : un autre groupe
-              peut être saisi librement. Une couleur teinte l’appartenance dans
-              la Crise et la Morgue.
+              Groupes proposés pour l’appartenance d’un blessé (Crise) et d’un défunt
+              (Morgue). La liste n’est pas exhaustive : un autre groupe peut être saisi
+              librement. Une couleur teinte l’appartenance dans la Crise et la Morgue.
             </p>
           </div>
         </div>
@@ -4049,16 +3757,16 @@ useLiveRefresh(refreshAdministration, {
             size="14"
             :class="{ 'admin-spin': savingGroup }"
           />
-          {{ savingGroup ? "Création…" : "Ajouter ce groupe" }}
+          {{ savingGroup ? 'Création…' : 'Ajouter ce groupe' }}
         </button>
       </form>
       <div v-if="groups.length" class="admin-list-toolbar">
         <span class="admin-list-toolbar__count"
-          >{{ groups.length }} groupe{{ groups.length > 1 ? "s" : "" }}</span
+          >{{ groups.length }} groupe{{ groups.length > 1 ? 's' : '' }}</span
         >
         <span class="admin-list-toolbar__hint">
-          <Icon name="lucide:pencil" size="12" /> Cliquez sur un nom ou une
-          couleur pour le modifier.
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un nom ou une couleur pour
+          le modifier.
         </span>
       </div>
       <div v-if="groups.length" class="admin-spots">
@@ -4076,11 +3784,7 @@ useLiveRefresh(refreshAdministration, {
           />
           <label
             ><span class="sr-only">Nom du groupe</span
-            ><input
-              v-model="group.name"
-              class="admin-ghost"
-              required
-              maxlength="64"
+            ><input v-model="group.name" class="admin-ghost" required maxlength="64"
           /></label>
           <div class="admin-inline-actions">
             <template v-if="groupDirty(group)">
@@ -4099,9 +3803,7 @@ useLiveRefresh(refreshAdministration, {
                 class="admin-icon-button admin-icon-button--save"
                 title="Enregistrer"
                 aria-label="Enregistrer"
-                :disabled="
-                  workingGroupIds.includes(group.id) || !group.name.trim()
-                "
+                :disabled="workingGroupIds.includes(group.id) || !group.name.trim()"
               >
                 <Icon
                   :name="
@@ -4149,8 +3851,8 @@ useLiveRefresh(refreshAdministration, {
           <div>
             <h2>Paramètres généraux</h2>
             <p class="admin-setting__lead">
-              Identité du site, alertes d’astreinte, Tempête automatique et
-              liaison avec Google Sheets.
+              Identité du site, alertes d’astreinte, Tempête automatique et liaison avec
+              Google Sheets.
             </p>
           </div>
         </div>
@@ -4166,8 +3868,8 @@ useLiveRefresh(refreshAdministration, {
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            L’identité visuelle du site. Chaque modification s’applique
-            immédiatement sur toutes les pages, sans redéploiement.
+            L’identité visuelle du site. Chaque modification s’applique immédiatement sur
+            toutes les pages, sans redéploiement.
           </p>
           <form
             class="admin-branding__card admin-branding__name"
@@ -4178,11 +3880,9 @@ useLiveRefresh(refreshAdministration, {
               <div class="admin-branding__sidebar-brand">
                 <img :src="branding.logo_url" alt="" width="28" height="28" />
                 <span class="admin-branding__sidebar-name">{{
-                  siteNameDraft.trim() || "BCES"
+                  siteNameDraft.trim() || 'BCES'
                 }}</span>
-                <span class="admin-branding__sidebar-version">
-                  v{{ appVersion }}
-                </span>
+                <span class="admin-branding__sidebar-version"> v{{ appVersion }} </span>
               </div>
               <div class="admin-branding__sidebar-nav">
                 <p class="admin-branding__sidebar-group">Opérations</p>
@@ -4196,15 +3896,12 @@ useLiveRefresh(refreshAdministration, {
             </div>
             <div class="admin-branding__info">
               <div class="admin-branding__meta">
-                <label
-                  for="admin-branding-name"
-                  class="admin-storm__time-label"
-                >
+                <label for="admin-branding-name" class="admin-storm__time-label">
                   Nom du site
                 </label>
                 <span class="admin-storm__time-help">
-                  Barre latérale, pages de connexion et titre des onglets («
-                  Dispatch • {{ siteNameDraft.trim() || "BCES" }} »).
+                  Barre latérale, pages de connexion et titre des onglets (« Dispatch •
+                  {{ siteNameDraft.trim() || 'BCES' }} »).
                 </span>
                 <span class="admin-storm__time-help">
                   Laisser vide pour revenir à « BCES ».
@@ -4233,13 +3930,11 @@ useLiveRefresh(refreshAdministration, {
                   :disabled="siteNameSaving || !siteNameDirty"
                 >
                   <Icon
-                    :name="
-                      siteNameSaving ? 'lucide:loader-circle' : 'lucide:save'
-                    "
+                    :name="siteNameSaving ? 'lucide:loader-circle' : 'lucide:save'"
                     size="14"
                     :class="{ 'admin-spin': siteNameSaving }"
                   />
-                  {{ siteNameSaving ? "Enregistrement…" : "Enregistrer" }}
+                  {{ siteNameSaving ? 'Enregistrement…' : 'Enregistrer' }}
                 </button>
                 <button
                   v-if="siteNameDirty && !siteNameSaving"
@@ -4264,21 +3959,15 @@ useLiveRefresh(refreshAdministration, {
                 :class="`admin-branding__preview--${kind}`"
               >
                 <img
-                  :src="
-                    kind === 'logo'
-                      ? branding.logo_url
-                      : branding.background_url
-                  "
-                  :alt="
-                    kind === 'logo' ? 'Logo actuel' : 'Image de fond actuelle'
-                  "
+                  :src="kind === 'logo' ? branding.logo_url : branding.background_url"
+                  :alt="kind === 'logo' ? 'Logo actuel' : 'Image de fond actuelle'"
                 />
               </div>
               <div class="admin-branding__info">
                 <div class="admin-branding__meta">
                   <span class="admin-branding__title">
                     <span class="admin-storm__time-label">
-                      {{ kind === "logo" ? "Logo" : "Image de fond" }}
+                      {{ kind === 'logo' ? 'Logo' : 'Image de fond' }}
                     </span>
                     <span
                       class="admin-branding__badge"
@@ -4291,27 +3980,27 @@ useLiveRefresh(refreshAdministration, {
                     >
                       {{
                         (
-                          kind === "logo"
+                          kind === 'logo'
                             ? branding.logo_custom
                             : branding.background_custom
                         )
-                          ? "Personnalisé"
-                          : "Par défaut"
+                          ? 'Personnalisé'
+                          : 'Par défaut'
                       }}
                     </span>
                   </span>
                   <span class="admin-storm__time-help">
                     {{
-                      kind === "logo"
-                        ? "Barre latérale, pages de connexion et favicon."
-                        : "Fond de la page de connexion et aperçu des liens partagés."
+                      kind === 'logo'
+                        ? 'Barre latérale, pages de connexion et favicon.'
+                        : 'Fond de la page de connexion et aperçu des liens partagés.'
                     }}
                   </span>
                   <span class="admin-storm__time-help">
                     {{
-                      kind === "logo"
-                        ? "PNG, JPEG ou WebP · carré, fond transparent · réduit au-delà de 1 Mo."
-                        : "PNG, JPEG ou WebP · paysage 16:9 · réduit au-delà de 8 Mo."
+                      kind === 'logo'
+                        ? 'PNG, JPEG ou WebP · carré, fond transparent · réduit au-delà de 1 Mo.'
+                        : 'PNG, JPEG ou WebP · paysage 16:9 · réduit au-delà de 8 Mo.'
                     }}
                   </span>
                 </div>
@@ -4331,20 +4020,16 @@ useLiveRefresh(refreshAdministration, {
                   >
                     <Icon
                       :name="
-                        brandingBusy === kind
-                          ? 'lucide:loader-circle'
-                          : 'lucide:upload'
+                        brandingBusy === kind ? 'lucide:loader-circle' : 'lucide:upload'
                       "
                       size="14"
                       :class="{ 'admin-spin': brandingBusy === kind }"
                     />
-                    {{ brandingBusy === kind ? "Envoi…" : "Envoyer une image" }}
+                    {{ brandingBusy === kind ? 'Envoi…' : 'Envoyer une image' }}
                   </button>
                   <button
                     v-if="
-                      kind === 'logo'
-                        ? branding.logo_custom
-                        : branding.background_custom
+                      kind === 'logo' ? branding.logo_custom : branding.background_custom
                     "
                     type="button"
                     class="admin-button"
@@ -4372,9 +4057,8 @@ useLiveRefresh(refreshAdministration, {
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            Le badge d’un agent passe au rouge quand il reste trop longtemps en
-            astreinte. Chaque cas ci-dessous a son propre délai et peut être
-            désactivé.
+            Le badge d’un agent passe au rouge quand il reste trop longtemps en astreinte.
+            Chaque cas ci-dessous a son propre délai et peut être désactivé.
           </p>
           <div class="admin-storm__fields">
             <div class="admin-storm__time-card">
@@ -4407,9 +4091,7 @@ useLiveRefresh(refreshAdministration, {
             </div>
             <div class="admin-storm__time-card">
               <div class="admin-storm__time-card-head">
-                <span class="admin-storm__time-label">
-                  Astreinte fin de service
-                </span>
+                <span class="admin-storm__time-label"> Astreinte fin de service </span>
                 <label class="admin-storm__feature-toggle">
                   <input
                     v-model="settings.astreinte_fin_alert_enabled"
@@ -4466,8 +4148,8 @@ useLiveRefresh(refreshAdministration, {
             <p class="admin-storm__next">
               {{
                 settingsDirty
-                  ? "Modifications non enregistrées."
-                  : "Paramètres enregistrés."
+                  ? 'Modifications non enregistrées.'
+                  : 'Paramètres enregistrés.'
               }}
             </p>
             <button
@@ -4480,7 +4162,7 @@ useLiveRefresh(refreshAdministration, {
                 size="14"
                 :class="{ 'admin-spin': savingSettings }"
               />
-              {{ savingSettings ? "Enregistrement…" : "Enregistrer" }}
+              {{ savingSettings ? 'Enregistrement…' : 'Enregistrer' }}
             </button>
           </div>
         </div>
@@ -4496,28 +4178,19 @@ useLiveRefresh(refreshAdministration, {
           <h3>Tempête automatique</h3>
           <span
             class="admin-storm__state"
-            :class="
-              storm.enabled
-                ? 'admin-storm__state--on'
-                : 'admin-storm__state--off'
-            "
+            :class="storm.enabled ? 'admin-storm__state--on' : 'admin-storm__state--off'"
           >
-            {{ storm.enabled ? "Activée" : "Désactivée" }}
+            {{ storm.enabled ? 'Activée' : 'Désactivée' }}
           </span>
         </div>
         <div class="admin-storm__body">
           <p class="admin-storm__hint">
-            Remet le Dispatch à zéro chaque jour à l’heure choisie :
-            affectations retirées, radios éteintes, hôpital fermé. Les
-            interventions sont conservées.
+            Remet le Dispatch à zéro chaque jour à l’heure choisie : affectations
+            retirées, radios éteintes, hôpital fermé. Les interventions sont conservées.
           </p>
           <div class="admin-storm__schedule-card">
             <label class="admin-storm__toggle-card">
-              <input
-                v-model="storm.enabled"
-                type="checkbox"
-                class="admin-checkbox"
-              />
+              <input v-model="storm.enabled" type="checkbox" class="admin-checkbox" />
               <span class="admin-storm__toggle-copy">
                 <span class="admin-storm__time-label">
                   Activer la Tempête automatique
@@ -4527,10 +4200,7 @@ useLiveRefresh(refreshAdministration, {
                 </span>
               </span>
             </label>
-            <span
-              class="admin-storm__schedule-divider"
-              aria-hidden="true"
-            ></span>
+            <span class="admin-storm__schedule-divider" aria-hidden="true"></span>
             <label class="admin-storm__schedule-time">
               <span class="admin-storm__time-label">Heure d’exécution</span>
               <span class="admin-storm__time-control">
@@ -4541,9 +4211,7 @@ useLiveRefresh(refreshAdministration, {
           </div>
           <div class="admin-storm__footer">
             <p class="admin-storm__next">
-              <template v-if="stormDirty"
-                >Modifications non enregistrées.</template
-              >
+              <template v-if="stormDirty">Modifications non enregistrées.</template>
               <template v-else-if="storm.next_storm_at"
                 >Prochaine Tempête : {{ nextStormLabel }}.</template
               >
@@ -4559,21 +4227,15 @@ useLiveRefresh(refreshAdministration, {
                 size="14"
                 :class="{ 'admin-spin': stormSaving }"
               />
-              {{ stormSaving ? "Enregistrement…" : "Enregistrer" }}
+              {{ stormSaving ? 'Enregistrement…' : 'Enregistrer' }}
             </button>
           </div>
         </div>
       </form>
 
       <div v-if="googleSheetsError" class="admin-error" role="alert">
-        <Icon name="lucide:circle-alert" size="17" /><span>{{
-          googleSheetsError
-        }}</span>
-        <button
-          type="button"
-          aria-label="Fermer"
-          @click="googleSheetsError = ''"
-        >
+        <Icon name="lucide:circle-alert" size="17" /><span>{{ googleSheetsError }}</span>
+        <button type="button" aria-label="Fermer" @click="googleSheetsError = ''">
           <Icon name="lucide:x" size="15" />
         </button>
       </div>
@@ -4612,24 +4274,12 @@ useLiveRefresh(refreshAdministration, {
           </div>
           <p
             v-if="googleSheetsConfig.connection_error"
-            style="
-              margin: 4px 0 0 0;
-              font-size: 12px;
-              color: var(--dp-text-dim);
-            "
+            style="margin: 4px 0 0 0; font-size: 12px; color: var(--dp-text-dim)"
           >
             {{ googleSheetsConfig.connection_error }}
           </p>
-          <p
-            v-else
-            style="
-              margin: 4px 0 0 0;
-              font-size: 12px;
-              color: var(--dp-text-dim);
-            "
-          >
-            Configuration incomplète : ajoutez les credentials et l'ID du
-            Spreadsheet.
+          <p v-else style="margin: 4px 0 0 0; font-size: 12px; color: var(--dp-text-dim)">
+            Configuration incomplète : ajoutez les credentials et l'ID du Spreadsheet.
           </p>
           <div
             v-if="googleSheetsConfig.connection_status === 'non_configuré'"
@@ -4652,24 +4302,14 @@ useLiveRefresh(refreshAdministration, {
         >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
-              <Icon
-                name="lucide:key"
-                size="16"
-                style="color: var(--dp-accent)"
-              />
+              <Icon name="lucide:key" size="16" style="color: var(--dp-accent)" />
               <h3>Compte de service Google</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
-            <p
-              style="
-                margin: 0 0 20px 0;
-                font-size: 12px;
-                color: var(--dp-text-dim);
-              "
-            >
-              Le fichier JSON du compte de service est chiffré et stocké sur le
-              S3. Il n’est jamais enregistré en base ni envoyé au navigateur.
+            <p style="margin: 0 0 20px 0; font-size: 12px; color: var(--dp-text-dim)">
+              Le fichier JSON du compte de service est chiffré et stocké sur le S3. Il
+              n’est jamais enregistré en base ni envoyé au navigateur.
             </p>
 
             <!-- État du compte de service -->
@@ -4687,15 +4327,15 @@ useLiveRefresh(refreshAdministration, {
                   <strong>
                     {{
                       googleSheetsConfig.service_account_configured
-                        ? "Compte de service configuré"
-                        : "Aucun compte de service"
+                        ? 'Compte de service configuré'
+                        : 'Aucun compte de service'
                     }}
                   </strong>
                   <span>
                     {{
                       googleSheetsConfig.service_account_configured
-                        ? "Fichier JSON chiffré et stocké sur S3"
-                        : "Ajoutez le fichier JSON pour activer la connexion"
+                        ? 'Fichier JSON chiffré et stocké sur S3'
+                        : 'Ajoutez le fichier JSON pour activer la connexion'
                     }}
                   </span>
                 </span>
@@ -4730,13 +4370,13 @@ useLiveRefresh(refreshAdministration, {
                 <div class="import-zone__title">
                   {{
                     googleSheetsConfig.service_account_configured
-                      ? "Déposez un nouveau JSON pour remplacer le fichier actuel"
-                      : "Déposez le JSON du compte de service ici"
+                      ? 'Déposez un nouveau JSON pour remplacer le fichier actuel'
+                      : 'Déposez le JSON du compte de service ici'
                   }}
                 </div>
                 <p class="import-zone__description">
-                  L’import commence dès que vous déposez un fichier .json. Le
-                  contenu est chiffré avant son stockage sur S3.
+                  L’import commence dès que vous déposez un fichier .json. Le contenu est
+                  chiffré avant son stockage sur S3.
                 </p>
                 <span class="import-zone__or">ou</span>
                 <button
@@ -4756,15 +4396,8 @@ useLiveRefresh(refreshAdministration, {
                     serviceAccountFile.name
                   }}</span>
                 </div>
-                <span
-                  v-if="googleSheetsUploading"
-                  class="import-zone__progress"
-                >
-                  <Icon
-                    name="lucide:loader-circle"
-                    size="14"
-                    class="admin-spin"
-                  />
+                <span v-if="googleSheetsUploading" class="import-zone__progress">
+                  <Icon name="lucide:loader-circle" size="14" class="admin-spin" />
                   Configuration du compte de service…
                 </span>
                 <div v-else class="import-zone__retry-actions">
@@ -4829,31 +4462,23 @@ useLiveRefresh(refreshAdministration, {
                   }"
                 >
                   {{
-                    googleSheetsConfig.connection_status === "connecté"
-                      ? "Connecté avec succès"
-                      : googleSheetsConfig.connection_status === "erreur"
-                        ? "Erreur de connexion"
+                    googleSheetsConfig.connection_status === 'connecté'
+                      ? 'Connecté avec succès'
+                      : googleSheetsConfig.connection_status === 'erreur'
+                        ? 'Erreur de connexion'
                         : googleSheetsConfig.connection_status
                   }}
                 </div>
                 <div
                   v-if="googleSheetsConfig.connection_error"
-                  style="
-                    font-size: 11px;
-                    color: var(--dp-text-dim);
-                    margin-top: 2px;
-                  "
+                  style="font-size: 11px; color: var(--dp-text-dim); margin-top: 2px"
                 >
                   {{ googleSheetsConfig.connection_error }}
                 </div>
               </div>
               <div
                 v-if="googleSheetsConfig.connection_status === 'connecté'"
-                style="
-                  font-size: 11px;
-                  color: var(--dp-text-dim);
-                  white-space: nowrap;
-                "
+                style="font-size: 11px; color: var(--dp-text-dim); white-space: nowrap"
               >
                 Spreadsheet : {{ googleSheetsConfig.spreadsheet_id }} · Onglet :
                 {{ googleSheetsConfig.sheet_name }}
@@ -4869,18 +4494,14 @@ useLiveRefresh(refreshAdministration, {
         >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
-              <Icon
-                name="lucide:edit-3"
-                size="16"
-                style="color: var(--dp-accent)"
-              />
+              <Icon name="lucide:edit-3" size="16" style="color: var(--dp-accent)" />
               <h3>Configuration Dispatch (écriture)</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
             <p class="google-sheets-section-intro">
-              Choisissez la feuille et les cellules où le Dispatch écrit les
-              informations du service.
+              Choisissez la feuille et les cellules où le Dispatch écrit les informations
+              du service.
             </p>
             <div class="admin-settings-grid">
               <div>
@@ -5059,10 +4680,10 @@ useLiveRefresh(refreshAdministration, {
                 <h4>Message personnalisé et message automatique</h4>
                 <p>
                   Le message personnalisé reste écrit dans la cellule
-                  {{ googleSheetsConfig.write_info_cell }} tant qu’il n’est pas
-                  effacé. Il est prioritaire sur le modèle automatique. Si le
-                  champ est vide, le modèle s’affiche quand tous les grades des
-                  employés affectés au Dispatch sont activés.
+                  {{ googleSheetsConfig.write_info_cell }} tant qu’il n’est pas effacé. Il
+                  est prioritaire sur le modèle automatique. Si le champ est vide, le
+                  modèle s’affiche quand tous les grades des employés affectés au Dispatch
+                  sont activés.
                 </p>
               </div>
               <div class="google-sheets-info-grid">
@@ -5088,10 +4709,9 @@ useLiveRefresh(refreshAdministration, {
                   placeholder="Ex. En service : {grade}."
                 />
                 <small>
-                  <code>{grade}</code> est remplacé par la liste des grades
-                  présents et activés (ex. Grade 1, Grade 2 et Grade 3). Si un
-                  grade présent n’est pas activé dans Direction → Grades, le
-                  texte automatique ne s’affiche pas.
+                  <code>{grade}</code> est remplacé par la liste des grades présents et
+                  activés (ex. Grade 1, Grade 2 et Grade 3). Si un grade présent n’est pas
+                  activé dans Direction → Grades, le texte automatique ne s’affiche pas.
                 </small>
               </label>
             </div>
@@ -5106,9 +4726,7 @@ useLiveRefresh(refreshAdministration, {
                 <label for="google-sheets-enabled">
                   Activer la synchronisation Dispatch vers Google Sheets
                 </label>
-                <span>
-                  Désactiver pour suspendre sans supprimer la configuration.
-                </span>
+                <span> Désactiver pour suspendre sans supprimer la configuration. </span>
               </span>
             </div>
             <div class="google-sheets-field google-sheets-field--compact">
@@ -5151,8 +4769,8 @@ useLiveRefresh(refreshAdministration, {
             >
               {{
                 googleSheetsWriteDirty
-                  ? "Modifications d’écriture non enregistrées"
-                  : "Configuration d’écriture enregistrée"
+                  ? 'Modifications d’écriture non enregistrées'
+                  : 'Configuration d’écriture enregistrée'
               }}
             </span>
             <button
@@ -5174,10 +4792,10 @@ useLiveRefresh(refreshAdministration, {
               />
               {{
                 googleSheetsSaving
-                  ? "Enregistrement…"
+                  ? 'Enregistrement…'
                   : googleSheetsWriteDirty
-                    ? "Enregistrer l’écriture"
-                    : "Enregistré"
+                    ? 'Enregistrer l’écriture'
+                    : 'Enregistré'
               }}
             </button>
           </div>
@@ -5190,18 +4808,14 @@ useLiveRefresh(refreshAdministration, {
         >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
-              <Icon
-                name="lucide:eye"
-                size="16"
-                style="color: var(--dp-accent)"
-              />
+              <Icon name="lucide:eye" size="16" style="color: var(--dp-accent)" />
               <h3>Configuration Disponibilité (lecture)</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
             <p class="google-sheets-section-intro">
-              La feuille d’où le Dispatch lit les statuts LSES, BCES et SAFD.
-              Elle utilise le même compte de service que l’écriture.
+              La feuille d’où le Dispatch lit les statuts LSES, BCES et SAFD. Elle utilise
+              le même compte de service que l’écriture.
             </p>
             <div class="admin-settings-grid">
               <div>
@@ -5264,9 +4878,7 @@ useLiveRefresh(refreshAdministration, {
                 <h4>Cellules des disponibilités</h4>
                 <p>Indiquez où lire les statuts dans la feuille.</p>
               </div>
-              <div
-                class="google-sheets-cell-grid google-sheets-cell-grid--read"
-              >
+              <div class="google-sheets-cell-grid google-sheets-cell-grid--read">
                 <div class="google-sheets-field">
                   <label
                     style="
@@ -5365,8 +4977,8 @@ useLiveRefresh(refreshAdministration, {
                   Activer la lecture des disponibilités
                 </label>
                 <span>
-                  Lorsque activé, les statuts LSES/SAFD et la centrale du LSES
-                  sont lus depuis ce Sheet.
+                  Lorsque activé, les statuts LSES/SAFD et la centrale du LSES sont lus
+                  depuis ce Sheet.
                 </span>
               </span>
             </div>
@@ -5381,8 +4993,8 @@ useLiveRefresh(refreshAdministration, {
             >
               {{
                 googleSheetsReadDirty
-                  ? "Modifications de lecture non enregistrées"
-                  : "Configuration de lecture enregistrée"
+                  ? 'Modifications de lecture non enregistrées'
+                  : 'Configuration de lecture enregistrée'
               }}
             </span>
             <button
@@ -5404,10 +5016,10 @@ useLiveRefresh(refreshAdministration, {
               />
               {{
                 googleSheetsSaving
-                  ? "Enregistrement…"
+                  ? 'Enregistrement…'
                   : googleSheetsReadDirty
-                    ? "Enregistrer la lecture"
-                    : "Enregistré"
+                    ? 'Enregistrer la lecture'
+                    : 'Enregistré'
               }}
             </button>
           </div>
@@ -5421,21 +5033,16 @@ useLiveRefresh(refreshAdministration, {
         >
           <div class="admin-settings-section__header">
             <div style="display: flex; align-items: center; gap: 10px">
-              <Icon
-                name="lucide:droplet"
-                size="16"
-                style="color: var(--dp-danger)"
-              />
+              <Icon name="lucide:droplet" size="16" style="color: var(--dp-danger)" />
               <h3>Poches de sang (écriture)</h3>
             </div>
           </div>
           <div class="admin-settings-section__body">
             <p class="google-sheets-section-intro">
-              Recopie le stock de poches de sang dans une feuille : dernière
-              mise à jour, poches utilisables et liste des poches non périmées
-              (date de péremption, quantité). La feuille est mise à jour après
-              chaque modification du stock et à minuit. Même compte de service
-              que l’écriture.
+              Recopie le stock de poches de sang dans une feuille : dernière mise à jour,
+              poches utilisables et liste des poches non périmées (date de péremption,
+              quantité). La feuille est mise à jour après chaque modification du stock et
+              à minuit. Même compte de service que l’écriture.
             </p>
             <div class="admin-settings-grid">
               <div>
@@ -5467,15 +5074,12 @@ useLiveRefresh(refreshAdministration, {
               <div class="google-sheets-cell-group__heading">
                 <h4>Où écrire</h4>
                 <p>
-                  La liste remplit la plage ligne par ligne : date dans la 1re
-                  colonne, quantité dans la 2e. Avec 4 colonnes (ex. D7:G45),
-                  elle continue sur la 2e paire quand la 1re est pleine. Les
-                  lignes restantes sont vidées.
+                  La liste remplit la plage ligne par ligne : date dans la 1re colonne,
+                  quantité dans la 2e. Avec 4 colonnes (ex. D7:G45), elle continue sur la
+                  2e paire quand la 1re est pleine. Les lignes restantes sont vidées.
                 </p>
               </div>
-              <div
-                class="google-sheets-cell-grid google-sheets-cell-grid--blood"
-              >
+              <div class="google-sheets-cell-grid google-sheets-cell-grid--blood">
                 <div class="google-sheets-field">
                   <label class="blood-sheet-label" for="blood-sheet-updated"
                     >Cellule « Dernière mise à jour »</label
@@ -5518,16 +5122,14 @@ useLiveRefresh(refreshAdministration, {
               <div class="google-sheets-cell-group__heading">
                 <h4>Titres écrits automatiquement</h4>
                 <p>
-                  Ces textes sont réécrits à chaque envoi. « Date | Quantité »
-                  prend deux cellules côte à côte (ex. D6:E6). Laissez une case
-                  vide pour ne pas écrire ce titre.
+                  Ces textes sont réécrits à chaque envoi. « Date | Quantité » prend deux
+                  cellules côte à côte (ex. D6:E6). Laissez une case vide pour ne pas
+                  écrire ce titre.
                 </p>
               </div>
               <div class="google-sheets-cell-grid">
                 <div class="google-sheets-field">
-                  <label
-                    class="blood-sheet-label"
-                    for="blood-sheet-updated_label_cell"
+                  <label class="blood-sheet-label" for="blood-sheet-updated_label_cell"
                     >« Mise a jour : »</label
                   >
                   <input
@@ -5539,9 +5141,7 @@ useLiveRefresh(refreshAdministration, {
                   />
                 </div>
                 <div class="google-sheets-field">
-                  <label
-                    class="blood-sheet-label"
-                    for="blood-sheet-usable_label_cell"
+                  <label class="blood-sheet-label" for="blood-sheet-usable_label_cell"
                     >« 🩸 Poches utilisables »</label
                   >
                   <input
@@ -5565,9 +5165,7 @@ useLiveRefresh(refreshAdministration, {
                   />
                 </div>
                 <div class="google-sheets-field">
-                  <label
-                    class="blood-sheet-label"
-                    for="blood-sheet-header_range"
+                  <label class="blood-sheet-label" for="blood-sheet-header_range"
                     >« Date | Quantité »</label
                   >
                   <input
@@ -5592,8 +5190,8 @@ useLiveRefresh(refreshAdministration, {
                   Activer l'envoi des poches de sang
                 </label>
                 <span>
-                  Les cellules ci-dessus sont réécrites par l'application : n'y
-                  laissez pas de formule (IMPORTRANGE…).
+                  Les cellules ci-dessus sont réécrites par l'application : n'y laissez
+                  pas de formule (IMPORTRANGE…).
                 </span>
               </span>
             </div>
@@ -5617,7 +5215,7 @@ useLiveRefresh(refreshAdministration, {
             >
               <Icon name="lucide:triangle-alert" size="16" /><span
                 >{{ bloodSheetStatus.truncated }} date{{
-                  bloodSheetStatus.truncated > 1 ? "s" : ""
+                  bloodSheetStatus.truncated > 1 ? 's' : ''
                 }}
                 de péremption ne tiennent pas dans la plage de la liste :
                 agrandissez-la.</span
@@ -5634,12 +5232,12 @@ useLiveRefresh(refreshAdministration, {
             >
               {{
                 bloodSheetDirty
-                  ? "Modifications non enregistrées"
+                  ? 'Modifications non enregistrées'
                   : bloodSheetStatus?.last_synced_at
                     ? `Dernier envoi : ${formatSyncDate(bloodSheetStatus.last_synced_at)}`
                     : bloodSheetSaved?.enabled
-                      ? "Pas encore envoyé depuis le démarrage du serveur"
-                      : "Envoi désactivé"
+                      ? 'Pas encore envoyé depuis le démarrage du serveur'
+                      : 'Envoi désactivé'
               }}
             </span>
             <div class="blood-sheet-actions">
@@ -5647,19 +5245,13 @@ useLiveRefresh(refreshAdministration, {
                 type="button"
                 class="admin-button"
                 :disabled="
-                  bloodSheetSyncing ||
-                  bloodSheetDirty ||
-                  !bloodSheetSaved?.enabled
+                  bloodSheetSyncing || bloodSheetDirty || !bloodSheetSaved?.enabled
                 "
                 title="Réécrit la feuille maintenant, même sans changement"
                 @click="syncBloodSheet"
               >
                 <Icon
-                  :name="
-                    bloodSheetSyncing
-                      ? 'lucide:loader-circle'
-                      : 'lucide:refresh-cw'
-                  "
+                  :name="bloodSheetSyncing ? 'lucide:loader-circle' : 'lucide:refresh-cw'"
                   size="14"
                   :class="{ 'admin-spin': bloodSheetSyncing }"
                 />
@@ -5684,10 +5276,10 @@ useLiveRefresh(refreshAdministration, {
                 />
                 {{
                   bloodSheetSaving
-                    ? "Enregistrement…"
+                    ? 'Enregistrement…'
                     : bloodSheetDirty
-                      ? "Enregistrer"
-                      : "Enregistré"
+                      ? 'Enregistrer'
+                      : 'Enregistré'
                 }}
               </button>
             </div>
@@ -5735,9 +5327,7 @@ useLiveRefresh(refreshAdministration, {
             >
               <h3>
                 {{ section.title }}
-                <span class="admin-confirm-count">{{
-                  section.rows.length
-                }}</span>
+                <span class="admin-confirm-count">{{ section.rows.length }}</span>
               </h3>
               <ul>
                 <li v-for="(row, index) in section.rows" :key="index">
@@ -6218,8 +5808,8 @@ useLiveRefresh(refreshAdministration, {
   margin: 0;
   padding: 7px 8px;
 }
-.admin-role-create input:not([type="checkbox"]),
-.admin-role-card input:not([type="checkbox"]) {
+.admin-role-create input:not([type='checkbox']),
+.admin-role-card input:not([type='checkbox']) {
   width: 100%;
   min-height: 40px;
   border: 1px solid var(--dp-line);
@@ -6376,7 +5966,7 @@ useLiveRefresh(refreshAdministration, {
   height: 6px;
   border-radius: 50%;
   background: var(--tone);
-  content: "";
+  content: '';
 }
 .admin-confirm-sections section + section h3 {
   border-top: 1px solid var(--dp-line);
@@ -6952,7 +6542,7 @@ useLiveRefresh(refreshAdministration, {
   border-radius: 3px;
   background: var(--dp-accent);
   box-shadow: 0 0 10px var(--dp-accent);
-  content: "";
+  content: '';
   pointer-events: none;
 }
 .admin-status-row--sortable.is-drop-before::before {
@@ -6975,7 +6565,7 @@ useLiveRefresh(refreshAdministration, {
   color: var(--dp-text-2);
   font-size: 10px;
 }
-.admin-status-row input:not([type="checkbox"]):not([type="color"]) {
+.admin-status-row input:not([type='checkbox']):not([type='color']) {
   width: 100%;
   min-height: 36px;
   border: 1px solid var(--dp-line);
@@ -6997,14 +6587,10 @@ useLiveRefresh(refreshAdministration, {
   border: 1px solid
     color-mix(in srgb, var(--row-color, var(--dp-accent)) 28%, var(--dp-line));
   border-radius: 12px;
-  background: color-mix(
-    in srgb,
-    var(--row-color, var(--dp-accent)) 7%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--row-color, var(--dp-accent)) 7%, transparent);
   min-height: 36px;
 }
-.admin-status-row__color input[type="color"] {
+.admin-status-row__color input[type='color'] {
   width: 32px !important;
   height: 32px !important;
   min-width: 32px !important;
@@ -7026,15 +6612,15 @@ useLiveRefresh(refreshAdministration, {
     transform 0.16s ease,
     box-shadow 0.16s ease;
 }
-.admin-status-row__color input[type="color"]:hover {
+.admin-status-row__color input[type='color']:hover {
   transform: scale(1.08);
   box-shadow: 0 0 0 4px
     color-mix(in srgb, var(--row-color, var(--dp-accent)) 16%, transparent);
 }
-.admin-status-row__color input[type="color"]::-webkit-color-swatch-wrapper {
+.admin-status-row__color input[type='color']::-webkit-color-swatch-wrapper {
   padding: 0;
 }
-.admin-status-row__color input[type="color"]::-webkit-color-swatch {
+.admin-status-row__color input[type='color']::-webkit-color-swatch {
   border: 0;
   border-radius: 8px;
 }
@@ -7229,10 +6815,9 @@ useLiveRefresh(refreshAdministration, {
 .admin-vehicle-cols,
 .admin-vehicle {
   display: grid;
-  grid-template-columns: 32px minmax(180px, 1.3fr) minmax(110px, 0.55fr) minmax(
-      140px,
-      0.9fr
-    ) 104px;
+  grid-template-columns:
+    32px minmax(180px, 1.3fr) minmax(110px, 0.55fr) minmax(140px, 0.9fr)
+    104px;
   align-items: center;
   gap: 8px;
 }
@@ -7344,10 +6929,9 @@ useLiveRefresh(refreshAdministration, {
 .admin-status-item {
   position: relative;
   display: grid;
-  grid-template-columns: 22px 40px 46px minmax(
-      160px,
-      1fr
-    ) 128px 30px auto 104px;
+  grid-template-columns:
+    22px 40px 46px minmax(160px, 1fr)
+    128px 30px auto 104px;
   align-items: center;
   gap: 8px;
   padding: 6px 10px 6px 8px;
@@ -7416,7 +7000,7 @@ useLiveRefresh(refreshAdministration, {
   border-radius: 3px;
   background: var(--dp-accent);
   box-shadow: 0 0 10px var(--dp-accent);
-  content: "";
+  content: '';
   pointer-events: none;
 }
 .admin-status-item.is-drop-before::before {
@@ -7865,7 +7449,7 @@ useLiveRefresh(refreshAdministration, {
   background: var(--dp-warn-soft);
 }
 
-.admin-settings-google-sheets input[type="file"] {
+.admin-settings-google-sheets input[type='file'] {
   display: none;
 }
 
@@ -7918,10 +7502,10 @@ useLiveRefresh(refreshAdministration, {
 .admin-settings-section--read .admin-settings-grid {
   margin-bottom: 16px;
 }
-.admin-settings-section--write input[type="text"],
-.admin-settings-section--write input[type="number"],
+.admin-settings-section--write input[type='text'],
+.admin-settings-section--write input[type='number'],
 .admin-settings-section--write textarea,
-.admin-settings-section--read input[type="text"] {
+.admin-settings-section--read input[type='text'] {
   box-sizing: border-box;
   border-radius: 10px !important;
   font-size: 12px !important;
@@ -8035,8 +7619,7 @@ useLiveRefresh(refreshAdministration, {
 .import-zone--dragging {
   border-color: var(--dp-accent);
   background: color-mix(in srgb, var(--dp-accent) 12%, var(--dp-bg));
-  box-shadow: inset 0 0 0 2px
-    color-mix(in srgb, var(--dp-accent) 20%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dp-accent) 20%, transparent);
 }
 .import-zone--uploading {
   border-style: solid;

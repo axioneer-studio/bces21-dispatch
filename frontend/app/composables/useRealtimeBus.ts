@@ -5,19 +5,19 @@
  */
 
 export interface RealtimeMessage {
-  type: string;
-  data?: unknown;
+  type: string
+  data?: unknown
 }
 
-type Listener = (message: RealtimeMessage) => void;
+type Listener = (message: RealtimeMessage) => void
 
-const listeners = new Set<Listener>();
+const listeners = new Set<Listener>()
 
 /** Appelé par app.vue pour chaque message du serveur. */
 export function emitRealtimeMessage(message: RealtimeMessage) {
   for (const listener of listeners) {
     try {
-      listener(message);
+      listener(message)
     } catch {
       /* Un abonné en erreur ne doit pas priver les autres du message. */
     }
@@ -26,11 +26,11 @@ export function emitRealtimeMessage(message: RealtimeMessage) {
 
 /** S'abonne aux messages ; renvoie de quoi se désabonner. */
 export function onRealtimeMessage(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }
 
 /** Connexion temps réel ouverte (tenu à jour par app.vue). */
 export function useRealtimeConnected() {
-  return useState<boolean>("realtime-connected", () => false);
+  return useState<boolean>('realtime-connected', () => false)
 }

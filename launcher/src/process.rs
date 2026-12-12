@@ -79,11 +79,8 @@ pub fn load_state(path: &Path) -> State {
 /// Parses `tasklist /FO CSV /NH` output: does a line have this PID?
 pub fn tasklist_has_pid(output: &str, pid: u32) -> bool {
     output.lines().any(|line| {
-        let fields: Vec<&str> = line
-            .trim()
-            .split("\",\"")
-            .map(|field| field.trim_matches('"'))
-            .collect();
+        let fields: Vec<&str> =
+            line.trim().split("\",\"").map(|field| field.trim_matches('"')).collect();
         fields.get(1).and_then(|value| value.parse::<u32>().ok()) == Some(pid)
     })
 }
@@ -116,27 +113,24 @@ pub fn ensure_not_running(state_file: &Path) -> Result<()> {
     if state.pids().into_iter().any(pid_alive) {
         bail!("A launcher instance appears to be running. Run `bces-dev stop` first.");
     }
-    println!("[BCES] Removing the state of a previous launcher that did not stop cleanly.");
+    println!(
+        "[BCES] Removing the state of a previous launcher that did not stop cleanly."
+    );
     let _ = fs::remove_file(state_file);
     Ok(())
 }
 
 #[cfg(unix)]
 fn kill(signal: &str, target: &str) {
-    let _ = Command::new("kill")
-        .args([signal, "--", target])
-        .stderr(Stdio::null())
-        .status();
+    let _ =
+        Command::new("kill").args([signal, "--", target]).stderr(Stdio::null()).status();
 }
 
 /// Children of a process, deepest first (Linux and WSL, through `pgrep`).
 #[cfg(unix)]
 fn descendants(pid: u32) -> Vec<u32> {
     let mut result = Vec::new();
-    if let Ok(output) = Command::new("pgrep")
-        .args(["-P", &pid.to_string()])
-        .output()
-    {
+    if let Ok(output) = Command::new("pgrep").args(["-P", &pid.to_string()]).output() {
         for child in String::from_utf8_lossy(&output.stdout)
             .lines()
             .filter_map(|line| line.trim().parse::<u32>().ok())

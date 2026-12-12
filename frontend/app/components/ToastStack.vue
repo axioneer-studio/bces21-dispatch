@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { toasts, dismiss, pause, resume } = useToastStore();
+const { toasts, dismiss, pause, resume } = useToastStore()
 </script>
 
 <template>

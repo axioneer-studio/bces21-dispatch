@@ -54,8 +54,8 @@ pub fn choose_layout(inline: bool) -> Layout {
     }
     #[cfg(target_os = "linux")]
     {
-        let graphical =
-            std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let graphical = std::env::var_os("DISPLAY").is_some()
+            || std::env::var_os("WAYLAND_DISPLAY").is_some();
         if graphical && linux::find_terminal().is_some() {
             return Layout::Windows;
         }
@@ -108,11 +108,8 @@ pub fn bash_script(spec: &ServiceSpec) -> String {
         .chain(&spec.command.args)
         .map(|part| shell_quote(part))
         .collect::<Vec<_>>();
-    let banner: String = spec
-        .banner
-        .iter()
-        .map(|line| format!("echo {}; ", shell_quote(line)))
-        .collect();
+    let banner: String =
+        spec.banner.iter().map(|line| format!("echo {}; ", shell_quote(line))).collect();
     format!(
         "echo $$ > {pid_file}; cd -- {cwd} || {{ echo 'Could not enter project directory'; read -r _; exit 1; }}; \
          printf '\\033]0;%s\\007' {title}; {banner}{command}; code=$?; echo; \
@@ -170,9 +167,7 @@ async fn spawn_window(spec: &ServiceSpec) -> Result<Running> {
         &powershell_script(spec),
     ]);
     command.creation_flags(CREATE_NEW_CONSOLE);
-    let child = command
-        .spawn()
-        .context("Could not open a PowerShell console")?;
+    let child = command.spawn().context("Could not open a PowerShell console")?;
     Ok(Running {
         child,
         group: false,
@@ -187,14 +182,10 @@ async fn spawn_window(spec: &ServiceSpec) -> Result<Running> {
         "No supported terminal emulator found. Install GNOME Terminal, Konsole, XFCE Terminal, XTerm or another supported terminal, or use --inline.",
     )?;
     let mut command = Command::new(&terminal);
-    command.args(linux::terminal_args(
-        &terminal,
-        &spec.title,
-        &bash_script(spec),
-    ));
-    let child = command
-        .spawn()
-        .with_context(|| format!("Could not start terminal emulator {}", terminal.display()))?;
+    command.args(linux::terminal_args(&terminal, &spec.title, &bash_script(spec)));
+    let child = command.spawn().with_context(|| {
+        format!("Could not start terminal emulator {}", terminal.display())
+    })?;
     let shell_pid = read_pid_file(&spec.pid_file).await;
     Ok(Running {
         child,
@@ -211,9 +202,8 @@ async fn spawn_window(spec: &ServiceSpec) -> Result<Running> {
 #[cfg(target_os = "linux")]
 async fn read_pid_file(path: &std::path::Path) -> Option<u32> {
     for _ in 0..60 {
-        if let Some(pid) = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
+        if let Some(pid) =
+            std::fs::read_to_string(path).ok().and_then(|text| text.trim().parse().ok())
         {
             return Some(pid);
         }
@@ -248,9 +238,8 @@ pub mod linux {
 
     /// `$TERMINAL` first, then the usual emulators.
     pub fn find_terminal() -> Option<PathBuf> {
-        let preferred = std::env::var("TERMINAL")
-            .ok()
-            .filter(|value| !value.trim().is_empty());
+        let preferred =
+            std::env::var("TERMINAL").ok().filter(|value| !value.trim().is_empty());
         preferred
             .into_iter()
             .chain(TERMINALS.iter().map(|name| (*name).to_owned()))
@@ -265,10 +254,7 @@ pub mod linux {
     }
 
     pub fn terminal_args(terminal: &Path, title: &str, script: &str) -> Vec<String> {
-        let name = terminal
-            .file_name()
-            .and_then(std::ffi::OsStr::to_str)
-            .unwrap_or("");
+        let name = terminal.file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("");
         let bash = ["bash", "-lc", script];
         let mut args: Vec<&str> = match name {
             "gnome-terminal" => vec!["--wait", "--title", title, "--"],
@@ -299,14 +285,16 @@ pub mod linux {
 
         #[test]
         fn terminals_receive_their_own_syntax() {
-            let args = terminal_args(Path::new("/usr/bin/gnome-terminal"), "BCES", "echo");
+            let args =
+                terminal_args(Path::new("/usr/bin/gnome-terminal"), "BCES", "echo");
             assert_eq!(
                 args,
                 vec!["--wait", "--title", "BCES", "--", "bash", "-lc", "echo"]
             );
             let args = terminal_args(Path::new("/usr/bin/xterm"), "BCES", "echo");
             assert_eq!(args, vec!["-T", "BCES", "-e", "bash", "-lc", "echo"]);
-            let args = terminal_args(Path::new("/usr/bin/xfce4-terminal"), "BCES", "echo");
+            let args =
+                terminal_args(Path::new("/usr/bin/xfce4-terminal"), "BCES", "echo");
             assert_eq!(args.last().unwrap(), "bash -lc 'echo'");
         }
     }

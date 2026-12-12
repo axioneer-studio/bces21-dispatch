@@ -6,7 +6,7 @@
  * seulement, sans flash au chargement ; app.vue masque le reste de
  * l'application avec la même règle.
  */
-const { branding } = useBranding();
+const { branding } = useBranding()
 </script>
 
 <template>
@@ -16,8 +16,8 @@ const { branding } = useBranding();
     </span>
     <strong class="small-screen__title">Écran trop petit</strong>
     <p class="small-screen__text">
-      Le Dispatch {{ branding.name }} n’est pas fait pour un écran de cette
-      taille. Passez sur un PC ou un écran plus grand pour l’utiliser.
+      Le Dispatch {{ branding.name }} n’est pas fait pour un écran de cette taille. Passez
+      sur un PC ou un écran plus grand pour l’utiliser.
     </p>
     <p class="small-screen__hint">
       <Icon name="lucide:tablet" size="14" />

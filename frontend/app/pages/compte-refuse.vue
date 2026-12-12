@@ -1,17 +1,12 @@
 <script setup lang="ts">
-const { logoUrl, siteName } = useBranding();
-useHead({ title: "Compte refusé ou désactivé" });
+const { logoUrl, siteName } = useBranding()
+useHead({ title: 'Compte refusé ou désactivé' })
 </script>
 
 <template>
   <main class="bces-card bces-card--wide refused-card">
     <div class="bces-card__brand">
-      <img
-        :src="logoUrl"
-        :alt="siteName"
-        width="72"
-        height="72"
-      />
+      <img :src="logoUrl" :alt="siteName" width="72" height="72" />
       <span class="bces-card__brand-name">{{ siteName }} Dispatch</span>
     </div>
     <div class="refused-icon" aria-hidden="true">
@@ -19,8 +14,8 @@ useHead({ title: "Compte refusé ou désactivé" });
     </div>
     <h1 class="bces-card__title">Compte refusé ou désactivé</h1>
     <p class="bces-card__subtitle">
-      Ta demande de compte a été refusée ou ton compte a été désactivé. Si tu
-      penses qu’il s’agit d’une erreur, contacte un membre de l’équipe.
+      Ta demande de compte a été refusée ou ton compte a été désactivé. Si tu penses qu’il
+      s’agit d’une erreur, contacte un membre de l’équipe.
     </p>
     <NuxtLink class="refused-link" to="/">Retour à la connexion</NuxtLink>
   </main>

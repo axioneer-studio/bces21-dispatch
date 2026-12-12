@@ -1,250 +1,242 @@
 <script setup lang="ts">
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { demoRoom, useTutorialDemo } from "~/utils/tutorials/demo";
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { demoRoom, useTutorialDemo } from '~/utils/tutorials/demo'
 
 interface HospitalBed {
-  id: number;
-  room_id: number;
-  label: string;
+  id: number
+  room_id: number
+  label: string
   /** Proposé dans les lieux des interventions du Dispatch, sous « chambre - lit ». */
-  is_place: boolean;
+  is_place: boolean
   /** Lieu de consultation (fonctionnalité de consultation à venir). */
-  is_consultation: boolean;
+  is_consultation: boolean
   /** Couleur du lieu d'intervention, comme pour un statut d'intervention. */
-  color: string | null;
-  patient_name: string | null;
-  assigned_by: string | null;
-  accident: string;
-  arrival_date: string | null;
-  care_done: boolean;
-  police_status: PoliceStatus;
-  reason: string;
+  color: string | null
+  patient_name: string | null
+  assigned_by: string | null
+  accident: string
+  arrival_date: string | null
+  care_done: boolean
+  police_status: PoliceStatus
+  reason: string
 }
 
 /** Forces de l'ordre : non concernées, à prévenir, ou prévenues. */
-type PoliceStatus = "none" | "to_notify" | "notified";
+type PoliceStatus = 'none' | 'to_notify' | 'notified'
 
 const POLICE_STATUSES: {
-  value: PoliceStatus;
-  label: string;
-  icon: string;
-  tone: string;
+  value: PoliceStatus
+  label: string
+  icon: string
+  tone: string
 }[] = [
-  { value: "none", label: "Non", icon: "lucide:bell-off", tone: "is-muted" },
+  { value: 'none', label: 'Non', icon: 'lucide:bell-off', tone: 'is-muted' },
   {
-    value: "to_notify",
-    label: "À prévenir",
-    icon: "lucide:bell-ring",
-    tone: "is-warn",
+    value: 'to_notify',
+    label: 'À prévenir',
+    icon: 'lucide:bell-ring',
+    tone: 'is-warn',
   },
   {
-    value: "notified",
-    label: "Prévenues",
-    icon: "lucide:circle-check",
-    tone: "is-ok",
+    value: 'notified',
+    label: 'Prévenues',
+    icon: 'lucide:circle-check',
+    tone: 'is-ok',
   },
-];
+]
 
 function policeStatus(value: PoliceStatus) {
-  return (
-    POLICE_STATUSES.find((status) => status.value === value) ??
-    POLICE_STATUSES[0]!
-  );
+  return POLICE_STATUSES.find((status) => status.value === value) ?? POLICE_STATUSES[0]!
 }
 
 /** Valeur du menu des raisons qui ouvre la saisie libre. */
-const OTHER_REASON = "__other__";
+const OTHER_REASON = '__other__'
 
 interface HospitalRoom {
-  id: number;
-  name: string;
+  id: number
+  name: string
   /** Proposée dans les lieux des interventions du Dispatch. */
-  is_place: boolean;
+  is_place: boolean
   /** Lieu de consultation (fonctionnalité de consultation à venir). */
-  is_consultation: boolean;
+  is_consultation: boolean
   /** Couleur du lieu d'intervention, comme pour un statut d'intervention. */
-  color: string | null;
-  beds: HospitalBed[];
+  color: string | null
+  beds: HospitalBed[]
 }
 
 interface BedReason {
-  id: number;
-  name: string;
-  color: string | null;
+  id: number
+  name: string
+  color: string | null
 }
 
 interface HospitalEmployee {
-  id: number;
-  first_name: string;
-  last_name: string;
-  arrival_date: string | null;
-  grade_level: number | null;
-  grade_name: string | null;
-  grade_color: string | null;
-  is_active: boolean;
-  is_temporary?: boolean;
+  id: number
+  first_name: string
+  last_name: string
+  arrival_date: string | null
+  grade_level: number | null
+  grade_name: string | null
+  grade_color: string | null
+  is_active: boolean
+  is_temporary?: boolean
 }
 
 interface RoomsData {
-  rooms: HospitalRoom[];
-  reasons: BedReason[];
-  can_manage: boolean;
+  rooms: HospitalRoom[]
+  reasons: BedReason[]
+  can_manage: boolean
 }
 
-const props = defineProps<{ active: boolean }>();
+const props = defineProps<{ active: boolean }>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 
-const rooms = ref<HospitalRoom[]>([]);
-const reasons = ref<BedReason[]>([]);
-const employees = ref<HospitalEmployee[]>([]);
-const selectedDoctors = ref<string[]>([]);
-const reasonColors = ref<Record<string, string>>({});
+const rooms = ref<HospitalRoom[]>([])
+const reasons = ref<BedReason[]>([])
+const employees = ref<HospitalEmployee[]>([])
+const selectedDoctors = ref<string[]>([])
+const reasonColors = ref<Record<string, string>>({})
 /** Rôles « Gérer l'hôpital » : ajout et suppression des chambres, des lits et des raisons. */
-const canManage = ref(false);
+const canManage = ref(false)
 /** Compte spectateur : il voit les chambres sans aucune action. */
-const spectator = useSpectator();
+const spectator = useSpectator()
 /** « Prendre en charge les blessés » (toujours vrai hors spectateur) : affecter,
  * modifier et libérer un patient, Soins et Forces de l'ordre. */
-const canAdmit = useCanAdmitPatients();
+const canAdmit = useCanAdmitPatients()
 /**
  * Visite guidée : une chambre d'exemple (un lit occupé, un lit libre) s'il manque
  * l'un ou l'autre, affichée dans ce navigateur seulement.
  */
-const tutorialDemo = useTutorialDemo();
+const tutorialDemo = useTutorialDemo()
 const shownRooms = computed<HospitalRoom[]>(() => {
-  if (!tutorialDemo.value) return rooms.value;
-  const beds = rooms.value.flatMap((room) => room.beds);
-  const hasFree = beds.some((bed) => !bed.patient_name);
-  const hasOccupied = beds.some((bed) => bed.patient_name);
-  return hasFree && hasOccupied ? rooms.value : [...rooms.value, demoRoom()];
-});
-const loaded = ref(false);
-const loadError = ref("");
+  if (!tutorialDemo.value) return rooms.value
+  const beds = rooms.value.flatMap((room) => room.beds)
+  const hasFree = beds.some((bed) => !bed.patient_name)
+  const hasOccupied = beds.some((bed) => bed.patient_name)
+  return hasFree && hasOccupied ? rooms.value : [...rooms.value, demoRoom()]
+})
+const loaded = ref(false)
+const loadError = ref('')
 /** Une seule action à la fois, pour éviter les doubles clics. */
-const busy = ref(false);
+const busy = ref(false)
 
-const roomDialogVisible = ref(false);
+const roomDialogVisible = ref(false)
 /** Chambre renommée, ou `null` pour une nouvelle chambre. */
-const editingRoom = ref<HospitalRoom | null>(null);
-const roomName = ref("");
-const roomIsPlace = ref(false);
-const roomIsConsultation = ref(false);
-const roomColor = ref<string | null>(null);
-const roomError = ref("");
+const editingRoom = ref<HospitalRoom | null>(null)
+const roomName = ref('')
+const roomIsPlace = ref(false)
+const roomIsConsultation = ref(false)
+const roomColor = ref<string | null>(null)
+const roomError = ref('')
 
-const bedDialogVisible = ref(false);
-const renamedBed = ref<HospitalBed | null>(null);
-const bedLabel = ref("");
-const bedIsPlace = ref(false);
-const bedIsConsultation = ref(false);
-const bedColor = ref<string | null>(null);
-const bedError = ref("");
+const bedDialogVisible = ref(false)
+const renamedBed = ref<HospitalBed | null>(null)
+const bedLabel = ref('')
+const bedIsPlace = ref(false)
+const bedIsConsultation = ref(false)
+const bedColor = ref<string | null>(null)
+const bedError = ref('')
 /** Nom de la chambre du lit modifié : son lieu s'appelle « chambre - lit ». */
 const renamedBedRoomName = computed(
-  () =>
-    rooms.value.find((room) => room.id === renamedBed.value?.room_id)?.name ??
-    "",
-);
+  () => rooms.value.find((room) => room.id === renamedBed.value?.room_id)?.name ?? '',
+)
 const editingBedRoomName = computed(
-  () =>
-    rooms.value.find((room) => room.id === editingBed.value?.room_id)?.name ??
-    "",
-);
+  () => rooms.value.find((room) => room.id === editingBed.value?.room_id)?.name ?? '',
+)
 
-const patientDialogVisible = ref(false);
-const editingBed = ref<HospitalBed | null>(null);
-const saving = ref(false);
-const formError = ref("");
+const patientDialogVisible = ref(false)
+const editingBed = ref<HospitalBed | null>(null)
+const saving = ref(false)
+const formError = ref('')
 const form = reactive({
-  patient_name: "",
-  assigned_by: "",
-  accident: "",
-  arrival_date: "",
-  police_status: "none" as PoliceStatus,
-});
+  patient_name: '',
+  assigned_by: '',
+  accident: '',
+  arrival_date: '',
+  police_status: 'none' as PoliceStatus,
+})
 /** Raison choisie dans la liste, vide, ou `OTHER_REASON` pour une raison saisie à la main. */
-const reasonChoice = ref("");
-const otherReason = ref("");
+const reasonChoice = ref('')
+const otherReason = ref('')
 
-const reasonsDialogVisible = ref(false);
-const newReasonName = ref("");
-const reasonError = ref("");
+const reasonsDialogVisible = ref(false)
+const newReasonName = ref('')
+const reasonError = ref('')
 /** Popup de confirmation (remplace window.confirm). */
-const confirmVisible = ref(false);
-const confirmMessage = ref("");
-let confirmResolve: ((value: boolean) => void) | null = null;
+const confirmVisible = ref(false)
+const confirmMessage = ref('')
+let confirmResolve: ((value: boolean) => void) | null = null
 
 async function confirm(message: string): Promise<boolean> {
-  confirmMessage.value = message;
+  confirmMessage.value = message
   return new Promise((resolve) => {
-    confirmResolve = resolve;
-    confirmVisible.value = true;
-  });
+    confirmResolve = resolve
+    confirmVisible.value = true
+  })
 }
 
 function onConfirm() {
-  confirmVisible.value = false;
-  confirmResolve?.(true);
-  confirmResolve = null;
+  confirmVisible.value = false
+  confirmResolve?.(true)
+  confirmResolve = null
 }
 
 function onCancel() {
-  confirmVisible.value = false;
-  confirmResolve?.(false);
-  confirmResolve = null;
+  confirmVisible.value = false
+  confirmResolve?.(false)
+  confirmResolve = null
 }
 
 const bedCount = computed(() =>
   rooms.value.reduce((total, room) => total + room.beds.length, 0),
-);
+)
 const occupiedCount = computed(() =>
   rooms.value.reduce(
     (total, room) => total + room.beds.filter((bed) => bed.patient_name).length,
     0,
   ),
-);
+)
 
 function messageFromError(cause: unknown, fallback: string) {
-  if (typeof cause === "object" && cause !== null && "data" in cause) {
-    const data = cause.data;
+  if (typeof cause === 'object' && cause !== null && 'data' in cause) {
+    const data = cause.data
     if (
-      typeof data === "object" &&
+      typeof data === 'object' &&
       data !== null &&
-      "detail" in data &&
-      typeof data.detail === "string"
+      'detail' in data &&
+      typeof data.detail === 'string'
     ) {
-      return data.detail;
+      return data.detail
     }
   }
-  return fallback;
+  return fallback
 }
 
 function formatDate(value: string) {
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
+  const [year, month, day] = value.split('-')
+  return `${day}/${month}/${year}`
 }
 
 function today() {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 /** Couleur stable par raison, pour la reconnaître d'un coup d'œil. */
 function reasonHue(name: string) {
-  let hash = 0;
-  for (const char of name.toLowerCase())
-    hash = (hash * 31 + char.charCodeAt(0)) % 360;
-  return hash;
+  let hash = 0
+  for (const char of name.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) % 360
+  return hash
 }
 
 function employeeLabel(employee: HospitalEmployee) {
-  return [employee.first_name, employee.last_name].filter(Boolean).join(" ") || "Employé";
+  return [employee.first_name, employee.last_name].filter(Boolean).join(' ') || 'Employé'
 }
 
 function employeeFirstName(employee: HospitalEmployee) {
-  return employee.first_name || employeeLabel(employee);
+  return employee.first_name || employeeLabel(employee)
 }
 
 function assignedDoctorsLabel(assignedBy: string) {
@@ -254,10 +246,10 @@ function assignedDoctorsLabel(assignedBy: string) {
     .map((selected) => {
       const employee = employees.value.find(
         (candidate) => employeeLabel(candidate) === selected,
-      );
-      return employee ? employeeFirstName(employee) : selected.split(/\s+/)[0];
+      )
+      return employee ? employeeFirstName(employee) : selected.split(/\s+/)[0]
     })
-    .join(", ");
+    .join(', ')
 }
 
 /** Médecins : grade (le plus haut d'abord, sans grade en dernier), date
@@ -267,27 +259,27 @@ const sortedEmployees = computed(() =>
   employees.value
     .filter((employee) => employee.is_active && !employee.is_temporary)
     .sort((left, right) => {
-    const leftGrade = left.grade_level ?? Number.MAX_SAFE_INTEGER;
-    const rightGrade = right.grade_level ?? Number.MAX_SAFE_INTEGER;
-    if (leftGrade !== rightGrade) return leftGrade - rightGrade;
+      const leftGrade = left.grade_level ?? Number.MAX_SAFE_INTEGER
+      const rightGrade = right.grade_level ?? Number.MAX_SAFE_INTEGER
+      if (leftGrade !== rightGrade) return leftGrade - rightGrade
 
-    const leftArrival = left.arrival_date || "9999-12-31";
-    const rightArrival = right.arrival_date || "9999-12-31";
-    if (leftArrival !== rightArrival) return leftArrival.localeCompare(rightArrival);
+      const leftArrival = left.arrival_date || '9999-12-31'
+      const rightArrival = right.arrival_date || '9999-12-31'
+      if (leftArrival !== rightArrival) return leftArrival.localeCompare(rightArrival)
 
-    return employeeLabel(left).localeCompare(employeeLabel(right), "fr", {
-      sensitivity: "base",
-    });
-  }),
-);
+      return employeeLabel(left).localeCompare(employeeLabel(right), 'fr', {
+        sensitivity: 'base',
+      })
+    }),
+)
 
 // --- Liste à choix multiple des médecins (même modèle que les accès des dossiers) ---
 
-const LSES = "LSES";
-const doctorSelect = ref<HTMLElement | null>(null);
-const doctorSearchInput = ref<HTMLInputElement | null>(null);
-const doctorSelectOpen = ref(false);
-const doctorSearch = ref("");
+const LSES = 'LSES'
+const doctorSelect = ref<HTMLElement | null>(null)
+const doctorSearchInput = ref<HTMLInputElement | null>(null)
+const doctorSelectOpen = ref(false)
+const doctorSearch = ref('')
 
 /** Médecins puis le LSES, toujours proposé en dernier. */
 const doctorOptions = computed(() => [
@@ -298,172 +290,169 @@ const doctorOptions = computed(() => [
     color: employee.grade_color,
   })),
   { value: LSES, label: LSES, grade: null, color: null },
-]);
+])
 const filteredDoctors = computed(() => {
-  const query = doctorSearch.value.trim().toLocaleLowerCase("fr");
-  if (!query) return doctorOptions.value;
+  const query = doctorSearch.value.trim().toLocaleLowerCase('fr')
+  if (!query) return doctorOptions.value
   return doctorOptions.value.filter((option) =>
-    `${option.label} ${option.grade ?? ""}`.toLocaleLowerCase("fr").includes(query),
-  );
-});
+    `${option.label} ${option.grade ?? ''}`.toLocaleLowerCase('fr').includes(query),
+  )
+})
 
 function doctorChipLabel(value: string) {
-  const employee = employees.value.find((candidate) => employeeLabel(candidate) === value);
-  return employee ? employeeFirstName(employee) : value.split(/\s+/)[0];
+  const employee = employees.value.find((candidate) => employeeLabel(candidate) === value)
+  return employee ? employeeFirstName(employee) : value.split(/\s+/)[0]
 }
 
 function openDoctorSelect() {
-  doctorSelectOpen.value = true;
-  doctorSearch.value = "";
-  nextTick(() => doctorSearchInput.value?.focus());
+  doctorSelectOpen.value = true
+  doctorSearch.value = ''
+  nextTick(() => doctorSearchInput.value?.focus())
 }
 
 function toggleDoctorSelect() {
-  if (doctorSelectOpen.value) doctorSelectOpen.value = false;
-  else openDoctorSelect();
+  if (doctorSelectOpen.value) doctorSelectOpen.value = false
+  else openDoctorSelect()
 }
 
 function toggleDoctor(value: string) {
   selectedDoctors.value = selectedDoctors.value.includes(value)
     ? selectedDoctors.value.filter((item) => item !== value)
-    : [...selectedDoctors.value, value];
+    : [...selectedDoctors.value, value]
 }
 
 /** Clic hors de la liste : elle se referme. */
 function onDoctorSelectOutside(event: PointerEvent) {
   if (doctorSelectOpen.value && !doctorSelect.value?.contains(event.target as Node)) {
-    doctorSelectOpen.value = false;
+    doctorSelectOpen.value = false
   }
 }
-onMounted(() => document.addEventListener("pointerdown", onDoctorSelectOutside, true));
-onBeforeUnmount(() => document.removeEventListener("pointerdown", onDoctorSelectOutside, true));
+onMounted(() => document.addEventListener('pointerdown', onDoctorSelectOutside, true))
+onBeforeUnmount(() =>
+  document.removeEventListener('pointerdown', onDoctorSelectOutside, true),
+)
 
 function reasonColor(name: string) {
-  const reason = reasons.value.find((candidate) => candidate.name === name);
-  return (
-    reason?.color ??
-    reasonColors.value[name] ??
-    `hsl(${reasonHue(name)} 70% 58%)`
-  );
+  const reason = reasons.value.find((candidate) => candidate.name === name)
+  return reason?.color ?? reasonColors.value[name] ?? `hsl(${reasonHue(name)} 70% 58%)`
 }
 
 async function setReasonColor(reason: BedReason, color: string) {
-  const previous = reason.color;
-  reason.color = color;
+  const previous = reason.color
+  reason.color = color
   try {
     await $fetch(`/api/hospital/bed-reasons/${reason.id}`, {
-      method: "PATCH",
-      credentials: "include",
+      method: 'PATCH',
+      credentials: 'include',
       body: { color },
-    });
+    })
   } catch (cause) {
-    reason.color = previous;
-    toast.error(messageFromError(cause, "Impossible d’enregistrer la couleur."));
+    reason.color = previous
+    toast.error(messageFromError(cause, 'Impossible d’enregistrer la couleur.'))
   }
 }
 
 function occupied(room: HospitalRoom) {
-  return room.beds.filter((bed) => bed.patient_name).length;
+  return room.beds.filter((bed) => bed.patient_name).length
 }
 
 async function load() {
   try {
     const [data, employeeData] = await Promise.all([
-      $fetch<RoomsData>("/api/hospital/rooms", { credentials: "include" }),
-      $fetch<HospitalEmployee[]>("/api/employees", { credentials: "include" }),
-    ]);
-    rooms.value = data.rooms;
-    reasons.value = data.reasons;
-    employees.value = employeeData;
-    canManage.value = data.can_manage;
-    loadError.value = "";
+      $fetch<RoomsData>('/api/hospital/rooms', { credentials: 'include' }),
+      $fetch<HospitalEmployee[]>('/api/employees', { credentials: 'include' }),
+    ])
+    rooms.value = data.rooms
+    reasons.value = data.reasons
+    employees.value = employeeData
+    canManage.value = data.can_manage
+    loadError.value = ''
   } catch (cause) {
-    loadError.value = messageFromError(
-      cause,
-      "Impossible de charger les chambres.",
-    );
+    loadError.value = messageFromError(cause, 'Impossible de charger les chambres.')
   } finally {
-    loaded.value = true;
+    loaded.value = true
   }
 }
 
 /** Rafraîchissement en arrière-plan, sans toucher à une saisie en cours. */
 function refresh() {
-  if (!props.active || busy.value || saving.value) return;
+  if (!props.active || busy.value || saving.value) return
   if (
     patientDialogVisible.value ||
     reasonsDialogVisible.value ||
     roomDialogVisible.value ||
     bedDialogVisible.value
   )
-    return;
-  void load();
+    return
+  void load()
 }
 
 useLiveRefresh(refresh, {
   onFocus: false,
-  paths: ["/api/hospital", "/api/crisis", "/api/employee", "/api/direction", "/api/admin/users"],
-});
+  paths: [
+    '/api/hospital',
+    '/api/crisis',
+    '/api/employee',
+    '/api/direction',
+    '/api/admin/users',
+  ],
+})
 onMounted(() => {
-  window.addEventListener("focus", refresh);
-  refresh();
-});
+  window.addEventListener('focus', refresh)
+  refresh()
+})
 onBeforeUnmount(() => {
-  window.removeEventListener("focus", refresh);
-});
+  window.removeEventListener('focus', refresh)
+})
 watch(
   () => props.active,
   (active) => {
-    if (active) refresh();
+    if (active) refresh()
   },
-);
+)
 
 /** Lance une action, puis recharge les chambres pour rester à jour. */
-async function run(
-  action: () => Promise<unknown>,
-  success: string,
-  failure: string,
-) {
-  if (busy.value) return false;
-  busy.value = true;
+async function run(action: () => Promise<unknown>, success: string, failure: string) {
+  if (busy.value) return false
+  busy.value = true
   try {
-    await action();
-    await load();
-    toast.success(success);
-    return true;
+    await action()
+    await load()
+    toast.success(success)
+    return true
   } catch (cause) {
-    toast.error(messageFromError(cause, failure));
-    return false;
+    toast.error(messageFromError(cause, failure))
+    return false
   } finally {
-    busy.value = false;
+    busy.value = false
   }
 }
 
 // --- Chambres et lits ---
 
 function openRoomDialog(room?: HospitalRoom) {
-  editingRoom.value = room ?? null;
-  roomName.value = room?.name ?? "";
-  roomIsPlace.value = room?.is_place ?? false;
-  roomIsConsultation.value = room?.is_consultation ?? false;
-  roomColor.value = room?.is_place ? room.color : null;
-  roomError.value = "";
-  roomDialogVisible.value = true;
+  editingRoom.value = room ?? null
+  roomName.value = room?.name ?? ''
+  roomIsPlace.value = room?.is_place ?? false
+  roomIsConsultation.value = room?.is_consultation ?? false
+  roomColor.value = room?.is_place ? room.color : null
+  roomError.value = ''
+  roomDialogVisible.value = true
 }
 
 function toggleRoomColor(event: Event) {
   roomColor.value = (event.target as HTMLInputElement).checked
-    ? roomColor.value ?? "#46996d"
-    : null;
+    ? (roomColor.value ?? '#46996d')
+    : null
 }
 
 async function saveRoom() {
-  const name = roomName.value.trim();
+  const name = roomName.value.trim()
   if (!name) {
-    roomError.value = "Le nom de la chambre est obligatoire.";
-    return;
+    roomError.value = 'Le nom de la chambre est obligatoire.'
+    return
   }
-  const room = editingRoom.value;
+  const room = editingRoom.value
   if (
     room &&
     name === room.name &&
@@ -471,38 +460,33 @@ async function saveRoom() {
     roomIsConsultation.value === room.is_consultation &&
     (roomIsPlace.value ? roomColor.value : null) === room.color
   ) {
-    roomDialogVisible.value = false;
-    return;
+    roomDialogVisible.value = false
+    return
   }
-  if (busy.value) return;
-  busy.value = true;
-  roomError.value = "";
+  if (busy.value) return
+  busy.value = true
+  roomError.value = ''
   try {
-    await $fetch(
-      room ? `/api/hospital/rooms/${room.id}` : "/api/hospital/rooms",
-      {
-        method: room ? "PATCH" : "POST",
-        credentials: "include",
-        body: {
-          name,
-          is_place: roomIsPlace.value,
-          is_consultation: roomIsConsultation.value,
-          color: roomIsPlace.value ? roomColor.value : null,
-        },
+    await $fetch(room ? `/api/hospital/rooms/${room.id}` : '/api/hospital/rooms', {
+      method: room ? 'PATCH' : 'POST',
+      credentials: 'include',
+      body: {
+        name,
+        is_place: roomIsPlace.value,
+        is_consultation: roomIsConsultation.value,
+        color: roomIsPlace.value ? roomColor.value : null,
       },
-    );
-    roomDialogVisible.value = false;
-    await load();
-    toast.success(room ? "Chambre modifiée." : `Chambre « ${name} » ajoutée.`);
+    })
+    roomDialogVisible.value = false
+    await load()
+    toast.success(room ? 'Chambre modifiée.' : `Chambre « ${name} » ajoutée.`)
   } catch (cause) {
     roomError.value = messageFromError(
       cause,
-      room
-        ? "Impossible de modifier la chambre."
-        : "Impossible d’ajouter la chambre.",
-    );
+      room ? 'Impossible de modifier la chambre.' : 'Impossible d’ajouter la chambre.',
+    )
   } finally {
-    busy.value = false;
+    busy.value = false
   }
 }
 
@@ -512,53 +496,53 @@ async function deleteRoom(room: HospitalRoom) {
       `Supprimer la chambre « ${room.name} » et ses ${room.beds.length} lit(s) ?`,
     ))
   )
-    return;
+    return
   void run(
     () =>
       $fetch(`/api/hospital/rooms/${room.id}`, {
-        method: "DELETE",
-        credentials: "include",
+        method: 'DELETE',
+        credentials: 'include',
       }),
-    "Chambre supprimée.",
-    "Impossible de supprimer la chambre.",
-  );
+    'Chambre supprimée.',
+    'Impossible de supprimer la chambre.',
+  )
 }
 
 function addBed(room: HospitalRoom) {
   void run(
     () =>
       $fetch(`/api/hospital/rooms/${room.id}/beds`, {
-        method: "POST",
-        credentials: "include",
+        method: 'POST',
+        credentials: 'include',
       }),
     `Lit ajouté à « ${room.name} ».`,
-    "Impossible d’ajouter le lit.",
-  );
+    'Impossible d’ajouter le lit.',
+  )
 }
 
 function openBedDialog(bed: HospitalBed) {
-  renamedBed.value = bed;
-  bedLabel.value = bed.label;
-  bedIsPlace.value = bed.is_place;
-  bedIsConsultation.value = bed.is_consultation;
-  bedColor.value = bed.is_place ? bed.color : null;
-  bedError.value = "";
-  bedDialogVisible.value = true;
+  renamedBed.value = bed
+  bedLabel.value = bed.label
+  bedIsPlace.value = bed.is_place
+  bedIsConsultation.value = bed.is_consultation
+  bedColor.value = bed.is_place ? bed.color : null
+  bedError.value = ''
+  bedDialogVisible.value = true
 }
 
 function toggleBedColor(event: Event) {
   bedColor.value = (event.target as HTMLInputElement).checked
-    ? bedColor.value ?? "#46996d"
-    : null;
+    ? (bedColor.value ?? '#46996d')
+    : null
 }
 
 async function saveBedLabel() {
-  const bed = renamedBed.value;
-  const label = bedLabel.value.trim();
-  if (!bed) return;
+  const bed = renamedBed.value
+  const label = bedLabel.value.trim()
+  if (!bed) return
   if (!label) {
-    bedError.value = "Le nom du lit est obligatoire.";
-    return;
+    bedError.value = 'Le nom du lit est obligatoire.'
+    return
   }
   if (
     label === bed.label &&
@@ -566,223 +550,211 @@ async function saveBedLabel() {
     bedIsConsultation.value === bed.is_consultation &&
     (bedIsPlace.value ? bedColor.value : null) === bed.color
   ) {
-    bedDialogVisible.value = false;
-    return;
+    bedDialogVisible.value = false
+    return
   }
-  if (busy.value) return;
-  busy.value = true;
-  bedError.value = "";
+  if (busy.value) return
+  busy.value = true
+  bedError.value = ''
   try {
     await $fetch(`/api/hospital/beds/${bed.id}`, {
-      method: "PATCH",
-      credentials: "include",
+      method: 'PATCH',
+      credentials: 'include',
       body: {
         label,
         is_place: bedIsPlace.value,
         is_consultation: bedIsConsultation.value,
         color: bedIsPlace.value ? bedColor.value : null,
       },
-    });
-    bedDialogVisible.value = false;
-    await load();
-    toast.success("Lit modifié.");
+    })
+    bedDialogVisible.value = false
+    await load()
+    toast.success('Lit modifié.')
   } catch (cause) {
-    bedError.value = messageFromError(cause, "Impossible de modifier le lit.");
+    bedError.value = messageFromError(cause, 'Impossible de modifier le lit.')
   } finally {
-    busy.value = false;
+    busy.value = false
   }
 }
 
 async function deleteBed(room: HospitalRoom, bed: HospitalBed) {
-  if (!(await confirm(`Supprimer le ${bed.label} de « ${room.name} » ?`)))
-    return;
+  if (!(await confirm(`Supprimer le ${bed.label} de « ${room.name} » ?`))) return
   void run(
     () =>
       $fetch(`/api/hospital/beds/${bed.id}`, {
-        method: "DELETE",
-        credentials: "include",
+        method: 'DELETE',
+        credentials: 'include',
       }),
-    "Lit supprimé.",
-    "Impossible de supprimer le lit.",
-  );
+    'Lit supprimé.',
+    'Impossible de supprimer le lit.',
+  )
 }
 
 // --- Patients ---
 
 function openPatientDialog(bed: HospitalBed) {
-  editingBed.value = bed;
-  formError.value = "";
-  form.patient_name = bed.patient_name ?? "";
-  form.assigned_by = bed.assigned_by ?? "";
+  editingBed.value = bed
+  formError.value = ''
+  form.patient_name = bed.patient_name ?? ''
+  form.assigned_by = bed.assigned_by ?? ''
   selectedDoctors.value = bed.assigned_by
     ? bed.assigned_by.split(/\s*,\s*/).filter(Boolean)
-    : [];
-  form.accident = bed.accident;
-  form.arrival_date = bed.arrival_date ?? today();
-  form.police_status = bed.police_status;
-  const known =
-    !bed.reason || reasons.value.some((reason) => reason.name === bed.reason);
-  reasonChoice.value = known ? bed.reason : OTHER_REASON;
-  otherReason.value = known ? "" : bed.reason;
-  patientDialogVisible.value = true;
+    : []
+  form.accident = bed.accident
+  form.arrival_date = bed.arrival_date ?? today()
+  form.police_status = bed.police_status
+  const known = !bed.reason || reasons.value.some((reason) => reason.name === bed.reason)
+  reasonChoice.value = known ? bed.reason : OTHER_REASON
+  otherReason.value = known ? '' : bed.reason
+  patientDialogVisible.value = true
 }
 
 function closePatientDialog() {
-  if (saving.value) return;
-  patientDialogVisible.value = false;
+  if (saving.value) return
+  patientDialogVisible.value = false
 }
 
 async function savePatient() {
-  const bed = editingBed.value;
-  if (!bed || saving.value) return;
-  form.assigned_by = selectedDoctors.value.join(", ");
+  const bed = editingBed.value
+  if (!bed || saving.value) return
+  form.assigned_by = selectedDoctors.value.join(', ')
   if (!form.patient_name.trim()) {
-    formError.value = "Le nom du patient est obligatoire.";
-    return;
+    formError.value = 'Le nom du patient est obligatoire.'
+    return
   }
   if (!form.arrival_date) {
-    formError.value = "La date d’arrivée est obligatoire.";
-    return;
+    formError.value = 'La date d’arrivée est obligatoire.'
+    return
   }
   const reason =
-    reasonChoice.value === OTHER_REASON
-      ? otherReason.value.trim()
-      : reasonChoice.value;
+    reasonChoice.value === OTHER_REASON ? otherReason.value.trim() : reasonChoice.value
   if (reasonChoice.value === OTHER_REASON && !reason) {
-    formError.value =
-      "Saisissez la raison, ou choisissez-en une dans la liste.";
-    return;
+    formError.value = 'Saisissez la raison, ou choisissez-en une dans la liste.'
+    return
   }
-  saving.value = true;
-  formError.value = "";
-  const wasFree = !bed.patient_name;
+  saving.value = true
+  formError.value = ''
+  const wasFree = !bed.patient_name
   try {
     await $fetch(`/api/hospital/beds/${bed.id}/patient`, {
-      method: "PUT",
-      credentials: "include",
+      method: 'PUT',
+      credentials: 'include',
       body: { ...form, reason },
-    });
-    patientDialogVisible.value = false;
-    await load();
-    toast.success(
-      wasFree ? "Patient affecté au lit." : "Fiche du patient mise à jour.",
-    );
+    })
+    patientDialogVisible.value = false
+    await load()
+    toast.success(wasFree ? 'Patient affecté au lit.' : 'Fiche du patient mise à jour.')
   } catch (cause) {
-    formError.value = messageFromError(
-      cause,
-      "Impossible d’enregistrer ce patient.",
-    );
+    formError.value = messageFromError(cause, 'Impossible d’enregistrer ce patient.')
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
 /** Soins : faits ou non. Forces de l'ordre : passe à l'état suivant (Non → À prévenir → Prévenues). */
-function toggleFlag(bed: HospitalBed, field: "care_done" | "police_status") {
-  const index = POLICE_STATUSES.findIndex(
-    (status) => status.value === bed.police_status,
-  );
+function toggleFlag(bed: HospitalBed, field: 'care_done' | 'police_status') {
+  const index = POLICE_STATUSES.findIndex((status) => status.value === bed.police_status)
   const body =
-    field === "care_done"
+    field === 'care_done'
       ? { care_done: !bed.care_done }
       : {
-          police_status:
-            POLICE_STATUSES[(index + 1) % POLICE_STATUSES.length]!.value,
-        };
+          police_status: POLICE_STATUSES[(index + 1) % POLICE_STATUSES.length]!.value,
+        }
   void run(
     () =>
       $fetch(`/api/hospital/beds/${bed.id}/flags`, {
-        method: "PATCH",
-        credentials: "include",
+        method: 'PATCH',
+        credentials: 'include',
         body,
       }),
-    "Lit mis à jour.",
-    "Impossible de mettre à jour ce lit.",
-  );
+    'Lit mis à jour.',
+    'Impossible de mettre à jour ce lit.',
+  )
 }
 
 async function releaseBed(bed: HospitalBed) {
-  if (
-    !(await confirm(
-      `Libérer le ${bed.label} occupé par « ${bed.patient_name} » ?`,
-    ))
-  )
-    return;
+  if (!(await confirm(`Libérer le ${bed.label} occupé par « ${bed.patient_name} » ?`)))
+    return
   void run(
     () =>
       $fetch(`/api/hospital/beds/${bed.id}/patient`, {
-        method: "DELETE",
-        credentials: "include",
+        method: 'DELETE',
+        credentials: 'include',
       }),
-    "Lit libéré.",
-    "Impossible de libérer ce lit.",
-  );
+    'Lit libéré.',
+    'Impossible de libérer ce lit.',
+  )
 }
 
 // --- Raisons proposées ---
 
 async function addReason() {
-  const name = newReasonName.value.trim();
+  const name = newReasonName.value.trim()
   if (!name) {
-    reasonError.value = "Saisissez une raison.";
-    return;
+    reasonError.value = 'Saisissez une raison.'
+    return
   }
-  reasonError.value = "";
+  reasonError.value = ''
   const done = await run(
     () =>
-      $fetch("/api/hospital/bed-reasons", {
-        method: "POST",
-        credentials: "include",
+      $fetch('/api/hospital/bed-reasons', {
+        method: 'POST',
+        credentials: 'include',
         body: { name },
       }),
     `Raison « ${name} » ajoutée.`,
-    "Impossible d’ajouter la raison.",
-  );
-  if (done) newReasonName.value = "";
+    'Impossible d’ajouter la raison.',
+  )
+  if (done) newReasonName.value = ''
 }
 
 function deleteReason(reason: BedReason) {
   void run(
     () =>
       $fetch(`/api/hospital/bed-reasons/${reason.id}`, {
-        method: "DELETE",
-        credentials: "include",
+        method: 'DELETE',
+        credentials: 'include',
       }),
-    "Raison supprimée.",
-    "Impossible de supprimer la raison.",
-  );
+    'Raison supprimée.',
+    'Impossible de supprimer la raison.',
+  )
 }
 </script>
 
 <template>
   <div class="rooms">
-    <div class="rooms__toolbar">
+    <!-- Compteurs dans le header commun, seulement quand l'onglet Chambres est ouvert. -->
+    <AppHeaderResources v-if="active">
       <div
-        class="rooms__counts"
+        class="hospital-header"
         data-tour="hospital-rooms-counts"
         aria-label="Résumé des chambres"
       >
-        <span class="rooms__count"
-          ><Icon name="lucide:door-closed" size="15" /><strong>{{
-            rooms.length
-          }}</strong>
-          chambre{{ rooms.length > 1 ? "s" : "" }}</span
+        <span class="hospital-header__chip"
+          ><Icon name="lucide:door-closed" size="12" /><strong>{{ rooms.length }}</strong>
+          chambre{{ rooms.length > 1 ? 's' : '' }}</span
         >
-        <span class="rooms__count"
-          ><Icon name="lucide:bed-double" size="15" /><strong>{{
-            occupiedCount
-          }}</strong
-          >/ {{ bedCount }} lits occupés</span
+        <span class="hospital-header__chip"
+          ><Icon name="lucide:bed-double" size="12" /><strong>{{ occupiedCount }}</strong
+          >/ {{ bedCount }} lit{{ bedCount > 1 ? 's' : '' }} occupé{{
+            occupiedCount > 1 ? 's' : ''
+          }}</span
         >
       </div>
+    </AppHeaderResources>
+
+    <div class="rooms__toolbar">
+      <p class="rooms__intro">Occupation des chambres de l’hôpital, en direct.</p>
       <div v-if="canManage && !spectator" class="rooms__manage">
         <button
           type="button"
           class="rooms-button"
           data-tour="hospital-reasons"
           @click="
-            reasonError = '';
-            reasonsDialogVisible = true;
+            () => {
+              reasonError = ''
+              reasonsDialogVisible = true
+            }
           "
         >
           <Icon name="lucide:list" size="14" /> Raisons
@@ -815,7 +787,7 @@ function deleteReason(reason: BedReason) {
         </h3>
         <span class="room__occupancy"
           >{{ occupied(room) }} / {{ room.beds.length }} occupé{{
-            occupied(room) > 1 ? "s" : ""
+            occupied(room) > 1 ? 's' : ''
           }}</span
         >
         <div
@@ -893,9 +865,7 @@ function deleteReason(reason: BedReason) {
               :style="{ '--reason-color': reasonColor(bed.reason) }"
               >{{ bed.reason }}</span
             >
-            <span v-else class="bed__reason bed__reason--none"
-              >Raison non précisée</span
-            >
+            <span v-else class="bed__reason bed__reason--none">Raison non précisée</span>
             <span v-if="bed.assigned_by" class="bed__doctors">
               <Icon name="lucide:stethoscope" size="12" />
               Médecin(s) : {{ assignedDoctorsLabel(bed.assigned_by) }}
@@ -903,7 +873,7 @@ function deleteReason(reason: BedReason) {
 
             <dl class="bed__rows" data-tour="hospital-bed-flags">
               <dt><Icon name="lucide:siren" size="12" /> Accident</dt>
-              <dd class="bed__text">{{ bed.accident || "—" }}</dd>
+              <dd class="bed__text">{{ bed.accident || '—' }}</dd>
 
               <dt><Icon name="lucide:heart-pulse" size="12" /> Soins</dt>
               <dd>
@@ -918,14 +888,10 @@ function deleteReason(reason: BedReason) {
                   @click="toggleFlag(bed, 'care_done')"
                 >
                   <Icon
-                    :name="
-                      bed.care_done
-                        ? 'lucide:circle-check'
-                        : 'lucide:circle-dashed'
-                    "
+                    :name="bed.care_done ? 'lucide:circle-check' : 'lucide:circle-dashed'"
                     size="12"
                   />
-                  {{ bed.care_done ? "Faits" : "Non faits" }}
+                  {{ bed.care_done ? 'Faits' : 'Non faits' }}
                 </button>
                 <span
                   v-else
@@ -933,20 +899,14 @@ function deleteReason(reason: BedReason) {
                   :class="bed.care_done ? 'is-ok' : 'is-ko'"
                 >
                   <Icon
-                    :name="
-                      bed.care_done
-                        ? 'lucide:circle-check'
-                        : 'lucide:circle-dashed'
-                    "
+                    :name="bed.care_done ? 'lucide:circle-check' : 'lucide:circle-dashed'"
                     size="12"
                   />
-                  {{ bed.care_done ? "Faits" : "Non faits" }}
+                  {{ bed.care_done ? 'Faits' : 'Non faits' }}
                 </span>
               </dd>
 
-              <dt>
-                <Icon name="lucide:shield-alert" size="12" /> Forces de l’ordre
-              </dt>
+              <dt><Icon name="lucide:shield-alert" size="12" /> Forces de l’ordre</dt>
               <dd>
                 <button
                   v-if="canAdmit"
@@ -957,10 +917,7 @@ function deleteReason(reason: BedReason) {
                   title="Cliquer pour passer à l’état suivant : Non, À prévenir, Prévenues"
                   @click="toggleFlag(bed, 'police_status')"
                 >
-                  <Icon
-                    :name="policeStatus(bed.police_status).icon"
-                    size="12"
-                  />
+                  <Icon :name="policeStatus(bed.police_status).icon" size="12" />
                   {{ policeStatus(bed.police_status).label }}
                 </button>
                 <span
@@ -968,20 +925,13 @@ function deleteReason(reason: BedReason) {
                   class="bed__badge"
                   :class="policeStatus(bed.police_status).tone"
                 >
-                  <Icon
-                    :name="policeStatus(bed.police_status).icon"
-                    size="12"
-                  />
+                  <Icon :name="policeStatus(bed.police_status).icon" size="12" />
                   {{ policeStatus(bed.police_status).label }}
                 </span>
               </dd>
             </dl>
 
-            <footer
-              v-if="canAdmit"
-              class="bed__actions"
-              data-tour="hospital-bed-actions"
-            >
+            <footer v-if="canAdmit" class="bed__actions" data-tour="hospital-bed-actions">
               <button
                 type="button"
                 class="rooms-button"
@@ -1036,8 +986,8 @@ function deleteReason(reason: BedReason) {
       <p>
         {{
           canManage && !spectator
-            ? "Aucune chambre. Ajoutez la première chambre ci-dessus."
-            : "Aucune chambre n’est encore configurée."
+            ? 'Aucune chambre. Ajoutez la première chambre ci-dessus.'
+            : 'Aucune chambre n’est encore configurée.'
         }}
       </p>
     </div>
@@ -1060,17 +1010,20 @@ function deleteReason(reason: BedReason) {
       <template #content>
         <!-- patient dialog content -->
         <div class="rooms-form">
-          <label
-            >Patient (nom, prénom)
+          <label>
+            <span class="rooms-form__label">Patient <i aria-hidden="true">*</i></span>
             <input
               v-model="form.patient_name"
               type="text"
               maxlength="120"
+              placeholder="Nom et prénom"
               required
             />
           </label>
-          <label
-            >Date d’arrivée
+          <label>
+            <span class="rooms-form__label"
+              >Date d’arrivée <i aria-hidden="true">*</i></span
+            >
             <input v-model="form.arrival_date" type="date" required />
           </label>
           <div
@@ -1078,7 +1031,7 @@ function deleteReason(reason: BedReason) {
             class="rooms-form__wide doctor-select"
             :class="{ 'is-open': doctorSelectOpen }"
           >
-            <span class="doctor-select__label">Médecin ayant affecté le patient</span>
+            <span class="doctor-select__label">Médecin(s) ayant affecté le patient</span>
             <div
               class="doctor-select__control"
               role="combobox"
@@ -1143,7 +1096,9 @@ function deleteReason(reason: BedReason) {
                     :style="{ background: option.color ?? 'var(--dp-text-dim)' }"
                   ></span>
                   <span>{{ option.label }}</span>
-                  <small v-if="option.grade" class="doctor-select__grade">{{ option.grade }}</small>
+                  <small v-if="option.grade" class="doctor-select__grade">{{
+                    option.grade
+                  }}</small>
                   <Icon
                     v-if="selectedDoctors.includes(option.value)"
                     name="lucide:check"
@@ -1157,8 +1112,8 @@ function deleteReason(reason: BedReason) {
               </ul>
             </div>
           </div>
-          <label class="rooms-form__wide"
-            >Accident
+          <label class="rooms-form__wide">
+            <span class="rooms-form__label">Accident</span>
             <input
               v-model="form.accident"
               type="text"
@@ -1166,22 +1121,18 @@ function deleteReason(reason: BedReason) {
               placeholder="Ex. chute à moto, blessure par balle…"
             />
           </label>
-          <label :class="{ 'rooms-form__wide': reasonChoice !== OTHER_REASON }"
-            >Raison de la présence
+          <label :class="{ 'rooms-form__wide': reasonChoice !== OTHER_REASON }">
+            <span class="rooms-form__label">Raison de la présence</span>
             <select v-model="reasonChoice">
               <option value="">Non précisée</option>
-              <option
-                v-for="reason in reasons"
-                :key="reason.id"
-                :value="reason.name"
-              >
+              <option v-for="reason in reasons" :key="reason.id" :value="reason.name">
                 {{ reason.name }}
               </option>
               <option :value="OTHER_REASON">Autre…</option>
             </select>
           </label>
-          <label v-if="reasonChoice === OTHER_REASON"
-            >Autre raison
+          <label v-if="reasonChoice === OTHER_REASON">
+            <span class="rooms-form__label">Autre raison</span>
             <input
               v-model="otherReason"
               type="text"
@@ -1192,19 +1143,21 @@ function deleteReason(reason: BedReason) {
           </label>
           <fieldset class="rooms-form__wide rooms-form__choices">
             <legend>Forces de l’ordre</legend>
-            <label
-              v-for="status in POLICE_STATUSES"
-              :key="status.value"
-              :class="{ 'is-selected': form.police_status === status.value }"
-            >
-              <input
-                v-model="form.police_status"
-                type="radio"
-                name="police-status"
-                :value="status.value"
-              />
-              <Icon :name="status.icon" size="13" /> {{ status.label }}
-            </label>
+            <div class="rooms-form__segmented">
+              <label
+                v-for="status in POLICE_STATUSES"
+                :key="status.value"
+                :class="{ 'is-selected': form.police_status === status.value }"
+              >
+                <input
+                  v-model="form.police_status"
+                  type="radio"
+                  name="police-status"
+                  :value="status.value"
+                />
+                <Icon :name="status.icon" size="13" /> {{ status.label }}
+              </label>
+            </div>
           </fieldset>
         </div>
 
@@ -1249,8 +1202,8 @@ function deleteReason(reason: BedReason) {
             <span
               >Lieu d’intervention
               <small
-                >Proposé dans les lieux du Dispatch : « {{ renamedBedRoomName }}
-                - {{ bedLabel.trim() || renamedBed?.label }} »</small
+                >Proposé dans les lieux du Dispatch : « {{ renamedBedRoomName }} -
+                {{ bedLabel.trim() || renamedBed?.label }} »</small
               ></span
             >
           </label>
@@ -1365,75 +1318,71 @@ function deleteReason(reason: BedReason) {
           <div class="reasons-content__intro">
             <span class="rooms-form__eyebrow">Liste des raisons</span>
             <span class="rooms-form__hint"
-              >Ajoutez ou retirez les raisons proposées lors de l’affectation d’un patient.</span
+              >Ajoutez ou retirez les raisons proposées lors de l’affectation d’un
+              patient.</span
             >
           </div>
-        <p class="rooms-dialog__hint">
-          Proposées à l’affectation d’un patient. On peut toujours saisir une
-          autre raison.
-        </p>
-        <form class="rooms__add" @submit.prevent="addReason">
-          <input
-            v-model="newReasonName"
-            type="text"
-            maxlength="64"
-            placeholder="Nouvelle raison"
-            aria-label="Nouvelle raison"
-          />
-          <button
-            type="submit"
-            class="rooms-button rooms-button--primary"
-            :disabled="busy"
-          >
-            <Icon name="lucide:plus" size="15" /> Ajouter
-          </button>
-        </form>
-        <p v-if="reasonError" class="rooms__error" role="alert">
-          <Icon name="lucide:circle-alert" size="16" /><span>{{
-            reasonError
-          }}</span>
-        </p>
-        <ul v-if="reasons.length" class="rooms__reasons">
-          <li
-            v-for="reason in reasons"
-            :key="reason.id"
-            :style="{ '--reason-color': reasonColor(reason.name) }"
-          >
-            <span
-              class="bed__reason"
-              :style="{ '--reason-color': reasonColor(reason.name) }"
-              >{{ reason.name }}</span
-            >
-            <div class="reason-actions">
-              <label
-                class="reason-color"
-              :aria-label="`Couleur de la raison ${reason.name}`"
-              :title="`Modifier la couleur de ${reason.name}`"
-            >
-              <input
-                type="color"
-                :value="reasonColor(reason.name)"
-                @change="
-                  setReasonColor(
-                    reason,
-                    ($event.target as HTMLInputElement).value,
-                  )
-                "
-              />
-              </label>
-              <button
-              type="button"
-              class="rooms-button rooms-button--danger"
+          <p class="rooms-dialog__hint">
+            Proposées à l’affectation d’un patient. On peut toujours saisir une autre
+            raison.
+          </p>
+          <form class="rooms__add" @submit.prevent="addReason">
+            <input
+              v-model="newReasonName"
+              type="text"
+              maxlength="64"
+              placeholder="Nouvelle raison"
+              aria-label="Nouvelle raison"
+            />
+            <button
+              type="submit"
+              class="rooms-button rooms-button--primary"
               :disabled="busy"
-              :aria-label="`Supprimer la raison ${reason.name}`"
-              @click="deleteReason(reason)"
             >
-              <Icon name="lucide:trash-2" size="13" />
-              </button>
-            </div>
-          </li>
-        </ul>
-        <p v-else class="rooms-dialog__hint">Aucune raison pour l’instant.</p>
+              <Icon name="lucide:plus" size="15" /> Ajouter
+            </button>
+          </form>
+          <p v-if="reasonError" class="rooms__error" role="alert">
+            <Icon name="lucide:circle-alert" size="16" /><span>{{ reasonError }}</span>
+          </p>
+          <ul v-if="reasons.length" class="rooms__reasons">
+            <li
+              v-for="reason in reasons"
+              :key="reason.id"
+              :style="{ '--reason-color': reasonColor(reason.name) }"
+            >
+              <span
+                class="bed__reason"
+                :style="{ '--reason-color': reasonColor(reason.name) }"
+                >{{ reason.name }}</span
+              >
+              <div class="reason-actions">
+                <label
+                  class="reason-color"
+                  :aria-label="`Couleur de la raison ${reason.name}`"
+                  :title="`Modifier la couleur de ${reason.name}`"
+                >
+                  <input
+                    type="color"
+                    :value="reasonColor(reason.name)"
+                    @change="
+                      setReasonColor(reason, ($event.target as HTMLInputElement).value)
+                    "
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="rooms-button rooms-button--danger"
+                  :disabled="busy"
+                  :aria-label="`Supprimer la raison ${reason.name}`"
+                  @click="deleteReason(reason)"
+                >
+                  <Icon name="lucide:trash-2" size="13" />
+                </button>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="rooms-dialog__hint">Aucune raison pour l’instant.</p>
         </div>
       </template>
     </ConfirmDialog>
@@ -1495,7 +1444,11 @@ function deleteReason(reason: BedReason) {
   gap: 18px;
   padding: 24px;
   background:
-    radial-gradient(circle at 100% 0, color-mix(in srgb, var(--dp-accent) 9%, transparent), transparent 38%),
+    radial-gradient(
+      circle at 100% 0,
+      color-mix(in srgb, var(--dp-accent) 9%, transparent),
+      transparent 38%
+    ),
     var(--dp-panel);
 }
 .reasons-content__intro {
@@ -1608,11 +1561,10 @@ function deleteReason(reason: BedReason) {
   border-top: 4px solid var(--dp-accent);
   border-radius: 6px;
   background:
-    linear-gradient(180deg, var(--dp-accent-soft), transparent 46%),
-    var(--dp-panel);
+    linear-gradient(180deg, var(--dp-accent-soft), transparent 46%), var(--dp-panel);
 }
 .bed::before {
-  content: "";
+  content: '';
   position: absolute;
   top: 7px;
   left: 50%;
@@ -2008,7 +1960,10 @@ function deleteReason(reason: BedReason) {
   border-radius: 14px;
   background: var(--dp-panel-2);
   box-shadow: 0 8px 18px color-mix(in srgb, black 10%, transparent);
-  transition: border-color .16s ease, transform .16s ease, background .16s ease;
+  transition:
+    border-color 0.16s ease,
+    transform 0.16s ease,
+    background 0.16s ease;
 }
 .rooms__reasons li:hover {
   border-color: var(--dp-line-strong);
@@ -2098,7 +2053,7 @@ function deleteReason(reason: BedReason) {
   font-size: 11px;
   font-weight: 650;
 }
-.rooms-form input:not([type="checkbox"], [type="radio"]),
+.rooms-form input:not([type='checkbox'], [type='radio']),
 .rooms-form select {
   width: 100%;
   min-height: 40px;
@@ -2340,7 +2295,7 @@ function deleteReason(reason: BedReason) {
   accent-color: var(--dp-accent);
   cursor: pointer;
 }
-.rooms-color-field > input[type="color"] {
+.rooms-color-field > input[type='color'] {
   width: 34px !important;
   height: 34px !important;
   min-width: 34px !important;
@@ -2359,12 +2314,12 @@ function deleteReason(reason: BedReason) {
   appearance: none;
   cursor: pointer;
 }
-.rooms-color-field > input[type="color"]::-webkit-color-swatch-wrapper,
-.admin-status-row__color input[type="color"]::-webkit-color-swatch-wrapper {
+.rooms-color-field > input[type='color']::-webkit-color-swatch-wrapper,
+.admin-status-row__color input[type='color']::-webkit-color-swatch-wrapper {
   padding: 0;
 }
-.rooms-color-field > input[type="color"]::-webkit-color-swatch,
-.admin-status-row__color input[type="color"]::-webkit-color-swatch {
+.rooms-color-field > input[type='color']::-webkit-color-swatch,
+.admin-status-row__color input[type='color']::-webkit-color-swatch {
   border: 0;
   border-radius: 8px;
 }
@@ -2447,11 +2402,267 @@ function deleteReason(reason: BedReason) {
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   Refonte des chambres : cartes plates, lits sans poignée, actions discrètes.
+   ========================================================================== */
+.rooms__intro {
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+}
+.rooms__toolbar .rooms-button {
+  min-height: 34px;
+  border-radius: 999px;
+}
+.rooms__toolbar .rooms-button--primary {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.rooms__toolbar .rooms-button--primary:hover:not(:disabled) {
+  filter: none;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 22%, transparent);
+}
+
+.room {
+  padding: 14px 16px 16px;
+  border-radius: 14px;
+  background: var(--dp-panel);
+}
+.room__head {
+  margin-bottom: 12px;
+}
+.room__head h3 {
+  font-size: 14px;
+  font-weight: 750;
+}
+.room__occupancy {
+  border: 0;
+  color: var(--dp-text-2);
+  background: color-mix(in srgb, var(--dp-lift) 6%, transparent);
+  font-weight: 650;
+}
+.room__actions .rooms-button {
+  min-height: 28px;
+  border-color: transparent;
+  border-radius: 999px;
+}
+.room__actions .rooms-button:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--dp-lift) 7%, transparent);
+}
+.room__actions .rooms-button--danger,
+.bed__delete {
+  width: 28px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--dp-text-dim);
+  background: transparent;
+}
+.room__actions .rooms-button--danger:hover:not(:disabled),
+.bed__actions .bed__delete:hover:not(:disabled) {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+
+/* Lit : carte arrondie ; occupé = trait vert à gauche, libre = pointillés. */
+.bed {
+  gap: 9px;
+  padding: 12px 13px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dp-lift) 3%, var(--dp-panel));
+}
+.bed::before {
+  display: none;
+}
+.bed--occupied {
+  box-shadow: inset 3px 0 0 var(--dp-accent);
+}
+.bed--free {
+  border-style: dashed;
+  border-color: var(--dp-line-strong);
+  background: transparent;
+}
+.bed__label {
+  font-weight: 700;
+}
+.bed__empty {
+  color: var(--dp-text-dim);
+  font-style: italic;
+}
+.bed__actions .rooms-button {
+  min-height: 30px;
+  border-radius: 999px;
+}
+.bed--free .bed__actions {
+  grid-auto-columns: 30px;
+}
+.bed--free .rooms-button--primary {
+  border-color: transparent;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.bed--free .rooms-button--primary:hover:not(:disabled) {
+  filter: none;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 22%, transparent);
+}
+.bed__actions .bed__delete {
+  width: 30px;
+}
+/* Formulaires des chambres : mêmes libellés et champs que le formulaire de la
+   morgue ; forces de l'ordre en sélecteur segmenté. */
+.rooms-form {
+  gap: 14px 12px;
+}
+.rooms-form > label {
+  gap: 7px;
+}
+.rooms-form__label,
+.doctor-select__label,
+.rooms-form__choices legend {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.rooms-form__label i {
+  color: var(--dp-danger);
+  font-style: normal;
+}
+.doctor-select {
+  gap: 7px;
+}
+.rooms-form__choices legend {
+  margin-bottom: 7px;
+}
+.rooms-form input:not([type='checkbox'], [type='radio']),
+.rooms-form select,
+.doctor-select__control {
+  min-height: 38px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.rooms-form input:not([type='checkbox'], [type='radio'])::placeholder {
+  color: var(--dp-text-dim);
+}
+.rooms-form input:not([type='checkbox'], [type='radio']):hover,
+.rooms-form select:hover,
+.doctor-select__control:hover {
+  border-color: var(--dp-line-strong);
+}
+.rooms-form select:focus-visible,
+.rooms-form input:focus-visible,
+.doctor-select__control:focus-visible,
+.doctor-select.is-open .doctor-select__control {
+  border-color: var(--dp-accent-line);
+  outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+.rooms-form select {
+  --chevron: var(--dp-text-dim);
+  padding-right: 30px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--chevron) 50%),
+    linear-gradient(135deg, var(--chevron) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 52%,
+    calc(100% - 11px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.rooms-form select:hover {
+  --chevron: var(--dp-accent);
+}
+
+.rooms-form__choices {
+  display: block;
+}
+.rooms-form__segmented {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.rooms-form__segmented label {
+  position: relative;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  min-height: 32px;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.rooms-form__segmented label:hover:not(.is-selected) {
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--dp-lift) 6%, transparent);
+}
+.rooms-form__segmented label.is-selected {
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.rooms-form__segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.rooms-form__segmented label:focus-within {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 1px;
+}
 </style>
 
 <style>
 /* Preset à fond clair : texte du motif foncé, dans sa teinte. */
-:root[data-scheme="light"] .bed__reason:not(.bed__reason--none) {
+:root[data-scheme='light'] .bed__reason:not(.bed__reason--none) {
   color: hsl(var(--reason-hue) 65% 30%);
+}
+/* Compteurs dans le header commun : mêmes pastilles que l'Agenda et la Crise. */
+.hospital-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hospital-header__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--dp-text-2) 85%, var(--dp-text-dim));
+  background: var(--dp-panel);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hospital-header__chip strong {
+  color: var(--dp-text);
+  font-weight: 750;
 }
 </style>

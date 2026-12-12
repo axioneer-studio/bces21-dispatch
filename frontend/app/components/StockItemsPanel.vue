@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onClickOutside } from "@vueuse/core";
-import ShareDialog from "~/components/ShareDialog.vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { useAppToast } from "~/composables/useAppToast";
-import { useTouchSort } from "~/composables/useTouchSort";
+import { onClickOutside } from '@vueuse/core'
+import ShareDialog from '~/components/ShareDialog.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { useAppToast } from '~/composables/useAppToast'
+import { useTouchSort } from '~/composables/useTouchSort'
 import {
   STOCK_EMOJIS,
   STOCK_LOCATIONS,
@@ -24,7 +24,7 @@ import {
   type StockLocation,
   type StockLocationKey,
   type StockPriceGroup,
-} from "~/utils/stock";
+} from '~/utils/stock'
 
 /**
  * Articles d'un emplacement (Frigo, Placards, Poches de sang) : stock de base,
@@ -32,94 +32,96 @@ import {
  * dizaine comme dans le tableur), ordre libre par glisser-déposer.
  */
 const props = defineProps<{
-  locationKey: StockLocationKey;
-  location: StockLocation | null;
-  items: StockItem[];
+  locationKey: StockLocationKey
+  location: StockLocation | null
+  items: StockItem[]
   /** Tous les articles, pour lister les membres des groupes de prix de gros. */
-  allItems: StockItem[];
+  allItems: StockItem[]
   /** Prix unitaire appliqué (prix de gros compris), par article. */
-  prices: Map<number, number>;
-  priceGroups: StockPriceGroup[];
-  companies: StockCompany[];
+  prices: Map<number, number>
+  priceGroups: StockPriceGroup[]
+  companies: StockCompany[]
   /** Pôle Stock : gérer les articles (ajout, modification, ordre) et les entreprises. */
-  canManage: boolean;
-}>();
+  canManage: boolean
+}>()
 const emit = defineEmits<{
-  (e: "changed"): void;
-  (e: "editing", value: boolean): void;
-}>();
+  (e: 'changed'): void
+  (e: 'editing', value: boolean): void
+}>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 
 /* ---------- Filtres ---------- */
-const search = ref("");
-const companyFilter = ref<number | "">("");
-const onlyToOrder = ref(false);
+const search = ref('')
+const companyFilter = ref<number | ''>('')
+const onlyToOrder = ref(false)
 const filtering = computed(
-  () => Boolean(search.value.trim()) || companyFilter.value !== "" || onlyToOrder.value,
-);
+  () => Boolean(search.value.trim()) || companyFilter.value !== '' || onlyToOrder.value,
+)
 const visibleItems = computed(() => {
-  const query = stockName(search.value.trim());
+  const query = stockName(search.value.trim())
   return props.items.filter((item) => {
-    if (query && !stockName(item.name).includes(query)) return false;
-    if (
-      companyFilter.value !== "" &&
-      !item.company_ids.includes(companyFilter.value)
-    )
-      return false;
-    if (onlyToOrder.value && orderQuantity(item) === 0) return false;
-    return true;
-  });
-});
+    if (query && !stockName(item.name).includes(query)) return false
+    if (companyFilter.value !== '' && !item.company_ids.includes(companyFilter.value))
+      return false
+    if (onlyToOrder.value && orderQuantity(item) === 0) return false
+    return true
+  })
+})
 const companiesById = computed(
   () => new Map(props.companies.map((company) => [company.id, company])),
-);
+)
 const locationCompanies = computed(() => {
-  const ids = new Set(props.items.flatMap((item) => item.company_ids));
-  return props.companies.filter((company) => ids.has(company.id));
-});
+  const ids = new Set(props.items.flatMap((item) => item.company_ids))
+  return props.companies.filter((company) => ids.has(company.id))
+})
 
 /* ---------- Totaux (comme les cellules du tableur) ---------- */
 function priceOf(item: StockItem) {
-  return props.prices.get(item.id) ?? item.unit_price;
+  return props.prices.get(item.id) ?? item.unit_price
 }
 const groupsById = computed(
   () => new Map(props.priceGroups.map((group) => [group.id, group])),
-);
+)
 /** Réduction appliquée aujourd'hui : « vendredi », « gros »… */
 function appliedLabel(item: StockItem): string | null {
-  const price = priceOf(item);
-  if (price >= item.unit_price) return null;
-  if (hasDayPrice(item) && price === item.day_price) return weekdayNames(item.day_price_days);
-  return "gros";
+  const price = priceOf(item)
+  if (price >= item.unit_price) return null
+  if (hasDayPrice(item) && price === item.day_price)
+    return weekdayNames(item.day_price_days)
+  return 'gros'
 }
 /** Réductions possibles qui ne s'appliquent pas aujourd'hui. */
 function priceHints(item: StockItem): string[] {
-  const hints: string[] = [];
-  const applied = priceOf(item);
-  if (item.price_group_id !== null && item.bulk_price > 0 && applied !== item.bulk_price) {
-    hints.push(`gros ${formatPrice(item.bulk_price)}`);
+  const hints: string[] = []
+  const applied = priceOf(item)
+  if (
+    item.price_group_id !== null &&
+    item.bulk_price > 0 &&
+    applied !== item.bulk_price
+  ) {
+    hints.push(`gros ${formatPrice(item.bulk_price)}`)
   }
   if (item.day_price > 0 && item.day_price_days.length && applied !== item.day_price) {
-    hints.push(`${weekdayNames(item.day_price_days)} ${formatPrice(item.day_price)}`);
+    hints.push(`${weekdayNames(item.day_price_days)} ${formatPrice(item.day_price)}`)
   }
-  return hints;
+  return hints
 }
-const stale = computed(() => isStale(props.location?.updated_at ?? null));
+const stale = computed(() => isStale(props.location?.updated_at ?? null))
 const totalWeight = computed(() =>
   props.items.reduce((sum, item) => sum + item.current_stock * item.unit_weight, 0),
-);
+)
 const orderWeight = computed(() =>
   props.items.reduce((sum, item) => sum + orderQuantity(item) * item.unit_weight, 0),
-);
+)
 const orderPrice = computed(() =>
   props.items.reduce((sum, item) => sum + orderQuantity(item) * priceOf(item), 0),
-);
-const capacity = computed(() => props.location?.capacity_kg ?? 0);
-const remaining = computed(() => capacity.value - totalWeight.value);
+)
+const capacity = computed(() => props.location?.capacity_kg ?? 0)
+const remaining = computed(() => capacity.value - totalWeight.value)
 const fillPercent = computed(() =>
   capacity.value > 0 ? Math.min(100, (totalWeight.value / capacity.value) * 100) : 0,
-);
+)
 const visibleTotals = computed(() => ({
   weight: visibleItems.value.reduce(
     (sum, item) => sum + item.current_stock * item.unit_weight,
@@ -134,119 +136,120 @@ const visibleTotals = computed(() => ({
     (sum, item) => sum + orderQuantity(item) * item.unit_weight,
     0,
   ),
-}));
+}))
 
 /* ---------- Stock actuel modifiable sur place ----------
  * Pensé pour l'inventaire : on tape la valeur comptée (ou « +20 » / « -5 »
  * pour ajouter ou retirer), Entrée enregistre et passe à la ligne suivante,
  * comme dans le tableur. */
-const drafts = reactive<Record<number, string>>({});
-const savingIds = ref(new Set<number>());
+const drafts = reactive<Record<number, string>>({})
+const savingIds = ref(new Set<number>())
 /** Lignes enregistrées à l'instant : coche verte pendant un court moment. */
-const savedIds = ref(new Set<number>());
-const tableWrap = ref<HTMLElement | null>(null);
+const savedIds = ref(new Set<number>())
+const tableWrap = ref<HTMLElement | null>(null)
 
 function draftValue(item: StockItem) {
-  return drafts[item.id] ?? String(item.current_stock);
+  return drafts[item.id] ?? String(item.current_stock)
 }
 /** Valeur visée par la saisie : nombre, ou « +N » / « -N » sur le stock actuel. */
 function parseDraft(item: StockItem, raw: string): number | null {
-  const text = raw.replace(/\s/g, "").replace(",", ".");
-  const relative = /^([+-])(\d+)$/.exec(text);
+  const text = raw.replace(/\s/g, '').replace(',', '.')
+  const relative = /^([+-])(\d+)$/.exec(text)
   if (relative) {
-    const delta = Number(relative[2]) * (relative[1] === "-" ? -1 : 1);
-    return Math.max(0, item.current_stock + delta);
+    const delta = Number(relative[2]) * (relative[1] === '-' ? -1 : 1)
+    return Math.max(0, item.current_stock + delta)
   }
-  if (!/^\d+$/.test(text)) return null;
-  return Number(text);
+  if (!/^\d+$/.test(text)) return null
+  return Number(text)
 }
 function draftTarget(item: StockItem): number | null {
-  const raw = drafts[item.id];
-  return raw === undefined ? item.current_stock : parseDraft(item, raw);
+  const raw = drafts[item.id]
+  return raw === undefined ? item.current_stock : parseDraft(item, raw)
 }
 function isDirty(item: StockItem) {
-  return drafts[item.id] !== undefined && draftTarget(item) !== item.current_stock;
+  return drafts[item.id] !== undefined && draftTarget(item) !== item.current_stock
 }
 /** « +20 » : on montre le résultat avant d'enregistrer. */
 function relativePreview(item: StockItem) {
-  const raw = drafts[item.id];
-  if (!raw || !/^[+-]/.test(raw.trim())) return null;
-  return draftTarget(item);
+  const raw = drafts[item.id]
+  if (!raw || !/^[+-]/.test(raw.trim())) return null
+  return draftTarget(item)
 }
 function setDraft(item: StockItem, value: string) {
-  drafts[item.id] = value;
+  drafts[item.id] = value
 }
 function flashSaved(id: number) {
-  savedIds.value = new Set(savedIds.value).add(id);
+  savedIds.value = new Set(savedIds.value).add(id)
   setTimeout(() => {
-    const next = new Set(savedIds.value);
-    next.delete(id);
-    savedIds.value = next;
-  }, 1600);
+    const next = new Set(savedIds.value)
+    next.delete(id)
+    savedIds.value = next
+  }, 1600)
 }
 async function commitCurrent(item: StockItem) {
-  const raw = drafts[item.id];
-  if (raw === undefined) return;
-  if (raw.trim() === "") {
-    delete drafts[item.id];
-    return;
+  const raw = drafts[item.id]
+  if (raw === undefined) return
+  if (raw.trim() === '') {
+    delete drafts[item.id]
+    return
   }
-  const value = parseDraft(item, raw);
+  const value = parseDraft(item, raw)
   if (value === null) {
-    toast.error("Tapez un nombre (ou +10 / -5 pour ajouter ou retirer).");
-    delete drafts[item.id];
-    return;
+    toast.error('Tapez un nombre (ou +10 / -5 pour ajouter ou retirer).')
+    delete drafts[item.id]
+    return
   }
   if (value === item.current_stock) {
-    delete drafts[item.id];
-    return;
+    delete drafts[item.id]
+    return
   }
-  savingIds.value = new Set(savingIds.value).add(item.id);
+  savingIds.value = new Set(savingIds.value).add(item.id)
   try {
-    const updated = await stockApi<StockItem>(`/items/${item.id}/current`, "PATCH", {
+    const updated = await stockApi<StockItem>(`/items/${item.id}/current`, 'PATCH', {
       current_stock: value,
-    });
-    item.current_stock = updated.current_stock;
-    delete drafts[item.id];
-    flashSaved(item.id);
-    emit("changed");
+    })
+    item.current_stock = updated.current_stock
+    delete drafts[item.id]
+    flashSaved(item.id)
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Mise à jour du stock impossible."));
+    toast.error(apiError(err, 'Mise à jour du stock impossible.'))
   } finally {
-    const next = new Set(savingIds.value);
-    next.delete(item.id);
-    savingIds.value = next;
+    const next = new Set(savingIds.value)
+    next.delete(item.id)
+    savingIds.value = next
   }
 }
 function cancelDraft(item: StockItem, event: KeyboardEvent) {
-  delete drafts[item.id];
-  (event.target as HTMLInputElement).blur();
+  delete drafts[item.id]
+  ;(event.target as HTMLInputElement).blur()
 }
 /** Entrée / flèches : passe au champ de la ligne suivante ou précédente. */
 function focusSibling(event: KeyboardEvent, delta: 1 | -1) {
   const inputs = [
-    ...(tableWrap.value?.querySelectorAll<HTMLInputElement>("input[data-stock-input]") ?? []),
-  ];
-  const index = inputs.indexOf(event.target as HTMLInputElement);
-  const next = inputs[index + delta];
+    ...(tableWrap.value?.querySelectorAll<HTMLInputElement>('input[data-stock-input]') ??
+      []),
+  ]
+  const index = inputs.indexOf(event.target as HTMLInputElement)
+  const next = inputs[index + delta]
   if (next) {
-    next.focus();
+    next.focus()
   } else {
-    (event.target as HTMLInputElement).blur();
+    ;(event.target as HTMLInputElement).blur()
   }
 }
 function onStockKey(item: StockItem, event: KeyboardEvent) {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    focusSibling(event, event.shiftKey ? -1 : 1);
-  } else if (event.key === "ArrowDown") {
-    event.preventDefault();
-    focusSibling(event, 1);
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    focusSibling(event, -1);
-  } else if (event.key === "Escape") {
-    cancelDraft(item, event);
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    focusSibling(event, event.shiftKey ? -1 : 1)
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    focusSibling(event, 1)
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    focusSibling(event, -1)
+  } else if (event.key === 'Escape') {
+    cancelDraft(item, event)
   }
 }
 
@@ -254,214 +257,214 @@ function onStockKey(item: StockItem, event: KeyboardEvent) {
 /** « Perfusion sanguine » reste épinglée en haut : hors tri et hors glisser-déposer. */
 const sortableIds = computed(() =>
   props.items.filter((item) => !item.is_blood).map((item) => item.id),
-);
+)
 const visibleSortable = computed(() =>
   visibleItems.value.filter((item) => !item.is_blood),
-);
-const canReorder = computed(() => props.canManage && !filtering.value);
-const dragId = ref<number | null>(null);
-const dropId = ref<number | null>(null);
+)
+const canReorder = computed(() => props.canManage && !filtering.value)
+const dragId = ref<number | null>(null)
+const dropId = ref<number | null>(null)
 /** Seule la poignée lance le glisser : la saisie du stock reste normale. */
-const armedId = ref<number | null>(null);
+const armedId = ref<number | null>(null)
 
 function onDragStart(item: StockItem, event: DragEvent) {
-  if (!canReorder.value || item.is_blood) return;
-  dragId.value = item.id;
-  event.dataTransfer?.setData("text/plain", String(item.id));
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  if (!canReorder.value || item.is_blood) return
+  dragId.value = item.id
+  event.dataTransfer?.setData('text/plain', String(item.id))
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
 }
 function onDragOver(item: StockItem, event: DragEvent) {
-  if (dragId.value === null || item.is_blood) return;
-  event.preventDefault();
-  dropId.value = item.id;
+  if (dragId.value === null || item.is_blood) return
+  event.preventDefault()
+  dropId.value = item.id
 }
 function onDragEnd() {
-  armedId.value = null;
-  dragId.value = null;
-  dropId.value = null;
+  armedId.value = null
+  dragId.value = null
+  dropId.value = null
 }
 async function onDrop(target: StockItem) {
-  const sourceId = dragId.value;
-  onDragEnd();
-  if (sourceId === null || sourceId === target.id || target.is_blood) return;
-  const ids = [...sortableIds.value];
-  const from = ids.indexOf(sourceId);
-  ids.splice(from, 1);
-  ids.splice(ids.indexOf(target.id), 0, sourceId);
-  await saveOrder(ids);
+  const sourceId = dragId.value
+  onDragEnd()
+  if (sourceId === null || sourceId === target.id || target.is_blood) return
+  const ids = [...sortableIds.value]
+  const from = ids.indexOf(sourceId)
+  ids.splice(from, 1)
+  ids.splice(ids.indexOf(target.id), 0, sourceId)
+  await saveOrder(ids)
 }
 /** Même tri au doigt : appui long sur la poignée, puis glisser. */
 useTouchSort(tableWrap, {
   canStart: (id) =>
     canReorder.value && props.items.some((item) => item.id === id && !item.is_blood),
   onStart: (id) => {
-    dragId.value = id;
+    dragId.value = id
   },
   onOver: (id) => {
-    const target = props.items.find((item) => item.id === id);
-    dropId.value = target && !target.is_blood ? target.id : null;
+    const target = props.items.find((item) => item.id === id)
+    dropId.value = target && !target.is_blood ? target.id : null
   },
   onDrop: () => {
-    const target = props.items.find((item) => item.id === dropId.value);
-    if (target) void onDrop(target);
-    else onDragEnd();
+    const target = props.items.find((item) => item.id === dropId.value)
+    if (target) void onDrop(target)
+    else onDragEnd()
   },
   onCancel: onDragEnd,
-});
+})
 async function move(item: StockItem, delta: -1 | 1) {
-  const ids = [...sortableIds.value];
-  const index = ids.indexOf(item.id);
-  const target = index + delta;
-  if (target < 0 || target >= ids.length) return;
-  [ids[index], ids[target]] = [ids[target]!, ids[index]!];
-  await saveOrder(ids);
+  const ids = [...sortableIds.value]
+  const index = ids.indexOf(item.id)
+  const target = index + delta
+  if (target < 0 || target >= ids.length) return
+  ;[ids[index], ids[target]] = [ids[target]!, ids[index]!]
+  await saveOrder(ids)
 }
 async function saveOrder(ids: number[]) {
   // Affichage immédiat, avant la réponse du serveur.
   ids.forEach((id, position) => {
-    const item = props.items.find((entry) => entry.id === id);
-    if (item) item.position = position;
-  });
+    const item = props.items.find((entry) => entry.id === id)
+    if (item) item.position = position
+  })
   try {
-    await stockApi("/items/order", "PUT", {
+    await stockApi('/items/order', 'PUT', {
       location: props.locationKey,
       item_ids: ids,
-    });
+    })
   } catch (err) {
-    toast.error(apiError(err, "Ordre non enregistré."));
+    toast.error(apiError(err, 'Ordre non enregistré.'))
   }
-  emit("changed");
+  emit('changed')
 }
-const sortConfirmVisible = ref(false);
+const sortConfirmVisible = ref(false)
 async function sortAlphabetically() {
   try {
-    await stockApi("/items/sort", "POST", { location: props.locationKey });
-    toast.success("Articles triés par ordre alphabétique.");
-    emit("changed");
+    await stockApi('/items/sort', 'POST', { location: props.locationKey })
+    toast.success('Articles triés par ordre alphabétique.')
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Tri impossible."));
+    toast.error(apiError(err, 'Tri impossible.'))
   }
 }
 
 async function markUpdated() {
   try {
-    await stockApi(`/locations/${props.locationKey}/updated`, "POST");
-    toast.success("Mise à jour enregistrée.");
-    emit("changed");
+    await stockApi(`/locations/${props.locationKey}/updated`, 'POST')
+    toast.success('Mise à jour enregistrée.')
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Mise à jour impossible."));
+    toast.error(apiError(err, 'Mise à jour impossible.'))
   }
 }
 
 /* ---------- Capacité ---------- */
-const capacityVisible = ref(false);
-const capacityDraft = ref("");
-const capacityBusy = ref(false);
-const capacityError = ref("");
+const capacityVisible = ref(false)
+const capacityDraft = ref('')
+const capacityBusy = ref(false)
+const capacityError = ref('')
 function openCapacity() {
-  capacityDraft.value = String(capacity.value);
-  capacityError.value = "";
-  capacityVisible.value = true;
+  capacityDraft.value = String(capacity.value)
+  capacityError.value = ''
+  capacityVisible.value = true
 }
 async function saveCapacity() {
-  const value = Number(capacityDraft.value);
+  const value = Number(capacityDraft.value)
   if (!Number.isFinite(value) || value < 0) {
-    capacityError.value = "Capacité invalide.";
-    return;
+    capacityError.value = 'Capacité invalide.'
+    return
   }
-  capacityBusy.value = true;
+  capacityBusy.value = true
   try {
-    await stockApi(`/locations/${props.locationKey}`, "PUT", { capacity_kg: value });
-    capacityVisible.value = false;
-    emit("changed");
+    await stockApi(`/locations/${props.locationKey}`, 'PUT', { capacity_kg: value })
+    capacityVisible.value = false
+    emit('changed')
   } catch (err) {
-    capacityError.value = apiError(err, "Enregistrement impossible.");
+    capacityError.value = apiError(err, 'Enregistrement impossible.')
   } finally {
-    capacityBusy.value = false;
+    capacityBusy.value = false
   }
 }
 
 /* ---------- Ajout / modification d'un article ---------- */
-const itemDialogVisible = ref(false);
+const itemDialogVisible = ref(false)
 /** « Perfusion sanguine » : seuls le poids et le stock de base se modifient. */
 const editingBlood = computed(
   () =>
     editingId.value !== null &&
     props.items.some((item) => item.id === editingId.value && item.is_blood),
-);
-const editingId = ref<number | null>(null);
-const itemBusy = ref(false);
-const itemError = ref("");
+)
+const editingId = ref<number | null>(null)
+const itemBusy = ref(false)
+const itemError = ref('')
 const itemForm = reactive({
   location: props.locationKey as StockLocationKey,
-  name: "",
-  emoji: "",
-  image_url: "",
-  unit_price: "0",
-  unit_weight: "0",
-  base_stock: "0",
-  current_stock: "0",
+  name: '',
+  emoji: '',
+  image_url: '',
+  unit_price: '0',
+  unit_weight: '0',
+  base_stock: '0',
+  current_stock: '0',
   out_of_stock: false,
-  price_group_id: "" as number | "",
-  bulk_price: "0",
-  day_price: "0",
+  price_group_id: '' as number | '',
+  bulk_price: '0',
+  day_price: '0',
   day_price_days: [] as number[],
   company_ids: [] as number[],
-});
-const imageBroken = ref(false);
+})
+const imageBroken = ref(false)
 watch(
   () => itemForm.image_url,
   () => (imageBroken.value = false),
-);
+)
 const formOrderQuantity = computed(() =>
   orderQuantity({
     base_stock: Number(itemForm.base_stock) || 0,
     current_stock: Number(itemForm.current_stock) || 0,
     out_of_stock: itemForm.out_of_stock,
   }),
-);
+)
 
 function openItemDialog(item?: StockItem) {
-  editingId.value = item?.id ?? null;
-  itemError.value = "";
-  itemForm.location = item?.location ?? props.locationKey;
-  itemForm.name = item?.name ?? "";
-  itemForm.emoji = item?.emoji ?? "";
-  itemForm.image_url = item?.image_url ?? "";
-  itemForm.unit_price = String(item?.unit_price ?? 0);
-  itemForm.unit_weight = String(item?.unit_weight ?? 0);
-  itemForm.base_stock = String(item?.base_stock ?? 0);
-  itemForm.current_stock = String(item?.current_stock ?? 0);
-  itemForm.out_of_stock = item?.out_of_stock ?? false;
-  itemForm.price_group_id = item?.price_group_id ?? "";
-  itemForm.bulk_price = String(item?.bulk_price ?? 0);
-  itemForm.day_price = String(item?.day_price ?? 0);
-  itemForm.day_price_days = [...(item?.day_price_days ?? [])];
-  itemForm.company_ids = [...(item?.company_ids ?? [])];
-  itemDialogVisible.value = true;
+  editingId.value = item?.id ?? null
+  itemError.value = ''
+  itemForm.location = item?.location ?? props.locationKey
+  itemForm.name = item?.name ?? ''
+  itemForm.emoji = item?.emoji ?? ''
+  itemForm.image_url = item?.image_url ?? ''
+  itemForm.unit_price = String(item?.unit_price ?? 0)
+  itemForm.unit_weight = String(item?.unit_weight ?? 0)
+  itemForm.base_stock = String(item?.base_stock ?? 0)
+  itemForm.current_stock = String(item?.current_stock ?? 0)
+  itemForm.out_of_stock = item?.out_of_stock ?? false
+  itemForm.price_group_id = item?.price_group_id ?? ''
+  itemForm.bulk_price = String(item?.bulk_price ?? 0)
+  itemForm.day_price = String(item?.day_price ?? 0)
+  itemForm.day_price_days = [...(item?.day_price_days ?? [])]
+  itemForm.company_ids = [...(item?.company_ids ?? [])]
+  itemDialogVisible.value = true
 }
-const emojiOpen = ref(false);
-const emojiZone = ref<HTMLElement | null>(null);
-onClickOutside(emojiZone, () => (emojiOpen.value = false));
-watch(itemDialogVisible, () => (emojiOpen.value = false));
+const emojiOpen = ref(false)
+const emojiZone = ref<HTMLElement | null>(null)
+onClickOutside(emojiZone, () => (emojiOpen.value = false))
+watch(itemDialogVisible, () => (emojiOpen.value = false))
 function pickEmoji(emoji: string) {
-  itemForm.emoji = emoji;
-  emojiOpen.value = false;
+  itemForm.emoji = emoji
+  emojiOpen.value = false
 }
 function toggleDay(day: number) {
   itemForm.day_price_days = itemForm.day_price_days.includes(day)
     ? itemForm.day_price_days.filter((entry) => entry !== day)
-    : [...itemForm.day_price_days, day].sort();
+    : [...itemForm.day_price_days, day].sort()
 }
 function toggleCompany(id: number) {
   itemForm.company_ids = itemForm.company_ids.includes(id)
     ? itemForm.company_ids.filter((entry) => entry !== id)
-    : [...itemForm.company_ids, id];
+    : [...itemForm.company_ids, id]
 }
 function numberField(value: string, integer: boolean): number | null {
-  const parsed = Number(String(value).replace(",", "."));
-  if (!Number.isFinite(parsed) || parsed < 0) return null;
-  return integer ? Math.floor(parsed) : parsed;
+  const parsed = Number(String(value).replace(',', '.'))
+  if (!Number.isFinite(parsed) || parsed < 0) return null
+  return integer ? Math.floor(parsed) : parsed
 }
 async function saveItem() {
   const payload = {
@@ -474,15 +477,15 @@ async function saveItem() {
     base_stock: numberField(itemForm.base_stock, true),
     current_stock: numberField(itemForm.current_stock, true),
     out_of_stock: itemForm.out_of_stock,
-    price_group_id: itemForm.price_group_id === "" ? null : itemForm.price_group_id,
+    price_group_id: itemForm.price_group_id === '' ? null : itemForm.price_group_id,
     bulk_price: numberField(itemForm.bulk_price, false),
     day_price: numberField(itemForm.day_price, false),
     day_price_days: itemForm.day_price_days,
     company_ids: itemForm.company_ids,
-  };
+  }
   if (!payload.name) {
-    itemError.value = "Le nom de l’article est obligatoire.";
-    return;
+    itemError.value = 'Le nom de l’article est obligatoire.'
+    return
   }
   if (
     [
@@ -492,60 +495,58 @@ async function saveItem() {
       payload.current_stock,
       payload.bulk_price,
       payload.day_price,
-    ].some(
-      (value) => value === null,
-    )
+    ].some((value) => value === null)
   ) {
-    itemError.value = "Les prix, poids et stocks doivent être des nombres positifs.";
-    return;
+    itemError.value = 'Les prix, poids et stocks doivent être des nombres positifs.'
+    return
   }
-  itemBusy.value = true;
-  itemError.value = "";
+  itemBusy.value = true
+  itemError.value = ''
   try {
     if (editingId.value === null) {
-      await stockApi("/items", "POST", payload);
-      toast.success(`${payload.name} ajouté.`);
+      await stockApi('/items', 'POST', payload)
+      toast.success(`${payload.name} ajouté.`)
     } else {
-      await stockApi(`/items/${editingId.value}`, "PUT", payload);
-      toast.success(`${payload.name} modifié.`);
+      await stockApi(`/items/${editingId.value}`, 'PUT', payload)
+      toast.success(`${payload.name} modifié.`)
     }
-    itemDialogVisible.value = false;
-    emit("changed");
+    itemDialogVisible.value = false
+    emit('changed')
   } catch (err) {
-    itemError.value = apiError(err, "Enregistrement impossible.");
+    itemError.value = apiError(err, 'Enregistrement impossible.')
   } finally {
-    itemBusy.value = false;
+    itemBusy.value = false
   }
 }
 
 /* ---------- Suppression ---------- */
-const deleteVisible = ref(false);
-const toDelete = ref<StockItem | null>(null);
+const deleteVisible = ref(false)
+const toDelete = ref<StockItem | null>(null)
 function askDelete(item: StockItem) {
-  toDelete.value = item;
-  deleteVisible.value = true;
+  toDelete.value = item
+  deleteVisible.value = true
 }
 async function confirmDelete() {
-  const item = toDelete.value;
-  if (!item) return;
+  const item = toDelete.value
+  if (!item) return
   try {
-    await stockApi(`/items/${item.id}`, "DELETE");
-    toast.success(`${item.name} supprimé.`);
-    emit("changed");
+    await stockApi(`/items/${item.id}`, 'DELETE')
+    toast.success(`${item.name} supprimé.`)
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Suppression impossible."));
+    toast.error(apiError(err, 'Suppression impossible.'))
   } finally {
-    toDelete.value = null;
+    toDelete.value = null
   }
 }
 
-const companiesVisible = ref(false);
-const groupsVisible = ref(false);
+const companiesVisible = ref(false)
+const groupsVisible = ref(false)
 /** Les poches de sang ne sont pas des articles : pas d'emplacement « sang » ici. */
-const itemLocations = STOCK_LOCATIONS.filter((entry) => entry.key !== "sang");
+const itemLocations = STOCK_LOCATIONS.filter((entry) => entry.key !== 'sang')
 
 /* Pas de rafraîchissement en arrière-plan pendant une saisie. */
-const focusedInput = ref(false);
+const focusedInput = ref(false)
 const editing = computed(
   () =>
     itemDialogVisible.value ||
@@ -557,13 +558,13 @@ const editing = computed(
     focusedInput.value ||
     Object.keys(drafts).length > 0 ||
     dragId.value !== null,
-);
-watch(editing, (value) => emit("editing", value));
-onBeforeUnmount(() => emit("editing", false));
+)
+watch(editing, (value) => emit('editing', value))
+onBeforeUnmount(() => emit('editing', false))
 
-const brokenImages = ref(new Set<number>());
+const brokenImages = ref(new Set<number>())
 function markBroken(id: number) {
-  brokenImages.value = new Set(brokenImages.value).add(id);
+  brokenImages.value = new Set(brokenImages.value).add(id)
 }
 </script>
 
@@ -814,7 +815,11 @@ function markBroken(id: number) {
                 <span class="stk-article__copy">
                   <strong>{{ item.name }}</strong>
                   <span class="stk-chips">
-                    <span v-if="item.is_blood" class="stk-chip stk-chip--locked" data-tour="stock-blood-item">
+                    <span
+                      v-if="item.is_blood"
+                      class="stk-chip stk-chip--locked"
+                      data-tour="stock-blood-item"
+                    >
                       <Icon name="lucide:lock" size="11" /> Lecture seule
                     </span>
                     <span v-if="item.out_of_stock" class="stk-chip stk-chip--danger"
@@ -865,10 +870,18 @@ function markBroken(id: number) {
                 }"
               >
                 <span class="stk-stock__status" aria-hidden="true">
-                  <Icon v-if="savingIds.has(item.id)" name="lucide:loader-circle" size="13" class="stk-spin" />
+                  <Icon
+                    v-if="savingIds.has(item.id)"
+                    name="lucide:loader-circle"
+                    size="13"
+                    class="stk-spin"
+                  />
                   <Icon v-else-if="savedIds.has(item.id)" name="lucide:check" size="13" />
-                  <span v-else-if="relativePreview(item) !== null" class="stk-stock__preview">
-                    → {{ relativePreview(item) ?? "?" }}
+                  <span
+                    v-else-if="relativePreview(item) !== null"
+                    class="stk-stock__preview"
+                  >
+                    → {{ relativePreview(item) ?? '?' }}
                   </span>
                 </span>
                 <input
@@ -880,14 +893,16 @@ function markBroken(id: number) {
                   :aria-label="`Stock actuel de ${item.name}`"
                   :title="'Tapez le stock compté, ou +10 / -5. Entrée : ligne suivante.'"
                   @focus="
-                    focusedInput = true;
-                    ($event.target as HTMLInputElement).select();
+                    focusedInput = true
+                    ;($event.target as HTMLInputElement).select()
                   "
                   @input="setDraft(item, ($event.target as HTMLInputElement).value)"
                   @keydown="onStockKey(item, $event)"
                   @blur="
-                    focusedInput = false;
-                    commitCurrent(item);
+                    () => {
+                      focusedInput = false
+                      commitCurrent(item)
+                    }
                   "
                 />
               </span>
@@ -948,7 +963,7 @@ function markBroken(id: number) {
         <tfoot>
           <tr>
             <td :colspan="props.canManage ? 6 : 5" class="is-left">
-              {{ visibleItems.length }} article{{ visibleItems.length > 1 ? "s" : "" }}
+              {{ visibleItems.length }} article{{ visibleItems.length > 1 ? 's' : '' }}
             </td>
             <td>{{ formatWeight(visibleTotals.weight) }}</td>
             <td>{{ formatCount(visibleTotals.order) }}</td>
@@ -960,15 +975,14 @@ function markBroken(id: number) {
       </table>
     </div>
     <p v-if="props.items.length" class="stk-note">
-      Stock actuel : tapez le nombre compté, ou <b>+10</b> / <b>-5</b> pour
-      ajouter ou retirer. <b>Entrée</b> enregistre et passe à la ligne suivante
-      (Maj + Entrée ou ↑ pour remonter, Échap pour annuler).
+      Stock actuel : tapez le nombre compté, ou <b>+10</b> / <b>-5</b> pour ajouter ou
+      retirer. <b>Entrée</b> enregistre et passe à la ligne suivante (Maj + Entrée ou ↑
+      pour remonter, Échap pour annuler).
       <template v-if="props.canManage"
         >L’ordre se change en glissant les lignes ou avec les flèches.</template
       >
       <template v-else
-        >Gérer les articles et les entreprises est réservé au pôle
-        Stock.</template
+        >Gérer les articles et les entreprises est réservé au pôle Stock.</template
       >
     </p>
 
@@ -990,8 +1004,8 @@ function markBroken(id: number) {
         <div class="stk-form">
           <p v-if="editingBlood" class="stk-note is-wide">
             <Icon name="lucide:lock" size="12" />
-            Le stock actuel est le total des poches de sang, et le prix unitaire
-            est le prix par poche de l’entreprise de destruction.
+            Le stock actuel est le total des poches de sang, et le prix unitaire est le
+            prix par poche de l’entreprise de destruction.
           </p>
           <div class="stk-field">
             <span>Nom de l’article <i>*</i></span>
@@ -1050,11 +1064,7 @@ function markBroken(id: number) {
           <label>
             <span>Emplacement</span>
             <select v-model="itemForm.location" :disabled="editingBlood">
-              <option
-                v-for="entry in itemLocations"
-                :key="entry.key"
-                :value="entry.key"
-              >
+              <option v-for="entry in itemLocations" :key="entry.key" :value="entry.key">
                 {{ entry.label }}
               </option>
             </select>
@@ -1110,11 +1120,17 @@ function markBroken(id: number) {
             <label>
               <span>
                 Groupe de prix de gros
-                <button type="button" class="stk-link" @click="groupsVisible = true">gérer</button>
+                <button type="button" class="stk-link" @click="groupsVisible = true">
+                  gérer
+                </button>
               </span>
               <select v-model="itemForm.price_group_id">
                 <option value="">Aucun (prix normal)</option>
-                <option v-for="group in props.priceGroups" :key="group.id" :value="group.id">
+                <option
+                  v-for="group in props.priceGroups"
+                  :key="group.id"
+                  :value="group.id"
+                >
                   {{ group.name }} (au-delà de {{ group.threshold }})
                 </option>
               </select>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import ShareDialog from "~/components/ShareDialog.vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import { useAppToast } from "~/composables/useAppToast";
-import { demoOrder, useTutorialDemo } from "~/utils/tutorials/demo";
+import ShareDialog from '~/components/ShareDialog.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import { useAppToast } from '~/composables/useAppToast'
+import { demoOrder, useTutorialDemo } from '~/utils/tutorials/demo'
 import {
   ORDER_STATUSES,
   STOCK_LOCATIONS,
@@ -24,7 +24,7 @@ import {
   type StockItem,
   type StockOrder,
   type StockOrderStatus,
-} from "~/utils/stock";
+} from '~/utils/stock'
 
 /**
  * Commandes aux entreprises, sur le modèle de `CommandeV3.gs` / `MenuCommande.html` :
@@ -32,57 +32,57 @@ import {
  * on ajuste, puis la commande s'ajoute à l'historique « En attente ».
  */
 const props = defineProps<{
-  items: StockItem[];
-  companies: StockCompany[];
-  orders: StockOrder[];
-  priceGroups: StockPriceGroup[];
+  items: StockItem[]
+  companies: StockCompany[]
+  orders: StockOrder[]
+  priceGroups: StockPriceGroup[]
   /** Pour joindre la destruction des poches périmées à la commande. */
-  bloodBatches: BloodBagBatch[];
-  bloodSettings: BloodSettings;
+  bloodBatches: BloodBagBatch[]
+  bloodSettings: BloodSettings
   /** Pôle Stock : gérer les commandes et les entreprises. */
-  canOrder: boolean;
-}>();
+  canOrder: boolean
+}>()
 const emit = defineEmits<{
-  (e: "changed"): void;
-  (e: "editing", value: boolean): void;
-}>();
+  (e: 'changed'): void
+  (e: 'editing', value: boolean): void
+}>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 const locationLabel = (key: string) =>
-  STOCK_LOCATIONS.find((entry) => entry.key === key)?.label ?? key;
+  STOCK_LOCATIONS.find((entry) => entry.key === key)?.label ?? key
 
 function companyItems(companyId: number) {
   return props.items
     .filter((item) => item.company_ids.includes(companyId))
-    .sort((a, b) => stockName(a.name).localeCompare(stockName(b.name), "fr"));
+    .sort((a, b) => stockName(a.name).localeCompare(stockName(b.name), 'fr'))
 }
 
 /** Prix unitaires (prix de gros compris) d'après les quantités à commander. */
-const prices = computed(() => unitPrices(props.items, props.priceGroups));
-const priceOf = (item: StockItem) => prices.value.get(item.id) ?? item.unit_price;
+const prices = computed(() => unitPrices(props.items, props.priceGroups))
+const priceOf = (item: StockItem) => prices.value.get(item.id) ?? item.unit_price
 
 /** Poches périmées que l'entreprise de destruction peut emporter. */
-const today = useToday();
+const today = useToday()
 const expiredBags = computed(() => {
-  const todayValue = today.value;
+  const todayValue = today.value
   return props.bloodBatches
     .filter((batch) => batch.expires_on < todayValue)
-    .reduce((sum, batch) => sum + batch.quantity, 0);
-});
+    .reduce((sum, batch) => sum + batch.quantity, 0)
+})
 /** Image de l'article « Perfusion sanguine », reprise pour la ligne de destruction. */
 const bloodImage = computed(
-  () => props.items.find((item) => item.is_blood)?.image_url ?? "",
-);
-const isDestroyer = (companyId: number | "") =>
-  companyId !== "" && companyId === props.bloodSettings.destroyer_company_id;
+  () => props.items.find((item) => item.is_blood)?.image_url ?? '',
+)
+const isDestroyer = (companyId: number | '') =>
+  companyId !== '' && companyId === props.bloodSettings.destroyer_company_id
 
 /** Une carte par entreprise commandable, avec ce qu'il manque chez elle. */
 const companySummaries = computed(() =>
   props.companies
     .filter((company) => company.orderable)
     .map((company) => {
-      const items = companyItems(company.id);
-      const toOrder = items.filter((item) => orderQuantity(item) > 0);
+      const items = companyItems(company.id)
+      const toOrder = items.filter((item) => orderQuantity(item) > 0)
       return {
         company,
         itemCount: items.length,
@@ -96,98 +96,102 @@ const companySummaries = computed(() =>
           0,
         ),
         pending: props.orders.filter(
-          (order) => order.company_id === company.id && order.status === "pending",
+          (order) => order.company_id === company.id && order.status === 'pending',
         ).length,
-      };
+      }
     })
-    .sort((a, b) => b.toOrderCount - a.toOrderCount || a.company.name.localeCompare(b.company.name, "fr")),
-);
+    .sort(
+      (a, b) =>
+        b.toOrderCount - a.toOrderCount ||
+        a.company.name.localeCompare(b.company.name, 'fr'),
+    ),
+)
 
 /* ---------- Nouvelle commande ---------- */
 interface DraftLine {
-  item: StockItem;
-  quantity: string;
+  item: StockItem
+  quantity: string
   /** Quantité au moment où le champ prend le focus : base de « +10 » / « -5 ». */
-  before?: number;
+  before?: number
 }
-const orderVisible = ref(false);
-const orderCompanyId = ref<number | "">("");
-const orderLines = ref<DraftLine[]>([]);
-const orderBusy = ref(false);
-const orderError = ref("");
-const showAllLines = ref(false);
+const orderVisible = ref(false)
+const orderCompanyId = ref<number | ''>('')
+const orderLines = ref<DraftLine[]>([])
+const orderBusy = ref(false)
+const orderError = ref('')
+const showAllLines = ref(false)
 /** Joindre la destruction des poches périmées (entreprise de destruction). */
-const destroyBlood = ref(false);
+const destroyBlood = ref(false)
 
 function openOrder(companyId?: number) {
-  orderError.value = "";
-  destroyBlood.value = false;
-  orderCompanyId.value = companyId ?? "";
-  showAllLines.value = false;
-  fillLines();
-  orderVisible.value = true;
+  orderError.value = ''
+  destroyBlood.value = false
+  orderCompanyId.value = companyId ?? ''
+  showAllLines.value = false
+  fillLines()
+  orderVisible.value = true
 }
 function fillLines() {
-  const id = orderCompanyId.value;
+  const id = orderCompanyId.value
   orderLines.value =
-    id === ""
+    id === ''
       ? []
       : companyItems(id).map((item) => ({
           item,
           quantity: String(orderQuantity(item)),
-        }));
+        }))
 }
-watch(orderCompanyId, fillLines);
+watch(orderCompanyId, fillLines)
 
 /**
  * Même saisie que le stock actuel : un nombre, ou « +10 » / « -5 » pour
  * ajouter ou retirer ; Entrée passe à la ligne suivante.
  */
 function parseQuantity(line: DraftLine): number | null {
-  const text = line.quantity.replace(/\s/g, "");
-  const relative = /^([+-])(\d+)$/.exec(text);
+  const text = line.quantity.replace(/\s/g, '')
+  const relative = /^([+-])(\d+)$/.exec(text)
   if (relative) {
-    const delta = Number(relative[2]) * (relative[1] === "-" ? -1 : 1);
-    return Math.max(0, (line.before ?? 0) + delta);
+    const delta = Number(relative[2]) * (relative[1] === '-' ? -1 : 1)
+    return Math.max(0, (line.before ?? 0) + delta)
   }
-  if (text === "") return 0;
-  return /^\d+$/.test(text) ? Number(text) : null;
+  if (text === '') return 0
+  return /^\d+$/.test(text) ? Number(text) : null
 }
-const lineQuantity = (line: DraftLine) =>
-  parseQuantity(line) ?? line.before ?? 0;
+const lineQuantity = (line: DraftLine) => parseQuantity(line) ?? line.before ?? 0
 /** « +20 » : on montre le résultat pendant la saisie. */
 const relativePreview = (line: DraftLine) =>
-  /^[+-]/.test(line.quantity.trim()) ? lineQuantity(line) : null;
+  /^[+-]/.test(line.quantity.trim()) ? lineQuantity(line) : null
 function onQuantityFocus(line: DraftLine, event: FocusEvent) {
-  line.before = lineQuantity(line);
-  (event.target as HTMLInputElement).select();
+  line.before = lineQuantity(line)
+  ;(event.target as HTMLInputElement).select()
 }
 function onQuantityBlur(line: DraftLine) {
-  line.quantity = String(lineQuantity(line));
-  line.before = undefined;
+  line.quantity = String(lineQuantity(line))
+  line.before = undefined
 }
-const linesRef = ref<HTMLElement | null>(null);
+const linesRef = ref<HTMLElement | null>(null)
 function focusSiblingQuantity(event: KeyboardEvent, delta: 1 | -1) {
   const inputs = [
-    ...(linesRef.value?.querySelectorAll<HTMLInputElement>("input[data-qty-input]") ?? []),
-  ];
-  const next = inputs[inputs.indexOf(event.target as HTMLInputElement) + delta];
-  if (next) next.focus();
-  else (event.target as HTMLInputElement).blur();
+    ...(linesRef.value?.querySelectorAll<HTMLInputElement>('input[data-qty-input]') ??
+      []),
+  ]
+  const next = inputs[inputs.indexOf(event.target as HTMLInputElement) + delta]
+  if (next) next.focus()
+  else (event.target as HTMLInputElement).blur()
 }
 function onQuantityKey(line: DraftLine, event: KeyboardEvent) {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    focusSiblingQuantity(event, event.shiftKey ? -1 : 1);
-  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    focusSiblingQuantity(event, event.key === "ArrowDown" ? 1 : -1);
-  } else if (event.key === "Escape") {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    focusSiblingQuantity(event, event.shiftKey ? -1 : 1)
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    focusSiblingQuantity(event, event.key === 'ArrowDown' ? 1 : -1)
+  } else if (event.key === 'Escape') {
     // Annule la saisie sans fermer la fenêtre.
-    event.preventDefault();
-    event.stopPropagation();
-    line.quantity = String(line.before ?? lineQuantity(line));
-    (event.target as HTMLInputElement).blur();
+    event.preventDefault()
+    event.stopPropagation()
+    line.quantity = String(line.before ?? lineQuantity(line))
+    ;(event.target as HTMLInputElement).blur()
   }
 }
 const shownLines = computed(() =>
@@ -196,36 +200,38 @@ const shownLines = computed(() =>
     : orderLines.value.filter(
         (line) => lineQuantity(line) > 0 || orderQuantity(line.item) > 0,
       ),
-);
-const hiddenLineCount = computed(
-  () => orderLines.value.length - shownLines.value.length,
-);
+)
+const hiddenLineCount = computed(() => orderLines.value.length - shownLines.value.length)
 /** Prix de gros selon les quantités de cette commande. */
 const orderPrices = computed(() => {
   const quantities = new Map(
     orderLines.value.map((line) => [line.item.id, lineQuantity(line)]),
-  );
-  return unitPrices(props.items, props.priceGroups, (item) => quantities.get(item.id) ?? 0);
-});
+  )
+  return unitPrices(
+    props.items,
+    props.priceGroups,
+    (item) => quantities.get(item.id) ?? 0,
+  )
+})
 const linePrice = (line: DraftLine) =>
-  orderPrices.value.get(line.item.id) ?? line.item.unit_price;
+  orderPrices.value.get(line.item.id) ?? line.item.unit_price
 function lineDiscount(line: DraftLine) {
-  const price = linePrice(line);
+  const price = linePrice(line)
   return hasDayPrice(line.item) && price === line.item.day_price
     ? weekdayNames(line.item.day_price_days)
-    : "gros";
+    : 'gros'
 }
 const destroyQuantity = computed(() =>
   destroyBlood.value && isDestroyer(orderCompanyId.value) ? expiredBags.value : 0,
-);
+)
 const orderTotals = computed(() =>
   orderLines.value.reduce(
     (totals, line) => {
-      const quantity = lineQuantity(line);
-      totals.price += quantity * linePrice(line);
-      totals.weight += quantity * line.item.unit_weight;
-      totals.count += quantity > 0 ? 1 : 0;
-      return totals;
+      const quantity = lineQuantity(line)
+      totals.price += quantity * linePrice(line)
+      totals.weight += quantity * line.item.unit_weight
+      totals.count += quantity > 0 ? 1 : 0
+      return totals
     },
     {
       price: destroyQuantity.value * props.bloodSettings.price_per_bag,
@@ -233,12 +239,12 @@ const orderTotals = computed(() =>
       count: destroyQuantity.value ? 1 : 0,
     },
   ),
-);
+)
 
 async function submitOrder() {
-  if (orderCompanyId.value === "") {
-    orderError.value = "Choisissez une entreprise.";
-    return;
+  if (orderCompanyId.value === '') {
+    orderError.value = 'Choisissez une entreprise.'
+    return
   }
   const lines = orderLines.value
     .filter((line) => lineQuantity(line) > 0)
@@ -249,100 +255,100 @@ async function submitOrder() {
       quantity: lineQuantity(line),
       unit_price: linePrice(line),
       unit_weight: line.item.unit_weight,
-    }));
+    }))
   if (!lines.length && !destroyQuantity.value) {
-    orderError.value = "Indiquez une quantité pour au moins un article.";
-    return;
+    orderError.value = 'Indiquez une quantité pour au moins un article.'
+    return
   }
-  orderBusy.value = true;
-  orderError.value = "";
+  orderBusy.value = true
+  orderError.value = ''
   try {
-    const order = await stockApi<StockOrder>("/orders", "POST", {
+    const order = await stockApi<StockOrder>('/orders', 'POST', {
       company_id: orderCompanyId.value,
       lines,
       destroy_blood: destroyQuantity.value,
-    });
-    orderVisible.value = false;
-    toast.success(`Commande ${order.company_name} enregistrée.`);
-    expandedId.value = order.id;
-    emit("changed");
+    })
+    orderVisible.value = false
+    toast.success(`Commande ${order.company_name} enregistrée.`)
+    expandedId.value = order.id
+    emit('changed')
   } catch (err) {
-    orderError.value = apiError(err, "Commande impossible.");
+    orderError.value = apiError(err, 'Commande impossible.')
   } finally {
-    orderBusy.value = false;
+    orderBusy.value = false
   }
 }
 
 /* ---------- Historique ---------- */
-const companyFilter = ref<number | "">("");
-const statusFilter = ref<StockOrderStatus | "">("");
+const companyFilter = ref<number | ''>('')
+const statusFilter = ref<StockOrderStatus | ''>('')
 /** Visite guidée : une commande d'exemple s'il n'y en a aucune (ce navigateur seulement). */
-const tutorialDemo = useTutorialDemo();
+const tutorialDemo = useTutorialDemo()
 const visibleOrders = computed(() =>
   (tutorialDemo.value && !props.orders.length ? [demoOrder()] : props.orders).filter(
     (order) =>
-      (companyFilter.value === "" || order.company_id === companyFilter.value) &&
-      (statusFilter.value === "" || order.status === statusFilter.value),
+      (companyFilter.value === '' || order.company_id === companyFilter.value) &&
+      (statusFilter.value === '' || order.status === statusFilter.value),
   ),
-);
-const expandedId = ref<number | null>(null);
+)
+const expandedId = ref<number | null>(null)
 
 function statusOf(key: StockOrderStatus) {
-  return ORDER_STATUSES.find((entry) => entry.key === key) ?? ORDER_STATUSES[0]!;
+  return ORDER_STATUSES.find((entry) => entry.key === key) ?? ORDER_STATUSES[0]!
 }
 async function setStatus(order: StockOrder, status: StockOrderStatus) {
   try {
-    await stockApi(`/orders/${order.id}/status`, "PUT", { status });
-    order.status = status;
-    emit("changed");
+    await stockApi(`/orders/${order.id}/status`, 'PUT', { status })
+    order.status = status
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Statut non enregistré."));
+    toast.error(apiError(err, 'Statut non enregistré.'))
   }
 }
 async function copyRecap(order: StockOrder) {
   try {
-    await navigator.clipboard.writeText(orderRecap(order, props.items));
-    toast.success("Récapitulatif copié : collez-le sur Discord.");
+    await navigator.clipboard.writeText(orderRecap(order, props.items))
+    toast.success('Récapitulatif copié : collez-le sur Discord.')
   } catch {
-    toast.error("Copie impossible.");
+    toast.error('Copie impossible.')
   }
 }
 function formatOrderDate(value: string) {
-  return new Date(value).toLocaleString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return new Date(value).toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
-const deleteVisible = ref(false);
-const toDelete = ref<StockOrder | null>(null);
+const deleteVisible = ref(false)
+const toDelete = ref<StockOrder | null>(null)
 function askDelete(order: StockOrder) {
-  toDelete.value = order;
-  deleteVisible.value = true;
+  toDelete.value = order
+  deleteVisible.value = true
 }
 async function confirmDelete() {
-  const order = toDelete.value;
-  if (!order) return;
+  const order = toDelete.value
+  if (!order) return
   try {
-    await stockApi(`/orders/${order.id}`, "DELETE");
-    toast.success("Commande supprimée.");
-    emit("changed");
+    await stockApi(`/orders/${order.id}`, 'DELETE')
+    toast.success('Commande supprimée.')
+    emit('changed')
   } catch (err) {
-    toast.error(apiError(err, "Suppression impossible."));
+    toast.error(apiError(err, 'Suppression impossible.'))
   } finally {
-    toDelete.value = null;
+    toDelete.value = null
   }
 }
 
-const companiesVisible = ref(false);
+const companiesVisible = ref(false)
 const editing = computed(
   () => orderVisible.value || deleteVisible.value || companiesVisible.value,
-);
-watch(editing, (value) => emit("editing", value));
-onBeforeUnmount(() => emit("editing", false));
+)
+watch(editing, (value) => emit('editing', value))
+onBeforeUnmount(() => emit('editing', false))
 </script>
 
 <template>
@@ -370,15 +376,15 @@ onBeforeUnmount(() => emit("editing", false));
     </div>
     <p v-if="!props.canOrder" class="stk-orders__locked">
       <Icon name="lucide:lock" size="14" />
-      Les commandes et les entreprises sont réservées au pôle Stock (formation
-      « Stock »). Vous pouvez consulter ce qu’il faut commander et l’historique.
+      Les commandes et les entreprises sont réservées au pôle Stock (formation « Stock »).
+      Vous pouvez consulter ce qu’il faut commander et l’historique.
     </p>
 
     <div v-if="!companySummaries.length" class="stk-empty">
       <Icon name="lucide:building-2" size="22" />
       <p>
-        Aucune entreprise commandable. Ajoutez des entreprises, puis liez-les
-        aux articles.
+        Aucune entreprise commandable. Ajoutez des entreprises, puis liez-les aux
+        articles.
       </p>
     </div>
     <div v-else class="stk-orders__companies">
@@ -401,8 +407,7 @@ onBeforeUnmount(() => emit("editing", false));
           <span class="stk-company-card__name">
             <strong :title="summary.company.name">{{ summary.company.name }}</strong>
             <small
-              >{{ summary.itemCount }} article{{
-                summary.itemCount > 1 ? "s" : ""
+              >{{ summary.itemCount }} article{{ summary.itemCount > 1 ? 's' : ''
               }}<template v-if="summary.pending">
                 · {{ summary.pending }} en attente</template
               ></small
@@ -413,7 +418,7 @@ onBeforeUnmount(() => emit("editing", false));
           <div :class="summary.toOrderCount ? 'is-warn' : 'is-dim'">
             <dt>À commander</dt>
             <dd>
-              {{ summary.toOrderCount }} article{{ summary.toOrderCount > 1 ? "s" : "" }}
+              {{ summary.toOrderCount }} article{{ summary.toOrderCount > 1 ? 's' : '' }}
             </dd>
           </div>
           <div>
@@ -466,11 +471,7 @@ onBeforeUnmount(() => emit("editing", false));
         <Icon name="lucide:filter" size="15" />
         <select v-model="statusFilter" aria-label="Filtrer par statut">
           <option value="">Tous les statuts</option>
-          <option
-            v-for="status in ORDER_STATUSES"
-            :key="status.key"
-            :value="status.key"
-          >
+          <option v-for="status in ORDER_STATUSES" :key="status.key" :value="status.key">
             {{ status.emoji }} {{ status.label }}
           </option>
         </select>
@@ -496,7 +497,9 @@ onBeforeUnmount(() => emit("editing", false));
             @click="expandedId = expandedId === order.id ? null : order.id"
           >
             <Icon
-              :name="expandedId === order.id ? 'lucide:chevron-down' : 'lucide:chevron-right'"
+              :name="
+                expandedId === order.id ? 'lucide:chevron-down' : 'lucide:chevron-right'
+              "
               size="15"
             />
           </button>
@@ -504,7 +507,7 @@ onBeforeUnmount(() => emit("editing", false));
             <strong>{{ order.company_name }}</strong>
             <small
               >{{ formatOrderDate(order.created_at) }} · par
-              {{ order.ordered_by || "—" }}</small
+              {{ order.ordered_by || '—' }}</small
             >
           </span>
           <span class="stk-order-row__figure">
@@ -516,7 +519,11 @@ onBeforeUnmount(() => emit("editing", false));
           <span class="stk-order-row__figure">
             <small>Poids</small>{{ formatWeight(order.total_weight) }}
           </span>
-          <label v-if="props.canOrder" class="stk-select stk-order-row__status" data-tour="stock-order-status">
+          <label
+            v-if="props.canOrder"
+            class="stk-select stk-order-row__status"
+            data-tour="stock-order-status"
+          >
             <select
               :value="order.status"
               aria-label="Statut de la commande"
@@ -537,8 +544,7 @@ onBeforeUnmount(() => emit("editing", false));
             </select>
           </label>
           <span v-else class="stk-chip" data-tour="stock-order-status"
-            >{{ statusOf(order.status).emoji }}
-            {{ statusOf(order.status).label }}</span
+            >{{ statusOf(order.status).emoji }} {{ statusOf(order.status).label }}</span
           >
           <button
             type="button"
@@ -616,8 +622,8 @@ onBeforeUnmount(() => emit("editing", false));
           </label>
 
           <p v-if="orderCompanyId === ''" class="stk-note">
-            Choisissez l’entreprise : ses articles arrivent avec la quantité à
-            commander, que vous pouvez ajuster.
+            Choisissez l’entreprise : ses articles arrivent avec la quantité à commander,
+            que vous pouvez ajuster.
           </p>
           <label
             v-if="isDestroyer(orderCompanyId)"
@@ -631,10 +637,12 @@ onBeforeUnmount(() => emit("editing", false));
             <span class="stk-order-form__name">
               <strong>Destruction des poches périmées</strong>
               <small v-if="expiredBags">
-                {{ formatCount(expiredBags) }} poche{{ expiredBags > 1 ? "s" : "" }}
-                périmée{{ expiredBags > 1 ? "s" : "" }} ·
-                {{ formatPrice(props.bloodSettings.price_per_bag) }} la poche ·
-                retirées du stock à la commande
+                {{ formatCount(expiredBags) }} poche{{
+                  expiredBags > 1 ? 's' : ''
+                }}
+                périmée{{ expiredBags > 1 ? 's' : '' }} ·
+                {{ formatPrice(props.bloodSettings.price_per_bag) }} la poche · retirées
+                du stock à la commande
               </small>
               <small v-else>Aucune poche périmée à détruire.</small>
             </span>
@@ -647,11 +655,15 @@ onBeforeUnmount(() => emit("editing", false));
                 aria-label="Joindre la destruction des poches périmées à la commande"
               />
               <span class="stk-switch__track" aria-hidden="true"></span>
-              <span class="stk-switch__label">{{ destroyBlood && expiredBags ? "Jointe" : "Joindre" }}</span>
+              <span class="stk-switch__label">{{
+                destroyBlood && expiredBags ? 'Jointe' : 'Joindre'
+              }}</span>
             </span>
             <span class="stk-order-form__total">
               {{ formatPrice(expiredBags * props.bloodSettings.price_per_bag) }}
-              <small>{{ destroyBlood && expiredBags ? "ajouté au total" : "non inclus" }}</small>
+              <small>{{
+                destroyBlood && expiredBags ? 'ajouté au total' : 'non inclus'
+              }}</small>
             </span>
           </label>
           <p v-if="orderCompanyId !== '' && !orderLines.length" class="stk-note">
@@ -674,7 +686,9 @@ onBeforeUnmount(() => emit("editing", false));
                     >{{ locationLabel(line.item.location) }} ·
                     <template v-if="linePrice(line) !== line.item.unit_price"
                       ><s>{{ formatPrice(line.item.unit_price) }}</s>
-                      <b class="stk-bulk">{{ formatPrice(linePrice(line)) }} ({{ lineDiscount(line) }})</b></template
+                      <b class="stk-bulk"
+                        >{{ formatPrice(linePrice(line)) }} ({{ lineDiscount(line) }})</b
+                      ></template
                     ><template v-else>{{ formatPrice(line.item.unit_price) }}</template>
                     ·
                     {{ formatWeight(line.item.unit_weight) }} · stock
@@ -688,9 +702,7 @@ onBeforeUnmount(() => emit("editing", false));
                   class="stk-stock"
                   :class="{ 'is-dirty': parseQuantity(line) === null }"
                 >
-                  <span
-                    v-if="relativePreview(line) !== null"
-                    class="stk-stock__preview"
+                  <span v-if="relativePreview(line) !== null" class="stk-stock__preview"
                     >→ {{ formatCount(relativePreview(line)!) }}</span
                   >
                   <input
@@ -723,7 +735,7 @@ onBeforeUnmount(() => emit("editing", false));
               <Icon :name="showAllLines ? 'lucide:eye-off' : 'lucide:eye'" size="14" />
               {{
                 showAllLines
-                  ? "Masquer les articles sans commande"
+                  ? 'Masquer les articles sans commande'
                   : `Afficher les ${hiddenLineCount} autres articles`
               }}
             </button>
@@ -881,7 +893,9 @@ onBeforeUnmount(() => emit("editing", false));
   border: 1px dashed var(--dp-line);
   border-radius: 11px;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 .stk-destroy:hover {
   border-color: var(--dp-danger-line);
@@ -930,7 +944,7 @@ onBeforeUnmount(() => emit("editing", false));
   height: 14px;
   border-radius: 50%;
   background: var(--dp-text);
-  content: "";
+  content: '';
   transition: transform 0.15s;
 }
 .stk-switch input:checked + .stk-switch__track {

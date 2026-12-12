@@ -1,130 +1,130 @@
 <script setup lang="ts">
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import AutopsyReportDialog from "~/components/AutopsyReportDialog.vue";
-import { groupColor, type AffiliationGroup } from "~/utils/groups";
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import AutopsyReportDialog from '~/components/AutopsyReportDialog.vue'
+import { groupColor, type AffiliationGroup } from '~/utils/groups'
 
 interface MorgueEntry {
-  id: number;
-  death_date: string;
-  identity: string;
+  id: number
+  death_date: string
+  identity: string
   /** Identifiant du personnage en jeu (ex. 829-10462), vide si inconnu. */
-  cid: string;
-  affiliation: string;
-  info_shareable: boolean;
-  autopsy_done: boolean;
-  examiner_id: number | null;
-  examiner_name: string | null;
-  emergency_contacts: string;
-  recoverable: boolean;
-  incinerated_at: string | null;
-  coffined_at: string | null;
+  cid: string
+  affiliation: string
+  info_shareable: boolean
+  autopsy_done: boolean
+  examiner_id: number | null
+  examiner_name: string | null
+  emergency_contacts: string
+  recoverable: boolean
+  incinerated_at: string | null
+  coffined_at: string | null
   /** PDF du rapport d'autopsie rangé dans les Documents, s'il a été généré. */
-  report_document_id: number | null;
-  report_generated_at: string | null;
+  report_document_id: number | null
+  report_generated_at: string | null
 }
 
 /** Corps en cellule réfrigérée, puis urne (incinéré) ou cercueil, qui s'excluent. */
-type MorgueState = "body" | "urn" | "coffin";
+type MorgueState = 'body' | 'urn' | 'coffin'
 
 const STATES: Record<
   MorgueState,
   { label: string; icon: string; order: number; removeLabel: string }
 > = {
   body: {
-    label: "Cellule réfrigérée",
-    icon: "lucide:snowflake",
+    label: 'Cellule réfrigérée',
+    icon: 'lucide:snowflake',
     order: 0,
-    removeLabel: "le corps",
+    removeLabel: 'le corps',
   },
   coffin: {
-    label: "Cercueil",
-    icon: "lucide:cross",
+    label: 'Cercueil',
+    icon: 'lucide:cross',
     order: 1,
-    removeLabel: "le cercueil",
+    removeLabel: 'le cercueil',
   },
   urn: {
-    label: "Urne",
-    icon: "lucide:amphora",
+    label: 'Urne',
+    icon: 'lucide:amphora',
     order: 2,
-    removeLabel: "l’urne",
+    removeLabel: 'l’urne',
   },
-};
+}
 
 function entryState(entry: MorgueEntry): MorgueState {
-  if (entry.incinerated_at) return "urn";
-  if (entry.coffined_at) return "coffin";
-  return "body";
+  if (entry.incinerated_at) return 'urn'
+  if (entry.coffined_at) return 'coffin'
+  return 'body'
 }
 
 interface MorgueExaminer {
-  id: number;
-  name: string;
+  id: number
+  name: string
 }
 
 interface MorgueData {
-  entries: MorgueEntry[];
-  examiners: MorgueExaminer[];
-  can_manage_autopsy: boolean;
-  is_forensic: boolean;
-  groups: AffiliationGroup[];
+  entries: MorgueEntry[]
+  examiners: MorgueExaminer[]
+  can_manage_autopsy: boolean
+  is_forensic: boolean
+  groups: AffiliationGroup[]
 }
 
-const props = defineProps<{ active: boolean }>();
+const props = defineProps<{ active: boolean }>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 
-const entries = ref<MorgueEntry[]>([]);
-const examiners = ref<MorgueExaminer[]>([]);
+const entries = ref<MorgueEntry[]>([])
+const examiners = ref<MorgueExaminer[]>([])
 /** Légistes et Direction : seuls à renseigner l'autopsie et le légiste. */
-const canManageAutopsy = ref(false);
+const canManageAutopsy = ref(false)
 /** Médecins légistes : seuls à incinérer ou à mettre en cercueil. */
-const isForensic = ref(false);
+const isForensic = ref(false)
 /** Compte spectateur : il voit la morgue sans aucune action. */
-const spectator = useSpectator();
-const loaded = ref(false);
-const loadError = ref("");
+const spectator = useSpectator()
+const loaded = ref(false)
+const loadError = ref('')
 /** Défunt en cours d'enregistrement, d'incinération, de mise en cercueil ou de retrait. */
-const busyId = ref<number | null>(null);
+const busyId = ref<number | null>(null)
 
-const morgueDialogVisible = ref(false);
-const confirmVisible = ref(false);
-const confirmMessage = ref("");
-let confirmResolve: ((value: boolean) => void) | null = null;
-const editingId = ref<number | null>(null);
-const saving = ref(false);
-const formError = ref("");
+const morgueDialogVisible = ref(false)
+const confirmVisible = ref(false)
+const confirmMessage = ref('')
+let confirmResolve: ((value: boolean) => void) | null = null
+const editingId = ref<number | null>(null)
+const saving = ref(false)
+const formError = ref('')
 
 async function confirm(message: string): Promise<boolean> {
-  confirmMessage.value = message;
+  confirmMessage.value = message
   return new Promise((resolve) => {
-    confirmResolve = resolve;
-    confirmVisible.value = true;
-  });
+    confirmResolve = resolve
+    confirmVisible.value = true
+  })
 }
 
 function onConfirm() {
-  confirmVisible.value = false;
-  confirmResolve?.(true);
-  confirmResolve = null;
+  confirmVisible.value = false
+  confirmResolve?.(true)
+  confirmResolve = null
 }
 
 function onCancel() {
-  confirmVisible.value = false;
-  confirmResolve?.(false);
-  confirmResolve = null;
+  confirmVisible.value = false
+  confirmResolve?.(false)
+  confirmResolve = null
 }
 /** Défunt dont le rapport d'autopsie est ouvert, par-dessus la Morgue. */
-const autopsyVisible = ref(false);
-const autopsyEntry = ref<MorgueEntry | null>(null);
+const autopsyVisible = ref(false)
+const autopsyEntry = ref<MorgueEntry | null>(null)
 
 const form = reactive({
-  death_date: "",
-  identity: "",
-  cid: "",
-  affiliation: "",
+  death_date: '',
+  identity: '',
+  cid: '',
+  affiliation: '',
   info_shareable: false,
-  emergency_contacts: "",
-});
+  emergency_contacts: '',
+})
 
 /** Corps en cellule, puis cercueils, puis urnes ; chacun du décès le plus ancien au plus récent. */
 const sortedEntries = computed(() =>
@@ -134,77 +134,73 @@ const sortedEntries = computed(() =>
       a.death_date.localeCompare(b.death_date) ||
       a.id - b.id,
   ),
-);
+)
 const counts = computed(() => {
-  const result: Record<MorgueState, number> = { body: 0, coffin: 0, urn: 0 };
-  for (const entry of entries.value) result[entryState(entry)] += 1;
-  return result;
-});
+  const result: Record<MorgueState, number> = { body: 0, coffin: 0, urn: 0 }
+  for (const entry of entries.value) result[entryState(entry)] += 1
+  return result
+})
 
 /** Groupes gérés dans Administration, proposés pour l'appartenance avec leur couleur. */
-const groups = ref<AffiliationGroup[]>([]);
-const groupNames = computed(() => groups.value.map((group) => group.name));
+const groups = ref<AffiliationGroup[]>([])
+const groupNames = computed(() => groups.value.map((group) => group.name))
 
 function messageFromError(cause: unknown, fallback: string) {
-  if (typeof cause === "object" && cause !== null && "data" in cause) {
-    const data = cause.data;
+  if (typeof cause === 'object' && cause !== null && 'data' in cause) {
+    const data = cause.data
     if (
-      typeof data === "object" &&
+      typeof data === 'object' &&
       data !== null &&
-      "detail" in data &&
-      typeof data.detail === "string"
+      'detail' in data &&
+      typeof data.detail === 'string'
     ) {
-      return data.detail;
+      return data.detail
     }
   }
-  return fallback;
+  return fallback
 }
 
 function formatDate(value: string) {
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
+  const [year, month, day] = value.split('-')
+  return `${day}/${month}/${year}`
 }
 
 function today() {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 /** Couleur stable par appartenance, pour reconnaître un groupe d'un coup d'œil. */
 function affiliationHue(name: string) {
-  let hash = 0;
-  for (const char of name.toLowerCase())
-    hash = (hash * 31 + char.charCodeAt(0)) % 360;
-  return hash;
+  let hash = 0
+  for (const char of name.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) % 360
+  return hash
 }
 
 /** Couleur du groupe dans Administration si elle existe, sinon une teinte tirée du nom. */
 function affiliationStyle(name: string) {
-  const color = groupColor(groups.value, name);
+  const color = groupColor(groups.value, name)
   return color
-    ? { "--affiliation-color": color }
-    : { "--affiliation-hue": affiliationHue(name) };
+    ? { '--affiliation-color': color }
+    : { '--affiliation-hue': affiliationHue(name) }
 }
 
 async function load() {
   try {
-    const data = await $fetch<MorgueData>("/api/hospital/morgue", {
-      credentials: "include",
-    });
-    entries.value = data.entries;
-    examiners.value = data.examiners;
-    canManageAutopsy.value = data.can_manage_autopsy;
-    isForensic.value = data.is_forensic;
-    groups.value = data.groups;
-    loadError.value = "";
+    const data = await $fetch<MorgueData>('/api/hospital/morgue', {
+      credentials: 'include',
+    })
+    entries.value = data.entries
+    examiners.value = data.examiners
+    canManageAutopsy.value = data.can_manage_autopsy
+    isForensic.value = data.is_forensic
+    groups.value = data.groups
+    loadError.value = ''
   } catch (cause) {
-    loadError.value = messageFromError(
-      cause,
-      "Impossible de charger la morgue.",
-    );
+    loadError.value = messageFromError(cause, 'Impossible de charger la morgue.')
   } finally {
-    loaded.value = true;
+    loaded.value = true
   }
 }
 
@@ -218,87 +214,88 @@ function refresh() {
     confirmVisible.value ||
     autopsyVisible.value
   )
-    return;
-  void load();
+    return
+  void load()
 }
 
 useLiveRefresh(refresh, {
   onFocus: false,
-  paths: ["/api/hospital", "/api/crisis", "/api/employee", "/api/direction", "/api/admin/users"],
-});
+  paths: [
+    '/api/hospital',
+    '/api/crisis',
+    '/api/employee',
+    '/api/direction',
+    '/api/admin/users',
+  ],
+})
 onMounted(() => {
-  window.addEventListener("focus", refresh);
-  refresh();
-});
+  window.addEventListener('focus', refresh)
+  refresh()
+})
 onBeforeUnmount(() => {
-  window.removeEventListener("focus", refresh);
-});
+  window.removeEventListener('focus', refresh)
+})
 watch(
   () => props.active,
   (active) => {
-    if (active) refresh();
+    if (active) refresh()
   },
-);
+)
 /* Popups à la place des alertes inline. */
 watch(loadError, (msg) => {
-  if (msg) toast.error(msg);
-});
+  if (msg) toast.error(msg)
+})
 watch(formError, (msg) => {
-  if (msg) toast.error(msg);
-});
+  if (msg) toast.error(msg)
+})
 
 function openDialog(entry?: MorgueEntry) {
-  editingId.value = entry?.id ?? null;
-  formError.value = "";
-  form.death_date = entry?.death_date ?? today();
-  form.identity = entry?.identity ?? "";
-  form.cid = entry?.cid ?? "";
-  form.affiliation = entry?.affiliation ?? "";
-  form.info_shareable = entry?.info_shareable ?? false;
-  form.emergency_contacts = entry?.emergency_contacts ?? "";
-  morgueDialogVisible.value = true;
+  editingId.value = entry?.id ?? null
+  formError.value = ''
+  form.death_date = entry?.death_date ?? today()
+  form.identity = entry?.identity ?? ''
+  form.cid = entry?.cid ?? ''
+  form.affiliation = entry?.affiliation ?? ''
+  form.info_shareable = entry?.info_shareable ?? false
+  form.emergency_contacts = entry?.emergency_contacts ?? ''
+  morgueDialogVisible.value = true
 }
 
 function closeDialog() {
-  if (saving.value) return;
-  morgueDialogVisible.value = false;
+  if (saving.value) return
+  morgueDialogVisible.value = false
 }
 
 async function save() {
-  if (saving.value) return;
+  if (saving.value) return
   if (!form.death_date) {
-    formError.value = "La date du décès est obligatoire.";
-    return;
+    formError.value = 'La date du décès est obligatoire.'
+    return
   }
-  saving.value = true;
-  formError.value = "";
-  const id = editingId.value;
+  saving.value = true
+  formError.value = ''
+  const id = editingId.value
   try {
     const saved = await $fetch<MorgueEntry>(
-      id === null ? "/api/hospital/morgue" : `/api/hospital/morgue/${id}`,
+      id === null ? '/api/hospital/morgue' : `/api/hospital/morgue/${id}`,
       {
-        method: id === null ? "POST" : "PATCH",
-        credentials: "include",
+        method: id === null ? 'POST' : 'PATCH',
+        credentials: 'include',
         body: { ...form },
       },
-    );
+    )
     entries.value =
       id === null
         ? [...entries.value, saved]
-        : entries.value.map((entry) => (entry.id === id ? saved : entry));
-    morgueDialogVisible.value = false;
+        : entries.value.map((entry) => (entry.id === id ? saved : entry))
+    morgueDialogVisible.value = false
     toast.success(
-      id === null
-        ? "Défunt ajouté à la morgue."
-        : "Fiche du défunt mise à jour.",
-    );
+      id === null ? 'Défunt ajouté à la morgue.' : 'Fiche du défunt mise à jour.',
+    )
   } catch (cause) {
-    formError.value = messageFromError(
-      cause,
-      "Impossible d’enregistrer ce défunt.",
-    );
+    formError.value = messageFromError(cause, 'Impossible d’enregistrer ce défunt.')
   } finally {
-    saving.value = false;
+    saving.value = false
   }
 }
 
@@ -306,35 +303,28 @@ async function save() {
  * Autopsie et récupération : renseignées après l'ajout, d'un clic sur la case.
  * Le légiste qui déclare l'autopsie devient le légiste du défunt.
  */
-async function toggle(
-  entry: MorgueEntry,
-  field: "autopsy_done" | "recoverable",
-) {
-  if (busyId.value !== null) return;
-  busyId.value = entry.id;
+async function toggle(entry: MorgueEntry, field: 'autopsy_done' | 'recoverable') {
+  if (busyId.value !== null) return
+  busyId.value = entry.id
   try {
     const saved = await $fetch<MorgueEntry>(
-      field === "autopsy_done"
+      field === 'autopsy_done'
         ? `/api/hospital/morgue/${entry.id}/autopsy`
         : `/api/hospital/morgue/${entry.id}`,
       {
-        method: field === "autopsy_done" ? "PUT" : "PATCH",
-        credentials: "include",
+        method: field === 'autopsy_done' ? 'PUT' : 'PATCH',
+        credentials: 'include',
         body:
-          field === "autopsy_done"
+          field === 'autopsy_done'
             ? { done: !entry.autopsy_done }
             : { recoverable: !entry.recoverable },
       },
-    );
-    entries.value = entries.value.map((item) =>
-      item.id === entry.id ? saved : item,
-    );
+    )
+    entries.value = entries.value.map((item) => (item.id === entry.id ? saved : item))
   } catch (cause) {
-    toast.error(
-      messageFromError(cause, "Impossible de mettre à jour ce défunt."),
-    );
+    toast.error(messageFromError(cause, 'Impossible de mettre à jour ce défunt.'))
   } finally {
-    busyId.value = null;
+    busyId.value = null
   }
 }
 
@@ -344,166 +334,157 @@ function examinerOptions(entry: MorgueEntry) {
     entry.examiner_id === null ||
     examiners.value.some((examiner) => examiner.id === entry.examiner_id)
   ) {
-    return examiners.value;
+    return examiners.value
   }
   return [
     ...examiners.value,
-    { id: entry.examiner_id, name: entry.examiner_name ?? "Inconnu" },
-  ];
+    { id: entry.examiner_id, name: entry.examiner_name ?? 'Inconnu' },
+  ]
 }
 
 async function setExaminer(entry: MorgueEntry, select: HTMLSelectElement) {
-  const examinerId = select.value ? Number(select.value) : null;
-  if (busyId.value !== null || examinerId === entry.examiner_id) return;
-  busyId.value = entry.id;
+  const examinerId = select.value ? Number(select.value) : null
+  if (busyId.value !== null || examinerId === entry.examiner_id) return
+  busyId.value = entry.id
   try {
-    const saved = await $fetch<MorgueEntry>(
-      `/api/hospital/morgue/${entry.id}/examiner`,
-      {
-        method: "PUT",
-        credentials: "include",
-        body: { examiner_id: examinerId },
-      },
-    );
-    entries.value = entries.value.map((item) =>
-      item.id === entry.id ? saved : item,
-    );
+    const saved = await $fetch<MorgueEntry>(`/api/hospital/morgue/${entry.id}/examiner`, {
+      method: 'PUT',
+      credentials: 'include',
+      body: { examiner_id: examinerId },
+    })
+    entries.value = entries.value.map((item) => (item.id === entry.id ? saved : item))
   } catch (cause) {
-    toast.error(messageFromError(cause, "Impossible de changer le légiste."));
+    toast.error(messageFromError(cause, 'Impossible de changer le légiste.'))
     // Le menu revient sur le légiste enregistré.
-    select.value = String(entry.examiner_id ?? "");
+    select.value = String(entry.examiner_id ?? '')
   } finally {
-    busyId.value = null;
+    busyId.value = null
   }
 }
 
 function openAutopsy(entry: MorgueEntry) {
-  autopsyEntry.value = entry;
-  autopsyVisible.value = true;
+  autopsyEntry.value = entry
+  autopsyVisible.value = true
 }
 
 /** PDF généré : la fiche (autopsie faite, lien du rapport) vient du serveur. */
 function onAutopsySaved() {
-  void load();
+  void load()
 }
 
 /** Rapport en PDF, ouvert dans le navigateur. */
 function reportUrl(documentId: number) {
-  return `/api/documents/files/${documentId}/download?inline=true`;
+  return `/api/documents/files/${documentId}/download?inline=true`
 }
 
 /* Fenêtre fermée : la Morgue reprend les changements faits entre-temps. */
 watch(autopsyVisible, (open) => {
-  if (!open) refresh();
-});
+  if (!open) refresh()
+})
 
 function entryLabel(entry: MorgueEntry) {
-  return entry.identity ? `« ${entry.identity} »` : "ce défunt non identifié";
+  return entry.identity ? `« ${entry.identity} »` : 'ce défunt non identifié'
 }
 
 const FINAL_ACTIONS = {
   incinerate: {
     confirm: (label: string) =>
       `Procéder à l’incinération de ${label} ? Le corps sera remplacé par une urne. C’est définitif.`,
-    success: "Incinération enregistrée.",
-    failure: "Impossible d’enregistrer l’incinération.",
+    success: 'Incinération enregistrée.',
+    failure: 'Impossible d’enregistrer l’incinération.',
   },
   coffin: {
-    confirm: (label: string) =>
-      `Mettre ${label} en cercueil ? C’est définitif.`,
-    success: "Mise en cercueil enregistrée.",
-    failure: "Impossible d’enregistrer la mise en cercueil.",
+    confirm: (label: string) => `Mettre ${label} en cercueil ? C’est définitif.`,
+    success: 'Mise en cercueil enregistrée.',
+    failure: 'Impossible d’enregistrer la mise en cercueil.',
   },
-} as const;
+} as const
 
 /** Incinération ou mise en cercueil : définitives, après l'autopsie, réservées aux légistes. */
-async function finalize(
-  entry: MorgueEntry,
-  action: keyof typeof FINAL_ACTIONS,
-) {
-  if (busyId.value !== null) return;
-  const texts = FINAL_ACTIONS[action];
-  if (!(await confirm(texts.confirm(entryLabel(entry))))) return;
-  busyId.value = entry.id;
+async function finalize(entry: MorgueEntry, action: keyof typeof FINAL_ACTIONS) {
+  if (busyId.value !== null) return
+  const texts = FINAL_ACTIONS[action]
+  if (!(await confirm(texts.confirm(entryLabel(entry))))) return
+  busyId.value = entry.id
   try {
     const saved = await $fetch<MorgueEntry>(
       `/api/hospital/morgue/${entry.id}/${action}`,
       {
-        method: "POST",
-        credentials: "include",
+        method: 'POST',
+        credentials: 'include',
       },
-    );
-    entries.value = entries.value.map((item) =>
-      item.id === entry.id ? saved : item,
-    );
-    toast.success(texts.success);
+    )
+    entries.value = entries.value.map((item) => (item.id === entry.id ? saved : item))
+    toast.success(texts.success)
   } catch (cause) {
-    toast.error(messageFromError(cause, texts.failure));
+    toast.error(messageFromError(cause, texts.failure))
   } finally {
-    busyId.value = null;
+    busyId.value = null
   }
 }
 
 async function remove(entry: MorgueEntry) {
-  if (busyId.value !== null) return;
-  const what = STATES[entryState(entry)].removeLabel;
-  if (
-    !(await confirm(`Retirer ${what} de ${entryLabel(entry)} de la morgue ?`))
-  )
-    return;
-  busyId.value = entry.id;
+  if (busyId.value !== null) return
+  const what = STATES[entryState(entry)].removeLabel
+  if (!(await confirm(`Retirer ${what} de ${entryLabel(entry)} de la morgue ?`))) return
+  busyId.value = entry.id
   try {
     await $fetch(`/api/hospital/morgue/${entry.id}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    entries.value = entries.value.filter((item) => item.id !== entry.id);
-    toast.success("Défunt retiré de la morgue.");
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    entries.value = entries.value.filter((item) => item.id !== entry.id)
+    toast.success('Défunt retiré de la morgue.')
   } catch (cause) {
-    toast.error(messageFromError(cause, "Impossible de retirer ce défunt."));
+    toast.error(messageFromError(cause, 'Impossible de retirer ce défunt.'))
   } finally {
-    busyId.value = null;
+    busyId.value = null
   }
 }
 </script>
 
 <template>
   <div class="morgue">
-    <div class="morgue__toolbar">
+    <!-- Compteurs dans le header commun, seulement quand l'onglet Morgue est ouvert. -->
+    <AppHeaderResources v-if="active">
       <div
-        class="morgue__counts"
+        class="hospital-header hospital-header--morgue"
         data-tour="hospital-morgue-counts"
         aria-label="Résumé de la morgue"
       >
-        <span class="morgue__count"
+        <span class="hospital-header__chip"
           ><Icon
             name="lucide:snowflake"
-            size="24"
+            size="12"
             class="morgue__shape morgue__shape--body"
             aria-hidden="true"
           /><strong>{{ counts.body }}</strong> corps en cellule</span
         >
-        <span class="morgue__count"
+        <span class="hospital-header__chip"
           ><Icon
             name="lucide:cross"
-            size="24"
+            size="12"
             class="morgue__shape morgue__shape--coffin"
             aria-hidden="true"
           /><strong>{{ counts.coffin }}</strong> cercueil{{
-            counts.coffin > 1 ? "s" : ""
+            counts.coffin > 1 ? 's' : ''
           }}</span
         >
-        <span class="morgue__count"
+        <span class="hospital-header__chip"
           ><Icon
             name="lucide:amphora"
-            size="24"
+            size="12"
             class="morgue__shape morgue__shape--urn"
             aria-hidden="true"
-          /><strong>{{ counts.urn }}</strong> urne{{
-            counts.urn > 1 ? "s" : ""
-          }}</span
+          /><strong>{{ counts.urn }}</strong> urne{{ counts.urn > 1 ? 's' : '' }}</span
         >
       </div>
+    </AppHeaderResources>
+
+    <div class="morgue__toolbar">
+      <p class="morgue__intro">
+        Corps en cellule réfrigérée et urnes des défunts incinérés.
+      </p>
       <button
         v-if="!spectator"
         type="button"
@@ -534,11 +515,8 @@ async function remove(entry: MorgueEntry) {
           }}</time>
         </header>
 
-        <h3
-          class="morgue-case__identity"
-          :class="{ 'is-unknown': !entry.identity }"
-        >
-          {{ entry.identity || "Identité inconnue" }}
+        <h3 class="morgue-case__identity" :class="{ 'is-unknown': !entry.identity }">
+          {{ entry.identity || 'Identité inconnue' }}
           <span v-if="entry.cid" class="morgue-case__cid" title="CID">{{
             entry.cid
           }}</span>
@@ -547,17 +525,12 @@ async function remove(entry: MorgueEntry) {
           v-if="entry.affiliation"
           class="morgue-case__affiliation"
           :class="{
-            'morgue-case__affiliation--colored': groupColor(
-              groups,
-              entry.affiliation,
-            ),
+            'morgue-case__affiliation--colored': groupColor(groups, entry.affiliation),
           }"
           :style="affiliationStyle(entry.affiliation)"
           >{{ entry.affiliation }}</span
         >
-        <span
-          v-else
-          class="morgue-case__affiliation morgue-case__affiliation--none"
+        <span v-else class="morgue-case__affiliation morgue-case__affiliation--none"
           >Appartenance inconnue</span
         >
 
@@ -570,13 +543,11 @@ async function remove(entry: MorgueEntry) {
             >
               <Icon
                 :name="
-                  entry.info_shareable
-                    ? 'lucide:circle-check'
-                    : 'lucide:circle-alert'
+                  entry.info_shareable ? 'lucide:circle-check' : 'lucide:circle-alert'
                 "
                 size="12"
               />
-              {{ entry.info_shareable ? "Communicables" : "Non communicables" }}
+              {{ entry.info_shareable ? 'Communicables' : 'Non communicables' }}
             </span>
           </dd>
 
@@ -594,13 +565,11 @@ async function remove(entry: MorgueEntry) {
             >
               <Icon
                 :name="
-                  entry.autopsy_done
-                    ? 'lucide:circle-check'
-                    : 'lucide:circle-dashed'
+                  entry.autopsy_done ? 'lucide:circle-check' : 'lucide:circle-dashed'
                 "
                 size="12"
               />
-              {{ entry.autopsy_done ? "Effectuée" : "Non effectuée" }}
+              {{ entry.autopsy_done ? 'Effectuée' : 'Non effectuée' }}
             </button>
             <span
               v-else
@@ -609,13 +578,11 @@ async function remove(entry: MorgueEntry) {
             >
               <Icon
                 :name="
-                  entry.autopsy_done
-                    ? 'lucide:circle-check'
-                    : 'lucide:circle-dashed'
+                  entry.autopsy_done ? 'lucide:circle-check' : 'lucide:circle-dashed'
                 "
                 size="12"
               />
-              {{ entry.autopsy_done ? "Effectuée" : "Non effectuée" }}
+              {{ entry.autopsy_done ? 'Effectuée' : 'Non effectuée' }}
             </span>
           </dd>
 
@@ -638,51 +605,45 @@ async function remove(entry: MorgueEntry) {
                 {{ examiner.name }}
               </option>
             </select>
-            <template v-else>{{ entry.examiner_name || "—" }}</template>
+            <template v-else>{{ entry.examiner_name || '—' }}</template>
+          </dd>
+
+          <dt><Icon name="lucide:hand-heart" size="12" /> Proches</dt>
+          <dd data-tour="hospital-morgue-recovery">
+            <button
+              v-if="!spectator"
+              type="button"
+              class="morgue-case__badge morgue-case__toggle"
+              :class="entry.recoverable ? 'is-ok' : 'is-ko'"
+              :aria-pressed="entry.recoverable"
+              :disabled="busyId !== null"
+              title="Cliquer pour changer"
+              @click="toggle(entry, 'recoverable')"
+            >
+              <Icon
+                :name="entry.recoverable ? 'lucide:circle-check' : 'lucide:lock'"
+                size="12"
+              />
+              {{ entry.recoverable ? 'Récupérable' : 'Non récupérable' }}
+            </button>
+            <span
+              v-else
+              class="morgue-case__badge"
+              :class="entry.recoverable ? 'is-ok' : 'is-ko'"
+            >
+              <Icon
+                :name="entry.recoverable ? 'lucide:circle-check' : 'lucide:lock'"
+                size="12"
+              />
+              {{ entry.recoverable ? 'Récupérable' : 'Non récupérable' }}
+            </span>
           </dd>
 
           <dt><Icon name="lucide:phone" size="12" /> Contacts</dt>
           <dd class="morgue-case__contacts">
-            {{ entry.emergency_contacts || "—" }}
+            {{ entry.emergency_contacts || '—' }}
           </dd>
         </dl>
-
-        <button
-          v-if="!spectator"
-          type="button"
-          class="morgue-case__recovery"
-          data-tour="hospital-morgue-recovery"
-          :class="entry.recoverable ? 'is-ok' : 'is-ko'"
-          :aria-pressed="entry.recoverable"
-          :disabled="busyId !== null"
-          title="Cliquer pour changer"
-          @click="toggle(entry, 'recoverable')"
-        >
-          <Icon
-            :name="entry.recoverable ? 'lucide:hand-heart' : 'lucide:lock'"
-            size="13"
-          />
-          {{
-            entry.recoverable
-              ? "Récupérable par les proches"
-              : "Non récupérable"
-          }}
-        </button>
-        <span
-          v-else
-          class="morgue-case__recovery morgue-case__recovery--static"
-          :class="entry.recoverable ? 'is-ok' : 'is-ko'"
-        >
-          <Icon
-            :name="entry.recoverable ? 'lucide:hand-heart' : 'lucide:lock'"
-            size="13"
-          />
-          {{
-            entry.recoverable
-              ? "Récupérable par les proches"
-              : "Non récupérable"
-          }}
-        </span>
 
         <div
           v-if="canManageAutopsy && !spectator"
@@ -696,11 +657,7 @@ async function remove(entry: MorgueEntry) {
             @click="openAutopsy(entry)"
           >
             <Icon name="lucide:file-pen-line" size="13" />
-            {{
-              entry.report_document_id
-                ? "Modifier le rapport d’autopsie"
-                : "Faire l’autopsie du patient"
-            }}
+            {{ entry.report_document_id ? 'Rapport d’autopsie' : 'Faire l’autopsie' }}
           </button>
           <a
             v-if="entry.report_document_id"
@@ -708,8 +665,9 @@ async function remove(entry: MorgueEntry) {
             :href="reportUrl(entry.report_document_id)"
             target="_blank"
             rel="noopener"
+            title="Ouvrir le rapport en PDF"
           >
-            <Icon name="lucide:file-text" size="12" /> Ouvrir le PDF
+            <Icon name="lucide:file-text" size="13" /> PDF
           </a>
         </div>
 
@@ -736,13 +694,9 @@ async function remove(entry: MorgueEntry) {
               <Icon name="lucide:cross" size="13" /> Cercueil
             </button>
           </div>
-          <p
-            v-else
-            class="morgue-case__hint"
-            data-tour="hospital-morgue-finalize"
-          >
-            <Icon name="lucide:info" size="12" /> Autopsie requise avant
-            l’incinération ou la mise en cercueil.
+          <p v-else class="morgue-case__hint" data-tour="hospital-morgue-finalize">
+            <Icon name="lucide:info" size="12" /> Autopsie requise avant l’incinération ou
+            la mise en cercueil.
           </p>
         </template>
 
@@ -796,21 +750,17 @@ async function remove(entry: MorgueEntry) {
     >
       <template #content>
         <form class="morgue-form" @submit.prevent="save">
-          <label
-            >Date du décès
-            <input v-model="form.death_date" type="date" required />
-          </label>
-          <label
-            >Identité (nom, prénom)
+          <label class="morgue-form__wide">
+            <span class="morgue-form__label">Identité</span>
             <input
               v-model="form.identity"
               type="text"
               maxlength="120"
-              placeholder="Laisser vide si inconnue"
+              placeholder="Nom et prénom — laisser vide si inconnue"
             />
           </label>
-          <label
-            >CID
+          <label>
+            <span class="morgue-form__label">CID</span>
             <input
               v-model="form.cid"
               type="text"
@@ -818,8 +768,14 @@ async function remove(entry: MorgueEntry) {
               placeholder="Ex. 829-10462"
             />
           </label>
-          <label class="morgue-form__wide"
-            >Appartenance connue
+          <label>
+            <span class="morgue-form__label"
+              >Date du décès <i aria-hidden="true">*</i></span
+            >
+            <input v-model="form.death_date" type="date" required />
+          </label>
+          <label class="morgue-form__wide">
+            <span class="morgue-form__label">Appartenance</span>
             <ChoiceField
               v-model="form.affiliation"
               :options="groupNames"
@@ -829,19 +785,22 @@ async function remove(entry: MorgueEntry) {
               label="Appartenance connue"
             />
           </label>
-          <label class="morgue-form__wide"
-            >Contacts d’urgence (nom, numéro)
+          <label class="morgue-form__wide">
+            <span class="morgue-form__label">Contacts d’urgence</span>
             <textarea
               v-model="form.emergency_contacts"
               maxlength="500"
               rows="2"
-              placeholder="Proches à appeler pour récupérer le corps ou l’urne"
+              placeholder="Nom et numéro des proches à appeler pour récupérer le corps ou l’urne"
             ></textarea>
           </label>
-          <label class="morgue-form__check morgue-form__wide"
-            ><input v-model="form.info_shareable" type="checkbox" />
-            Informations communicables</label
-          >
+          <label class="morgue-form__switch morgue-form__wide">
+            <span class="morgue-form__switch-text">
+              <strong>Informations communicables</strong>
+              <small>Les informations du défunt peuvent être données aux proches.</small>
+            </span>
+            <input v-model="form.info_shareable" type="checkbox" role="switch" />
+          </label>
         </form>
       </template>
     </ConfirmDialog>
@@ -946,7 +905,7 @@ async function remove(entry: MorgueEntry) {
     border-color 0.16s ease,
     opacity 0.16s ease;
 }
-.morgue-case[aria-busy="true"] {
+.morgue-case[aria-busy='true'] {
   opacity: 0.6;
 }
 /* Toutes les cases ont la même forme : seuls la couleur de l’icône et le libellé changent. */
@@ -1374,7 +1333,7 @@ async function remove(entry: MorgueEntry) {
   font-size: 11px;
   font-weight: 650;
 }
-.morgue-form input:not([type="checkbox"]),
+.morgue-form input:not([type='checkbox']),
 .morgue-form select,
 .morgue-form textarea {
   width: 100%;
@@ -1387,7 +1346,7 @@ async function remove(entry: MorgueEntry) {
   font: inherit;
   font-size: 12px;
 }
-.morgue-form input:not([type="checkbox"])::placeholder,
+.morgue-form input:not([type='checkbox'])::placeholder,
 .morgue-form textarea::placeholder {
   color: var(--dp-text-dim);
 }
@@ -1448,11 +1407,356 @@ async function remove(entry: MorgueEntry) {
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   Refonte de la morgue : fiches alignées à gauche, couleur du type en trait
+   à gauche et en pastille, boutons arrondis.
+   ========================================================================== */
+.morgue__intro {
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+}
+.morgue__toolbar .morgue-button--primary {
+  min-height: 34px;
+  border-color: var(--dp-accent-line);
+  border-radius: 999px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.morgue__toolbar .morgue-button--primary:hover:not(:disabled) {
+  filter: none;
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 22%, transparent);
+}
+.morgue__grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  grid-auto-rows: auto;
+  align-items: start;
+}
+
+.morgue-case {
+  --kind: var(--dp-text-dim);
+  gap: 10px;
+  padding: 14px 15px 15px 17px;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel);
+  box-shadow: inset 3px 0 0 var(--kind);
+}
+.morgue-case--body,
+.morgue-case--urn,
+.morgue-case--coffin {
+  padding-top: 14px;
+  border-top: 1px solid var(--dp-line);
+}
+.morgue-case--body {
+  --kind: var(--dp-info);
+}
+.morgue-case--urn {
+  --kind: var(--dp-warn);
+}
+.morgue-case--coffin {
+  --kind: var(--coffin);
+}
+
+/* En-tête : type en pastille à gauche, date du décès à droite. */
+.morgue-case__head {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.morgue-case__kind {
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--kind);
+  background: color-mix(in srgb, var(--kind) 13%, transparent);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+.morgue-case--body .morgue-case__kind,
+.morgue-case--urn .morgue-case__kind,
+.morgue-case--coffin .morgue-case__kind {
+  color: var(--kind);
+}
+.morgue-case__head time {
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+.morgue-case__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 750;
+}
+.morgue-case__cid {
+  display: inline;
+  margin: 0;
+}
+.morgue-case__affiliation {
+  align-self: flex-start;
+}
+.morgue-case__rows {
+  padding: 10px 0 2px;
+  border-bottom: 0;
+}
+
+.morgue-case__recovery {
+  justify-content: flex-start;
+  padding: 7px 10px;
+  border-radius: 999px;
+}
+.morgue-case__report {
+  justify-items: stretch;
+}
+.morgue-button--report {
+  border-color: transparent;
+}
+.morgue-case__report-link {
+  justify-self: center;
+}
+.morgue-case__hint {
+  justify-content: flex-start;
+  text-align: left;
+}
+.morgue-case .morgue-button {
+  min-height: 30px;
+  border-radius: 999px;
+}
+.morgue-case__actions .morgue-button--danger {
+  border-color: transparent;
+}
+/* Bas de fiche : rapport et PDF côte à côte, puis Modifier / Retirer discrets
+   sous un trait. */
+.morgue-case__report {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.morgue-case__report .morgue-button {
+  flex: 1;
+  width: auto;
+}
+.morgue-case .morgue-button--report {
+  border-color: transparent;
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
+}
+.morgue-case .morgue-button--report:hover:not(:disabled) {
+  color: var(--dp-info);
+  background: color-mix(in srgb, var(--dp-info) 22%, transparent);
+}
+.morgue-case__report-link {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-info-line);
+  border-radius: 999px;
+  color: var(--dp-info);
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.16s ease;
+}
+.morgue-case__report-link:hover {
+  background: var(--dp-info-soft);
+}
+.morgue-case__actions[data-tour='hospital-morgue-actions'] {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--dp-line);
+}
+.morgue-case__report + .morgue-case__actions,
+.morgue-case__report ~ .morgue-case__actions {
+  margin-top: 0;
+}
+.morgue-case__actions[data-tour='hospital-morgue-actions'] .morgue-button {
+  border-color: transparent;
+  color: var(--dp-text-2);
+  background: transparent;
+}
+.morgue-case__actions[data-tour='hospital-morgue-actions']
+  .morgue-button:hover:not(:disabled) {
+  color: var(--dp-text);
+  background: color-mix(in srgb, var(--dp-lift) 7%, transparent);
+}
+.morgue-case__actions[data-tour='hospital-morgue-actions']
+  .morgue-button--danger:hover:not(:disabled) {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+/* Formulaire du défunt : libellés discrets, champs aux couleurs du thème,
+   interrupteur pour « Informations communicables ». */
+.morgue-form {
+  gap: 14px 12px;
+}
+.morgue-form > label {
+  gap: 7px;
+}
+.morgue-form__label {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.morgue-form__label i {
+  color: var(--dp-danger);
+  font-style: normal;
+}
+.morgue-form input:not([type='checkbox']),
+.morgue-form select,
+.morgue-form textarea {
+  min-height: 38px;
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.morgue-form input:not([type='checkbox']):hover,
+.morgue-form select:hover,
+.morgue-form textarea:hover {
+  border-color: var(--dp-line-strong);
+}
+.morgue-form input:focus-visible,
+.morgue-form select:focus-visible,
+.morgue-form textarea:focus-visible {
+  border-color: var(--dp-accent-line);
+  outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
+}
+.morgue-form select {
+  --chevron: var(--dp-text-dim);
+  padding-right: 30px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--chevron) 50%),
+    linear-gradient(135deg, var(--chevron) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 52%,
+    calc(100% - 11px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.morgue-form select:hover {
+  --chevron: var(--dp-accent);
+}
+.morgue-form textarea {
+  min-height: 64px;
+}
+
+.morgue-form > label.morgue-form__switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 13px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+  cursor: pointer;
+}
+.morgue-form__switch-text {
+  display: grid;
+  gap: 2px;
+}
+.morgue-form__switch-text strong {
+  color: var(--dp-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.morgue-form__switch-text small {
+  color: var(--dp-text-dim);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+/* Interrupteur dessiné : piste grise, vert une fois coché. */
+.morgue-form__switch input {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--dp-line-strong);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background 0.18s ease;
+}
+.morgue-form__switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dp-text);
+  transition: transform 0.18s ease;
+}
+.morgue-form__switch input:checked {
+  background: var(--dp-accent);
+}
+.morgue-form__switch input:checked::after {
+  transform: translateX(14px);
+  background: var(--dp-on-accent, #fff);
+}
+.morgue-form__switch input:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
 </style>
 
 <style>
 /* Preset à fond clair : texte de l'appartenance foncé, dans sa teinte. */
-:root[data-scheme="light"] .morgue-case__affiliation:not(.morgue-case__affiliation--colored) {
+:root[data-scheme='light']
+  .morgue-case__affiliation:not(.morgue-case__affiliation--colored) {
   color: hsl(var(--affiliation-hue) 65% 30%);
+}
+/* Compteurs dans le header commun : mêmes pastilles que l'Agenda et la Crise. */
+.hospital-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hospital-header__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--dp-text-2) 85%, var(--dp-text-dim));
+  background: var(--dp-panel);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hospital-header__chip strong {
+  color: var(--dp-text);
+  font-weight: 750;
+}
+/* Icônes de la morgue : couleurs des cartes, à la taille des pastilles. */
+.hospital-header--morgue {
+  --coffin: color-mix(in srgb, #a55916 70%, var(--dp-lift));
+}
+.hospital-header--morgue .morgue__shape {
+  width: 12px;
+  height: 12px;
+  margin-right: 0;
 }
 </style>

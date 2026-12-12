@@ -55,7 +55,11 @@ pub fn debug_binary(backend: &Path) -> PathBuf {
 }
 
 /// Mode to use: the binary when asked, otherwise cargo-watch when installed.
-pub fn choose_mode(no_watch: bool, cargo_watch_installed: bool, backend: &Path) -> BackendMode {
+pub fn choose_mode(
+    no_watch: bool,
+    cargo_watch_installed: bool,
+    backend: &Path,
+) -> BackendMode {
     if no_watch {
         BackendMode::Binary(debug_binary(backend))
     } else if cargo_watch_installed {
@@ -80,7 +84,8 @@ pub fn ensure_env_file(backend: &Path) -> Result<()> {
     if !example.exists() {
         bail!("backend/.env and backend/.env.example are both missing.");
     }
-    fs::copy(&example, &env).with_context(|| format!("Cannot create {}", env.display()))?;
+    fs::copy(&example, &env)
+        .with_context(|| format!("Cannot create {}", env.display()))?;
     println!("[BCES] Created backend/.env from .env.example. Check your credentials.");
     Ok(())
 }
@@ -108,7 +113,9 @@ pub fn prepare_backend(paths: &ProjectPaths, no_watch: bool) -> Result<BackendMo
         )?;
         fs::write(&paths.backend_marker, &current)?;
     } else {
-        println!("[BCES] Backend dependencies are unchanged; skipping the initial build.");
+        println!(
+            "[BCES] Backend dependencies are unchanged; skipping the initial build."
+        );
     }
 
     let watch_installed =
@@ -159,10 +166,7 @@ mod tests {
         assert!(ensure_env_file(dir.path()).is_err());
         fs::write(dir.path().join(".env.example"), "PORT=8000").unwrap();
         ensure_env_file(dir.path()).unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join(".env")).unwrap(),
-            "PORT=8000"
-        );
+        assert_eq!(fs::read_to_string(dir.path().join(".env")).unwrap(), "PORT=8000");
         fs::write(dir.path().join(".env"), "PORT=9000").unwrap();
         ensure_env_file(dir.path()).unwrap();
         assert_eq!(

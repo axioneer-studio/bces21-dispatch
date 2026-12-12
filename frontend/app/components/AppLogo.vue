@@ -1,8 +1,8 @@
 <script setup lang="ts">
-const { logoUrl, siteName } = useBranding();
+const { logoUrl, siteName } = useBranding()
 defineProps<{
-  size?: number;
-}>();
+  size?: number
+}>()
 </script>
 
 <template>

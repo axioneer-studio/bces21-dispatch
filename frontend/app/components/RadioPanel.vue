@@ -1,142 +1,142 @@
 <script setup lang="ts">
-import type { DispatchRadio } from "~/composables/useDispatchStore";
-import type { RealtimeAgendaEvent } from "~/composables/useRealtimeData";
-import type { Agent } from "~/utils/agent";
-import { agentRealName, sortAgentsByGradeAndArrival } from "~/utils/agent";
-import { isDirectionRadio, radioStatus, splitRadios } from "~/utils/radios";
-import type { RadioStatus } from "~/utils/radios";
-import { updateRadio } from "~/composables/useDispatchApi";
+import type { DispatchRadio } from '~/composables/useDispatchStore'
+import type { RealtimeAgendaEvent } from '~/composables/useRealtimeData'
+import type { Agent } from '~/utils/agent'
+import { agentRealName, sortAgentsByGradeAndArrival } from '~/utils/agent'
+import { isDirectionRadio, radioStatus, splitRadios } from '~/utils/radios'
+import type { RadioStatus } from '~/utils/radios'
+import { updateRadio } from '~/composables/useDispatchApi'
 
 const props = defineProps<{
-  radios: DispatchRadio[];
-  agents: Agent[];
+  radios: DispatchRadio[]
+  agents: Agent[]
   /** Employés dans la réserve « Hors service BCES » : leurs radios sont verrouillées OFF. */
-  pool: Agent[];
-}>();
+  pool: Agent[]
+}>()
 
-const toast = useAppToast();
-const spectator = useSpectator();
+const toast = useAppToast()
+const spectator = useSpectator()
 // Droit du grade « Affecter les radios ».
-const canManageRadios = useDispatchRights().radios;
-const { agendaEvents, agendaLoaded } = useRealtimeData();
+const canManageRadios = useDispatchRights().radios
+const { agendaEvents, agendaLoaded } = useRealtimeData()
 /** Change à minuit : la fenêtre des 7 jours avance toute seule. */
-const today = useToday();
-const selectedAgendaEvent = ref<RealtimeAgendaEvent | null>(null);
-const agendaTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-const agendaDateTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-const agendaShortDateTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-});
+const today = useToday()
+const selectedAgendaEvent = ref<RealtimeAgendaEvent | null>(null)
+const agendaTimeFormatter = new Intl.DateTimeFormat('fr-FR', {
+  hour: '2-digit',
+  minute: '2-digit',
+})
+const agendaDateTimeFormatter = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+const agendaShortDateTimeFormatter = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+})
 
 function openAgendaEvent(event: RealtimeAgendaEvent) {
-  selectedAgendaEvent.value = event;
+  selectedAgendaEvent.value = event
 }
 
 function closeAgendaEvent() {
-  selectedAgendaEvent.value = null;
+  selectedAgendaEvent.value = null
 }
 
 function agendaEventTime(event: RealtimeAgendaEvent) {
-  const startsAt = new Date(event.starts_at);
-  if (!event.ends_at) return agendaTimeFormatter.format(startsAt);
+  const startsAt = new Date(event.starts_at)
+  if (!event.ends_at) return agendaTimeFormatter.format(startsAt)
 
-  const endsAt = new Date(event.ends_at);
+  const endsAt = new Date(event.ends_at)
   const sameDay =
     startsAt.getFullYear() === endsAt.getFullYear() &&
     startsAt.getMonth() === endsAt.getMonth() &&
-    startsAt.getDate() === endsAt.getDate();
+    startsAt.getDate() === endsAt.getDate()
   if (sameDay) {
-    return `${agendaTimeFormatter.format(startsAt)} à ${agendaTimeFormatter.format(endsAt)}`;
+    return `${agendaTimeFormatter.format(startsAt)} à ${agendaTimeFormatter.format(endsAt)}`
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
   if (startsAt < today) {
     return endsAt < tomorrow
       ? `Jusqu’à ${agendaTimeFormatter.format(endsAt)}`
-      : "En cours";
+      : 'En cours'
   }
-  return `${agendaTimeFormatter.format(startsAt)} → ${agendaShortDateTimeFormatter.format(endsAt)} à ${agendaTimeFormatter.format(endsAt)}`;
+  return `${agendaTimeFormatter.format(startsAt)} → ${agendaShortDateTimeFormatter.format(endsAt)} à ${agendaTimeFormatter.format(endsAt)}`
 }
 
 function agendaEventDateRange(event: RealtimeAgendaEvent) {
-  const startsAt = new Date(event.starts_at);
-  const startDate = agendaDateTimeFormatter.format(startsAt);
-  const startTime = agendaTimeFormatter.format(startsAt);
+  const startsAt = new Date(event.starts_at)
+  const startDate = agendaDateTimeFormatter.format(startsAt)
+  const startTime = agendaTimeFormatter.format(startsAt)
   if (event.all_day) {
     if (
       !event.ends_at ||
       startsAt.toDateString() === new Date(event.ends_at).toDateString()
     ) {
-      return `Toute la journée - ${startDate}`;
+      return `Toute la journée - ${startDate}`
     }
-    return `Toute la journée - du ${startDate} au ${agendaDateTimeFormatter.format(new Date(event.ends_at))}`;
+    return `Toute la journée - du ${startDate} au ${agendaDateTimeFormatter.format(new Date(event.ends_at))}`
   }
-  if (!event.ends_at) return `${startDate} à ${startTime}`;
+  if (!event.ends_at) return `${startDate} à ${startTime}`
 
-  const endsAt = new Date(event.ends_at);
-  const endDate = agendaDateTimeFormatter.format(endsAt);
-  const endTime = agendaTimeFormatter.format(endsAt);
+  const endsAt = new Date(event.ends_at)
+  const endDate = agendaDateTimeFormatter.format(endsAt)
+  const endTime = agendaTimeFormatter.format(endsAt)
   if (startsAt.toDateString() === endsAt.toDateString()) {
-    return `${startDate} de ${startTime} à ${endTime}`;
+    return `${startDate} de ${startTime} à ${endTime}`
   }
-  return `Du ${startDate} à ${startTime} au ${endDate} à ${endTime}`;
+  return `Du ${startDate} à ${startTime} au ${endDate} à ${endTime}`
 }
 
 const agendaDays = computed(() => {
-  const [year, month, day] = today.value.split("-").map(Number);
-  const start = new Date(year!, month! - 1, day!);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
+  const [year, month, day] = today.value.split('-').map(Number)
+  const start = new Date(year!, month! - 1, day!)
+  const end = new Date(start)
+  end.setDate(end.getDate() + 7)
 
   const dayKey = (date: Date) =>
-    `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
   const groups = new Map<
     string,
     { key: string; label: string; events: RealtimeAgendaEvent[] }
-  >();
+  >()
   for (let offset = 0; offset < 7; offset += 1) {
-    const date = new Date(start);
-    date.setDate(date.getDate() + offset);
+    const date = new Date(start)
+    date.setDate(date.getDate() + offset)
     groups.set(dayKey(date), {
       key: dayKey(date),
       label:
         offset === 0
           ? "Aujourd'hui"
           : offset === 1
-            ? "Demain"
-            : new Intl.DateTimeFormat("fr-FR", {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
+            ? 'Demain'
+            : new Intl.DateTimeFormat('fr-FR', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
               }).format(date),
       events: [],
-    });
+    })
   }
 
   for (const event of agendaEvents.value) {
-    const eventStart = new Date(event.starts_at);
-    const eventEnd = event.ends_at ? new Date(event.ends_at) : null;
+    const eventStart = new Date(event.starts_at)
+    const eventEnd = event.ends_at ? new Date(event.ends_at) : null
     const overlapsWindow = eventEnd
       ? eventStart < end && eventEnd > start
-      : eventStart >= start && eventStart < end;
-    if (!overlapsWindow) continue;
+      : eventStart >= start && eventStart < end
+    if (!overlapsWindow) continue
 
     // Un événement qui a commencé avant aujourd'hui mais continue est listé aujourd'hui.
-    const displayDate = eventStart < start ? start : eventStart;
-    groups.get(dayKey(displayDate))?.events.push(event);
+    const displayDate = eventStart < start ? start : eventStart
+    groups.get(dayKey(displayDate))?.events.push(event)
   }
 
   return [...groups.values()]
@@ -146,51 +146,50 @@ const agendaDays = computed(() => {
       events: group.events.sort(
         (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
       ),
-    }));
-});
+    }))
+})
 const agendaEventCount = computed(() =>
   agendaDays.value.reduce((count, day) => count + day.events.length, 0),
-);
+)
 
 // --- Menu (porteur ou état) : un seul ouvert, rendu dans <body> pour pouvoir
 // dépasser de la case, positionné sous la ligne de la radio (ou au-dessus
 // s'il manque de place en bas).
 
-type MenuKind = "holder" | "status";
-const MENU_MIN_WIDTH = 220;
-const MENU_MAX_HEIGHT = 260;
-const VIEWPORT_MARGIN = 8;
+type MenuKind = 'holder' | 'status'
+const MENU_MIN_WIDTH = 220
+const MENU_MAX_HEIGHT = 260
+const VIEWPORT_MARGIN = 8
 
 const openMenu = ref<{
-  radioId: number;
-  kind: MenuKind;
-  style: Record<string, string>;
-} | null>(null);
-const menuEl = ref<HTMLElement | null>(null);
+  radioId: number
+  kind: MenuKind
+  style: Record<string, string>
+} | null>(null)
+const menuEl = ref<HTMLElement | null>(null)
 const menuRadio = computed(() =>
   openMenu.value
-    ? (props.radios.find((radio) => radio.id === openMenu.value!.radioId) ??
-      null)
+    ? (props.radios.find((radio) => radio.id === openMenu.value!.radioId) ?? null)
     : null,
-);
+)
 
 const isMenuOpen = (radio: DispatchRadio, kind: MenuKind) =>
-  openMenu.value?.radioId === radio.id && openMenu.value.kind === kind;
+  openMenu.value?.radioId === radio.id && openMenu.value.kind === kind
 
 function menuStyle(row: HTMLElement): Record<string, string> {
-  const rect = row.getBoundingClientRect();
+  const rect = row.getBoundingClientRect()
   const width = Math.min(
     Math.max(rect.width, MENU_MIN_WIDTH),
     window.innerWidth - 2 * VIEWPORT_MARGIN,
-  );
+  )
   const left = Math.max(
     VIEWPORT_MARGIN,
     Math.min(rect.left, window.innerWidth - width - VIEWPORT_MARGIN),
-  );
-  const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_MARGIN;
-  const spaceAbove = rect.top - VIEWPORT_MARGIN;
-  const above = spaceBelow < MENU_MAX_HEIGHT && spaceAbove > spaceBelow;
-  const maxHeight = Math.min(MENU_MAX_HEIGHT, above ? spaceAbove : spaceBelow);
+  )
+  const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_MARGIN
+  const spaceAbove = rect.top - VIEWPORT_MARGIN
+  const above = spaceBelow < MENU_MAX_HEIGHT && spaceAbove > spaceBelow
+  const maxHeight = Math.min(MENU_MAX_HEIGHT, above ? spaceAbove : spaceBelow)
   return {
     left: `${left}px`,
     width: `${width}px`,
@@ -198,66 +197,63 @@ function menuStyle(row: HTMLElement): Record<string, string> {
     ...(above
       ? { bottom: `${window.innerHeight - rect.top + 2}px` }
       : { top: `${rect.bottom + 2}px` }),
-  };
+  }
 }
 
 function toggleMenu(radio: DispatchRadio, kind: MenuKind, event: MouseEvent) {
-  if (!canManageRadios.value) return;
-  if (isMenuOpen(radio, kind)) return closeMenu();
-  const row = (event.currentTarget as HTMLElement).closest<HTMLElement>(
-    ".rp__row",
-  );
-  if (!row) return;
-  openMenu.value = { radioId: radio.id, kind, style: menuStyle(row) };
+  if (!canManageRadios.value) return
+  if (isMenuOpen(radio, kind)) return closeMenu()
+  const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('.rp__row')
+  if (!row) return
+  openMenu.value = { radioId: radio.id, kind, style: menuStyle(row) }
 }
 
 const closeMenu = () => {
-  openMenu.value = null;
-};
+  openMenu.value = null
+}
 
 /** Le menu est positionné une fois : on le ferme si la page ou la liste défile. */
 function closeOnScroll(event: Event) {
-  if (openMenu.value && !menuEl.value?.contains(event.target as Node))
-    closeMenu();
+  if (openMenu.value && !menuEl.value?.contains(event.target as Node)) closeMenu()
 }
 
 onMounted(() => {
-  document.addEventListener("click", closeMenu);
-  document.addEventListener("scroll", closeOnScroll, true);
-  window.addEventListener("resize", closeMenu);
-});
+  document.addEventListener('click', closeMenu)
+  document.addEventListener('scroll', closeOnScroll, true)
+  window.addEventListener('resize', closeMenu)
+})
 
 onBeforeUnmount(() => {
-  document.removeEventListener("click", closeMenu);
-  document.removeEventListener("scroll", closeOnScroll, true);
-  window.removeEventListener("resize", closeMenu);
-});
+  document.removeEventListener('click', closeMenu)
+  document.removeEventListener('scroll', closeOnScroll, true)
+  window.removeEventListener('resize', closeMenu)
+})
 
 const sections = computed(() => {
-  const split = splitRadios(props.radios, props.agents);
-  const { direction } = split;
+  const split = splitRadios(props.radios, props.agents)
+  const { direction } = split
   // Radios des employés en service (sur le Dispatch, pas « Hors service BCES »)
   // en tête ; le reste garde son ordre. La Direction garde l'ordre des grades.
   const normal = [...split.normal].sort(
     (a, b) => Number(!holderOnDuty(a)) - Number(!holderOnDuty(b)),
-  );
+  )
   return [
     {
-      key: "direction",
-      title: "Radio Direction",
-      icon: "lucide:radio-tower",
+      key: 'direction',
+      title: 'Radio Direction',
+      icon: 'lucide:radio-tower',
       radios: direction,
-      empty: "Aucune radio direction",
+      empty: 'Aucune radio direction',
     },
     {
-      key: "normal",
-      title: "Radio",
-      icon: "lucide:radio",
+      key: 'normal',
+      title: 'Radio',
+      icon: 'lucide:radio',
       radios: normal,
-      empty: "Aucune radio",
+      empty: 'Aucune radio',
     },
-  ] as const;
-});
+  ] as const
+})
 
 /** Employés actifs sans radio, dans l'ordre de la réserve. */
 const agentsWithoutRadio = computed(() => {
@@ -265,97 +261,93 @@ const agentsWithoutRadio = computed(() => {
     props.radios.flatMap((radio) =>
       radio.employee_id === null ? [] : [radio.employee_id],
     ),
-  );
+  )
   return sortAgentsByGradeAndArrival(
     props.agents.filter((agent) => agent.is_active && !equipped.has(agent.id)),
-  );
-});
+  )
+})
 
 const hasDirectionMembers = computed(() =>
   props.agents.some((agent) => agent.is_active && agent.grade_is_direction),
-);
+)
 
-const agentsById = computed(
-  () => new Map(props.agents.map((agent) => [agent.id, agent])),
-);
-const inDirection = (radio: DispatchRadio) =>
-  isDirectionRadio(radio, agentsById.value);
+const agentsById = computed(() => new Map(props.agents.map((agent) => [agent.id, agent])))
+const inDirection = (radio: DispatchRadio) => isDirectionRadio(radio, agentsById.value)
 
 /** Proposés à l'affectation : une radio Direction ne passe qu'à un autre membre de la Direction. */
 const candidatesFor = (radio: DispatchRadio) =>
   inDirection(radio)
     ? agentsWithoutRadio.value.filter((agent) => agent.grade_is_direction)
-    : agentsWithoutRadio.value;
+    : agentsWithoutRadio.value
 
 function noCandidateMessage(radio: DispatchRadio): string {
-  if (!inDirection(radio)) return "Tous les employés actifs ont une radio.";
+  if (!inDirection(radio)) return 'Tous les employés actifs ont une radio.'
   return hasDirectionMembers.value
-    ? "Tous les membres de la Direction ont une radio."
-    : "Aucun membre de la Direction : cochez « Fait partie de la Direction » sur un grade.";
+    ? 'Tous les membres de la Direction ont une radio.'
+    : 'Aucun membre de la Direction : cochez « Fait partie de la Direction » sur un grade.'
 }
 
-const isAssigned = (r: DispatchRadio) => r.employee_id !== null;
+const isAssigned = (r: DispatchRadio) => r.employee_id !== null
 
-const poolIds = computed(() => new Set(props.pool.map((agent) => agent.id)));
+const poolIds = computed(() => new Set(props.pool.map((agent) => agent.id)))
 const employeeInPool = (radio: DispatchRadio) =>
-  radio.employee_id !== null && poolIds.value.has(radio.employee_id);
+  radio.employee_id !== null && poolIds.value.has(radio.employee_id)
 /** Porteur placé sur le Dispatch (pas dans « Hors service BCES »). */
 const holderOnDuty = (radio: DispatchRadio) =>
-  radio.employee_id !== null && !poolIds.value.has(radio.employee_id);
+  radio.employee_id !== null && !poolIds.value.has(radio.employee_id)
 
 const STATUS_OPTIONS: { value: RadioStatus; label: string }[] = [
-  { value: "on", label: "ON" },
-  { value: "standby", label: "Indisponible" },
-  { value: "off", label: "OFF" },
-];
+  { value: 'on', label: 'ON' },
+  { value: 'standby', label: 'Indisponible' },
+  { value: 'off', label: 'OFF' },
+]
 const statusLabel = (r: DispatchRadio) =>
-  STATUS_OPTIONS.find((option) => option.value === radioStatus(r))!.label;
+  STATUS_OPTIONS.find((option) => option.value === radioStatus(r))!.label
 
 /** Message d'erreur renvoyé par l'API (`detail`), sinon le message par défaut. */
 function apiError(error: unknown, fallback: string): string {
-  const detail = (error as { data?: { detail?: unknown } } | null)?.data
-    ?.detail;
-  return typeof detail === "string" && detail ? detail : fallback;
+  const detail = (error as { data?: { detail?: unknown } } | null)?.data?.detail
+  return typeof detail === 'string' && detail ? detail : fallback
 }
 
 async function setStatus(radio: DispatchRadio, status: RadioStatus) {
-  closeMenu();
-  if (!canManageRadios.value) return;
-  if (status === radioStatus(radio)) return;
+  closeMenu()
+  if (!canManageRadios.value) return
+  if (status === radioStatus(radio)) return
   if (employeeInPool(radio)) {
-    toast.warning("Employé hors service BCES : la radio reste éteinte.");
-    return;
+    toast.warning('Employé hors service BCES : la radio reste éteinte.')
+    return
   }
-  if (status !== "off" && !isAssigned(radio)) {
-    toast.warning("Affectez la radio à un employé avant de l’allumer.");
-    return;
+  if (status !== 'off' && !isAssigned(radio)) {
+    toast.warning('Affectez la radio à un employé avant de l’allumer.')
+    return
   }
   try {
     await updateRadio(radio.id, {
-      is_on: status === "on",
-      is_loading: status === "standby",
-    });
+      is_on: status === 'on',
+      is_loading: status === 'standby',
+    })
   } catch (error) {
-    toast.error(apiError(error, "Mise à jour impossible."));
+    toast.error(apiError(error, 'Mise à jour impossible.'))
   }
 }
 
 const doctorOf = (radio: DispatchRadio) =>
-  props.agents.find((a) => a.id === radio.employee_id) ?? null;
+  props.agents.find((a) => a.id === radio.employee_id) ?? null
 
 const doctorName = (radio: DispatchRadio) => {
-  const d = doctorOf(radio);
-  return d ? agentRealName(d, props.agents) : "—";
-};
+  const d = doctorOf(radio)
+  return d ? agentRealName(d, props.agents) : '—'
+}
 
 async function setDoctor(radio: DispatchRadio, agentId: number | null) {
-  closeMenu();
-  if (!canManageRadios.value) return;
-  if (agentId === radio.employee_id) return;
+  closeMenu()
+  if (!canManageRadios.value) return
+  if (agentId === radio.employee_id) return
   try {
-    await updateRadio(radio.id, { employee_id: agentId });
+    await updateRadio(radio.id, { employee_id: agentId })
   } catch (error) {
-    toast.error(apiError(error, "Mise à jour impossible."));
+    toast.error(apiError(error, 'Mise à jour impossible.'))
   }
 }
 </script>
@@ -368,10 +360,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
       class="rp__group"
       :class="{ 'rp__group--grow': section.key === 'normal' }"
     >
-      <header
-        class="rp__head"
-        :class="{ 'rp__head--dir': section.key === 'direction' }"
-      >
+      <header class="rp__head" :class="{ 'rp__head--dir': section.key === 'direction' }">
         <Icon :name="section.icon" size="12" />
         <span>{{ section.title }}</span>
         <span class="rp__count">{{ section.radios.length }}</span>
@@ -384,7 +373,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           :class="{ 'is-free': !isAssigned(r) }"
           :data-status="radioStatus(r)"
         >
-          <span class="rp__serial">{{ r.serial || "—" }}</span>
+          <span class="rp__serial">{{ r.serial || '—' }}</span>
           <div class="rp__doctor" @click.stop>
             <span v-if="!canManageRadios" class="rp__doctor-btn rp__doctor-btn--readonly">
               <span class="rp__doctor-name">{{ doctorName(r) }}</span>
@@ -407,16 +396,8 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
               :title="`État : ${statusLabel(r)}`"
               :aria-label="`État de la radio : ${statusLabel(r)}`"
             >
-              <Icon
-                v-if="radioStatus(r) === 'on'"
-                name="lucide:check"
-                size="11"
-              />
-              <Icon
-                v-else-if="radioStatus(r) === 'off'"
-                name="lucide:x"
-                size="11"
-              />
+              <Icon v-if="radioStatus(r) === 'on'" name="lucide:check" size="11" />
+              <Icon v-else-if="radioStatus(r) === 'off'" name="lucide:x" size="11" />
               <Icon v-else name="lucide:hourglass" size="11" />
             </span>
             <button
@@ -437,16 +418,8 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
               @click="toggleMenu(r, 'status', $event)"
               @dblclick="setStatus(r, 'on')"
             >
-              <Icon
-                v-if="radioStatus(r) === 'on'"
-                name="lucide:check"
-                size="11"
-              />
-              <Icon
-                v-else-if="radioStatus(r) === 'off'"
-                name="lucide:x"
-                size="11"
-              />
+              <Icon v-if="radioStatus(r) === 'on'" name="lucide:check" size="11" />
+              <Icon v-else-if="radioStatus(r) === 'off'" name="lucide:x" size="11" />
               <Icon v-else name="lucide:hourglass" size="11" />
             </button>
           </div>
@@ -460,9 +433,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
     <section v-if="!spectator" class="rp__agenda">
       <header class="rp__head">
         <Icon name="lucide:calendar-days" size="12" />
-        <NuxtLink to="/agenda" class="rp__agenda-link"
-          >Agenda · 7 jours</NuxtLink
-        >
+        <NuxtLink to="/agenda" class="rp__agenda-link">Agenda · 7 jours</NuxtLink>
         <span class="rp__count">{{ agendaEventCount }}</span>
       </header>
       <div class="rp__agenda-events" aria-live="polite">
@@ -471,11 +442,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           Aucun événement cette semaine
         </p>
         <template v-else>
-          <section
-            v-for="day in agendaDays"
-            :key="day.key"
-            class="rp__agenda-day"
-          >
+          <section v-for="day in agendaDays" :key="day.key" class="rp__agenda-day">
             <h3>{{ day.label }}</h3>
             <button
               type="button"
@@ -546,10 +513,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             <div class="rp__agenda-detail-description">
               <span class="rp__agenda-detail-label">Description</span>
               <p>
-                {{
-                  selectedAgendaEvent.description?.trim() ||
-                  "Aucune description."
-                }}
+                {{ selectedAgendaEvent.description?.trim() || 'Aucune description.' }}
               </p>
             </div>
           </div>
@@ -588,7 +552,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             </button>
           </template>
           <p class="rp__doctor-label">
-            {{ inDirection(menuRadio) ? "Direction sans radio" : "Sans radio" }}
+            {{ inDirection(menuRadio) ? 'Direction sans radio' : 'Sans radio' }}
           </p>
           <button
             v-for="a in candidatesFor(menuRadio)"
@@ -610,8 +574,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             type="button"
             class="rp__doctor-item rp__status-item"
             :class="{
-              'rp__doctor-item--active':
-                radioStatus(menuRadio) === option.value,
+              'rp__doctor-item--active': radioStatus(menuRadio) === option.value,
             }"
             :data-status="option.value"
             :disabled="
@@ -621,11 +584,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             @click="setStatus(menuRadio, option.value)"
           >
             <Icon v-if="option.value === 'on'" name="lucide:check" size="10" />
-            <Icon
-              v-else-if="option.value === 'off'"
-              name="lucide:x"
-              size="10"
-            />
+            <Icon v-else-if="option.value === 'off'" name="lucide:x" size="10" />
             <Icon v-else name="lucide:hourglass" size="10" />
             <strong>{{ option.label }}</strong>
           </button>
@@ -943,24 +902,24 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 }
 
 /* Radio allumée : toute la ligne se teinte, on la repère d'un coup d'œil. */
-.rp__row[data-status="on"] {
+.rp__row[data-status='on'] {
   background: color-mix(in srgb, var(--dp-accent) 13%, var(--dp-panel-2));
   border-color: var(--dp-accent-line);
   border-left: 3px solid var(--dp-accent);
 }
 
-.rp__row[data-status="on"] .rp__serial,
-.rp__row[data-status="on"] .rp__doctor-name {
+.rp__row[data-status='on'] .rp__serial,
+.rp__row[data-status='on'] .rp__doctor-name {
   color: var(--dp-text);
 }
 
-.rp__row[data-status="standby"] {
+.rp__row[data-status='standby'] {
   background: color-mix(in srgb, var(--dp-warn) 9%, var(--dp-panel-2));
   border-color: var(--dp-warn-line);
   border-left: 3px solid var(--dp-warn);
 }
 
-.rp__row[data-status="off"] {
+.rp__row[data-status='off'] {
   border-left: 3px solid var(--dp-line-strong);
 }
 
@@ -997,14 +956,14 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   border-color: var(--dp-line);
 }
 
-.rp__power[data-status="on"] {
+.rp__power[data-status='on'] {
   background: var(--dp-accent);
   border-color: var(--dp-accent);
   color: var(--dp-on-accent);
   box-shadow: 0 0 0 2px var(--dp-accent-soft);
 }
 
-.rp__power[data-status="standby"] {
+.rp__power[data-status='standby'] {
   background: var(--dp-warn-soft);
   border-color: var(--dp-warn-line);
   color: var(--dp-warn);
@@ -1013,7 +972,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
 .rp__serial {
   padding: 2px 3px;
   color: var(--dp-text-2);
-  font-family: ui-monospace, "SFMono-Regular", monospace;
+  font-family: ui-monospace, 'SFMono-Regular', monospace;
   font-size: 9.5px;
   font-weight: 600;
   overflow: hidden;
@@ -1037,10 +996,10 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   justify-content: flex-start;
 }
 
-.rp__status-item[data-status="on"] {
+.rp__status-item[data-status='on'] {
   color: var(--dp-accent);
 }
-.rp__status-item[data-status="standby"] {
+.rp__status-item[data-status='standby'] {
   color: var(--dp-warn);
 }
 

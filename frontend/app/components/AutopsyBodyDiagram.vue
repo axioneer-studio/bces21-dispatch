@@ -9,57 +9,59 @@
  * coin haut gauche.
  */
 export interface AutopsyPoint {
-  x: number;
-  y: number;
+  x: number
+  y: number
 }
 
 export interface AutopsyWound {
-  points: AutopsyPoint[];
-  description: string;
+  points: AutopsyPoint[]
+  description: string
 }
 
-export type AutopsyBody = "male" | "female";
+export type AutopsyBody = 'male' | 'female'
 
-const MAX_WOUNDS = 30;
+const MAX_WOUNDS = 30
 /**
  * Blessure toujours présente, en dernier et sans point : traces de la
  * réanimation. Ajoutée d'office au PDF (modèle `report.typ`), pas aux données.
  */
-const FIXED_WOUND = "Brûlures légères défibrillateur. Injection d’adrénaline";
-const MAX_POINTS = 10;
+const FIXED_WOUND = 'Brûlures légères défibrillateur. Injection d’adrénaline'
+const MAX_POINTS = 10
 /** Au-delà de ce déplacement (en pixels), un appui sur une pastille est un glissé. */
-const DRAG_THRESHOLD = 4;
+const DRAG_THRESHOLD = 4
 /** Pas des flèches du clavier sur une pastille sélectionnée. */
-const KEY_STEP = 0.005;
+const KEY_STEP = 0.005
 
-const props = defineProps<{ disabled?: boolean }>();
+const props = defineProps<{ disabled?: boolean }>()
 
-const body = defineModel<AutopsyBody>("body", { required: true });
-const wounds = defineModel<AutopsyWound[]>("wounds", { required: true });
+const body = defineModel<AutopsyBody>('body', { required: true })
+const wounds = defineModel<AutopsyWound[]>('wounds', { required: true })
 
 const BODIES: { value: AutopsyBody; label: string }[] = [
-  { value: "male", label: "Homme" },
-  { value: "female", label: "Femme" },
-];
+  { value: 'male', label: 'Homme' },
+  { value: 'female', label: 'Femme' },
+]
 
-const image = ref<HTMLImageElement | null>(null);
+const image = ref<HTMLImageElement | null>(null)
 /** Blessure sélectionnée : toutes ses pastilles sont mises en avant. */
-const selected = ref<number | null>(null);
+const selected = ref<number | null>(null)
 /** Blessure à laquelle un clic sur le schéma ajoute un point (mode « + point »). */
-const adding = ref<number | null>(null);
-const descriptions = ref<(HTMLTextAreaElement | null)[]>([]);
+const adding = ref<number | null>(null)
+const descriptions = ref<(HTMLTextAreaElement | null)[]>([])
 
 const imageUrl = computed(
-  () => `/assets/img/autopsy/body-${body.value === "female" ? "female" : "male"}.png`,
-);
-const full = computed(() => wounds.value.length >= MAX_WOUNDS);
+  () => `/assets/img/autopsy/body-${body.value === 'female' ? 'female' : 'male'}.png`,
+)
+const full = computed(() => wounds.value.length >= MAX_WOUNDS)
 const addingFull = computed(
-  () => adding.value !== null && (wounds.value[adding.value]?.points.length ?? 0) >= MAX_POINTS,
-);
+  () =>
+    adding.value !== null &&
+    (wounds.value[adding.value]?.points.length ?? 0) >= MAX_POINTS,
+)
 /** Le schéma n'accepte plus de clic (rien à créer ni à compléter). */
 const locked = computed(
   () => props.disabled || (adding.value === null ? full.value : addingFull.value),
-);
+)
 
 /**
  * Blessures à plusieurs points : chaque point est relié par un trait à un point
@@ -67,123 +69,127 @@ const locked = computed(
  */
 const links = computed(() =>
   wounds.value.flatMap((wound, woundIndex) => {
-    const count = wound.points.length;
-    if (count < 2) return [];
+    const count = wound.points.length
+    if (count < 2) return []
     const hub = {
       x: wound.points.reduce((sum, point) => sum + point.x, 0) / count,
       y: wound.points.reduce((sum, point) => sum + point.y, 0) / count,
-    };
-    return [{ woundIndex, hub, points: wound.points }];
+    }
+    return [{ woundIndex, hub, points: wound.points }]
   }),
-);
+)
 
 /** Toutes les pastilles, à plat, avec la blessure et le point qu'elles représentent. */
 const markers = computed(() =>
   wounds.value.flatMap((wound, woundIndex) =>
     wound.points.map((point, pointIndex) => ({ woundIndex, pointIndex, ...point })),
   ),
-);
+)
 
 const clamp = (value: number) =>
-  Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000;
+  Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000
 
 /** Position relative (0..1) d'un point de l'écran dans l'image. */
 function relativePosition(clientX: number, clientY: number): AutopsyPoint | null {
-  const rect = image.value?.getBoundingClientRect();
-  if (!rect || !rect.width || !rect.height) return null;
+  const rect = image.value?.getBoundingClientRect()
+  if (!rect || !rect.width || !rect.height) return null
   return {
     x: clamp((clientX - rect.left) / rect.width),
     y: clamp((clientY - rect.top) / rect.height),
-  };
+  }
 }
 
 function setWound(index: number, patch: Partial<AutopsyWound>) {
   wounds.value = wounds.value.map((wound, i) =>
     i === index ? { ...wound, ...patch } : wound,
-  );
+  )
 }
 
 function setPoint(woundIndex: number, pointIndex: number, point: AutopsyPoint) {
-  const wound = wounds.value[woundIndex];
-  if (!wound) return;
+  const wound = wounds.value[woundIndex]
+  if (!wound) return
   setWound(woundIndex, {
     points: wound.points.map((current, i) => (i === pointIndex ? point : current)),
-  });
+  })
 }
 
 function focusDescription(index: number) {
-  selected.value = index;
-  void nextTick(() => descriptions.value[index]?.focus());
+  selected.value = index
+  void nextTick(() => descriptions.value[index]?.focus())
 }
 
 function addPoint(index: number, point: AutopsyPoint) {
-  const wound = wounds.value[index];
-  if (!wound || wound.points.length >= MAX_POINTS) return;
-  setWound(index, { points: [...wound.points, point] });
-  selected.value = index;
+  const wound = wounds.value[index]
+  if (!wound || wound.points.length >= MAX_POINTS) return
+  setWound(index, { points: [...wound.points, point] })
+  selected.value = index
 }
 
 function onImageClick(event: MouseEvent) {
-  if (props.disabled) return;
-  const position = relativePosition(event.clientX, event.clientY);
-  if (!position) return;
+  if (props.disabled) return
+  const position = relativePosition(event.clientX, event.clientY)
+  if (!position) return
   // Mode « + point », ou Maj+clic : un point de plus pour la blessure en cours.
-  const target = adding.value ?? (event.shiftKey ? selected.value : null);
+  const target = adding.value ?? (event.shiftKey ? selected.value : null)
   if (target !== null && wounds.value[target]) {
-    addPoint(target, position);
-    return;
+    addPoint(target, position)
+    return
   }
-  if (full.value) return;
+  if (full.value) return
   // Indice calculé avant : le modèle n'est relu qu'au rendu suivant.
-  const index = wounds.value.length;
-  wounds.value = [...wounds.value, { points: [position], description: "" }];
-  focusDescription(index);
+  const index = wounds.value.length
+  wounds.value = [...wounds.value, { points: [position], description: '' }]
+  focusDescription(index)
 }
 
 function toggleAdding(index: number) {
-  if (props.disabled) return;
-  adding.value = adding.value === index ? null : index;
-  if (adding.value !== null) selected.value = index;
+  if (props.disabled) return
+  adding.value = adding.value === index ? null : index
+  if (adding.value !== null) selected.value = index
 }
 
 /** Décale un indice de blessure après la suppression de la blessure `removed`. */
 function shifted(value: number | null, removed: number) {
-  if (value === null || value === removed) return null;
-  return value > removed ? value - 1 : value;
+  if (value === null || value === removed) return null
+  return value > removed ? value - 1 : value
 }
 
 function removeWound(index: number) {
-  if (props.disabled) return;
-  wounds.value = wounds.value.filter((_, i) => i !== index);
-  descriptions.value.splice(index, 1);
-  selected.value = shifted(selected.value, index);
-  adding.value = shifted(adding.value, index);
+  if (props.disabled) return
+  wounds.value = wounds.value.filter((_, i) => i !== index)
+  descriptions.value.splice(index, 1)
+  selected.value = shifted(selected.value, index)
+  adding.value = shifted(adding.value, index)
 }
 
 /** Retire un point ; la blessure disparaît avec son dernier point. */
 function removePoint(woundIndex: number, pointIndex: number) {
-  if (props.disabled) return;
-  const wound = wounds.value[woundIndex];
-  if (!wound) return;
+  if (props.disabled) return
+  const wound = wounds.value[woundIndex]
+  if (!wound) return
   if (wound.points.length <= 1) {
-    removeWound(woundIndex);
-    return;
+    removeWound(woundIndex)
+    return
   }
-  setWound(woundIndex, { points: wound.points.filter((_, i) => i !== pointIndex) });
+  setWound(woundIndex, { points: wound.points.filter((_, i) => i !== pointIndex) })
 }
 
 /* Glisser une pastille : pointer events, pour la souris comme pour le tactile. */
 let drag: {
-  woundIndex: number;
-  pointIndex: number;
-  pointerId: number;
-  startX: number;
-  startY: number;
-  moved: boolean;
-} | null = null;
+  woundIndex: number
+  pointIndex: number
+  pointerId: number
+  startX: number
+  startY: number
+  moved: boolean
+} | null = null
 
-function onMarkerPointerDown(woundIndex: number, pointIndex: number, event: PointerEvent) {
-  if (props.disabled || event.button !== 0) return;
+function onMarkerPointerDown(
+  woundIndex: number,
+  pointIndex: number,
+  event: PointerEvent,
+) {
+  if (props.disabled || event.button !== 0) return
   drag = {
     woundIndex,
     pointIndex,
@@ -191,60 +197,63 @@ function onMarkerPointerDown(woundIndex: number, pointIndex: number, event: Poin
     startX: event.clientX,
     startY: event.clientY,
     moved: false,
-  };
-  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  selected.value = woundIndex;
+  }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  selected.value = woundIndex
 }
 
 function onMarkerPointerMove(event: PointerEvent) {
-  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (!drag || event.pointerId !== drag.pointerId) return
   if (
     !drag.moved &&
     Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_THRESHOLD
   )
-    return;
-  drag.moved = true;
-  event.preventDefault();
-  const position = relativePosition(event.clientX, event.clientY);
-  if (position) setPoint(drag.woundIndex, drag.pointIndex, position);
+    return
+  drag.moved = true
+  event.preventDefault()
+  const position = relativePosition(event.clientX, event.clientY)
+  if (position) setPoint(drag.woundIndex, drag.pointIndex, position)
 }
 
 /** Vrai juste après un glissé : le clic qui suit ne sélectionne pas la pastille. */
-let justDragged = false;
+let justDragged = false
 
 function onMarkerPointerUp(event: PointerEvent) {
-  if (!drag || event.pointerId !== drag.pointerId) return;
-  justDragged = drag.moved;
-  drag = null;
+  if (!drag || event.pointerId !== drag.pointerId) return
+  justDragged = drag.moved
+  drag = null
 }
 
 function onMarkerClick(woundIndex: number) {
   if (justDragged) {
-    justDragged = false;
-    return;
+    justDragged = false
+    return
   }
-  focusDescription(woundIndex);
+  focusDescription(woundIndex)
 }
 
 /** Flèches du clavier : déplacer la pastille qui a le focus (Maj : plus vite). */
 function onMarkerKeydown(woundIndex: number, pointIndex: number, event: KeyboardEvent) {
-  if (props.disabled) return;
-  const step = event.shiftKey ? KEY_STEP * 5 : KEY_STEP;
-  const point = wounds.value[woundIndex]?.points[pointIndex];
-  if (!point) return;
+  if (props.disabled) return
+  const step = event.shiftKey ? KEY_STEP * 5 : KEY_STEP
+  const point = wounds.value[woundIndex]?.points[pointIndex]
+  if (!point) return
   const moves: Record<string, [number, number]> = {
     ArrowLeft: [-step, 0],
     ArrowRight: [step, 0],
     ArrowUp: [0, -step],
     ArrowDown: [0, step],
-  };
-  const move = moves[event.key];
+  }
+  const move = moves[event.key]
   if (move) {
-    event.preventDefault();
-    setPoint(woundIndex, pointIndex, { x: clamp(point.x + move[0]), y: clamp(point.y + move[1]) });
-  } else if (event.key === "Delete" || event.key === "Backspace") {
-    event.preventDefault();
-    removePoint(woundIndex, pointIndex);
+    event.preventDefault()
+    setPoint(woundIndex, pointIndex, {
+      x: clamp(point.x + move[0]),
+      y: clamp(point.y + move[1]),
+    })
+  } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault()
+    removePoint(woundIndex, pointIndex)
   }
 }
 
@@ -253,36 +262,36 @@ function onMarkerKeydown(woundIndex: number, pointIndex: number, event: Keyboard
  * parent sur Échap, qu'il écoute à la capture sur `window` (avant ce composant).
  */
 function cancelAdding() {
-  if (adding.value === null) return false;
-  adding.value = null;
-  return true;
+  if (adding.value === null) return false
+  adding.value = null
+  return true
 }
 
-defineExpose({ cancelAdding });
+defineExpose({ cancelAdding })
 
 function setDescriptionRef(index: number, element: unknown) {
-  descriptions.value[index] = element as HTMLTextAreaElement | null;
+  descriptions.value[index] = element as HTMLTextAreaElement | null
 }
 
 function markerLabel(woundIndex: number, pointIndex: number) {
-  const wound = wounds.value[woundIndex];
-  if (!wound) return "";
-  const text = wound.description.trim();
+  const wound = wounds.value[woundIndex]
+  if (!wound) return ''
+  const text = wound.description.trim()
   const point =
-    wound.points.length > 1 ? `, point ${pointIndex + 1} sur ${wound.points.length}` : "";
-  return `Blessure ${woundIndex + 1}${point}${text ? ` : ${text}` : ""}. Glisser pour déplacer, flèches du clavier pour ajuster, Suppr pour retirer ce point.`;
+    wound.points.length > 1 ? `, point ${pointIndex + 1} sur ${wound.points.length}` : ''
+  return `Blessure ${woundIndex + 1}${point}${text ? ` : ${text}` : ''}. Glisser pour déplacer, flèches du clavier pour ajuster, Suppr pour retirer ce point.`
 }
 
 const hint = computed(() => {
   if (adding.value !== null) {
-    const number = adding.value + 1;
+    const number = adding.value + 1
     return addingFull.value
       ? `Limite de ${MAX_POINTS} points atteinte pour la blessure ${number}.`
-      : `Cliquez sur le schéma pour ajouter des points à la blessure ${number} (Échap pour terminer).`;
+      : `Cliquez sur le schéma pour ajouter des points à la blessure ${number} (Échap pour terminer).`
   }
-  if (full.value) return `Limite de ${MAX_WOUNDS} blessures atteinte.`;
-  return "Cliquez sur le schéma pour placer une blessure, « + point » pour lui en ajouter d’autres.";
-});
+  if (full.value) return `Limite de ${MAX_WOUNDS} blessures atteinte.`
+  return 'Cliquez sur le schéma pour placer une blessure, « + point » pour lui en ajouter d’autres.'
+})
 </script>
 
 <template>
@@ -374,9 +383,14 @@ const hint = computed(() => {
             :class="{ 'is-selected': selected === marker.woundIndex }"
             :style="{ left: `${marker.x * 100}%`, top: `${marker.y * 100}%` }"
             :aria-label="markerLabel(marker.woundIndex, marker.pointIndex)"
-            :title="wounds[marker.woundIndex]?.description || `Blessure ${marker.woundIndex + 1}`"
+            :title="
+              wounds[marker.woundIndex]?.description ||
+              `Blessure ${marker.woundIndex + 1}`
+            "
             :disabled="disabled"
-            @pointerdown="onMarkerPointerDown(marker.woundIndex, marker.pointIndex, $event)"
+            @pointerdown="
+              onMarkerPointerDown(marker.woundIndex, marker.pointIndex, $event)
+            "
             @pointermove="onMarkerPointerMove"
             @pointerup="onMarkerPointerUp"
             @pointercancel="onMarkerPointerUp"
@@ -418,7 +432,10 @@ const hint = computed(() => {
             <label :for="`autopsy-wound-${index}`" class="body-diagram__item-title">
               Blessure {{ index + 1 }}
             </label>
-            <span class="body-diagram__points" :title="`${wound.points.length} point(s) sur le schéma`">
+            <span
+              class="body-diagram__points"
+              :title="`${wound.points.length} point(s) sur le schéma`"
+            >
               <Icon name="lucide:map-pin" size="11" aria-hidden="true" />
               {{ wound.points.length }}
             </span>
@@ -440,10 +457,15 @@ const hint = computed(() => {
                       ? `Limite de ${MAX_POINTS} points`
                       : 'Ajouter des points sur le schéma'
                 "
-                :disabled="disabled || (adding !== index && wound.points.length >= MAX_POINTS)"
+                :disabled="
+                  disabled || (adding !== index && wound.points.length >= MAX_POINTS)
+                "
                 @click.stop="toggleAdding(index)"
               >
-                <Icon :name="adding === index ? 'lucide:check' : 'lucide:map-pin-plus'" size="14" />
+                <Icon
+                  :name="adding === index ? 'lucide:check' : 'lucide:map-pin-plus'"
+                  size="14"
+                />
               </button>
               <button
                 type="button"
@@ -466,18 +488,26 @@ const hint = computed(() => {
             placeholder="Nature, aspect, dimensions…"
             :disabled="disabled"
             @focus="selected = index"
-            @input="setWound(index, { description: ($event.target as HTMLTextAreaElement).value })"
+            @input="
+              setWound(index, {
+                description: ($event.target as HTMLTextAreaElement).value,
+              })
+            "
           ></textarea>
         </li>
       </ol>
       <div v-else class="body-diagram__empty">
-        <span class="body-diagram__empty-icon"><Icon name="lucide:map-pin" size="16" /></span>
+        <span class="body-diagram__empty-icon"
+          ><Icon name="lucide:map-pin" size="16"
+        /></span>
         <span>Cliquez sur le schéma pour placer une blessure.</span>
       </div>
 
       <div class="body-diagram__item body-diagram__item--fixed">
         <div class="body-diagram__item-head">
-          <span class="body-diagram__dot body-diagram__dot--fixed" aria-hidden="true">X</span>
+          <span class="body-diagram__dot body-diagram__dot--fixed" aria-hidden="true"
+            >X</span
+          >
           <span class="body-diagram__item-title">Blessures X</span>
           <span
             class="body-diagram__points"
@@ -801,7 +831,7 @@ const hint = computed(() => {
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: transparent;
-  content: "";
+  content: '';
   transition: background 0.16s ease;
 }
 .body-diagram__item:hover {

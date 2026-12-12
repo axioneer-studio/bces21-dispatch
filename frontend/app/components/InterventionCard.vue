@@ -1,125 +1,114 @@
 <script setup lang="ts">
-import { useTouchDropZone } from "~/composables/useTouchDrag";
-import type { DispatchSlot } from "~/composables/useDispatchStore";
-import type { Agent } from "~/utils/agent";
-import { sortAgentsByGradeAndArrival } from "~/utils/agent";
-import {
-  assignUser,
-  deleteSlot,
-  updateSlot,
-} from "~/composables/useDispatchApi";
-import { findStatus, STATUS_KINDS } from "~/utils/statuses";
-import StatusPicker from "~/components/StatusPicker.vue";
+import { useTouchDropZone } from '~/composables/useTouchDrag'
+import type { DispatchSlot } from '~/composables/useDispatchStore'
+import type { Agent } from '~/utils/agent'
+import { sortAgentsByGradeAndArrival } from '~/utils/agent'
+import { assignUser, deleteSlot, updateSlot } from '~/composables/useDispatchApi'
+import { findStatus, STATUS_KINDS } from '~/utils/statuses'
+import StatusPicker from '~/components/StatusPicker.vue'
 
 const props = defineProps<{
-  slot: DispatchSlot;
-  agents: Agent[];
-  hospitalSlotId?: number;
-  fixed?: boolean;
-  compact?: boolean;
+  slot: DispatchSlot
+  agents: Agent[]
+  hospitalSlotId?: number
+  fixed?: boolean
+  compact?: boolean
   /** Titre fixe (« Centrale ») ; sinon il suit le type du statut. */
-  label?: string;
+  label?: string
   /** Numéro dans sa catégorie : « Inter 1 », « RDV 2 »… */
-  number?: number;
-}>();
+  number?: number
+}>()
 
 const emit = defineEmits<{
-  removed: [slotId: number];
-  "employee-drop": [employeeId: number, slotId: number];
-  "employee-remove": [employeeId: number, slotId: number];
-}>();
+  removed: [slotId: number]
+  'employee-drop': [employeeId: number, slotId: number]
+  'employee-remove': [employeeId: number, slotId: number]
+}>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 // Droits du grade : déplacer les tuiles, et gérer l'intervention (statut, ZIP, suppression).
-const rights = useDispatchRights();
-const canMoveTiles = rights.tiles;
-const canManage = rights.interventions;
-const { snapshot } = useDispatchStore();
+const rights = useDispatchRights()
+const canMoveTiles = rights.tiles
+const canManage = rights.interventions
+const { snapshot } = useDispatchStore()
 /** Couleur du statut de l'intervention, choisie dans Administration (aucune par défaut). */
 const statusColor = computed(
   () => findStatus(snapshot.value.statuses, props.slot.status)?.color ?? null,
-);
+)
 const currentStatus = computed(() =>
   findStatus(snapshot.value.statuses, props.slot.status),
-);
+)
 /** Statut de type « Consultation » : le ZIP laisse la place à la salle. */
-const isConsultation = computed(
-  () => currentStatus.value?.kind === "consultation",
-);
+const isConsultation = computed(() => currentStatus.value?.kind === 'consultation')
 /** Titre de la carte : « Inter » (statut ou lieu), « Consult », « RDV » ou « Forma », suivi de son numéro. */
 const title = computed(() => {
-  if (props.label) return props.label;
-  const kind = currentStatus.value?.kind ?? "status";
-  const name =
-    STATUS_KINDS.find((item) => item.value === kind)?.short ?? "Inter.";
-  return props.number ? `${name} ${props.number}` : name;
-});
-const statusPickerOpen = ref(false);
-const dropOver = ref<boolean>(false);
-const removing = ref<boolean>(false);
+  if (props.label) return props.label
+  const kind = currentStatus.value?.kind ?? 'status'
+  const name = STATUS_KINDS.find((item) => item.value === kind)?.short ?? 'Inter.'
+  return props.number ? `${name} ${props.number}` : name
+})
+const statusPickerOpen = ref(false)
+const dropOver = ref<boolean>(false)
+const removing = ref<boolean>(false)
 
 function setStatus(statusId: string | null) {
-  statusPickerOpen.value = false;
+  statusPickerOpen.value = false
   updateSlot(props.slot.id, { status: statusId, location: null }).catch(() => {
-    toast.error("Mise à jour impossible.");
-  });
+    toast.error('Mise à jour impossible.')
+  })
 }
 
 function setZip(zip: string | null) {
   updateSlot(props.slot.id, { zip_code: zip }).catch(() => {
-    toast.error("Mise à jour impossible.");
-  });
+    toast.error('Mise à jour impossible.')
+  })
 }
 
 function setConsultationRoom(room: string | null) {
   updateSlot(props.slot.id, { consultation_room: room }).catch(() => {
-    toast.error("Mise à jour impossible.");
-  });
+    toast.error('Mise à jour impossible.')
+  })
 }
 
 async function remove() {
-  if (props.fixed || removing.value) return;
+  if (props.fixed || removing.value) return
 
   const assignedEmployeeIds = props.slot.assignments.map(
     (assignment) => assignment.employee_id,
-  );
+  )
   if (assignedEmployeeIds.length && props.hospitalSlotId === undefined) {
-    toast.error("Suppression impossible : l’hôpital est indisponible.");
-    return;
+    toast.error('Suppression impossible : l’hôpital est indisponible.')
+    return
   }
 
-  removing.value = true;
+  removing.value = true
   try {
     if (props.hospitalSlotId !== undefined) {
       for (const employeeId of assignedEmployeeIds) {
-        await assignUser(props.hospitalSlotId, employeeId);
+        await assignUser(props.hospitalSlotId, employeeId)
       }
     }
-    await deleteSlot(props.slot.id);
-    emit("removed", props.slot.id);
+    await deleteSlot(props.slot.id)
+    emit('removed', props.slot.id)
   } catch {
-    toast.error(
-      "Suppression impossible. Les agents restants sont toujours assignés.",
-    );
+    toast.error('Suppression impossible. Les agents restants sont toujours assignés.')
   } finally {
-    removing.value = false;
+    removing.value = false
   }
 }
 
 const assigned = computed(() => {
-  const assignments = [...props.slot.assignments];
-  if (props.slot.kind === "centrale") {
+  const assignments = [...props.slot.assignments]
+  if (props.slot.kind === 'centrale') {
     assignments.sort(
       (a, b) =>
-        a.order - b.order ||
-        a.created_at.localeCompare(b.created_at) ||
-        a.id - b.id,
-    );
+        a.order - b.order || a.created_at.localeCompare(b.created_at) || a.id - b.id,
+    )
     return assignments
       .map((assignment) =>
         props.agents.find((agent) => agent.id === assignment.employee_id),
       )
-      .filter((agent): agent is Agent => Boolean(agent));
+      .filter((agent): agent is Agent => Boolean(agent))
   }
 
   return sortAgentsByGradeAndArrival(
@@ -128,60 +117,58 @@ const assigned = computed(() => {
         props.agents.find((agent) => agent.id === assignment.employee_id),
       )
       .filter((agent): agent is Agent => Boolean(agent)),
-  );
-});
+  )
+})
 
 function onDragOver(e: DragEvent) {
-  if (!canMoveTiles.value) return;
-  e.preventDefault();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-  dropOver.value = true;
+  if (!canMoveTiles.value) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dropOver.value = true
 }
 
 function onDragLeave() {
-  dropOver.value = false;
+  dropOver.value = false
 }
 
 /* Au doigt : même dépôt que le glisser natif, voir useTouchDrag. */
-const dropRef = ref<HTMLElement | null>(null);
+const dropRef = ref<HTMLElement | null>(null)
 useTouchDropZone(dropRef, {
   onOver: (over) => (dropOver.value = over && canMoveTiles.value),
   onDrop: (employeeId) => emitDrop(employeeId),
-});
+})
 
 function onDrop(e: DragEvent) {
-  if (!canMoveTiles.value) return;
-  e.preventDefault();
-  e.stopPropagation();
-  dropOver.value = false;
-  const transfer = e.dataTransfer;
-  if (!transfer) return;
-  let employeeId: number | null = null;
+  if (!canMoveTiles.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  dropOver.value = false
+  const transfer = e.dataTransfer
+  if (!transfer) return
+  let employeeId: number | null = null
   try {
-    const raw = transfer.getData("application/json");
+    const raw = transfer.getData('application/json')
     if (raw) {
-      const payload = JSON.parse(raw) as { employeeId?: number };
-      if (typeof payload.employeeId === "number")
-        employeeId = payload.employeeId;
+      const payload = JSON.parse(raw) as { employeeId?: number }
+      if (typeof payload.employeeId === 'number') employeeId = payload.employeeId
     }
   } catch {
-    employeeId = null;
+    employeeId = null
   }
   if (employeeId === null) {
-    const plainTextId = Number(transfer.getData("text/plain"));
-    if (Number.isInteger(plainTextId) && plainTextId > 0)
-      employeeId = plainTextId;
+    const plainTextId = Number(transfer.getData('text/plain'))
+    if (Number.isInteger(plainTextId) && plainTextId > 0) employeeId = plainTextId
   }
-  if (employeeId !== null) emitDrop(employeeId);
+  if (employeeId !== null) emitDrop(employeeId)
 }
 
 function emitDrop(employeeId: number) {
-  if (!canMoveTiles.value) return;
-  emit("employee-drop", employeeId, props.slot.id);
+  if (!canMoveTiles.value) return
+  emit('employee-drop', employeeId, props.slot.id)
 }
 
 function unassign(agentId: number) {
-  emit("employee-remove", agentId, props.slot.id);
+  emit('employee-remove', agentId, props.slot.id)
 }
 </script>
 
@@ -209,11 +196,7 @@ function unassign(agentId: number) {
           :model-value="slot.consultation_room"
           @update:model-value="setConsultationRoom"
         />
-        <ZipPicker
-          v-else
-          :model-value="slot.zip_code"
-          @update:model-value="setZip"
-        />
+        <ZipPicker v-else :model-value="slot.zip_code" @update:model-value="setZip" />
         <div class="iv__status-popup">
           <div
             v-if="!canManage"
@@ -224,9 +207,7 @@ function unassign(agentId: number) {
           >
             <span class="iv__status-dot" />
             <span class="iv__status-value">{{
-              currentStatus
-                ? `${currentStatus.emoji} ${currentStatus.label}`
-                : "Statut"
+              currentStatus ? `${currentStatus.emoji} ${currentStatus.label}` : 'Statut'
             }}</span>
           </div>
           <button
@@ -237,18 +218,14 @@ function unassign(agentId: number) {
             :class="{ 'iv__status-trigger--set': currentStatus }"
             :style="statusColor ? { '--status-color': statusColor } : undefined"
             :title="
-              currentStatus
-                ? `Statut : ${currentStatus.label}`
-                : 'Choisir un statut'
+              currentStatus ? `Statut : ${currentStatus.label}` : 'Choisir un statut'
             "
             aria-label="Afficher ou modifier le statut"
             @click="statusPickerOpen = true"
           >
             <span class="iv__status-dot" />
             <span class="iv__status-value">{{
-              currentStatus
-                ? `${currentStatus.emoji} ${currentStatus.label}`
-                : "Statut"
+              currentStatus ? `${currentStatus.emoji} ${currentStatus.label}` : 'Statut'
             }}</span>
             <Icon name="lucide:chevron-down" size="12" />
           </button>
@@ -284,10 +261,7 @@ function unassign(agentId: number) {
         tone="assigned"
         :draggable="canMoveTiles"
       />
-      <div
-        v-if="!assigned.length && !fixed"
-        class="iv__hint iv__hint--unassigned"
-      >
+      <div v-if="!assigned.length && !fixed" class="iv__hint iv__hint--unassigned">
         À PRENDRE
       </div>
       <div v-else-if="!assigned.length && canMoveTiles" class="iv__hint">
@@ -325,7 +299,7 @@ function unassign(agentId: number) {
   background: color-mix(in srgb, var(--status-color) 12%, var(--dp-panel));
 }
 
-.iv[data-drop-over="1"] {
+.iv[data-drop-over='1'] {
   background: var(--dp-accent-soft);
   border-color: var(--dp-accent);
   border-left-color: var(--dp-accent);

@@ -1,41 +1,41 @@
 <script setup lang="ts">
 interface ShareDialogProps {
-  visible?: boolean;
-  title?: string;
+  visible?: boolean
+  title?: string
   /** Icône de l'en-tête (Lucide). */
-  icon?: string;
-  error?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  danger?: boolean;
-  busy?: boolean;
+  icon?: string
+  error?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  danger?: boolean
+  busy?: boolean
 }
 
 const props = withDefaults(defineProps<ShareDialogProps>(), {
   visible: false,
-  title: "Partager",
-  icon: "lucide:share-2",
-  error: "",
-  confirmLabel: "Enregistrer",
-  cancelLabel: "Annuler",
+  title: 'Partager',
+  icon: 'lucide:share-2',
+  error: '',
+  confirmLabel: 'Enregistrer',
+  cancelLabel: 'Annuler',
   danger: false,
   busy: false,
-});
+})
 
 const emit = defineEmits<{
-  (e: "confirm"): void;
-  (e: "cancel"): void;
-  (e: "update:visible", value: boolean): void;
-}>();
+  (e: 'confirm'): void
+  (e: 'cancel'): void
+  (e: 'update:visible', value: boolean): void
+}>()
 
 function onConfirm() {
-  emit("confirm");
+  emit('confirm')
 }
 
 function onCancel() {
-  if (props.busy) return;
-  emit("update:visible", false);
-  emit("cancel");
+  if (props.busy) return
+  emit('update:visible', false)
+  emit('cancel')
 }
 </script>
 
@@ -62,12 +62,7 @@ function onCancel() {
               <h2 id="share-title">{{ props.title }}</h2>
             </div>
           </div>
-          <button
-            type="button"
-            class="share-close"
-            aria-label="Fermer"
-            @click="onCancel"
-          >
+          <button type="button" class="share-close" aria-label="Fermer" @click="onCancel">
             <Icon name="lucide:x" size="16" />
           </button>
         </header>
@@ -98,7 +93,12 @@ function onCancel() {
                 :disabled="props.busy"
                 @click="onConfirm"
               >
-                <Icon v-if="props.busy" name="lucide:loader-circle" size="14" class="share-spin" />
+                <Icon
+                  v-if="props.busy"
+                  name="lucide:loader-circle"
+                  size="14"
+                  class="share-spin"
+                />
                 {{ props.confirmLabel }}
               </button>
             </div>

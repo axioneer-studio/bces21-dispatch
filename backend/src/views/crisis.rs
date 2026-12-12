@@ -46,6 +46,9 @@ pub struct CrisisVictimOut {
     #[serde(serialize_with = "time::opt_utc")]
     pub arrived_at: Option<DateTime<Utc>>,
     pub care_done: bool,
+    /// Heure où « Soigné » a été coché ; `null` tant qu'il ne l'est pas.
+    #[serde(serialize_with = "time::opt_utc")]
+    pub cared_at: Option<DateTime<Utc>>,
     pub channel_added: bool,
     pub bed_id: Option<i32>,
     #[serde(serialize_with = "time::utc")]
@@ -66,6 +69,7 @@ impl From<&CrisisVictim> for CrisisVictimOut {
             treating_doctor: v.treating_doctor.clone(),
             arrived_at: v.arrived_at,
             care_done: v.care_done,
+            cared_at: v.cared_at,
             channel_added: v.channel_added,
             bed_id: v.bed_id,
             created_at: v.created_at,

@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { NAV_ITEMS } from "~/utils/navigation";
+import { NAV_ITEMS } from '~/utils/navigation'
 
 /**
  * Header commun à toutes les pages du layout de l'application, comme la barre
  * latérale. Il affiche le titre de la page et le menu du compte ; chaque page y
  * ajoute ses propres informations avec <AppHeaderResources>.
  */
-const route = useRoute();
+const route = useRoute()
 
 /** `definePageMeta({ title })`, sinon le libellé de la page dans la barre latérale. */
 const title = computed(() => {
-  if (typeof route.meta.title === "string") return route.meta.title;
-  return NAV_ITEMS.find((item) => item.to === route.path)?.label ?? "";
-});
+  if (typeof route.meta.title === 'string') return route.meta.title
+  return NAV_ITEMS.find((item) => item.to === route.path)?.label ?? ''
+})
 </script>
 
 <template>

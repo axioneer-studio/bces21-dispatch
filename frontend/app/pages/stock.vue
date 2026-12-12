@@ -8,17 +8,15 @@ import {
   type StockLocationKey,
   type StockPage,
   unitPrices,
-} from "~/utils/stock";
-import { useAppToast } from "~/composables/useAppToast";
-import "~/assets/css/stock.css";
+} from '~/utils/stock'
+import { useAppToast } from '~/composables/useAppToast'
+import '~/assets/css/stock.css'
 
-definePageMeta({ layout: "dispatch" });
-useHead({ title: "Stock" });
+definePageMeta({ layout: 'dispatch' })
+useHead({ title: 'Stock' })
 
-const toast = useAppToast();
-const requestHeaders = import.meta.server
-  ? useRequestHeaders(["cookie"])
-  : undefined;
+const toast = useAppToast()
+const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 
 const emptyPage: StockPage = {
   items: [],
@@ -26,7 +24,7 @@ const emptyPage: StockPage = {
   locations: [],
   blood_batches: [],
   blood_settings: {
-    window_start: "",
+    window_start: '',
     window_days: 30,
     destroyer_company_id: null,
     price_per_bag: 100,
@@ -36,115 +34,108 @@ const emptyPage: StockPage = {
   price_groups: [],
   orders: [],
   can_manage: false,
-};
-
-const { data: initial } = await useAsyncData("stock-page", () =>
-  $fetch<StockPage>("/api/stock", {
-    credentials: "include",
-    headers: requestHeaders,
-  }).catch(() => emptyPage),
-);
-const stock = ref<StockPage>(initial.value ?? emptyPage);
-
-/** Un panneau en cours d'édition bloque le rafraîchissement en arrière-plan. */
-const editingPanels = ref(new Set<string>());
-function setEditing(panel: string, editing: boolean) {
-  const next = new Set(editingPanels.value);
-  if (editing) next.add(panel);
-  else next.delete(panel);
-  editingPanels.value = next;
 }
 
-let loading = false;
+const { data: initial } = await useAsyncData('stock-page', () =>
+  $fetch<StockPage>('/api/stock', {
+    credentials: 'include',
+    headers: requestHeaders,
+  }).catch(() => emptyPage),
+)
+const stock = ref<StockPage>(initial.value ?? emptyPage)
+
+/** Un panneau en cours d'édition bloque le rafraîchissement en arrière-plan. */
+const editingPanels = ref(new Set<string>())
+function setEditing(panel: string, editing: boolean) {
+  const next = new Set(editingPanels.value)
+  if (editing) next.add(panel)
+  else next.delete(panel)
+  editingPanels.value = next
+}
+
+let loading = false
 async function load(force = false) {
-  if (loading || (!force && editingPanels.value.size)) return;
-  loading = true;
+  if (loading || (!force && editingPanels.value.size)) return
+  loading = true
   try {
-    stock.value = await $fetch<StockPage>("/api/stock", {
-      credentials: "include",
-    });
+    stock.value = await $fetch<StockPage>('/api/stock', {
+      credentials: 'include',
+    })
   } catch (error) {
-    const detail = (error as { data?: { detail?: string } }).data?.detail;
-    toast.error(detail || "Impossible de charger le stock.");
+    const detail = (error as { data?: { detail?: string } }).data?.detail
+    toast.error(detail || 'Impossible de charger le stock.')
   } finally {
-    loading = false;
+    loading = false
   }
 }
 
 useLiveRefresh(() => load(), {
   onFocus: false,
-  paths: ["/api/stock"],
+  paths: ['/api/stock'],
   // Un panneau en cours d'édition : on attend qu'il ait fini.
   isBusy: () => editingPanels.value.size > 0,
-});
-const onFocus = () => void load();
-onMounted(() => window.addEventListener("focus", onFocus));
-onBeforeUnmount(() => window.removeEventListener("focus", onFocus));
+})
+const onFocus = () => void load()
+onMounted(() => window.addEventListener('focus', onFocus))
+onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 
 const sections = [
   ...STOCK_LOCATIONS,
   {
-    key: "commandes" as const,
-    label: "Commandes",
-    icon: "lucide:shopping-cart",
-    description:
-      "Commandes passées aux entreprises, à partir des quantités à commander.",
+    key: 'commandes' as const,
+    label: 'Commandes',
+    icon: 'lucide:shopping-cart',
+    description: 'Commandes passées aux entreprises, à partir des quantités à commander.',
   },
-];
-type StockSection = (typeof sections)[number]["key"];
+]
+type StockSection = (typeof sections)[number]['key']
 
 const { active: activeSection, select: selectSection } = useHashTab(
   sections.map((section) => section.key) as StockSection[],
-  "frigo",
-);
+  'frigo',
+)
 
 function moveSectionTab(step: -1 | 1) {
-  const index = sections.findIndex(
-    (section) => section.key === activeSection.value,
-  );
-  const next = sections[(index + step + sections.length) % sections.length];
-  if (!next) return;
-  selectSection(next.key);
-  nextTick(() =>
-    document.querySelector<HTMLElement>(`#stock-tab-${next.key}`)?.focus(),
-  );
+  const index = sections.findIndex((section) => section.key === activeSection.value)
+  const next = sections[(index + step + sections.length) % sections.length]
+  if (!next) return
+  selectSection(next.key)
+  nextTick(() => document.querySelector<HTMLElement>(`#stock-tab-${next.key}`)?.focus())
 }
 
 function itemsOf(location: StockLocationKey) {
   return stock.value.items
     .filter((item) => item.location === location)
-    .sort(
-      (a, b) => Number(b.is_blood) - Number(a.is_blood) || a.position - b.position,
-    );
+    .sort((a, b) => Number(b.is_blood) - Number(a.is_blood) || a.position - b.position)
 }
 function locationOf(location: StockLocationKey) {
-  return stock.value.locations.find((entry) => entry.key === location) ?? null;
+  return stock.value.locations.find((entry) => entry.key === location) ?? null
 }
 
 const itemsToOrder = computed(
   () => stock.value.items.filter((item) => orderQuantity(item) > 0).length,
-);
+)
 /** Prix unitaires, prix de gros compris. */
 const prices = computed(() =>
   unitPrices(stock.value.items, stock.value.price_groups ?? []),
-);
+)
 const estimatedOrderPrice = computed(() =>
   stock.value.items.reduce(
     (sum, item) =>
       sum + orderQuantity(item) * (prices.value.get(item.id) ?? item.unit_price),
     0,
   ),
-);
-const today = useToday();
+)
+const today = useToday()
 const usableBloodBags = computed(() => {
-  const todayValue = today.value;
+  const todayValue = today.value
   return stock.value.blood_batches
     .filter((batch) => batch.expires_on >= todayValue)
-    .reduce((sum, batch) => sum + batch.quantity, 0);
-});
+    .reduce((sum, batch) => sum + batch.quantity, 0)
+})
 const pendingOrders = computed(
-  () => stock.value.orders.filter((order) => order.status === "pending").length,
-);
+  () => stock.value.orders.filter((order) => order.status === 'pending').length,
+)
 </script>
 
 <template>
@@ -155,15 +146,17 @@ const pendingOrders = computed(
           <p class="stock-eyebrow"><span></span> BCES <b>/</b> LOGISTIQUE</p>
           <h1>Stock</h1>
           <p>
-            Suivez le frigo, les placards et les poches de sang, et passez les
-            commandes aux entreprises.
+            Suivez le frigo, les placards et les poches de sang, et passez les commandes
+            aux entreprises.
           </p>
         </div>
-        <div class="stock-overview" data-tour="stock-overview" aria-label="Résumé du stock">
+        <div
+          class="stock-overview"
+          data-tour="stock-overview"
+          aria-label="Résumé du stock"
+        >
           <article class="stock-stat stock-stat--items">
-            <span class="stock-stat__icon"
-              ><Icon name="lucide:package" size="18"
-            /></span>
+            <span class="stock-stat__icon"><Icon name="lucide:package" size="18" /></span>
             <span class="stock-stat__value"
               ><strong>{{ stock.items.length }}</strong
               ><small>Articles</small></span
@@ -191,18 +184,14 @@ const pendingOrders = computed(
             class="stock-stat stock-stat--blood"
             :title="`Au-delà de ${stock.blood_settings.donation_threshold ?? LSES_DONATION_THRESHOLD} poches utilisables, le surplus peut être donné au LSES.`"
           >
-            <span class="stock-stat__icon"
-              ><Icon name="lucide:droplet" size="18"
-            /></span>
+            <span class="stock-stat__icon"><Icon name="lucide:droplet" size="18" /></span>
             <span class="stock-stat__value"
               ><strong>{{ formatCount(usableBloodBags) }}</strong
               ><small>Poches utilisables</small></span
             >
           </article>
           <article class="stock-stat stock-stat--pending">
-            <span class="stock-stat__icon"
-              ><Icon name="lucide:truck" size="18"
-            /></span>
+            <span class="stock-stat__icon"><Icon name="lucide:truck" size="18" /></span>
             <span class="stock-stat__value"
               ><strong>{{ pendingOrders }}</strong
               ><small>Commandes en attente</small></span
@@ -405,8 +394,7 @@ const pendingOrders = computed(
   height: 38px;
   flex: 0 0 38px;
   place-items: center;
-  border: 1px solid
-    color-mix(in srgb, var(--stock-stat-color) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--stock-stat-color) 28%, transparent);
   border-radius: 12px;
   color: var(--stock-stat-color);
   background: color-mix(in srgb, var(--stock-stat-color) 12%, transparent);

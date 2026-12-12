@@ -5,10 +5,10 @@
  * ne passent pas par ici et restent en cache.
  */
 export default defineNitroPlugin((nitroApp) => {
-  nitroApp.hooks.hook("render:response", (response) => {
+  nitroApp.hooks.hook('render:response', (response) => {
     response.headers = {
       ...response.headers,
-      "cache-control": "private, no-store",
-    };
-  });
-});
+      'cache-control': 'private, no-store',
+    }
+  })
+})

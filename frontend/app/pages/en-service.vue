@@ -3,106 +3,108 @@
  * Qui est en service et où (tout le Dispatch sauf « Hors service BCES »).
  * Faite pour le téléphone ; ouverte à tout compte connecté et validé.
  */
-definePageMeta({ layout: "dispatch", title: "En service" });
-useHead({ title: "En service" });
+definePageMeta({ layout: 'dispatch', title: 'En service' })
+useHead({ title: 'En service' })
 
 interface OnDutyPerson {
-  name: string;
-  grade: string | null;
-  grade_color: string | null;
-  is_temporary?: boolean;
+  name: string
+  grade: string | null
+  grade_color: string | null
+  is_temporary?: boolean
 }
 interface OnDutyGroup {
-  kind: string;
-  label: string;
-  detail: string | null;
-  people: OnDutyPerson[];
+  kind: string
+  label: string
+  detail: string | null
+  people: OnDutyPerson[]
 }
 interface OnDuty {
-  count: number;
-  groups: OnDutyGroup[];
+  count: number
+  groups: OnDutyGroup[]
 }
 
 /** Icône et couleur de chaque case du Dispatch. */
 const KINDS: Record<string, { icon: string; color: string; away?: boolean }> = {
-  centrale: { icon: "lucide:radio-tower", color: "#46996d" },
-  intervention: { icon: "lucide:siren", color: "#d9534f" },
-  hopital: { icon: "lucide:heart-pulse", color: "#e0736f" },
-  astreinte: { icon: "lucide:phone-call", color: "#5b9bd5" },
-  "astreinte-fin": { icon: "lucide:moon-star", color: "#8e7cc3" },
-  conges: { icon: "lucide:palmtree", color: "#d4a548", away: true },
-  ipt: { icon: "lucide:accessibility", color: "#9aa7b6", away: true },
-  pause: { icon: "lucide:coffee", color: "#c08457", away: true },
-};
+  centrale: { icon: 'lucide:radio-tower', color: '#46996d' },
+  intervention: { icon: 'lucide:siren', color: '#d9534f' },
+  hopital: { icon: 'lucide:heart-pulse', color: '#e0736f' },
+  astreinte: { icon: 'lucide:phone-call', color: '#5b9bd5' },
+  'astreinte-fin': { icon: 'lucide:moon-star', color: '#8e7cc3' },
+  conges: { icon: 'lucide:palmtree', color: '#d4a548', away: true },
+  ipt: { icon: 'lucide:accessibility', color: '#9aa7b6', away: true },
+  pause: { icon: 'lucide:coffee', color: '#c08457', away: true },
+}
 const kindOf = (group: OnDutyGroup) =>
-  KINDS[group.kind] ?? { icon: "lucide:users", color: "#9aa7b6" };
+  KINDS[group.kind] ?? { icon: 'lucide:users', color: '#9aa7b6' }
 
-const headers = import.meta.server ? useRequestHeaders(["cookie"]) : undefined;
+const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const {
   data: onDuty,
   refresh,
   error,
   status,
 } = await useAsyncData(
-  "on-duty-details",
-  () => $fetch<OnDuty>("/api/on-duty/details", { credentials: "include", headers }),
+  'on-duty-details',
+  () => $fetch<OnDuty>('/api/on-duty/details', { credentials: 'include', headers }),
   { default: () => ({ count: 0, groups: [] }) },
-);
-const loading = computed(() => status.value === "pending");
-const updatedAt = ref(new Date());
-watch(onDuty, () => (updatedAt.value = new Date()));
+)
+const loading = computed(() => status.value === 'pending')
+const updatedAt = ref(new Date())
+watch(onDuty, () => (updatedAt.value = new Date()))
 const updatedLabel = computed(() =>
-  updatedAt.value.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
-);
+  updatedAt.value.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+)
 
 /** Disponibles (Centrale, interventions, Hôpital, astreintes) / en congé, IPT ou pause. */
 const awayCount = computed(() =>
   onDuty.value.groups
     .filter((group) => kindOf(group).away)
     .reduce((total, group) => total + group.people.length, 0),
-);
-const activeCount = computed(() => onDuty.value.count - awayCount.value);
+)
+const activeCount = computed(() => onDuty.value.count - awayCount.value)
 
-const search = ref("");
+const search = ref('')
 const normalize = (value: string) =>
-  value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("fr");
+  value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('fr')
 /** Recherche par nom, grade ou endroit. */
 const groups = computed(() => {
-  const query = normalize(search.value.trim());
-  if (!query) return onDuty.value.groups;
+  const query = normalize(search.value.trim())
+  if (!query) return onDuty.value.groups
   return onDuty.value.groups
     .map((group) => {
-      if (normalize(`${group.label} ${group.detail ?? ""}`).includes(query)) return group;
+      if (normalize(`${group.label} ${group.detail ?? ''}`).includes(query)) return group
       return {
         ...group,
         people: group.people.filter((person) =>
-          normalize(`${person.name} ${person.grade ?? ""}`).includes(query),
+          normalize(`${person.name} ${person.grade ?? ''}`).includes(query),
         ),
-      };
+      }
     })
-    .filter((group) => group.people.length);
-});
+    .filter((group) => group.people.length)
+})
 
 function initials(name: string) {
-  const parts = name.split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "?";
+  const parts = name.split(/\s+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?'
 }
 
 function groupId(group: OnDutyGroup) {
-  return `en-service-${normalize(group.label).replace(/[^a-z0-9]+/g, "-")}`;
+  return `en-service-${normalize(group.label).replace(/[^a-z0-9]+/g, '-')}`
 }
 
 function jumpTo(group: OnDutyGroup) {
-  document.getElementById(groupId(group))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document
+    .getElementById(groupId(group))
+    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 // Le Dispatch change sans cesse : rechargée à chaque mouvement, et toutes les 30 s par sécurité.
-useLiveRefresh(() => refresh(), { paths: ["/api/dispatch"] });
-let timer: ReturnType<typeof setInterval> | undefined;
+useLiveRefresh(() => refresh(), { paths: ['/api/dispatch'] })
+let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
-  timer = setInterval(() => void refresh(), 30_000);
-});
-onBeforeUnmount(() => clearInterval(timer));
+  timer = setInterval(() => void refresh(), 30_000)
+})
+onBeforeUnmount(() => clearInterval(timer))
 </script>
 
 <template>
@@ -127,10 +129,16 @@ onBeforeUnmount(() => clearInterval(timer));
     <section class="es__total" aria-live="polite">
       <div class="es__total-main">
         <strong>{{ onDuty.count }}</strong>
-        <span>{{ onDuty.count > 1 ? "personnes en service" : "personne en service" }}</span>
+        <span>{{
+          onDuty.count > 1 ? 'personnes en service' : 'personne en service'
+        }}</span>
       </div>
       <div v-if="onDuty.count" class="es__total-split">
-        <span><i class="is-active"></i>{{ activeCount }} disponible{{ activeCount > 1 ? "s" : "" }}</span>
+        <span
+          ><i class="is-active"></i>{{ activeCount }} disponible{{
+            activeCount > 1 ? 's' : ''
+          }}</span
+        >
         <span v-if="awayCount"><i></i>{{ awayCount }} en pause, congé ou IPT</span>
       </div>
     </section>
@@ -174,7 +182,9 @@ onBeforeUnmount(() => clearInterval(timer));
         </button>
       </label>
 
-      <p v-if="!groups.length" class="es__message">Aucun résultat pour « {{ search }} ».</p>
+      <p v-if="!groups.length" class="es__message">
+        Aucun résultat pour « {{ search }} ».
+      </p>
 
       <div class="es__groups">
         <section
@@ -186,7 +196,9 @@ onBeforeUnmount(() => clearInterval(timer));
           :style="{ '--kind': kindOf(group).color }"
         >
           <header class="es__group-head">
-            <span class="es__group-icon"><Icon :name="kindOf(group).icon" size="16" /></span>
+            <span class="es__group-icon"
+              ><Icon :name="kindOf(group).icon" size="16"
+            /></span>
             <div>
               <h2>{{ group.label }}</h2>
               <small v-if="group.detail">{{ group.detail }}</small>
@@ -212,7 +224,9 @@ onBeforeUnmount(() => clearInterval(timer));
               >
               <span class="es__name">{{ person.name }}</span>
               <!-- Tuile temporaire : même couleur que sur le Dispatch. -->
-              <span v-if="person.is_temporary" class="es__grade es__grade--temporary">LSES</span>
+              <span v-if="person.is_temporary" class="es__grade es__grade--temporary"
+                >LSES</span
+              >
               <span
                 v-else-if="person.grade"
                 class="es__grade"
@@ -224,7 +238,6 @@ onBeforeUnmount(() => clearInterval(timer));
         </section>
       </div>
     </template>
-
   </main>
 </template>
 

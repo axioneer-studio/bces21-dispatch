@@ -8,116 +8,126 @@ import {
   saveDispatchNote,
   updateSlot,
   unassignUser,
-} from "~/composables/useDispatchApi";
-import { useDispatchSocket } from "~/composables/useDispatchSocket";
-import { touchDragging } from "~/composables/useTouchDrag";
-import type { Agent } from "~/utils/agent";
-import { sortAgentsByGradeAndArrival } from "~/utils/agent";
+} from '~/composables/useDispatchApi'
+import { useDispatchSocket } from '~/composables/useDispatchSocket'
+import { touchDragging } from '~/composables/useTouchDrag'
+import type { Agent } from '~/utils/agent'
+import { sortAgentsByGradeAndArrival } from '~/utils/agent'
 import {
   demoIntervention,
   demoTemporaryAgent,
   useTutorialDemo,
-} from "~/utils/tutorials/demo";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
-import MarkdownIt from "markdown-it";
+} from '~/utils/tutorials/demo'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import MarkdownIt from 'markdown-it'
 
-const md = new MarkdownIt({ html: false, breaks: true, linkify: true });
+const md = new MarkdownIt({ html: false, breaks: true, linkify: true })
 
-definePageMeta({ layout: "dispatch" });
-useHead({ title: "Dispatch" });
+definePageMeta({ layout: 'dispatch' })
+useHead({ title: 'Dispatch' })
 
 interface DispatchUser {
-  id: number;
-  is_super_admin: boolean;
-  grade_permissions: string[];
+  id: number
+  is_super_admin: boolean
+  grade_permissions: string[]
 }
 
 const {
   data: meData,
   pending: mePending,
   refresh: refreshMe,
-} =
-  await useAsyncData<DispatchUser | null>("me-dispatch", async () => {
-    try {
-      const headers = import.meta.server
-        ? useRequestHeaders(["cookie"])
-        : undefined;
-      return await $fetch<DispatchUser>("/api/me", {
-        credentials: "include",
-        headers,
-      });
-    } catch {
-      return null;
-    }
-  });
+} = await useAsyncData<DispatchUser | null>('me-dispatch', async () => {
+  try {
+    const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
+    return await $fetch<DispatchUser>('/api/me', {
+      credentials: 'include',
+      headers,
+    })
+  } catch {
+    return null
+  }
+})
 
 if (!mePending && !meData.value) {
-  await navigateTo("/");
+  await navigateTo('/')
 }
 
-const { data: agentsData, pending: agentsPending } = await useAsyncData<
-  Agent[]
->("dispatch-employees", async () => {
-  try {
-    const headers = import.meta.server
-      ? useRequestHeaders(["cookie"])
-      : undefined;
-    return await $fetch<Agent[]>("/api/employees", {
-      credentials: "include",
-      headers,
-    });
-  } catch {
-    return [];
-  }
-});
+const { data: agentsData, pending: agentsPending } = await useAsyncData<Agent[]>(
+  'dispatch-employees',
+  async () => {
+    try {
+      const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
+      return await $fetch<Agent[]>('/api/employees', {
+        credentials: 'include',
+        headers,
+      })
+    } catch {
+      return []
+    }
+  },
+)
 
 /** Visite guidée : exemples affichés dans ce navigateur seulement, jamais enregistrés. */
-const tutorialDemo = useTutorialDemo();
+const tutorialDemo = useTutorialDemo()
 const agents = computed<Agent[]>(() => {
-  const list = agentsData.value ?? [];
-  return tutorialDemo.value && !list.some((agent) => agent.is_temporary && agent.is_active)
+  const list = agentsData.value ?? []
+  return tutorialDemo.value &&
+    !list.some((agent) => agent.is_temporary && agent.is_active)
     ? [...list, demoTemporaryAgent()]
-    : list;
-});
-const toast = useAppToast();
+    : list
+})
+const toast = useAppToast()
 /** Spectateur : le Dispatch en lecture seule, sans aucune action. */
-const spectator = useSpectator();
+const spectator = useSpectator()
 // Droits du grade, action par action (Direction › Grades).
-watch(meData, (me) => setGradeRights(me), { immediate: true });
-const rights = useDispatchRights();
-const canManageAssignments = rights.tiles;
-const canManageSlots = rights.interventions;
-const temporaryTile = useTemporaryTile();
+watch(meData, (me) => setGradeRights(me), { immediate: true })
+const rights = useDispatchRights()
+const canManageAssignments = rights.tiles
+const canManageSlots = rights.interventions
+const temporaryTile = useTemporaryTile()
 
 async function refreshAgents() {
   try {
-    agentsData.value = await $fetch<Agent[]>("/api/employees", {
-      credentials: "include",
-    });
+    agentsData.value = await $fetch<Agent[]>('/api/employees', {
+      credentials: 'include',
+    })
   } catch {
-    toast.error("Mise à jour des employés impossible.");
+    toast.error('Mise à jour des employés impossible.')
   }
 }
 // Droits du compte en direct : un grade qui gagne ou perd un droit (Direction),
 // ou un employé qui change de grade, s'applique sans recharger la page.
-const LIVE_RIGHTS_PATHS = ["/api/me", "/api/direction", "/api/employee", "/api/admin", "/api/auth"];
-useLiveRefresh(() => refreshMe(), { paths: LIVE_RIGHTS_PATHS });
+const LIVE_RIGHTS_PATHS = [
+  '/api/me',
+  '/api/direction',
+  '/api/employee',
+  '/api/admin',
+  '/api/auth',
+]
+useLiveRefresh(() => refreshMe(), { paths: LIVE_RIGHTS_PATHS })
 // Le reste du Dispatch arrive par WebSocket (snapshot) ; les tuiles des agents
 // (grade, compétences, photo…) suivent aussi toute autre modification.
 useLiveRefresh(
   async () => {
-    agentsData.value = await $fetch<Agent[]>("/api/employees", {
-      credentials: "include",
-    });
+    agentsData.value = await $fetch<Agent[]>('/api/employees', {
+      credentials: 'include',
+    })
   },
   {
     onFocus: false,
     isBusy: () => touchDragging.value,
-    paths: ["/api/employee", "/api/direction", "/api/admin/users", "/api/formation", "/api/trainings", "/api/me"],
+    paths: [
+      '/api/employee',
+      '/api/direction',
+      '/api/admin/users',
+      '/api/formation',
+      '/api/trainings',
+      '/api/me',
+    ],
   },
-);
+)
 
-const dispatchStore = useDispatchStore();
+const dispatchStore = useDispatchStore()
 const {
   slots,
   interventions,
@@ -130,248 +140,237 @@ const {
   beginEmployeeMove,
   completeEmployeeMove,
   cancelEmployeeMove,
-} = dispatchStore;
-const { connect, disconnect } = useDispatchSocket(refreshAgents);
-const movingEmployees = new Set<number>();
-const noteDraft = ref("");
-const noteDirty = ref(false);
-const savingNote = ref(false);
-const editingNote = ref(false);
-const noteEditor = ref<HTMLTextAreaElement | null>(null);
-const noteText = computed(() => snapshot.value.note?.trim() ?? "");
+} = dispatchStore
+const { connect, disconnect } = useDispatchSocket(refreshAgents)
+const movingEmployees = new Set<number>()
+const noteDraft = ref('')
+const noteDirty = ref(false)
+const savingNote = ref(false)
+const editingNote = ref(false)
+const noteEditor = ref<HTMLTextAreaElement | null>(null)
+const noteText = computed(() => snapshot.value.note?.trim() ?? '')
 const noteHtml = computed(() => {
-  const note = noteText.value;
-  return note ? md.render(note) : "";
-});
+  const note = noteText.value
+  return note ? md.render(note) : ''
+})
 
 const { data: initialSnapshot, pending: snapshotPending } = await useAsyncData(
-  "dispatch-snapshot-initial",
+  'dispatch-snapshot-initial',
   async () => {
     try {
-      return await fetchSnapshot();
+      return await fetchSnapshot()
     } catch {
-      return null;
+      return null
     }
   },
-);
+)
 
 if (initialSnapshot.value) {
-  applySnapshot(initialSnapshot.value);
-  noteDraft.value = initialSnapshot.value.note ?? "";
+  applySnapshot(initialSnapshot.value)
+  noteDraft.value = initialSnapshot.value.note ?? ''
 }
 
-onMounted(() => connect());
-onBeforeUnmount(() => disconnect());
+onMounted(() => connect())
+onBeforeUnmount(() => disconnect())
 
 watch(
   () => snapshot.value.note,
   (note) => {
-    if (!editingNote.value && !noteDirty.value) noteDraft.value = note ?? "";
+    if (!editingNote.value && !noteDirty.value) noteDraft.value = note ?? ''
   },
-);
+)
 
 watch(connected, (v) => {
-  if (v) toast.success("Synchronisation en direct.");
-});
+  if (v) toast.success('Synchronisation en direct.')
+})
 
-const byKind = (kind: string) =>
-  slots.value.find((s) => s.kind === kind) ?? null;
-const astreinte = computed(() => byKind("astreinte"));
-const conges = computed(() => byKind("conges"));
-const ipt = computed(() => byKind("ipt"));
-const astreinteFin = computed(() => byKind("astreinte-fin"));
-const pause = computed(() => byKind("pause"));
-const clearCentraleVisible = ref(false);
-const clearingCentrale = ref(false);
-const activeAgents = computed(() =>
-  agents.value.filter((agent) => agent.is_active),
-);
+const byKind = (kind: string) => slots.value.find((s) => s.kind === kind) ?? null
+const astreinte = computed(() => byKind('astreinte'))
+const conges = computed(() => byKind('conges'))
+const ipt = computed(() => byKind('ipt'))
+const astreinteFin = computed(() => byKind('astreinte-fin'))
+const pause = computed(() => byKind('pause'))
+const clearCentraleVisible = ref(false)
+const clearingCentrale = ref(false)
+const activeAgents = computed(() => agents.value.filter((agent) => agent.is_active))
 const hasCentraleInfo = computed(() =>
   Boolean(
     centrale.value?.status ||
-      centrale.value?.location ||
-      centrale.value?.zip_code ||
-      centrale.value?.consultation_room,
+    centrale.value?.location ||
+    centrale.value?.zip_code ||
+    centrale.value?.consultation_room,
   ),
-);
+)
 
 /** Pendant une visite, une intervention d'exemple s'il n'y en a aucune. */
 const shownInterventions = computed(() =>
   tutorialDemo.value && !interventions.value.length
     ? [demoIntervention(snapshot.value.statuses)]
     : interventions.value,
-);
+)
 
 // Agents pas encore assignés → pool "Hors service BCES"
 const pool = computed(() => {
-  const taken = new Set<number>();
-  for (const s of slots.value)
-    for (const a of s.assignments) taken.add(a.employee_id);
+  const taken = new Set<number>()
+  for (const s of slots.value) for (const a of s.assignments) taken.add(a.employee_id)
   return sortAgentsByGradeAndArrival(
     activeAgents.value.filter((agent) => !taken.has(agent.id)),
-  );
-});
+  )
+})
 /** Hors service BCES : les tuiles temporaires (LSES) n'y sont pas comptées. */
-const poolCount = computed(
-  () => pool.value.filter((agent) => !agent.is_temporary).length,
-);
+const poolCount = computed(() => pool.value.filter((agent) => !agent.is_temporary).length)
 /** Nombre de personnes dans un poste (en-têtes des zones). */
 const headcount = (slot: { assignments: unknown[] } | null | undefined) =>
-  slot?.assignments.length ?? 0;
+  slot?.assignments.length ?? 0
 const interventionCount = computed(() =>
   interventions.value.reduce((total, slot) => total + headcount(slot), 0),
-);
+)
 /** Hôpital compte aussi la Centrale et les interventions : tout le service actif. */
 const hopitalCount = computed(
   () => headcount(hopital.value) + headcount(centrale.value) + interventionCount.value,
-);
+)
 const allEmployeesOffDuty = computed(
   () =>
     !agentsPending.value &&
     activeAgents.value.length > 0 &&
     pool.value.length === activeAgents.value.length,
-);
+)
 
 async function onEmployeeDrop(employeeId: number, targetSlotId: number | null) {
-  if (!canManageAssignments.value || movingEmployees.has(employeeId)) return;
+  if (!canManageAssignments.value || movingEmployees.has(employeeId)) return
   const sourceSlot = slots.value.find((slot) =>
-    slot.assignments.some(
-      (assignment) => assignment.employee_id === employeeId,
-    ),
-  );
-  if (sourceSlot?.id === targetSlotId || (targetSlotId === null && !sourceSlot))
-    return;
+    slot.assignments.some((assignment) => assignment.employee_id === employeeId),
+  )
+  if (sourceSlot?.id === targetSlotId || (targetSlotId === null && !sourceSlot)) return
 
-  movingEmployees.add(employeeId);
-  beginEmployeeMove(employeeId, targetSlotId);
+  movingEmployees.add(employeeId)
+  beginEmployeeMove(employeeId, targetSlotId)
   try {
     const updatedSlot =
       targetSlotId === null
         ? await unassignUser(sourceSlot!.id, employeeId)
-        : await assignUser(targetSlotId, employeeId);
-    completeEmployeeMove(employeeId, updatedSlot);
+        : await assignUser(targetSlotId, employeeId)
+    completeEmployeeMove(employeeId, updatedSlot)
   } catch {
     toast.error(
-      targetSlotId === null
-        ? "Désassignation impossible."
-        : "Assignation impossible.",
-    );
-    cancelEmployeeMove(employeeId);
+      targetSlotId === null ? 'Désassignation impossible.' : 'Assignation impossible.',
+    )
+    cancelEmployeeMove(employeeId)
     try {
-      applySnapshot(await fetchSnapshot());
+      applySnapshot(await fetchSnapshot())
     } catch {
-      toast.error("Synchronisation du Dispatch impossible.");
+      toast.error('Synchronisation du Dispatch impossible.')
     }
   } finally {
-    movingEmployees.delete(employeeId);
+    movingEmployees.delete(employeeId)
   }
 }
 
-const adding = ref<boolean>(false);
+const adding = ref<boolean>(false)
 async function addIntervention() {
-  if (adding.value) return;
-  adding.value = true;
+  if (adding.value) return
+  adding.value = true
   try {
-    await createSlot("intervention");
+    await createSlot('intervention')
   } catch {
-    toast.error("Création impossible.");
+    toast.error('Création impossible.')
   } finally {
-    adding.value = false;
+    adding.value = false
   }
 }
 
 async function clearCentraleInfo() {
-  if (!centrale.value || clearingCentrale.value || !hasCentraleInfo.value) return;
-  clearingCentrale.value = true;
+  if (!centrale.value || clearingCentrale.value || !hasCentraleInfo.value) return
+  clearingCentrale.value = true
   try {
     await updateSlot(centrale.value.id, {
       status: null,
       location: null,
       zip_code: null,
       consultation_room: null,
-    });
-    clearCentraleVisible.value = false;
-    toast.success("Les informations de Centrale ont été vidées.");
+    })
+    clearCentraleVisible.value = false
+    toast.success('Les informations de Centrale ont été vidées.')
   } catch {
-    toast.error("Impossible de vider les informations de Centrale.");
+    toast.error('Impossible de vider les informations de Centrale.')
   } finally {
-    clearingCentrale.value = false;
+    clearingCentrale.value = false
   }
 }
 
-const addingFleetEntry = ref(false);
+const addingFleetEntry = ref(false)
 async function addFleetEntry() {
-  if (addingFleetEntry.value) return;
-  addingFleetEntry.value = true;
+  if (addingFleetEntry.value) return
+  addingFleetEntry.value = true
   try {
-    await createFleetEntry();
+    await createFleetEntry()
   } catch {
-    toast.error("Ajout de la ligne impossible.");
+    toast.error('Ajout de la ligne impossible.')
   } finally {
-    addingFleetEntry.value = false;
+    addingFleetEntry.value = false
   }
 }
 
 /** Date de la dernière répa flotte, affichée dans l'en-tête de la flotte. */
 const fleetRepairedLabel = computed(() => {
-  const value = snapshot.value.state?.fleet_repaired_at;
-  if (!value) return "";
-  const date = new Date(value);
-  const day = date.toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-  });
-  const time = date.toLocaleTimeString("fr-FR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return `${day} à ${time}`;
-});
+  const value = snapshot.value.state?.fleet_repaired_at
+  if (!value) return ''
+  const date = new Date(value)
+  const day = date.toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+  })
+  const time = date.toLocaleTimeString('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return `${day} à ${time}`
+})
 
 /** Répa flotte (tout vider) : confirmation d'abord, la flotte se recharge par le direct. */
-const clearFleetVisible = ref(false);
-const clearingFleet = ref(false);
+const clearFleetVisible = ref(false)
+const clearingFleet = ref(false)
 async function clearFleetEntries() {
-  if (clearingFleet.value) return;
-  clearingFleet.value = true;
+  if (clearingFleet.value) return
+  clearingFleet.value = true
   try {
-    await clearFleet();
-    toast.success("Répa flotte faite : la flotte est vidée.");
+    await clearFleet()
+    toast.success('Répa flotte faite : la flotte est vidée.')
   } catch {
-    toast.error("Impossible de faire la répa flotte.");
+    toast.error('Impossible de faire la répa flotte.')
   } finally {
-    clearingFleet.value = false;
-    clearFleetVisible.value = false;
+    clearingFleet.value = false
+    clearFleetVisible.value = false
   }
 }
 
 async function saveNote() {
-  if (savingNote.value || !noteDirty.value) return;
-  savingNote.value = true;
+  if (savingNote.value || !noteDirty.value) return
+  savingNote.value = true
   try {
-    const updatedSnapshot = await saveDispatchNote(noteDraft.value);
-    applySnapshot(updatedSnapshot);
-    noteDirty.value = false;
+    const updatedSnapshot = await saveDispatchNote(noteDraft.value)
+    applySnapshot(updatedSnapshot)
+    noteDirty.value = false
   } catch {
-    toast.error("Mise à jour du bloc-notes impossible.");
+    toast.error('Mise à jour du bloc-notes impossible.')
   } finally {
-    savingNote.value = false;
+    savingNote.value = false
   }
 }
 
 async function editNote() {
-  if (!rights.note.value || editingNote.value || savingNote.value) return;
-  if (!noteDirty.value) noteDraft.value = snapshot.value.note ?? "";
-  editingNote.value = true;
-  await nextTick();
-  noteEditor.value?.focus();
-  const end = noteEditor.value?.value.length ?? 0;
-  noteEditor.value?.setSelectionRange(end, end);
+  if (!rights.note.value || editingNote.value || savingNote.value) return
+  if (!noteDirty.value) noteDraft.value = snapshot.value.note ?? ''
+  editingNote.value = true
+  await nextTick()
+  noteEditor.value?.focus()
+  const end = noteEditor.value?.value.length ?? 0
+  noteEditor.value?.setSelectionRange(end, end)
 }
 
 async function finishNoteEdit() {
-  editingNote.value = false;
-  await saveNote();
+  editingNote.value = false
+  await saveNote()
 }
 </script>
 
@@ -571,7 +570,7 @@ async function finishNoteEdit() {
           <section class="z z--ipt">
             <header class="z__head">
               <Icon name="lucide:accessibility" size="12" /><span>IPT</span>
-            <span class="z__count">{{ headcount(ipt) }}</span>
+              <span class="z__count">{{ headcount(ipt) }}</span>
             </header>
             <SlotPanel
               :slot="ipt ?? undefined"
@@ -601,7 +600,7 @@ async function finishNoteEdit() {
           <section class="z z--pause">
             <header class="z__head">
               <Icon name="lucide:coffee" size="12" /><span>Pause</span>
-            <span class="z__count">{{ headcount(pause) }}</span>
+              <span class="z__count">{{ headcount(pause) }}</span>
             </header>
             <SlotPanel
               :slot="pause ?? undefined"
@@ -724,11 +723,11 @@ async function finishNoteEdit() {
     minmax(90px, max-content) minmax(0, 1fr)
     max-content max-content 200px;
   grid-template-areas:
-    "left hopital hors radio"
-    "left hopital hors radio"
-    "left lower lower radio"
-    "left lower lower radio"
-    "left tools tools radio";
+    'left hopital hors radio'
+    'left hopital hors radio'
+    'left lower lower radio'
+    'left lower lower radio'
+    'left tools tools radio';
   gap: 4px;
   height: 100%;
   min-height: 0;
@@ -741,8 +740,8 @@ async function finishNoteEdit() {
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   grid-template-rows: auto auto;
   grid-template-areas:
-    "astreinte conges"
-    "bottom bottom";
+    'astreinte conges'
+    'bottom bottom';
   gap: 4px;
   min-width: 0;
   min-height: 0;
@@ -752,7 +751,7 @@ async function finishNoteEdit() {
   grid-area: bottom;
   display: grid;
   grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.35fr) minmax(0, 1fr);
-  grid-template-areas: "ipt fin pause";
+  grid-template-areas: 'ipt fin pause';
   gap: 4px;
   min-width: 0;
   min-height: 0;
@@ -786,7 +785,13 @@ async function finishNoteEdit() {
   padding: 10px 12px;
   color: var(--dp-text);
   background: var(--dp-panel-2);
-  font: 11px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font:
+    11px/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
   text-align: center;
   scrollbar-width: thin;
   scrollbar-color: var(--dp-line-strong) transparent;
@@ -1470,12 +1475,12 @@ async function finishNoteEdit() {
   .dp__board {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
-      "left left"
-      "hopital hopital"
-      "hors hors"
-      "lower lower"
-      "tools tools"
-      "radio radio";
+      'left left'
+      'hopital hopital'
+      'hors hors'
+      'lower lower'
+      'tools tools'
+      'radio radio';
     grid-template-rows:
       minmax(420px, max-content) minmax(220px, auto)
       220px 230px 180px 400px;

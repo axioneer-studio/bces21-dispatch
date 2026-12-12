@@ -1,31 +1,30 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
-import tailwindcss from "@tailwindcss/vite";
-import { readFileSync } from "node:fs";
+import tailwindcss from '@tailwindcss/vite'
+import { readFileSync } from 'node:fs'
 
-declare const process: any;
+declare const process: any
 
-const publicApiBase =
-  process.env.NUXT_PUBLIC_API_BASE || "http://localhost:8000";
+const publicApiBase = process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:8000'
 const apiProxyBase = (
   process.env.API_INTERNAL_BASE ||
   process.env.NUXT_PUBLIC_API_BASE ||
-  "http://localhost:8000"
-).replace(/\/$/, "");
+  'http://localhost:8000'
+).replace(/\/$/, '')
 const frontendPackage = JSON.parse(
-  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
-) as { version: string };
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string }
 
 export default defineNuxtConfig({
-  compatibilityDate: "2025-07-15",
+  compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
 
-  modules: ["@nuxt/ui", "@nuxt/icon", "@pinia/nuxt", "@vueuse/nuxt", "@nuxt/eslint"],
+  modules: ['@nuxt/ui', '@nuxt/icon', '@pinia/nuxt', '@vueuse/nuxt', '@nuxt/eslint'],
 
   icon: {
-    localApiEndpoint: "/_nuxt_icon",
+    localApiEndpoint: '/_nuxt_icon',
   },
 
-  css: ["~/assets/css/main.css", "~/assets/css/dispatch.css"],
+  css: ['~/assets/css/main.css', '~/assets/css/dispatch.css'],
 
   vite: {
     plugins: [tailwindcss()],
@@ -34,38 +33,38 @@ export default defineNuxtConfig({
   app: {
     head: {
       // Titre « <page> • <nom du site> » : titleTemplate dans app.vue.
-      title: "Dispatch",
-      htmlAttrs: { lang: "fr", class: "dark" },
-      bodyAttrs: { class: "dark-body" },
+      title: 'Dispatch',
+      htmlAttrs: { lang: 'fr', class: 'dark' },
+      bodyAttrs: { class: 'dark-body' },
       meta: [
-        { charset: "utf-8" },
-        { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { name: "color-scheme", content: "dark" },
-        { name: "theme-color", content: "#46996D" },
+        { charset: 'utf-8' },
+        { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        { name: 'color-scheme', content: 'dark' },
+        { name: 'theme-color', content: '#46996D' },
         {
-          name: "description",
+          name: 'description',
           content:
             "Dispatch BCES - Plateforme web tout-en-un dédiée à la gestion opérationnelle des services de secours, centralisant les interventions, les équipes, les effectifs, les véhicules, les ressources et l'ensemble des opérations quotidiennes au sein d'une interface unique.",
         },
         // Open Graph
         {
-          property: "og:description",
+          property: 'og:description',
           content:
             "Dispatch BCES - Plateforme web tout-en-un dédiée à la gestion opérationnelle des services de secours, centralisant les interventions, les équipes, les effectifs, les véhicules, les ressources et l'ensemble des opérations quotidiennes au sein d'une interface unique.",
         },
-        { property: "og:type", content: "website" },
-        { property: "og:url", content: "https://bces.axioneer.com" },
+        { property: 'og:type', content: 'website' },
+        { property: 'og:url', content: 'https://bces.axioneer.com' },
         // og:title, og:site_name, twitter:title, og:image, twitter:image : app.vue
         // (nom et image de fond réglés dans Administration › Paramètres).
         // Twitter
-        { name: "twitter:card", content: "summary_large_image" },
+        { name: 'twitter:card', content: 'summary_large_image' },
         {
-          name: "twitter:description",
+          name: 'twitter:description',
           content:
             "Dispatch BCES - Plateforme web tout-en-un dédiée à la gestion opérationnelle des services de secours, centralisant les interventions, les équipes, les effectifs, les véhicules, les ressources et l'ensemble des opérations quotidiennes au sein d'une interface unique.",
         },
         // Facebook
-        { property: "fb:app_id", content: "" },
+        { property: 'fb:app_id', content: '' },
       ],
       // Favicon : le logo du site, ajouté par app.vue (réglable dans Paramètres).
     },
@@ -75,29 +74,28 @@ export default defineNuxtConfig({
     colorMode: false,
   },
   devServer: {
-    host: "localhost",
+    host: 'localhost',
   },
   nitro: {
     compressPublicAssets: true,
     routeRules: {
-      "/api/**": {
-        proxy: apiProxyBase + "/api/**",
+      '/api/**': {
+        proxy: apiProxyBase + '/api/**',
       },
-      "/ws/**": {
-        proxy: apiProxyBase + "/ws/**",
+      '/ws/**': {
+        proxy: apiProxyBase + '/ws/**',
       },
     },
   },
 
   runtimeConfig: {
     /** Journal des requêtes : NUXT_REQUEST_LOG=false le coupe, =all ajoute /_nuxt. */
-    requestLog: "true",
+    requestLog: 'true',
     public: {
       appVersion: frontendPackage.version,
       apiBase: publicApiBase,
-      discordAuthUrl:
-        process.env.NUXT_PUBLIC_DISCORD_AUTH_URL || "/api/auth/discord/url",
-      timezone: process.env.NUXT_PUBLIC_TIMEZONE || "Europe/Paris",
+      discordAuthUrl: process.env.NUXT_PUBLIC_DISCORD_AUTH_URL || '/api/auth/discord/url',
+      timezone: process.env.NUXT_PUBLIC_TIMEZONE || 'Europe/Paris',
     },
   },
-});
+})

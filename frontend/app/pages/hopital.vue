@@ -1,44 +1,42 @@
 <script setup lang="ts">
-definePageMeta({ layout: "dispatch" });
-useHead({ title: "Hôpital" });
+definePageMeta({ layout: 'dispatch' })
+useHead({ title: 'Hôpital' })
 
 const hospitalSections = [
   {
-    key: "rooms",
-    label: "Chambres",
-    icon: "lucide:bed-double",
-    title: "Chambres",
-    description: "Occupation des chambres de l’hôpital.",
+    key: 'rooms',
+    label: 'Chambres',
+    icon: 'lucide:bed-double',
+    title: 'Chambres',
+    description: 'Occupation des chambres de l’hôpital.',
   },
   {
-    key: "morgue",
-    label: "Morgue",
-    icon: "lucide:tombstone",
-    title: "Morgue",
-    description: "Corps en cellule réfrigérée et urnes des défunts incinérés.",
+    key: 'morgue',
+    label: 'Morgue',
+    icon: 'lucide:tombstone',
+    title: 'Morgue',
+    description: 'Corps en cellule réfrigérée et urnes des défunts incinérés.',
   },
-] as const;
+] as const
 
-type HospitalSection = (typeof hospitalSections)[number]["key"];
+type HospitalSection = (typeof hospitalSections)[number]['key']
 
 const { active: activeSection, select: selectSection } = useHashTab(
   hospitalSections.map((section) => section.key),
-  "rooms",
-);
+  'rooms',
+)
 
 function moveSectionTab(step: -1 | 1) {
   const index = hospitalSections.findIndex(
     (section) => section.key === activeSection.value,
-  );
+  )
   const next =
-    hospitalSections[
-      (index + step + hospitalSections.length) % hospitalSections.length
-    ];
-  if (!next) return;
-  selectSection(next.key);
+    hospitalSections[(index + step + hospitalSections.length) % hospitalSections.length]
+  if (!next) return
+  selectSection(next.key)
   nextTick(() =>
     document.querySelector<HTMLElement>(`#hospital-tab-${next.key}`)?.focus(),
-  );
+  )
 }
 </script>
 
@@ -77,14 +75,7 @@ function moveSectionTab(step: -1 | 1) {
       role="tabpanel"
       :aria-labelledby="`hospital-tab-${section.key}`"
     >
-      <div class="hospital-section__heading">
-        <h2>{{ section.title }}</h2>
-        <p>{{ section.description }}</p>
-      </div>
-      <RoomsPanel
-        v-if="section.key === 'rooms'"
-        :active="activeSection === 'rooms'"
-      />
+      <RoomsPanel v-if="section.key === 'rooms'" :active="activeSection === 'rooms'" />
       <MorguePanel v-else :active="activeSection === 'morgue'" />
     </section>
   </main>
@@ -153,7 +144,11 @@ function moveSectionTab(step: -1 | 1) {
   border: 1px solid var(--dp-line);
   border-radius: 18px;
   background:
-    linear-gradient(145deg, color-mix(in srgb, var(--dp-lift) 2.5%, transparent), transparent 55%),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--dp-lift) 2.5%, transparent),
+      transparent 55%
+    ),
     var(--dp-panel);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.14);
 }
@@ -170,5 +165,35 @@ function moveSectionTab(step: -1 | 1) {
   color: var(--dp-text-2);
   font-size: 13px;
   line-height: 1.6;
+}
+/* ==========================================================================
+   Refonte : plus de grand cadre autour de l'onglet.
+   Le titre est déjà dans l'onglet et dans le header (compteurs).
+   ========================================================================== */
+.hospital-page {
+  padding: 16px 18px;
+  background: var(--dp-bg);
+}
+/* Onglets : même barre que les autres pages (Direction, Stock, Administration). */
+.hospital-nav {
+  gap: 4px;
+  padding: 6px;
+}
+.hospital-nav button {
+  min-height: 38px;
+  border: 0;
+}
+.hospital-nav button:hover {
+  background: color-mix(in srgb, var(--dp-lift) 4%, transparent);
+}
+.hospital-nav button.is-active {
+  background: var(--dp-accent-soft);
+}
+.hospital-section {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 </style>

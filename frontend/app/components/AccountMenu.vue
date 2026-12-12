@@ -1,205 +1,189 @@
 <script setup lang="ts">
 interface AccountUser {
-  discord_username: string;
-  prenom_rp: string | null;
-  nom_rp: string | null;
+  discord_username: string
+  prenom_rp: string | null
+  nom_rp: string | null
   /** Une tuile active est liée au compte. */
-  has_tile: boolean;
+  has_tile: boolean
   /** Image de profil choisie dans Ma tuile ; absente : les initiales. */
-  avatar_url: string | null;
+  avatar_url: string | null
   /** Message court visible par tous dans le détail de sa tuile. */
-  profile_message: string | null;
+  profile_message: string | null
 }
 
-const requestHeaders = import.meta.server
-  ? useRequestHeaders(["cookie"])
-  : undefined;
+const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const { data: account, refresh: refreshAccount } = await useAsyncData(
-  "account-menu-user",
+  'account-menu-user',
   async () => {
     try {
-      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
-      return await requestFetch<AccountUser>("/api/me", {
-        credentials: "include",
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch
+      return await requestFetch<AccountUser>('/api/me', {
+        credentials: 'include',
         headers: requestHeaders,
-      });
+      })
     } catch {
-      return null;
+      return null
     }
   },
-);
+)
 
 // Nom, photo et grade à jour sans F5 (cf. useLiveRefresh).
 useLiveRefresh(refreshAccount, {
   onFocus: false,
-  paths: [
-    "/api/me",
-    "/api/auth",
-    "/api/admin/users",
-    "/api/employee",
-    "/api/direction",
-  ],
-});
+  paths: ['/api/me', '/api/auth', '/api/admin/users', '/api/employee', '/api/direction'],
+})
 
-const { logout, loggingOut } = useLogout();
-const route = useRoute();
+const { logout, loggingOut } = useLogout()
+const route = useRoute()
 /** Spectateur : pas de « Ma tuile », il ne modifie rien. */
-const spectator = useSpectator();
-const { run: tutorialRun } = useTutorial();
-const appearanceOpen = ref(false);
-const tileOpen = ref(false);
-const tutorialsOpen = ref(false);
+const spectator = useSpectator()
+const { run: tutorialRun } = useTutorial()
+const appearanceOpen = ref(false)
+const tileOpen = ref(false)
+const tutorialsOpen = ref(false)
 
 function openAppearance() {
-  closeMenu();
-  appearanceOpen.value = true;
+  closeMenu()
+  appearanceOpen.value = true
 }
 
 function openTutorials() {
-  closeMenu();
-  tutorialsOpen.value = true;
+  closeMenu()
+  tutorialsOpen.value = true
 }
 
 function openTile() {
-  closeMenu();
-  tileOpen.value = true;
+  closeMenu()
+  tileOpen.value = true
 }
 
-watch(
-  [appearanceOpen, tileOpen, tutorialsOpen],
-  ([appearance, tile, tutorials]) => {
-    // Une visite lancée garde le focus dans sa bulle.
-    if (!appearance && !tile && !tutorials && !tutorialRun.value)
-      trigger.value?.focus();
-  },
-);
+watch([appearanceOpen, tileOpen, tutorialsOpen], ([appearance, tile, tutorials]) => {
+  // Une visite lancée garde le focus dans sa bulle.
+  if (!appearance && !tile && !tutorials && !tutorialRun.value) trigger.value?.focus()
+})
 
-const menuId = useId();
-const open = ref(false);
-const root = ref<HTMLElement | null>(null);
-const trigger = ref<HTMLButtonElement | null>(null);
-const menu = ref<HTMLElement | null>(null);
-const avatarFailed = ref(false);
+const menuId = useId()
+const open = ref(false)
+const root = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLButtonElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
+const avatarFailed = ref(false)
 
 /** Prénom et nom RP du compte, ou le nom Discord tant qu'ils manquent. */
 const displayName = computed(() => {
-  const user = account.value;
-  if (!user) return "";
+  const user = account.value
+  if (!user) return ''
   const name = [user.prenom_rp, user.nom_rp]
     .map((part) => part?.trim())
     .filter(Boolean)
-    .join(" ");
-  return name || user.discord_username;
-});
+    .join(' ')
+  return name || user.discord_username
+})
 
 const initials = computed(() =>
   displayName.value
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((word) => word[0]?.toLocaleUpperCase("fr"))
-    .join(""),
-);
+    .map((word) => word[0]?.toLocaleUpperCase('fr'))
+    .join(''),
+)
 
 const avatarUrl = computed(() =>
   avatarFailed.value ? null : (account.value?.avatar_url ?? null),
-);
+)
 
 watch(
   () => account.value?.avatar_url,
   () => {
-    avatarFailed.value = false;
+    avatarFailed.value = false
   },
-);
+)
 
 /** Image envoyée ou retirée depuis Ma tuile : le menu suit sans recharger. */
 function onAvatarChanged(url: string | null) {
-  if (account.value) account.value = { ...account.value, avatar_url: url };
+  if (account.value) account.value = { ...account.value, avatar_url: url }
 }
 
 function onProfileMessageChanged(message: string | null) {
-  if (account.value)
-    account.value = { ...account.value, profile_message: message };
+  if (account.value) account.value = { ...account.value, profile_message: message }
 }
 
 function menuItems(): HTMLElement[] {
   return Array.from(
-    menu.value?.querySelectorAll<HTMLElement>(
-      '[role="menuitem"]:not(:disabled)',
-    ) ?? [],
-  );
+    menu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [],
+  )
 }
 
-async function openMenu(focus: "first" | "last" = "first") {
-  open.value = true;
-  await nextTick();
-  const items = menuItems();
-  (focus === "first" ? items[0] : items[items.length - 1])?.focus();
+async function openMenu(focus: 'first' | 'last' = 'first') {
+  open.value = true
+  await nextTick()
+  const items = menuItems()
+  ;(focus === 'first' ? items[0] : items[items.length - 1])?.focus()
 }
 
 function closeMenu(restoreFocus = false) {
-  if (!open.value) return;
-  open.value = false;
-  if (restoreFocus) trigger.value?.focus();
+  if (!open.value) return
+  open.value = false
+  if (restoreFocus) trigger.value?.focus()
 }
 
 function toggleMenu() {
-  if (open.value) closeMenu();
-  else void openMenu();
+  if (open.value) closeMenu()
+  else void openMenu()
 }
 
 function onTriggerKeydown(event: KeyboardEvent) {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    void openMenu(event.key === "ArrowDown" ? "first" : "last");
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    void openMenu(event.key === 'ArrowDown' ? 'first' : 'last')
   }
 }
 
 function onMenuKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeMenu(true);
-    return;
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeMenu(true)
+    return
   }
-  const items = menuItems();
-  if (!items.length) return;
-  const index = items.indexOf(document.activeElement as HTMLElement);
-  let next: number | null = null;
-  if (event.key === "ArrowDown") next = (index + 1) % items.length;
-  else if (event.key === "ArrowUp")
-    next = (index - 1 + items.length) % items.length;
-  else if (event.key === "Home") next = 0;
-  else if (event.key === "End") next = items.length - 1;
-  if (next === null) return;
-  event.preventDefault();
-  items[next]?.focus();
+  const items = menuItems()
+  if (!items.length) return
+  const index = items.indexOf(document.activeElement as HTMLElement)
+  let next: number | null = null
+  if (event.key === 'ArrowDown') next = (index + 1) % items.length
+  else if (event.key === 'ArrowUp') next = (index - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  if (next === null) return
+  event.preventDefault()
+  items[next]?.focus()
 }
 
 function onFocusOut(event: FocusEvent) {
-  const target = event.relatedTarget as Node | null;
-  if (target && root.value?.contains(target)) return;
-  closeMenu();
+  const target = event.relatedTarget as Node | null
+  if (target && root.value?.contains(target)) return
+  closeMenu()
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
-  if (root.value && !root.value.contains(event.target as Node)) closeMenu();
+  if (root.value && !root.value.contains(event.target as Node)) closeMenu()
 }
 
 watch(open, (isOpen) => {
-  if (!import.meta.client) return;
-  if (isOpen) document.addEventListener("pointerdown", onDocumentPointerDown);
-  else document.removeEventListener("pointerdown", onDocumentPointerDown);
-});
+  if (!import.meta.client) return
+  if (isOpen) document.addEventListener('pointerdown', onDocumentPointerDown)
+  else document.removeEventListener('pointerdown', onDocumentPointerDown)
+})
 
 watch(
   () => route.fullPath,
   () => closeMenu(),
-);
+)
 
 onBeforeUnmount(() => {
   if (import.meta.client)
-    document.removeEventListener("pointerdown", onDocumentPointerDown);
-});
+    document.removeEventListener('pointerdown', onDocumentPointerDown)
+})
 </script>
 
 <template>
@@ -249,10 +233,7 @@ onBeforeUnmount(() => {
       @keydown="onMenuKeydown"
     >
       <div class="account-menu__header">
-        <span
-          class="account-menu__avatar account-menu__avatar--large"
-          aria-hidden="true"
-        >
+        <span class="account-menu__avatar account-menu__avatar--large" aria-hidden="true">
           <img
             v-if="avatarUrl"
             :src="avatarUrl"
@@ -318,7 +299,7 @@ onBeforeUnmount(() => {
           size="15"
           :class="{ 'account-menu__spin': loggingOut }"
         />
-        {{ loggingOut ? "Déconnexion…" : "Se déconnecter" }}
+        {{ loggingOut ? 'Déconnexion…' : 'Se déconnecter' }}
       </button>
     </div>
 

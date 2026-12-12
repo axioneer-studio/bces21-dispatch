@@ -1,118 +1,114 @@
 <script setup lang="ts">
-import { randomizeFrequency } from "~/composables/useDispatchApi";
-import type { FrequencyKind } from "~/composables/useDispatchStore";
+import { randomizeFrequency } from '~/composables/useDispatchApi'
+import type { FrequencyKind } from '~/composables/useDispatchStore'
 
 const props = defineProps<{
-  kind: FrequencyKind;
-  label: string;
-  current: string | null;
-  min: number | null;
-  max: number | null;
-  canManageFrequencies?: boolean;
-}>();
+  kind: FrequencyKind
+  label: string
+  current: string | null
+  min: number | null
+  max: number | null
+  canManageFrequencies?: boolean
+}>()
 
 const emit = defineEmits<{
-  (e: "update:current", value: string | null): void;
-  (e: "close"): void;
-}>();
+  (e: 'update:current', value: string | null): void
+  (e: 'close'): void
+}>()
 
-const toast = useAppToast();
+const toast = useAppToast()
 // Lecture seule sans le droit du grade « changer les fréquences radio » (ou en spectateur).
-const locked = computed(() => !useDispatchRights().frequencies.value);
+const locked = computed(() => !useDispatchRights().frequencies.value)
 
-const manualValue = ref("");
-const randomizing = ref(false);
-const error = ref("");
+const manualValue = ref('')
+const randomizing = ref(false)
+const error = ref('')
 
 /** Fréquence formatée pour l'affichage. */
 const formattedCurrent = computed(() => {
-  const digits = props.current?.replace(/\s*MHz$/i, "").trim();
-  return digits ? `${digits} MHz` : "Aucune";
-});
+  const digits = props.current?.replace(/\s*MHz$/i, '').trim()
+  return digits ? `${digits} MHz` : 'Aucune'
+})
 
 /** Valide la saisie manuelle : uniquement des chiffres, max 5. */
 function onManualInput(event: Event) {
-  const input = event.target as HTMLInputElement;
-  input.value = input.value.replace(/\D/g, "").slice(0, 5);
-  manualValue.value = input.value;
-  error.value = "";
+  const input = event.target as HTMLInputElement
+  input.value = input.value.replace(/\D/g, '').slice(0, 5)
+  manualValue.value = input.value
+  error.value = ''
 }
 
 /** Applique la fréquence saisie manuellement. */
 async function applyManual() {
-  if (locked.value) return;
-  const digits = manualValue.value.trim();
+  if (locked.value) return
+  const digits = manualValue.value.trim()
   if (!digits) {
-    error.value = "Saisissez une fréquence.";
-    return;
+    error.value = 'Saisissez une fréquence.'
+    return
   }
-  const value = Number(digits);
+  const value = Number(digits)
   if (
     props.min !== null &&
     props.max !== null &&
     (value < props.min || value > props.max)
   ) {
-    error.value = `La fréquence doit être comprise entre ${props.min} et ${props.max} MHz.`;
-    return;
+    error.value = `La fréquence doit être comprise entre ${props.min} et ${props.max} MHz.`
+    return
   }
   try {
     const updated = await $fetch<{
-      kind: FrequencyKind;
-      current: string | null;
-      min: number | null;
-      max: number | null;
+      kind: FrequencyKind
+      current: string | null
+      min: number | null
+      max: number | null
     }>(`/api/direction/frequencies/${props.kind}`, {
-      method: "PUT",
+      method: 'PUT',
       body: { min: props.min, current: value, max: props.max },
-      credentials: "include",
-    });
-    emit("update:current", updated.current);
-    error.value = "";
+      credentials: 'include',
+    })
+    emit('update:current', updated.current)
+    error.value = ''
   } catch (cause) {
-    const detail = (cause as { data?: { detail?: unknown } } | null)?.data
-      ?.detail;
+    const detail = (cause as { data?: { detail?: unknown } } | null)?.data?.detail
     error.value =
-      typeof detail === "string" && detail
+      typeof detail === 'string' && detail
         ? detail
-        : "Fréquence impossible à enregistrer.";
+        : 'Fréquence impossible à enregistrer.'
   }
 }
 
 /** Génère une fréquence aléatoire entre les bornes. */
 async function generateRandom() {
-  if (randomizing.value || locked.value) return;
+  if (randomizing.value || locked.value) return
   if (props.min == null || props.max == null) {
     toast.warning(
       `Réglez d’abord les bornes de la fréquence « ${props.label} » dans Direction → Fréquences.`,
-    );
-    return;
+    )
+    return
   }
-  randomizing.value = true;
-  error.value = "";
+  randomizing.value = true
+  error.value = ''
   try {
-    const result = await randomizeFrequency(props.kind);
-    emit("update:current", result.current);
+    const result = await randomizeFrequency(props.kind)
+    emit('update:current', result.current)
   } catch (cause) {
-    const detail = (cause as { data?: { detail?: unknown } } | null)?.data
-      ?.detail;
+    const detail = (cause as { data?: { detail?: unknown } } | null)?.data?.detail
     toast.error(
-      typeof detail === "string" && detail
-        ? detail
-        : "Tirage aléatoire impossible.",
-    );
+      typeof detail === 'string' && detail ? detail : 'Tirage aléatoire impossible.',
+    )
   } finally {
-    randomizing.value = false;
+    randomizing.value = false
   }
 }
 
 function close() {
-  emit("close");
+  emit('close')
 }
 
 async function goToFrequencySettings() {
-  if (!props.canManageFrequencies) return;
-  close();
-  await navigateTo("/direction#frequencies");
+  if (!props.canManageFrequencies) return
+  close()
+  await navigateTo('/direction#frequencies')
 }
 </script>
 
@@ -135,12 +131,7 @@ async function goToFrequencySettings() {
               Choisissez une fréquence manuellement ou générez-en une au hasard.
             </p>
           </div>
-          <button
-            type="button"
-            class="fp-close"
-            aria-label="Fermer"
-            @click="close"
-          >
+          <button type="button" class="fp-close" aria-label="Fermer" @click="close">
             <Icon name="lucide:x" size="16" />
           </button>
         </header>
@@ -152,9 +143,7 @@ async function goToFrequencySettings() {
           </div>
 
           <div v-if="error" class="fp-error" role="alert">
-            <Icon name="lucide:circle-alert" size="14" /><span>{{
-              error
-            }}</span>
+            <Icon name="lucide:circle-alert" size="14" /><span>{{ error }}</span>
           </div>
 
           <div v-if="!locked" class="fp-section">
@@ -206,7 +195,7 @@ async function goToFrequencySettings() {
                 size="14"
                 :class="{ 'fp-spin': randomizing }"
               />
-              {{ randomizing ? "Tirage en cours…" : "Générer une fréquence" }}
+              {{ randomizing ? 'Tirage en cours…' : 'Générer une fréquence' }}
             </button>
             <p class="fp-bounds">
               <span v-if="props.min != null && props.max != null"
@@ -228,11 +217,7 @@ async function goToFrequencySettings() {
         </div>
 
         <footer class="fp-footer">
-          <button
-            type="button"
-            class="fp-button fp-button--cancel"
-            @click="close"
-          >
+          <button type="button" class="fp-button fp-button--cancel" @click="close">
             Annuler
           </button>
         </footer>
@@ -412,7 +397,7 @@ async function goToFrequencySettings() {
   background: var(--dp-bg);
   font: inherit;
   font-size: 14px;
-  font-family: ui-monospace, "SFMono-Regular", monospace;
+  font-family: ui-monospace, 'SFMono-Regular', monospace;
 }
 
 .fp-input-group input:focus-visible {

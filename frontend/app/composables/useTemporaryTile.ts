@@ -1,4 +1,4 @@
-import type { Agent } from "~/utils/agent";
+import type { Agent } from '~/utils/agent'
 
 /**
  * Formulaire d'une tuile temporaire (TemporaryTileDialog, un seul dans le
@@ -6,23 +6,23 @@ import type { Agent } from "~/utils/agent";
  * une tuile temporaire l'ouvre sur elle.
  */
 export function useTemporaryTile() {
-  const visible = useState<boolean>("temporary-tile-visible", () => false);
-  const agent = useState<Agent | null>("temporary-tile-agent", () => null);
+  const visible = useState<boolean>('temporary-tile-visible', () => false)
+  const agent = useState<Agent | null>('temporary-tile-agent', () => null)
 
   function create() {
-    agent.value = null;
-    visible.value = true;
+    agent.value = null
+    visible.value = true
   }
 
   function edit(target: Agent) {
-    agent.value = target;
-    visible.value = true;
+    agent.value = target
+    visible.value = true
   }
 
   function close() {
-    visible.value = false;
-    agent.value = null;
+    visible.value = false
+    agent.value = null
   }
 
-  return { visible, agent, create, edit, close };
+  return { visible, agent, create, edit, close }
 }

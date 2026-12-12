@@ -1,5 +1,5 @@
-import type { Ref } from "vue";
-import { onRealtimeMessage } from "./useRealtimeBus";
+import type { Ref } from 'vue'
+import { onRealtimeMessage } from './useRealtimeBus'
 
 /**
  * Rafraîchissement en direct : plus besoin de F5.
@@ -16,86 +16,93 @@ import { onRealtimeMessage } from "./useRealtimeBus";
  *   perde (ou que `isBusy` repasse à faux) ;
  * - au retour sur l'onglet, au cas où.
  */
-const DEBOUNCE_MS = 150;
-const RETRY_WHEN_TYPING_MS = 800;
+const DEBOUNCE_MS = 150
+const RETRY_WHEN_TYPING_MS = 800
 
 function typing() {
-  const element = document.activeElement as HTMLElement | null;
-  if (!element) return false;
-  if (element.isContentEditable) return true;
+  const element = document.activeElement as HTMLElement | null
+  if (!element) return false
+  if (element.isContentEditable) return true
   if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)
-    return true;
+    return true
   if (element instanceof HTMLInputElement)
-    return !["button", "submit", "reset", "checkbox", "radio", "file", "range", "color"].includes(
-      element.type,
-    );
-  return false;
+    return ![
+      'button',
+      'submit',
+      'reset',
+      'checkbox',
+      'radio',
+      'file',
+      'range',
+      'color',
+    ].includes(element.type)
+  return false
 }
 
 export function useLiveRefresh(
   refresh: () => unknown,
   options: { isBusy?: () => boolean; onFocus?: boolean; paths?: string[] } = {},
 ) {
-  const revision = useState<number>("realtime-data-revision", () => 0);
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let running = false;
-  let again = false;
+  const revision = useState<number>('realtime-data-revision', () => 0)
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let running = false
+  let again = false
 
   async function run() {
-    timer = null;
+    timer = null
     if (typing() || options.isBusy?.()) {
       // Réessai plus tard : la saisie en cours n'est jamais écrasée.
-      schedule(RETRY_WHEN_TYPING_MS);
-      return;
+      schedule(RETRY_WHEN_TYPING_MS)
+      return
     }
     if (running) {
-      again = true;
-      return;
+      again = true
+      return
     }
-    running = true;
+    running = true
     try {
-      await refresh();
+      await refresh()
     } catch {
       /* La page garde ses données ; le prochain changement réessaiera. */
     } finally {
-      running = false;
+      running = false
       if (again) {
-        again = false;
-        schedule();
+        again = false
+        schedule()
       }
     }
   }
 
   function schedule(delay = DEBOUNCE_MS) {
-    if (!import.meta.client) return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void run(), delay);
+    if (!import.meta.client) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => void run(), delay)
   }
 
-  watch(revision, () => schedule());
-  if (options.isBusy) watch(options.isBusy, (busy) => !busy && timer && schedule());
+  watch(revision, () => schedule())
+  if (options.isBusy) watch(options.isBusy, (busy) => !busy && timer && schedule())
 
   function concerns(path: unknown) {
-    if (typeof path !== "string" || path === "*" || !options.paths) return true;
-    return options.paths.some((prefix) => path.startsWith(prefix));
+    if (typeof path !== 'string' || path === '*' || !options.paths) return true
+    return options.paths.some((prefix) => path.startsWith(prefix))
   }
 
-  const onWindowFocus = () => schedule();
-  let unsubscribe: (() => void) | null = null;
+  const onWindowFocus = () => schedule()
+  let unsubscribe: (() => void) | null = null
   onMounted(() => {
-    if (options.onFocus !== false) window.addEventListener("focus", onWindowFocus);
+    if (options.onFocus !== false) window.addEventListener('focus', onWindowFocus)
     unsubscribe = onRealtimeMessage((message) => {
-      if (message.type !== "data_changed") return;
-      if (concerns((message as { path?: unknown }).path)) schedule();
-    });
-  });
+      if (message.type !== 'data_changed') return
+      if (concerns((message as { path?: unknown }).path)) schedule()
+    })
+  })
   onBeforeUnmount(() => {
-    window.removeEventListener("focus", onWindowFocus);
-    unsubscribe?.();
-    if (timer) clearTimeout(timer);
-  });
+    window.removeEventListener('focus', onWindowFocus)
+    unsubscribe?.()
+    if (timer) clearTimeout(timer)
+  })
 
-  return { schedule };
+  return { schedule }
 }
 
 /**
@@ -106,34 +113,34 @@ export function useLiveRefresh(
  * reçue du serveur.
  */
 export function useLiveList<T extends { id: number }>(list: Ref<T[]>) {
-  let server = new Map<number, string>();
+  let server = new Map<number, string>()
 
   function remember(rows: T[]) {
-    server = new Map(rows.map((row) => [row.id, JSON.stringify(row)]));
+    server = new Map(rows.map((row) => [row.id, JSON.stringify(row)]))
   }
-  remember(list.value);
+  remember(list.value)
 
   function isDirty(row: T) {
-    const known = server.get(row.id);
-    return known !== undefined && known !== JSON.stringify(row);
+    const known = server.get(row.id)
+    return known !== undefined && known !== JSON.stringify(row)
   }
 
   function apply(incoming: T[]) {
-    const local = new Map(list.value.map((row) => [row.id, row]));
-    const nextServer = new Map<number, string>();
+    const local = new Map(list.value.map((row) => [row.id, row]))
+    const nextServer = new Map<number, string>()
     list.value = incoming.map((row) => {
-      const mine = local.get(row.id);
-      const fresh = JSON.stringify(row);
+      const mine = local.get(row.id)
+      const fresh = JSON.stringify(row)
       if (mine && isDirty(mine) && JSON.stringify(mine) !== fresh) {
         // Garde la saisie, et sa référence serveur d'origine (toujours modifiée).
-        nextServer.set(row.id, server.get(row.id)!);
-        return mine;
+        nextServer.set(row.id, server.get(row.id)!)
+        return mine
       }
-      nextServer.set(row.id, fresh);
-      return row;
-    });
-    server = nextServer;
+      nextServer.set(row.id, fresh)
+      return row
+    })
+    server = nextServer
   }
 
-  return { apply, remember, isDirty };
+  return { apply, remember, isDirty }
 }

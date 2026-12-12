@@ -17,20 +17,20 @@ use clap::{Parser, Subcommand};
 
 use crate::backend::{BackendMode, prepare_backend};
 use crate::frontend::{dev_command, prepare_frontend};
-use crate::process::{State, ensure_not_running, load_state, pid_alive, save_state, terminate};
+use crate::process::{
+    State, ensure_not_running, load_state, pid_alive, save_state, terminate,
+};
 use crate::project::{ProjectPaths, resolve_root};
-use crate::terminal::{Layout, Running, ServiceSpec, choose_layout, pipe_logs, port_free, spawn};
+use crate::terminal::{
+    Layout, Running, ServiceSpec, choose_layout, pipe_logs, port_free, spawn,
+};
 
 const BACKEND_URL: &str = "http://localhost:8000";
 const DOCS_URL: &str = "http://localhost:8000/docs";
 const FRONTEND_URL: &str = "http://localhost:3000";
 
 #[derive(Parser, Debug)]
-#[command(
-    name = "bces-dev",
-    version,
-    about = "BCES Dispatch development launcher"
-)]
+#[command(name = "bces-dev", version, about = "BCES Dispatch development launcher")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -66,7 +66,10 @@ async fn main() -> Result<()> {
         no_watch: false,
         inline: false,
     }) {
-        Commands::Start { no_watch, inline } => start(&paths, no_watch, inline).await,
+        Commands::Start {
+            no_watch,
+            inline,
+        } => start(&paths, no_watch, inline).await,
         Commands::Stop => {
             stop(&paths);
             Ok(())
@@ -142,16 +145,15 @@ async fn start(paths: &ProjectPaths, no_watch: bool, inline: bool) -> Result<()>
     let layout = choose_layout(inline);
 
     println!("[BCES] Starting BCES Dispatch development environment");
-    println!(
-        "[BCES] Project : {}",
-        project::plain_path(&paths.root).display()
-    );
+    println!("[BCES] Project : {}", project::plain_path(&paths.root).display());
     println!("[BCES] Backend : {BACKEND_URL}");
     println!("[BCES] Swagger : {DOCS_URL}");
     println!("[BCES] Frontend: {FRONTEND_URL}");
     match layout {
         Layout::Windows => {
-            println!("[BCES] Backend and frontend are running in separate terminal windows.");
+            println!(
+                "[BCES] Backend and frontend are running in separate terminal windows."
+            );
             println!("[BCES] Stop them with Ctrl+C here or `bces-dev stop`.\n");
         }
         Layout::Inline => {
@@ -232,7 +234,8 @@ fn describe(result: std::io::Result<std::process::ExitStatus>) -> String {
 fn stop(paths: &ProjectPaths) {
     let state = load_state(&paths.state);
     let mut found = false;
-    for (name, managed) in [("frontend", state.frontend()), ("backend", state.backend())] {
+    for (name, managed) in [("frontend", state.frontend()), ("backend", state.backend())]
+    {
         if let Some(managed) = managed {
             found = true;
             println!("[BCES] Stopping {name} (PID {})...", managed.pid);
@@ -258,10 +261,7 @@ fn status_line(name: &str, pid: Option<u32>, url: &str) -> String {
 fn status(paths: &ProjectPaths) {
     let state = load_state(&paths.state);
     println!("{}", status_line("Backend", state.backend_pid, BACKEND_URL));
-    println!(
-        "{}",
-        status_line("Frontend", state.frontend_pid, FRONTEND_URL)
-    );
+    println!("{}", status_line("Frontend", state.frontend_pid, FRONTEND_URL));
     for (port, name) in [(8000, "Backend"), (3000, "Frontend")] {
         let managed = if name == "Backend" {
             state.backend_pid
@@ -269,7 +269,9 @@ fn status(paths: &ProjectPaths) {
             state.frontend_pid
         };
         if managed.is_none() && !port_free(port) {
-            println!("[WARNING] Port {port} is in use by a process this launcher did not start.");
+            println!(
+                "[WARNING] Port {port} is in use by a process this launcher did not start."
+            );
         }
     }
 }
@@ -279,7 +281,8 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Cli {
-        Cli::try_parse_from(std::iter::once("bces-dev").chain(args.iter().copied())).unwrap()
+        Cli::try_parse_from(std::iter::once("bces-dev").chain(args.iter().copied()))
+            .unwrap()
     }
 
     #[test]
@@ -319,18 +322,16 @@ mod tests {
 
     #[test]
     fn specs_show_the_local_urls() {
-        let paths = ProjectPaths::new(PathBuf::from("/work/bces"), std::path::Path::new("/cache"));
+        let paths = ProjectPaths::new(
+            PathBuf::from("/work/bces"),
+            std::path::Path::new("/cache"),
+        );
         let backend = backend_spec(&paths, &BackendMode::Watch);
         assert_eq!(backend.command.display(), "cargo watch -x run");
         assert!(backend.banner.iter().any(|line| line.contains(DOCS_URL)));
         assert_eq!(backend.cwd, paths.backend);
         let frontend = frontend_spec(&paths);
-        assert!(
-            frontend
-                .banner
-                .iter()
-                .any(|line| line.contains(FRONTEND_URL))
-        );
+        assert!(frontend.banner.iter().any(|line| line.contains(FRONTEND_URL)));
         assert_eq!(frontend.cwd, paths.frontend);
     }
 
@@ -338,7 +339,8 @@ mod tests {
     fn status_lines_report_stale_pids() {
         assert!(status_line("Backend", None, BACKEND_URL).starts_with("[STOPPED]"));
         assert!(
-            status_line("Backend", Some(std::process::id()), BACKEND_URL).starts_with("[RUNNING]")
+            status_line("Backend", Some(std::process::id()), BACKEND_URL)
+                .starts_with("[RUNNING]")
         );
     }
 }

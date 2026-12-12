@@ -1,144 +1,142 @@
 <script setup lang="ts">
-import { resetAssignments, updateState } from "~/composables/useDispatchApi";
-import type { FrequencyKind } from "~/composables/useDispatchStore";
-import FrequencyPicker from "~/components/FrequencyPicker.vue";
-import ConfirmDialog from "~/components/ConfirmDialog.vue";
+import { resetAssignments, updateState } from '~/composables/useDispatchApi'
+import type { FrequencyKind } from '~/composables/useDispatchStore'
+import FrequencyPicker from '~/components/FrequencyPicker.vue'
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 
 const props = defineProps<{
-  canResetAssignments: boolean;
-  canDeleteInterventions: boolean;
-  canManageFrequencies?: boolean;
-  allEmployeesOffDuty?: boolean;
-}>();
+  canResetAssignments: boolean
+  canDeleteInterventions: boolean
+  canManageFrequencies?: boolean
+  allEmployeesOffDuty?: boolean
+}>()
 
-const { state, snapshot, applyResetSnapshot } = useDispatchStore();
-const toast = useAppToast();
-const spectator = useSpectator();
+const { state, snapshot, applyResetSnapshot } = useDispatchStore()
+const toast = useAppToast()
+const spectator = useSpectator()
 // Droits du grade : statut de l'hôpital et fréquences radio, chacun le sien.
-const rights = useDispatchRights();
-const canManageHospital = rights.hospital;
-const canManageFrequencies = rights.frequencies;
+const rights = useDispatchRights()
+const canManageHospital = rights.hospital
+const canManageFrequencies = rights.frequencies
 
-const hospitalOpen = ref<boolean>(true);
-const hospitalMenu = ref<boolean>(false);
-const resettingAssignments = ref(false);
-const confirmVisible = ref(false);
-const deleteInterventions = ref(false);
+const hospitalOpen = ref<boolean>(true)
+const hospitalMenu = ref<boolean>(false)
+const resettingAssignments = ref(false)
+const confirmVisible = ref(false)
+const deleteInterventions = ref(false)
 
 const dynamicInterventions = computed(() =>
   snapshot.value.slots.filter(
-    (slot) => slot.kind === "intervention" || slot.kind === "consultation",
+    (slot) => slot.kind === 'intervention' || slot.kind === 'consultation',
   ),
-);
+)
 const hasAssignments = computed(() =>
   snapshot.value.slots.some((slot) => slot.assignments.length > 0),
-);
+)
 const hasCentraleData = computed(() => {
-  const centrale = snapshot.value.slots.find(
-    (slot) => slot.kind === "centrale",
-  );
+  const centrale = snapshot.value.slots.find((slot) => slot.kind === 'centrale')
   return Boolean(
     centrale?.status ||
     centrale?.location ||
     centrale?.zip_code ||
     centrale?.consultation_room,
-  );
-});
+  )
+})
 const resetExtraLabel = computed(() => {
   if (dynamicInterventions.value.length > 0 && hasCentraleData.value) {
-    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`} et vider la Centrale`;
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? 'l’intervention' : `les ${dynamicInterventions.value.length} interventions`} et vider la Centrale`
   }
   if (dynamicInterventions.value.length > 0) {
-    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? "l’intervention" : `les ${dynamicInterventions.value.length} interventions`}`;
+    return `Supprimer aussi ${dynamicInterventions.value.length === 1 ? 'l’intervention' : `les ${dynamicInterventions.value.length} interventions`}`
   }
-  return hasCentraleData.value ? "Vider aussi la Centrale" : undefined;
-});
+  return hasCentraleData.value ? 'Vider aussi la Centrale' : undefined
+})
 const canResetDispatch = computed(
   () =>
     hasAssignments.value ||
     hasCentraleData.value ||
-    state.value.hospital_status !== "ferme" ||
+    state.value.hospital_status !== 'ferme' ||
     (props.canDeleteInterventions && dynamicInterventions.value.length > 0),
-);
+)
 
-const effectiveHospitalStatus = computed<"ouvert" | "ferme" | "nuit">(() =>
-  props.allEmployeesOffDuty ? "ferme" : state.value.hospital_status,
-);
+const effectiveHospitalStatus = computed<'ouvert' | 'ferme' | 'nuit'>(() =>
+  props.allEmployeesOffDuty ? 'ferme' : state.value.hospital_status,
+)
 
 // --- Fréquences : double-clic pour ouvrir le popup de saisie / tirage aléatoire ---
 
 /** « 147 MHz », ou « Aucune » tant que la fréquence n'est pas enregistrée en base. */
 const frequencyText = (value: string | null) => {
-  const digits = value?.replace(/\s*MHz$/i, "").trim();
-  return digits ? `${digits} MHz` : "Aucune";
-};
+  const digits = value?.replace(/\s*MHz$/i, '').trim()
+  return digits ? `${digits} MHz` : 'Aucune'
+}
 
 const frequencies = computed(() => [
   {
-    kind: "radio" as const,
-    label: "Radio",
+    kind: 'radio' as const,
+    label: 'Radio',
     value: frequencyText(state.value.freq_bces),
   },
   {
-    kind: "shared" as const,
-    label: "Radio commune",
+    kind: 'shared' as const,
+    label: 'Radio commune',
     value: frequencyText(state.value.freq_shared),
   },
-]);
+])
 
 /** Popup de fréquence : quel type est en cours d'édition. */
-const editingFrequencyKind = ref<FrequencyKind | null>(null);
+const editingFrequencyKind = ref<FrequencyKind | null>(null)
 
 /** Bornes pour le type de fréquence en cours d'édition. */
 const editingBounds = computed(() => {
-  if (!editingFrequencyKind.value) return { min: null, max: null };
+  if (!editingFrequencyKind.value) return { min: null, max: null }
   return (
     snapshot.value.frequency_bounds[editingFrequencyKind.value] ?? {
       min: null,
       max: null,
     }
-  );
-});
+  )
+})
 
 /** Fréquence actuelle pour le type en cours d'édition. */
 const editingCurrent = computed(() => {
-  if (!editingFrequencyKind.value) return null;
-  return editingFrequencyKind.value === "radio"
+  if (!editingFrequencyKind.value) return null
+  return editingFrequencyKind.value === 'radio'
     ? state.value.freq_bces
-    : state.value.freq_shared;
-});
+    : state.value.freq_shared
+})
 
 function openFrequencyPicker(kind: FrequencyKind) {
-  if (!canManageFrequencies.value) return;
-  editingFrequencyKind.value = kind;
+  if (!canManageFrequencies.value) return
+  editingFrequencyKind.value = kind
 }
 
 function closeFrequencyPicker() {
-  editingFrequencyKind.value = null;
+  editingFrequencyKind.value = null
 }
 
 async function onFrequencyUpdated() {
   // La mise à jour est gérée par le composant FrequencyPicker via l'API Direction.
   // On recharge le snapshot via le WebSocket (broadcast) ou on attend la prochaine réception.
-  closeFrequencyPicker();
+  closeFrequencyPicker()
 }
 
 watch(
   () => effectiveHospitalStatus.value,
   (v) => {
-    hospitalOpen.value = v !== "ferme";
+    hospitalOpen.value = v !== 'ferme'
   },
   { immediate: true },
-);
+)
 
-async function setHospital(s: "ouvert" | "ferme" | "nuit") {
-  if (!canManageHospital.value) return;
-  if (props.allEmployeesOffDuty && s !== "ferme") return;
+async function setHospital(s: 'ouvert' | 'ferme' | 'nuit') {
+  if (!canManageHospital.value) return
+  if (props.allEmployeesOffDuty && s !== 'ferme') return
   try {
-    await updateState({ hospital_status: s });
-    hospitalMenu.value = false;
+    await updateState({ hospital_status: s })
+    hospitalMenu.value = false
   } catch {
-    toast.error("Mise à jour impossible.");
+    toast.error('Mise à jour impossible.')
   }
 }
 
@@ -146,90 +144,90 @@ watch(
   () => props.allEmployeesOffDuty,
   (allEmployeesOffDuty) => {
     if (allEmployeesOffDuty) {
-      hospitalMenu.value = false;
-      if (state.value.hospital_status !== "ferme" && canManageHospital.value)
-        void setHospital("ferme");
+      hospitalMenu.value = false
+      if (state.value.hospital_status !== 'ferme' && canManageHospital.value)
+        void setHospital('ferme')
     }
   },
   { immediate: true },
-);
+)
 
 async function resetDispatchAssignments() {
-  if (resettingAssignments.value || !canResetDispatch.value) return;
+  if (resettingAssignments.value || !canResetDispatch.value) return
 
-  resettingAssignments.value = true;
+  resettingAssignments.value = true
   try {
-    const updatedSnapshot = await resetAssignments(deleteInterventions.value);
-    applyResetSnapshot(updatedSnapshot);
+    const updatedSnapshot = await resetAssignments(deleteInterventions.value)
+    applyResetSnapshot(updatedSnapshot)
     toast.success(
       deleteInterventions.value
-        ? "Dispatch réinitialisé : hôpital fermé, affectations retirées, radios éteintes, interventions supprimées et centrale vidée."
-        : "Dispatch réinitialisé : hôpital fermé, radios éteintes et employés remis hors service BCES.",
-    );
-    confirmVisible.value = false;
-    deleteInterventions.value = false;
+        ? 'Dispatch réinitialisé : hôpital fermé, affectations retirées, radios éteintes, interventions supprimées et centrale vidée.'
+        : 'Dispatch réinitialisé : hôpital fermé, radios éteintes et employés remis hors service BCES.',
+    )
+    confirmVisible.value = false
+    deleteInterventions.value = false
   } catch {
-    toast.error("Réinitialisation du Dispatch impossible.");
+    toast.error('Réinitialisation du Dispatch impossible.')
   } finally {
-    resettingAssignments.value = false;
+    resettingAssignments.value = false
   }
 }
 
 // LSES / SAFD : statuts synchronisés depuis le Google Sheet (lecture seule)
 const lsesLabel = computed(() => {
   switch (state.value.lses_status) {
-    case "ouvert":
-      return "Ouvert";
-    case "ferme":
-      return "Fermé";
-    case "nuit":
-      return "Nuit";
+    case 'ouvert':
+      return 'Ouvert'
+    case 'ferme':
+      return 'Fermé'
+    case 'nuit':
+      return 'Nuit'
     default:
-      return "C'est bugué";
+      return "C'est bugué"
   }
-});
+})
 
 const lsesClass = computed(() => {
   switch (state.value.lses_status) {
-    case "ouvert":
-      return "dh__chip--on";
-    case "nuit":
-      return "dh__chip--nuit";
-    case "ferme":
-      return "dh__chip--off";
+    case 'ouvert':
+      return 'dh__chip--on'
+    case 'nuit':
+      return 'dh__chip--nuit'
+    case 'ferme':
+      return 'dh__chip--off'
     default:
-      return "dh__chip--bug";
+      return 'dh__chip--bug'
   }
-});
+})
 
 /** Centrale du LSES : seulement quand le LSES est ouvert ou de nuit, et connue. */
 const lsesCentral = computed(() =>
-  ["ouvert", "nuit"].includes(state.value.lses_status)
-    ? (state.value.lses_central ?? "").trim()
-    : "",
-);
+  ['ouvert', 'nuit'].includes(state.value.lses_status)
+    ? (state.value.lses_central ?? '').trim()
+    : '',
+)
 
 const safdLabel = computed(() => {
   switch (state.value.safd_status) {
-    case "disponible":
-      return "Disponibles";
-    case "indisponible":
-      return "Indisponibles";
+    case 'disponible':
+      return 'Disponibles'
+    case 'indisponible':
+      return 'Indisponibles'
     default:
-      return "C'est bugué";
+      return "C'est bugué"
   }
-});
+})
 
 const safdClass = computed(() => {
   switch (state.value.safd_status) {
-    case "disponible":
-      return "dh__chip--on";
-    case "indisponible":
-      return "dh__chip--off";
+    case 'disponible':
+      return 'dh__chip--on'
+    case 'indisponible':
+      return 'dh__chip--off'
     default:
-      return "dh__chip--bug";
+      return 'dh__chip--bug'
   }
-});
+})
 </script>
 
 <template>
@@ -279,11 +277,11 @@ const safdClass = computed(() => {
         <Icon name="lucide:heart-pulse" size="14" />
         <span class="dh__chip-label">Hôpital :</span>
         <strong>{{
-          effectiveHospitalStatus === "ouvert"
-            ? "Ouvert"
-            : effectiveHospitalStatus === "ferme"
-              ? "Fermé"
-              : "Nuit"
+          effectiveHospitalStatus === 'ouvert'
+            ? 'Ouvert'
+            : effectiveHospitalStatus === 'ferme'
+              ? 'Fermé'
+              : 'Nuit'
         }}</strong>
       </span>
       <div v-else class="dh__dropdown" @click.stop>
@@ -302,38 +300,22 @@ const safdClass = computed(() => {
           <Icon name="lucide:heart-pulse" size="14" />
           <span class="dh__chip-label">Hôpital :</span>
           <strong>{{
-            effectiveHospitalStatus === "ouvert"
-              ? "Ouvert"
-              : effectiveHospitalStatus === "ferme"
-                ? "Fermé"
-                : "Nuit"
+            effectiveHospitalStatus === 'ouvert'
+              ? 'Ouvert'
+              : effectiveHospitalStatus === 'ferme'
+                ? 'Fermé'
+                : 'Nuit'
           }}</strong>
-          <Icon
-            v-if="!allEmployeesOffDuty"
-            name="lucide:chevron-down"
-            size="12"
-          />
+          <Icon v-if="!allEmployeesOffDuty" name="lucide:chevron-down" size="12" />
         </button>
         <div v-if="hospitalMenu && !allEmployeesOffDuty" class="dh__menu">
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('ouvert')"
-          >
+          <button type="button" class="dh__menu-item" @click="setHospital('ouvert')">
             <Icon name="lucide:check" size="14" /> Ouvert
           </button>
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('ferme')"
-          >
+          <button type="button" class="dh__menu-item" @click="setHospital('ferme')">
             <Icon name="lucide:x" size="14" /> Fermé
           </button>
-          <button
-            type="button"
-            class="dh__menu-item"
-            @click="setHospital('nuit')"
-          >
+          <button type="button" class="dh__menu-item" @click="setHospital('nuit')">
             <Icon name="lucide:moon" size="14" /> Nuit
           </button>
         </div>
@@ -378,7 +360,7 @@ const safdClass = computed(() => {
       >
         <Icon name="lucide:tornado" size="14" />
         <span class="dh__chip-label">{{
-          resettingAssignments ? "Réinitialisation…" : "Tempête"
+          resettingAssignments ? 'Réinitialisation…' : 'Tempête'
         }}</span>
       </button>
     </div>
@@ -857,11 +839,11 @@ const safdClass = computed(() => {
 
 <style>
 /* Preset à fond clair : les couleurs d'état, assez foncées, à la place des teintes éclaircies. */
-:root[data-scheme="light"] .dh__chip--bug {
+:root[data-scheme='light'] .dh__chip--bug {
   --chip-ink: var(--dp-warn);
 }
 
-:root[data-scheme="light"] .dh__chip--syncing {
+:root[data-scheme='light'] .dh__chip--syncing {
   --chip-ink: var(--dp-info);
 }
 </style>

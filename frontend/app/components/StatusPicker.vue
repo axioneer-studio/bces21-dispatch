@@ -1,57 +1,55 @@
 <script setup lang="ts">
-import { CARD_CATEGORIES, findStatus, STATUS_KINDS } from "~/utils/statuses";
+import { CARD_CATEGORIES, findStatus, STATUS_KINDS } from '~/utils/statuses'
 
-const props = defineProps<{ modelValue: string | null }>();
+const props = defineProps<{ modelValue: string | null }>()
 const emit = defineEmits<{
-  "update:modelValue": [value: string | null];
-  close: [];
-}>();
+  'update:modelValue': [value: string | null]
+  close: []
+}>()
 
-const { snapshot } = useDispatchStore();
-const search = ref("");
+const { snapshot } = useDispatchStore()
+const search = ref('')
 // Lecture seule sans le droit du grade « gérer les interventions » (ou en spectateur).
-const locked = computed(() => !useDispatchRights().interventions.value);
+const locked = computed(() => !useDispatchRights().interventions.value)
 /** Groupes dans l'ordre des cartes réglé dans Administration ; les lieux tout en bas. */
 const orderedKinds = computed(() => {
   const order: string[] =
-    snapshot.value.card_order ?? CARD_CATEGORIES.map((category) => category.value);
+    snapshot.value.card_order ?? CARD_CATEGORIES.map((category) => category.value)
   const rank = (kind: string) =>
-    kind === "place" ? Number.MAX_SAFE_INTEGER : order.indexOf(kind) === -1 ? order.length : order.indexOf(kind);
-  return [...STATUS_KINDS].sort((left, right) => rank(left.value) - rank(right.value));
-});
+    kind === 'place'
+      ? Number.MAX_SAFE_INTEGER
+      : order.indexOf(kind) === -1
+        ? order.length
+        : order.indexOf(kind)
+  return [...STATUS_KINDS].sort((left, right) => rank(left.value) - rank(right.value))
+})
 const groups = computed(() =>
-  (locked.value ? [] : orderedKinds.value).map((kind) => ({
-    ...kind,
-    items: snapshot.value.statuses.filter((status) => {
-      if (status.kind !== kind.value) return false;
-      const query = search.value.trim().toLocaleLowerCase("fr");
-      return (
-        !query ||
-        `${status.emoji} ${status.label}`
-          .toLocaleLowerCase("fr")
-          .includes(query)
-      );
-    }),
-  })).filter((group) => group.items.length),
-);
-const selected = computed(() =>
-  findStatus(snapshot.value.statuses, props.modelValue),
-);
+  (locked.value ? [] : orderedKinds.value)
+    .map((kind) => ({
+      ...kind,
+      items: snapshot.value.statuses.filter((status) => {
+        if (status.kind !== kind.value) return false
+        const query = search.value.trim().toLocaleLowerCase('fr')
+        return (
+          !query ||
+          `${status.emoji} ${status.label}`.toLocaleLowerCase('fr').includes(query)
+        )
+      }),
+    }))
+    .filter((group) => group.items.length),
+)
+const selected = computed(() => findStatus(snapshot.value.statuses, props.modelValue))
 
 function choose(value: string | null) {
-  if (locked.value) return;
-  emit("update:modelValue", value);
-  emit("close");
+  if (locked.value) return
+  emit('update:modelValue', value)
+  emit('close')
 }
 </script>
 
 <template>
   <Teleport to="body">
-    <div
-      class="status-overlay"
-      @click.self="emit('close')"
-      @keydown.esc="emit('close')"
-    >
+    <div class="status-overlay" @click.self="emit('close')" @keydown.esc="emit('close')">
       <section
         class="status-panel"
         role="dialog"
@@ -81,14 +79,10 @@ function choose(value: string | null) {
             <span>Statut actuel</span>
             <strong
               :style="
-                selected
-                  ? { '--current-color': selected.color ?? undefined }
-                  : undefined
+                selected ? { '--current-color': selected.color ?? undefined } : undefined
               "
             >
-              {{
-                selected ? `${selected.emoji} ${selected.label}` : "Sans statut"
-              }}
+              {{ selected ? `${selected.emoji} ${selected.label}` : 'Sans statut' }}
             </strong>
           </div>
 
@@ -116,7 +110,7 @@ function choose(value: string | null) {
             v-if="
               !locked &&
               (!search.trim() ||
-              'sans statut'.includes(search.trim().toLocaleLowerCase('fr')))
+                'sans statut'.includes(search.trim().toLocaleLowerCase('fr')))
             "
             :class="{ 'is-selected': !modelValue }"
             @click="choose(null)"
@@ -126,11 +120,7 @@ function choose(value: string | null) {
             <Icon v-if="!modelValue" name="lucide:check" size="15" />
           </button>
 
-          <section
-            v-for="group in groups"
-            :key="group.value"
-            class="status-group"
-          >
+          <section v-for="group in groups" :key="group.value" class="status-group">
             <h3>{{ group.label }}</h3>
             <button
               v-for="status in group.items"
@@ -143,11 +133,7 @@ function choose(value: string | null) {
             >
               <span class="status-option__dot" />
               <span>{{ status.emoji }} {{ status.label }}</span>
-              <Icon
-                v-if="status.key === modelValue"
-                name="lucide:check"
-                size="15"
-              />
+              <Icon v-if="status.key === modelValue" name="lucide:check" size="15" />
             </button>
           </section>
           <p

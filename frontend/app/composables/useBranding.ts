@@ -7,37 +7,37 @@
  * Rien de défini : les images par défaut de `public/assets/img/`.
  */
 export interface Branding {
-  name: string;
-  logo_url: string;
-  logo_custom: boolean;
-  background_url: string;
-  background_custom: boolean;
-  storage_available: boolean;
+  name: string
+  logo_url: string
+  logo_custom: boolean
+  background_url: string
+  background_custom: boolean
+  storage_available: boolean
 }
 
 const FALLBACK: Branding = {
-  name: "BCES",
-  logo_url: "/assets/img/logo.png",
+  name: 'BCES',
+  logo_url: '/assets/img/logo.png',
   logo_custom: false,
-  background_url: "/assets/img/background.png",
+  background_url: '/assets/img/background.png',
   background_custom: false,
   storage_available: false,
-};
+}
 
 export function useBranding() {
-  const branding = useState<Branding>("branding", () => ({ ...FALLBACK }));
+  const branding = useState<Branding>('branding', () => ({ ...FALLBACK }))
 
   async function load() {
     try {
-      const requestFetch = import.meta.server ? useRequestFetch() : $fetch;
-      branding.value = await requestFetch<Branding>("/api/branding");
+      const requestFetch = import.meta.server ? useRequestFetch() : $fetch
+      branding.value = await requestFetch<Branding>('/api/branding')
     } catch {
       // API injoignable : les images par défaut restent affichées.
     }
   }
 
   function set(value: Branding) {
-    branding.value = value;
+    branding.value = value
   }
 
   return {
@@ -47,5 +47,5 @@ export function useBranding() {
     backgroundUrl: computed(() => branding.value.background_url),
     load,
     set,
-  };
+  }
 }

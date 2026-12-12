@@ -17,13 +17,8 @@ pub fn is_project_root(path: &Path) -> bool {
 /// Walks up from `start` (the repository root or any directory inside it,
 /// such as `launcher/`) to the project root.
 pub fn discover_project_root(start: &Path) -> Result<PathBuf> {
-    let start = start
-        .canonicalize()
-        .context("Cannot resolve current directory")?;
-    if let Some(root) = start
-        .ancestors()
-        .find(|candidate| is_project_root(candidate))
-    {
+    let start = start.canonicalize().context("Cannot resolve current directory")?;
+    if let Some(root) = start.ancestors().find(|candidate| is_project_root(candidate)) {
         return Ok(root.to_path_buf());
     }
     bail!(
@@ -98,7 +93,8 @@ impl ProjectPaths {
             .context("Cannot determine user cache directory")?;
         let paths = Self::new(root, &cache);
         if let Some(dir) = paths.state.parent() {
-            fs::create_dir_all(dir).with_context(|| format!("Cannot create {}", dir.display()))?;
+            fs::create_dir_all(dir)
+                .with_context(|| format!("Cannot create {}", dir.display()))?;
         }
         Ok(paths)
     }
@@ -116,9 +112,7 @@ pub fn fingerprint(files: &[PathBuf]) -> String {
 
 /// The stored fingerprint differs from `current` (or none was stored).
 pub fn fingerprint_changed(marker: &Path, current: &str) -> bool {
-    fs::read_to_string(marker)
-        .map(|previous| previous.trim() != current)
-        .unwrap_or(true)
+    fs::read_to_string(marker).map(|previous| previous.trim() != current).unwrap_or(true)
 }
 
 /// Directory usable as a child process's working directory: Windows
@@ -188,10 +182,7 @@ mod tests {
         assert_ne!(a.state, b.state);
         assert_eq!(a.backend, PathBuf::from("/work/a/backend"));
         assert!(a.state.ends_with("processes.json"));
-        assert_eq!(
-            project_id(Path::new("/Work/A")),
-            project_id(Path::new("/work/a"))
-        );
+        assert_eq!(project_id(Path::new("/Work/A")), project_id(Path::new("/work/a")));
     }
 
     #[test]
