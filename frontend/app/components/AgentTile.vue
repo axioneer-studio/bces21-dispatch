@@ -137,7 +137,10 @@ useTouchDragSource(tileRef, {
   employeeId: () => props.agent.id,
 })
 /** Le glisser natif ne sert qu'à la souris : au doigt, il entrerait en conflit. */
-const lastPointerType = 'mouse'
+let lastPointerType = 'mouse'
+function onPointerDown(e: PointerEvent) {
+  lastPointerType = e.pointerType
+}
 
 function onDragStart(e: DragEvent) {
   if (lastPointerType !== 'mouse') {
@@ -186,7 +189,7 @@ function onDragStart(e: DragEvent) {
           ? 'Tuile temporaire : double-cliquez pour la modifier'
           : 'Double-cliquez pour voir les détails'
     "
-    @pointerdown="lastPointerType = $event.pointerType"
+    @pointerdown="onPointerDown"
     @dragstart="onDragStart"
     @dblclick="onDoubleClick"
   >
