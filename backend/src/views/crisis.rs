@@ -89,3 +89,10 @@ pub struct CrisisOut {
     pub beds: Vec<CrisisBedOut>,
     pub groups: Vec<AffiliationGroupOut>,
 }
+
+/// Pastille « Crise » du menu, vue par tous les comptes connectés.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct CrisisLiveOut {
+    /// Au moins un blessé pas encore soigné.
+    pub live: bool,
+}

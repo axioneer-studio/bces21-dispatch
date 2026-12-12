@@ -768,80 +768,74 @@ const permissionGroups = computed(() => {
 
 <template>
   <main class="direction-page">
-    <header class="direction-header">
-      <div>
-        <p class="direction-eyebrow">BCES · ORGANISATION DU SERVICE</p>
-        <h1>Direction</h1>
-        <p>
-          Définissez la hiérarchie des grades, les capacités opérationnelles associées et
-          le parc de radios.
-        </p>
-      </div>
-      <div class="direction-header__actions">
-        <div
-          v-if="activeSection === 'grades'"
-          class="direction-overview"
-          aria-label="Résumé de la hiérarchie"
-        >
-          <div class="direction-count">
-            <Icon name="lucide:shield" size="18" /><strong>{{ grades.length }}</strong
-            ><span>grades</span>
-          </div>
-          <div class="direction-count direction-count--muted">
-            <Icon name="lucide:users-round" size="18" /><strong>{{
-              assignedEmployeeCount
-            }}</strong
-            ><span>agents classés</span>
-          </div>
-        </div>
-        <div
-          v-else-if="activeSection === 'radios'"
-          class="direction-overview"
-          aria-label="Résumé des radios"
-        >
-          <div class="direction-count">
-            <Icon name="lucide:radio" size="18" /><strong>{{ radios.length }}</strong
-            ><span>radios</span>
-          </div>
-          <div class="direction-count direction-count--muted">
-            <Icon name="lucide:radio-tower" size="18" /><strong>{{
-              directionRadioCount
-            }}</strong
-            ><span>radios Direction</span>
-          </div>
-        </div>
-        <div
-          v-else-if="activeSection === 'frequencies'"
-          class="direction-overview"
-          aria-label="Résumé des fréquences"
-        >
-          <div class="direction-count">
-            <Icon name="lucide:radio" size="18" /><strong>{{
-              frequencySettings.length
-            }}</strong
-            ><span>fréquences</span>
-          </div>
-        </div>
-        <div
-          v-else-if="activeSection === 'super-admins' && superAdmins"
-          class="direction-overview"
-          aria-label="Résumé des super-admins"
-        >
-          <div class="direction-count">
-            <Icon name="lucide:shield-check" size="18" /><strong>{{
-              superAdminCount
-            }}</strong
-            ><span>super-admin{{ superAdminCount > 1 ? 's' : '' }}</span>
-          </div>
-          <div class="direction-count direction-count--muted">
-            <Icon name="lucide:users-round" size="18" /><strong>{{
-              superAdmins.accounts.length
-            }}</strong
-            ><span>comptes</span>
-          </div>
-        </div>
-      </div>
-    </header>
+    <!-- Hero au style de Ressources humaines (composant commun PageHero). -->
+    <PageHero
+      eyebrow="Organisation du service"
+      title="Direction"
+      description="Définissez la hiérarchie des grades, les capacités opérationnelles associées et le parc de radios."
+      :stats-label="
+        activeSection === 'grades'
+          ? 'Résumé de la hiérarchie'
+          : activeSection === 'radios'
+            ? 'Résumé des radios'
+            : activeSection === 'frequencies'
+              ? 'Résumé des fréquences'
+              : 'Résumé des super-admins'
+      "
+    >
+      <template #stats>
+        <template v-if="activeSection === 'grades'">
+          <PageHeroStat
+            icon="lucide:shield"
+            :value="grades.length"
+            label="Grades"
+            tone="blue"
+          />
+          <PageHeroStat
+            icon="lucide:users-round"
+            :value="assignedEmployeeCount"
+            label="Agents classés"
+            tone="teal"
+          />
+        </template>
+        <template v-else-if="activeSection === 'radios'">
+          <PageHeroStat
+            icon="lucide:radio"
+            :value="radios.length"
+            label="Radios"
+            tone="blue"
+          />
+          <PageHeroStat
+            icon="lucide:radio-tower"
+            :value="directionRadioCount"
+            label="Radios Direction"
+            tone="amber"
+          />
+        </template>
+        <template v-else-if="activeSection === 'frequencies'">
+          <PageHeroStat
+            icon="lucide:radio"
+            :value="frequencySettings.length"
+            label="Fréquences"
+            tone="violet"
+          />
+        </template>
+        <template v-else-if="activeSection === 'super-admins' && superAdmins">
+          <PageHeroStat
+            icon="lucide:shield-check"
+            :value="superAdminCount"
+            :label="superAdminCount > 1 ? 'Super-admins' : 'Super-admin'"
+            tone="green"
+          />
+          <PageHeroStat
+            icon="lucide:users-round"
+            :value="superAdmins.accounts.length"
+            label="Comptes"
+            tone="blue"
+          />
+        </template>
+      </template>
+    </PageHero>
 
     <nav
       class="direction-nav"
@@ -1538,8 +1532,10 @@ const permissionGroups = computed(() => {
               '--grade-color': account.grade_color ?? 'var(--dp-line-strong)',
             }"
             aria-hidden="true"
-            >{{ initials(account.name) }}</span
-          >
+            >{{ initials(account.name)
+            }}<span v-if="hasAdminRights(account)" class="direction-account__badge"
+              ><Icon name="lucide:shield-check" size="10" /></span
+          ></span>
           <span class="direction-account__ident">
             <strong>
               {{ account.name }}
@@ -2487,12 +2483,21 @@ const permissionGroups = computed(() => {
   border-color: color-mix(in srgb, var(--dp-accent) 35%, var(--dp-line));
   background: color-mix(in srgb, var(--dp-accent) 5%, var(--dp-panel-2));
 }
-.direction-account.is-admin::before {
-  content: '';
+/* Droits d'admin : petit bouclier sur l'avatar plutôt qu'une barre. */
+.direction-account__avatar {
+  position: relative;
+}
+.direction-account__badge {
   position: absolute;
-  inset: 10px auto 10px -1px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
+  right: -4px;
+  bottom: -3px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 2px solid color-mix(in srgb, var(--dp-accent) 5%, var(--dp-panel-2));
+  border-radius: 50%;
+  color: var(--dp-on-accent);
   background: var(--dp-accent);
 }
 .direction-account__name {

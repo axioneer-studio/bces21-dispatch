@@ -360,11 +360,7 @@ function isImage(file: DocFile) {
 
 /** Grandes icônes : la première page des PDF s'affiche en aperçu. */
 function isPdfPreview(file: DocFile) {
-  return (
-    viewMode.value === 'large' &&
-    file.previewable &&
-    file.content_type === 'application/pdf'
-  )
+  return file.previewable && file.content_type === 'application/pdf'
 }
 
 // --- Menu contextuel : clic droit, ou bouton « … » ---
@@ -754,7 +750,7 @@ const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const searchResults = ref<SearchResult[]>([])
 const searchTotal = ref(0)
 const searching = ref(false)
-const searchInput = ref<HTMLInputElement | null>(null)
+const headerSearch = ref<{ focus: () => void } | null>(null)
 const searchActive = computed(() => searchQuery.value.trim().length > 0)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchToken = 0
@@ -794,32 +790,14 @@ watch(searchQuery, (value) => {
   void router.replace({ query })
 })
 
+// Ctrl+K et « / » : gérés par la recherche du header (AppHeaderSearch).
 onMounted(() => {
   if (searchActive.value) void runSearch()
-  window.addEventListener('keydown', onShortcut)
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut))
-
-/** Ctrl+K ou / : aller à la recherche. */
-function onShortcut(event: KeyboardEvent) {
-  const target = event.target as HTMLElement | null
-  const typing =
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target?.isContentEditable
-  if (
-    (event.key === 'k' && (event.ctrlKey || event.metaKey)) ||
-    (event.key === '/' && !typing)
-  ) {
-    event.preventDefault()
-    searchInput.value?.focus()
-    searchInput.value?.select()
-  }
-}
 
 function clearSearch() {
   searchQuery.value = ''
-  searchInput.value?.focus()
+  headerSearch.value?.focus()
 }
 
 /** Lettres sans accent, une par caractère : les positions restent alignées. */
@@ -2215,84 +2193,63 @@ onBeforeUnmount(onLassoUp)
     @dragover="onDragOver"
     @drop="onDrop"
   >
-    <header class="documents-head">
-      <div class="documents-head__title">
-        <h1>Documents</h1>
-        <p>
-          Protocoles, fiches et modèles de l’hôpital.
-          <template v-if="!canManage && loaded && canEditHere">
-            Vous pouvez modifier le contenu de ce dossier.</template
+    <!-- Recherche, droits et actions dans le header commun : plus d'en-tête dans la page. -->
+    <AppHeaderResources>
+      <span
+        v-if="!canManage && loaded"
+        class="documents-header__chip"
+        :class="{ 'is-readonly': !canEditHere }"
+        :title="
+          canEditHere
+            ? 'Vous pouvez modifier le contenu de ce dossier.'
+            : 'Seuls les gestionnaires et les membres des dossiers ouverts à la modification peuvent modifier.'
+        "
+        ><Icon :name="canEditHere ? 'lucide:pencil' : 'lucide:eye'" size="12" />{{
+          canEditHere ? 'Modifiable' : 'Lecture seule'
+        }}</span
+      >
+      <AppHeaderSearch
+        ref="headerSearch"
+        v-model="searchQuery"
+        data-tour="documents-search"
+        width="420px"
+        :busy="searching"
+        placeholder="Rechercher dans les noms et le contenu…"
+        label="Rechercher un document"
+      >
+        <template #hint>
+          <span data-tour="documents-search-hint"
+            >Sans accents ni majuscules, fautes de frappe tolérées.
+            <code>"expression exacte"</code> · <code>type:pdf</code></span
           >
-          <template v-else-if="!canManage && loaded">
-            Lecture seule ici : seuls les gestionnaires et les membres des dossiers
-            ouverts à la modification peuvent modifier.</template
-          >
-        </p>
-      </div>
+        </template>
+      </AppHeaderSearch>
       <div
         v-if="canEditHere"
-        class="documents-head__actions"
+        class="documents-header__actions"
         data-tour="documents-manage"
       >
-        <button type="button" class="documents-button" @click="openNewFolder()">
-          <Icon name="lucide:folder-plus" size="15" /> Nouveau dossier
+        <button type="button" class="documents-header__button" @click="openNewFolder()">
+          <Icon name="lucide:folder-plus" size="14" /> Nouveau dossier
         </button>
         <button
           type="button"
-          class="documents-button documents-button--primary"
+          class="documents-header__button is-primary"
           :disabled="uploading > 0"
           @click="pickFiles()"
         >
           <Icon
             :name="uploading ? 'lucide:loader-circle' : 'lucide:upload'"
-            size="15"
+            size="14"
             :class="{ 'documents-spin': uploading }"
           />
           {{ uploading ? `Envoi (${uploading})…` : 'Ajouter des fichiers' }}
         </button>
-        <input ref="uploadInput" type="file" multiple hidden @change="onPicked" />
-        <input ref="replaceInput" type="file" hidden @change="onReplacementPicked" />
       </div>
-    </header>
-
-    <label
-      class="documents-search"
-      data-tour="documents-search"
-      :class="{ 'is-active': searchActive }"
-    >
-      <Icon
-        :name="searching ? 'lucide:loader-circle' : 'lucide:search'"
-        size="16"
-        :class="{ 'documents-spin': searching }"
-      />
-      <input
-        ref="searchInput"
-        v-model="searchQuery"
-        type="search"
-        placeholder="Rechercher dans les noms et le contenu des documents…"
-        aria-label="Rechercher un document"
-        autocomplete="off"
-        @keydown.esc="clearSearch"
-      />
-      <kbd v-if="!searchActive">Ctrl K</kbd>
-      <button
-        v-else
-        type="button"
-        class="documents-search__clear"
-        aria-label="Effacer la recherche"
-        @click="clearSearch"
-      >
-        <Icon name="lucide:x" size="14" />
-      </button>
-    </label>
-    <p
-      v-if="!searchActive"
-      class="documents-search__hint"
-      data-tour="documents-search-hint"
-    >
-      Sans accents ni majuscules, fautes de frappe tolérées.
-      <code>"expression exacte"</code> · <code>type:pdf</code>
-    </p>
+    </AppHeaderResources>
+    <!-- Les champs fichier restent dans la page (le header n'est rendu qu'au navigateur). -->
+    <input ref="uploadInput" type="file" multiple hidden @change="onPicked" />
+    <input ref="replaceInput" type="file" hidden @change="onReplacementPicked" />
 
     <p v-if="loadError" class="documents-error" role="alert">
       <Icon name="lucide:triangle-alert" size="15" /> {{ loadError }}
@@ -2783,14 +2740,20 @@ onBeforeUnmount(onLassoUp)
             >
               <span class="documents-tile__preview" :data-tone="itemTone(item)">
                 <img
-                  v-if="item.kind === 'file' && isImage(item.file)"
+                  v-if="
+                    viewMode === 'large' && item.kind === 'file' && isImage(item.file)
+                  "
                   :src="fileUrl(item.file, true)"
                   :alt="item.file.name"
                   loading="lazy"
                   draggable="false"
                 />
                 <iframe
-                  v-else-if="item.kind === 'file' && isPdfPreview(item.file)"
+                  v-else-if="
+                    viewMode === 'large' &&
+                    item.kind === 'file' &&
+                    isPdfPreview(item.file)
+                  "
                   class="documents-tile__pdf"
                   :src="`${fileUrl(item.file, true)}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`"
                   :title="`Aperçu de ${item.file.name}`"
@@ -2800,7 +2763,7 @@ onBeforeUnmount(onLassoUp)
                 <Icon
                   v-else
                   :name="itemIcon(item)"
-                  :size="viewMode === 'large' ? 64 : 38"
+                  :size="viewMode === 'large' ? 64 : 32"
                 />
                 <span v-if="item.kind === 'file'" class="documents-tile__ext">{{
                   item.file.extension || 'fichier'
@@ -2925,6 +2888,14 @@ onBeforeUnmount(onLassoUp)
                 :src="fileUrl(selectedFile, true)"
                 :alt="selectedFile.name"
               />
+              <iframe
+                v-else-if="isPdfPreview(selectedFile)"
+                :key="selectedFile.id"
+                class="documents-tile__pdf"
+                :src="`${fileUrl(selectedFile, true)}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`"
+                :title="`Aperçu de ${selectedFile.name}`"
+                tabindex="-1"
+              ></iframe>
               <Icon v-else :name="fileIcon(selectedFile)" size="56" />
             </div>
             <strong class="documents-detail__name">{{ selectedFile.name }}</strong>
@@ -4890,7 +4861,6 @@ onBeforeUnmount(onLassoUp)
 .documents-column__icon[data-tone='image'] {
   color: var(--dp-accent);
 }
-.documents-column__item.is-selected .documents-column__icon,
 .documents-column__item.is-selected .documents-column__chevron {
   color: inherit;
 }
@@ -5537,6 +5507,540 @@ onBeforeUnmount(onLassoUp)
 .documents-viewer__none strong {
   color: var(--dp-text);
   font-size: 14px;
+}
+/* ---- Refonte : recherche et actions dans le header, page à plat, arborescence
+   et panneau en cartes arrondies, liste plus aérée. ---- */
+.documents-header__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--dp-accent-line);
+  border-radius: 999px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.documents-header__chip.is-readonly {
+  border-color: var(--dp-line);
+  color: var(--dp-text-2);
+  background: var(--dp-panel);
+}
+.documents-header__actions {
+  display: flex;
+  gap: 6px;
+}
+.documents-header__button {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 13px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: var(--dp-text);
+  background: var(--dp-panel);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.documents-header__button:hover:not(:disabled) {
+  border-color: var(--dp-line-strong);
+  background: var(--dp-panel-2);
+}
+.documents-header__button.is-primary {
+  border-color: transparent;
+  color: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-on-accent));
+  background: var(--dp-accent);
+}
+.documents-header__button.is-primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--dp-accent);
+  filter: brightness(1.08);
+}
+.documents-header__button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.header-search :deep(code),
+.documents-header__chip code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--dp-panel-2);
+  font-size: 10.5px;
+}
+
+.documents-page {
+  gap: 14px;
+  padding: 18px 20px 20px;
+  background: var(--dp-bg);
+}
+.documents-body {
+  grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
+  gap: 14px;
+}
+
+/* Arborescence */
+.documents-tree {
+  gap: 2px;
+  padding: 8px;
+  border-radius: 14px;
+}
+.documents-tree__row {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.documents-tree__row:hover {
+  background: var(--dp-panel-2);
+}
+.documents-tree__row.is-current {
+  box-shadow: inset 3px 0 0 var(--dp-accent);
+}
+.documents-tree__row small {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dp-panel-2);
+  font-weight: 650;
+  text-align: center;
+}
+.documents-tree__row.is-current small {
+  color: var(--dp-accent);
+  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
+}
+
+/* Panneau du dossier */
+.documents-panel {
+  border-radius: 14px;
+}
+.documents-panel__head {
+  align-items: center;
+  min-height: 54px;
+  padding: 10px 16px;
+}
+.documents-panel__head h2 {
+  font-size: 14px;
+  font-weight: 700;
+}
+.documents-views {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--dp-panel-2);
+}
+.documents-views button {
+  width: 30px;
+  height: 26px;
+  border-radius: 999px;
+}
+.documents-views button:hover {
+  background: var(--dp-panel);
+}
+
+/* Liste */
+.documents-table__head {
+  padding-top: 10px;
+  padding-bottom: 8px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.documents-table__head,
+.documents-row {
+  padding: 0 16px;
+}
+.documents-row {
+  border-top-color: color-mix(in srgb, var(--dp-line) 70%, transparent);
+  transition: background 0.12s ease;
+}
+.documents-row:hover {
+  background: var(--dp-panel-2);
+}
+.documents-row__name {
+  padding: 10px 0;
+}
+
+.documents-table {
+  padding-bottom: 20px;
+}
+.documents-table__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  grid-template-columns: minmax(0, 1fr) 90px 150px 72px;
+  border-bottom: 1px solid var(--dp-line);
+  background: var(--dp-panel);
+}
+.documents-row {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) 90px 150px 72px;
+  margin: 0 8px;
+  padding: 0 8px 0 10px;
+  border-top: 0;
+  border-radius: 10px;
+}
+.documents-row + .documents-row {
+  margin-top: 2px;
+}
+.documents-table__head + .documents-row {
+  margin-top: 6px;
+}
+.documents-row__name {
+  gap: 12px;
+  padding: 8px 0;
+}
+.documents-row .documents-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.documents-row__label strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+.documents-row__name:hover strong {
+  color: var(--dp-text);
+}
+.documents-row__meta {
+  font-size: 11.5px;
+}
+.documents-row .documents-actions {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.documents-row:hover .documents-actions,
+.documents-row:focus-within .documents-actions,
+.documents-row.is-checked .documents-actions {
+  opacity: 1;
+}
+.documents-actions button {
+  border-radius: 999px;
+}
+.documents-actions button:hover {
+  background: var(--dp-panel);
+}
+.documents-row.is-checked {
+  background: var(--dp-accent-soft);
+  box-shadow: inset 3px 0 0 var(--dp-accent);
+}
+.documents-row.is-drop-target {
+  background: var(--dp-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--dp-accent-line);
+}
+.documents-tag {
+  padding: 1px 6px;
+  border-color: var(--dp-line);
+  background: var(--dp-panel-2);
+  font-weight: 650;
+}
+
+/* Icônes */
+.documents-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 16px;
+}
+.documents-tile__open {
+  gap: 3px;
+  height: 100%;
+  padding: 16px 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel-2);
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease,
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+.documents-tile__open:hover,
+.documents-tile__open:focus-visible {
+  border-color: var(--dp-line-strong);
+  background: var(--dp-panel-2);
+  box-shadow: 0 8px 22px -14px rgb(0 0 0 / 0.7);
+  transform: translateY(-1px);
+}
+.documents-tile__preview {
+  width: 76px;
+  height: 76px;
+  margin-bottom: 8px;
+  border-radius: 16px;
+  background: var(--dp-panel);
+}
+.documents-tile__ext {
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dp-bg) 80%, transparent);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+}
+.documents-tile__open strong {
+  font-size: 12.5px;
+}
+.documents-tile__open small {
+  font-size: 10.5px;
+}
+.documents-tile__check {
+  top: 10px;
+  left: 10px;
+}
+.documents-tile__more {
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  background: var(--dp-panel);
+}
+.documents-tile.is-checked .documents-tile__open {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
+}
+.documents-tile.is-drop-target .documents-tile__open {
+  border-color: var(--dp-accent);
+  border-style: dashed;
+  background: var(--dp-accent-soft);
+}
+
+/* Grandes icônes : vignette pleine largeur, nom et taille dessous. */
+.documents-grid.is-large {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+.documents-grid.is-large .documents-tile__open {
+  align-items: stretch;
+  gap: 2px;
+  overflow: hidden;
+  padding: 0 0 12px;
+  text-align: left;
+}
+.documents-grid.is-large .documents-tile__preview {
+  width: 100%;
+  margin: 0 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--dp-line);
+  border-radius: 0;
+}
+.documents-grid.is-large .documents-tile__preview[data-tone='folder'] {
+  background: color-mix(in srgb, var(--dp-warn) 9%, var(--dp-panel));
+}
+.documents-grid.is-large .documents-tile__open strong,
+.documents-grid.is-large .documents-tile__open small {
+  padding: 0 14px;
+}
+.documents-grid.is-large .documents-tile__open strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.documents-grid.is-large .documents-tile__ext {
+  right: 10px;
+  bottom: 10px;
+}
+.documents-grid.is-large .documents-tile__check {
+  top: 12px;
+  left: 12px;
+}
+.documents-grid.is-large .documents-tile__more {
+  top: 10px;
+  right: 10px;
+}
+
+/* Colonnes */
+.documents-column {
+  flex-basis: 250px;
+  gap: 2px;
+  padding: 8px 8px 28px;
+}
+.documents-column__empty {
+  margin: 12px 10px;
+}
+.documents-column__item {
+  gap: 9px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.documents-column__item:hover {
+  background: var(--dp-panel-2);
+}
+.documents-column__item.is-open {
+  color: var(--dp-text);
+  background: var(--dp-panel-2);
+  font-weight: 600;
+}
+.documents-column__item.is-selected,
+.documents-column:last-of-type .documents-column__item.is-open {
+  color: var(--dp-text);
+  background: var(--dp-accent-soft);
+  box-shadow: inset 3px 0 0 var(--dp-accent);
+}
+.documents-column__item.is-selected .documents-column__chevron,
+.documents-column__item.is-open .documents-column__chevron {
+  color: var(--dp-text-2);
+}
+.documents-column.is-drop-target,
+.documents-column__item.is-drop-target {
+  background: var(--dp-accent-soft);
+}
+
+/* Aperçu du fichier (Colonnes) */
+.documents-detail {
+  gap: 12px;
+  padding: 20px 18px;
+}
+.documents-detail__preview {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--dp-line);
+  border-radius: 14px;
+}
+.documents-detail__name {
+  font-size: 14px;
+  font-weight: 700;
+}
+.documents-detail__info {
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.documents-detail__info dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.documents-detail__actions {
+  gap: 8px;
+}
+
+/* Icônes : grande icône du type, sans cadre ; la carte n'apparaît qu'au survol. */
+.documents-grid:not(.is-large) {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
+}
+.documents-grid:not(.is-large) .documents-tile__open {
+  gap: 2px;
+  padding: 14px 8px 12px;
+  border-color: transparent;
+  background: transparent;
+}
+.documents-grid:not(.is-large) .documents-tile__open:hover,
+.documents-grid:not(.is-large) .documents-tile__open:focus-visible {
+  border-color: var(--dp-line);
+  background: var(--dp-panel-2);
+  box-shadow: none;
+  transform: none;
+}
+.documents-grid:not(.is-large) .documents-tile.is-checked .documents-tile__open {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
+}
+.documents-grid:not(.is-large) .documents-tile.is-drop-target .documents-tile__open {
+  border-color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+/* Même pastille que la Liste, en plus grand ; le type en bas à droite. */
+.documents-grid:not(.is-large) .documents-tile__preview {
+  width: 68px;
+  height: 68px;
+  overflow: visible;
+  margin-bottom: 10px;
+  border-radius: 18px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel-2);
+}
+.documents-grid:not(.is-large) .documents-tile__preview[data-tone='folder'],
+.documents-grid:not(.is-large) .documents-tile__preview[data-tone='slides'] {
+  color: var(--dp-warn);
+  background: var(--dp-warn-soft);
+}
+.documents-grid:not(.is-large) .documents-tile__preview[data-tone='pdf'] {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+.documents-grid:not(.is-large) .documents-tile__preview[data-tone='doc'] {
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
+}
+.documents-grid:not(.is-large) .documents-tile__preview[data-tone='sheet'],
+.documents-grid:not(.is-large) .documents-tile__preview[data-tone='image'] {
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.documents-grid:not(.is-large) .documents-tile__ext {
+  right: -6px;
+  bottom: -4px;
+  padding: 1px 6px;
+  border: 2px solid var(--dp-panel);
+  border-radius: 999px;
+  color: var(--dp-text);
+  background: var(--dp-line-strong);
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+}
+.documents-grid:not(.is-large) .documents-tile__open:hover .documents-tile__ext {
+  border-color: var(--dp-panel-2);
+}
+.documents-grid:not(.is-large) .documents-tile__open strong {
+  padding: 0 2px;
+  font-size: 12px;
+}
+.documents-grid.is-large .documents-tile__preview[data-tone='pdf'] {
+  background: color-mix(in srgb, var(--dp-danger) 8%, var(--dp-panel));
+}
+.documents-grid.is-large .documents-tile__preview[data-tone='doc'] {
+  background: color-mix(in srgb, var(--dp-info) 8%, var(--dp-panel));
+}
+.documents-grid.is-large .documents-tile__ext {
+  border: 1px solid var(--dp-line);
+}
+
+/* Aperçu (Colonnes) : la vraie page du PDF */
+.documents-detail__preview {
+  max-width: 300px;
+  aspect-ratio: 3 / 4;
+  background: var(--dp-panel-2);
+}
+.documents-detail__preview:has(img) {
+  aspect-ratio: 4 / 3;
+}
+.documents-detail__preview[data-tone]:not(:has(iframe, img)) {
+  max-width: 240px;
+  aspect-ratio: 4 / 3;
+}
+
+/* Liste : titres de colonnes un peu plus lisibles */
+.documents-table__head {
+  padding-top: 12px;
+  padding-bottom: 10px;
+  font-size: 11px;
+}
+.documents-table__head .documents-sort :deep(.iconify) {
+  font-size: 13px !important;
 }
 </style>
 

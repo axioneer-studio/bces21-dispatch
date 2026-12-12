@@ -279,7 +279,7 @@ const sections = computed(() => [
   {
     category: 'specialty' as const,
     title: 'Spécialités',
-    detail: 'Ex. Médecin légiste.',
+    detail: 'Ex. Cardio-Thoracique, Kinésithérapie, Neurologie.',
     trainings: trainings.value.filter(
       (training) => training.category === 'specialty' && matchesSearch(training),
     ),
@@ -287,7 +287,7 @@ const sections = computed(() => [
   {
     category: 'pole' as const,
     title: 'Pôles',
-    detail: 'Ex. Pilote Medicopter, Stock, Formateur.',
+    detail: 'Ex. Pôle Formation, Pôle Stock, Pôle Com / Event.',
     trainings: trainings.value.filter(
       (training) => training.category === 'pole' && matchesSearch(training),
     ),
@@ -529,42 +529,30 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="training-page">
-    <section class="training-bar">
-      <div class="training-bar__title">
-        <span class="training-bar__icon"
-          ><Icon name="lucide:badge-check" size="20"
-        /></span>
-        <div>
-          <h1>Pôles &amp; Spé</h1>
-          <p>
-            Valider une formation ajoute son emoji, si elle en a un, aux compétences de
-            l’employé (Ressources humaines).
-          </p>
-        </div>
-      </div>
-      <label class="training-search">
-        <Icon name="lucide:search" size="14" />
-        <input
-          v-model="trainingSearch"
-          type="search"
-          aria-label="Rechercher une formation ou un employé"
-          placeholder="Formation ou employé…"
-        />
-      </label>
-      <div class="training-bar__counts">
+    <!-- Compteurs et recherche dans le header commun : plus de grande barre en haut. -->
+    <AppHeaderResources>
+      <div class="training-header" aria-label="Résumé des pôles et spécialités">
         <span
-          ><strong>{{ trainings.length }}</strong> formation{{
-            trainings.length > 1 ? 's' : ''
+          class="training-header__chip"
+          title="Valider une formation ajoute son emoji, si elle en a un, aux compétences de l’employé (Ressources humaines)."
+          ><Icon name="lucide:badge-check" size="12" /><strong>{{
+            trainings.length
+          }}</strong>
+          formation{{ trainings.length > 1 ? 's' : '' }}</span
+        >
+        <span class="training-header__chip"
+          ><Icon name="lucide:users" size="12" /><strong>{{ employees.length }}</strong>
+          employé{{ employees.length > 1 ? 's' : '' }} actif{{
+            employees.length > 1 ? 's' : ''
           }}</span
         >
-        <span
-          ><strong>{{ employees.length }}</strong> employé{{
-            employees.length > 1 ? 's' : ''
-          }}
-          actif{{ employees.length > 1 ? 's' : '' }}</span
-        >
       </div>
-    </section>
+      <AppHeaderSearch
+        v-model="trainingSearch"
+        placeholder="Formation ou employé…"
+        label="Rechercher une formation ou un employé"
+      />
+    </AppHeaderResources>
 
     <p v-if="loadError" class="training-error">
       <Icon name="lucide:circle-alert" size="15" /> {{ loadError }}
@@ -1730,5 +1718,173 @@ span.training-status {
   .training-form {
     grid-template-columns: 1fr;
   }
+}
+/* ---- Refonte : header (compteurs + recherche), page à plat, sections sans cadre,
+   cartes en --dp-panel. ---- */
+.training-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.training-header__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--dp-text-2) 85%, var(--dp-text-dim));
+  background: var(--dp-panel);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.training-header__chip strong {
+  color: var(--dp-text);
+  font-weight: 750;
+}
+
+.training-page {
+  gap: 22px;
+  padding: 18px 20px 28px;
+  background: var(--dp-bg);
+  /* Place de la barre de défilement toujours réservée : réduire une section
+     (plus de défilement) ne change plus le nombre de cartes par ligne. */
+  scrollbar-gutter: stable;
+}
+
+/* Sections : titre, compteur et « Ajouter » sur une ligne, sans grand cadre. */
+.training-section {
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.training-section__head {
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--dp-line);
+}
+.training-section__title {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.training-count {
+  min-width: 22px;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dp-panel-2);
+  color: var(--dp-text-2);
+  font-weight: 700;
+  text-align: center;
+}
+.training-section__head .training-button {
+  min-height: 32px;
+  padding: 0 14px;
+  border-color: transparent;
+  border-radius: 999px;
+}
+.training-section__head .training-button:hover:not(:disabled) {
+  border-color: var(--dp-accent-line);
+}
+
+/* Cartes : fond panneau, sans dégradé ni saut au survol. */
+.training-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 14px;
+}
+.training-card {
+  gap: 12px;
+  padding: 14px 14px 12px;
+  border-color: var(--dp-line);
+  border-radius: 14px;
+  background: var(--dp-panel);
+  transition: border-color 0.15s ease;
+}
+.training-card:hover {
+  transform: none;
+  border-color: var(--dp-line-strong);
+}
+.training-card__head {
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--dp-line);
+}
+.training-card__emoji {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+  font-size: 20px;
+}
+.training-card__emoji.is-empty {
+  border: 1px dashed var(--dp-line-strong);
+  background: transparent;
+}
+.training-card h3 {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.training-card__count {
+  border: 0;
+  background: var(--dp-panel-2);
+}
+.training-right {
+  border-color: transparent;
+}
+.training-head__actions button {
+  border-color: transparent;
+  border-radius: 999px;
+  background: transparent;
+}
+.training-head__actions button:hover {
+  background: var(--dp-panel-2);
+}
+
+/* Équipe : rangées plus aérées, responsable sur fond orangé doux. */
+.training-roster__row {
+  min-height: 34px;
+}
+.training-roster__row:hover {
+  background: var(--dp-panel-2);
+}
+.training-status {
+  min-height: 24px;
+  border-color: transparent;
+  background: var(--dp-panel-2);
+}
+.training-status.is-lead,
+.training-status.is-second {
+  border-color: transparent;
+}
+.training-status.is-validated {
+  border-color: transparent;
+}
+select.training-status {
+  cursor: pointer;
+}
+select.training-status:hover {
+  border-color: var(--dp-line-strong);
+}
+.training-add {
+  padding-top: 10px;
+}
+.training-add select {
+  min-height: 32px;
+  border-radius: 999px;
+  background: var(--dp-panel-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.training-add select:last-child {
+  border-style: dashed;
+}
+.training-add select:hover {
+  border-color: var(--dp-line-strong);
 }
 </style>

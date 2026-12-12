@@ -68,28 +68,21 @@ const { data: staleStockCount, refresh: refreshStaleStockCount } = await useAsyn
 )
 
 /**
- * Crise en cours : au moins un blessé et pas encore tous soignés (même règle que
- * le chrono de la page Crise). Sans accès à la page, la requête échoue : pas de pastille.
+ * Crise en cours : au moins un blessé pas encore soigné (même règle que le chrono
+ * de la page Crise). Pastille vue par tous les comptes connectés, avec ou sans
+ * accès à la page Crise : `/api/crisis/live` ne renvoie que oui ou non.
  */
-const canViewCrisis = computed(() =>
-  Boolean(
-    currentUser.value?.is_super_admin ||
-    currentUser.value?.page_access.includes('crisis'),
-  ),
-)
 const { data: crisisLive, refresh: refreshCrisisLive } = await useAsyncData(
   'sidebar-crisis-live',
   async () => {
-    if (!canViewCrisis.value) return false
+    if (!currentUser.value) return false
     try {
       const requestFetch = import.meta.server ? useRequestFetch() : $fetch
-      const result = await requestFetch<{ victims: { care_done: boolean }[] }>(
-        '/api/crisis',
-        { credentials: 'include', headers: requestHeaders },
-      )
-      return (
-        result.victims.length > 0 && result.victims.some((victim) => !victim.care_done)
-      )
+      const result = await requestFetch<{ live: boolean }>('/api/crisis/live', {
+        credentials: 'include',
+        headers: requestHeaders,
+      })
+      return result.live
     } catch {
       return false
     }
@@ -193,6 +186,7 @@ watch(
   () => {
     if (canViewRegistrations.value) void refreshPendingRegistrationCount()
     void refreshStaleStockCount()
+    void refreshCrisisLive()
   },
 )
 // En direct : droits du compte (pages visibles), demandes d'inscription et
@@ -207,9 +201,12 @@ useLiveRefresh(
     paths: ['/api/auth', '/api/admin/registrations', '/api/admin/users'],
   },
 )
-useLiveRefresh(() => (canViewCrisis.value ? refreshCrisisLive() : null), {
+// Pastille de la Crise : mise à jour même pendant la saisie sur la page Crise,
+// où l'on tape presque toujours dans une ligne quand un blessé arrive.
+useLiveRefresh(refreshCrisisLive, {
   onFocus: false,
   paths: ['/api/crisis'],
+  whileTyping: true,
 })
 useLiveRefresh(refreshStaleStockCount, {
   onFocus: false,

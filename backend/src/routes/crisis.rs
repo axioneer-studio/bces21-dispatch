@@ -9,6 +9,7 @@ use crate::state::AppState;
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(c::get_crisis))
+        .routes(routes!(c::get_live))
         .routes(routes!(c::set_team))
         .routes(routes!(c::set_zip))
         .routes(routes!(c::create_victim))

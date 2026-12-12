@@ -2391,31 +2391,34 @@ useLiveRefresh(refreshAdministration, {
 
 <template>
   <main class="admin-page">
-    <header class="admin-header">
-      <div>
-        <p class="admin-eyebrow">BCES · CONFIGURATION</p>
-        <h1>Administration</h1>
-        <p>
-          Gérez les comptes, les rôles applicatifs et les paramètres de l’application.
-        </p>
-      </div>
-      <div class="admin-overview" aria-label="Résumé des comptes">
-        <div class="admin-count">
-          <Icon name="lucide:users" size="17" /><strong>{{ users.length }}</strong
-          ><span>comptes</span>
-        </div>
-        <div class="admin-count admin-count--muted">
-          <Icon name="lucide:user-round-check" size="17" /><strong>{{
-            activeUserCount
-          }}</strong
-          ><span>actifs</span>
-        </div>
-        <div class="admin-count admin-count--warning">
-          <Icon name="lucide:inbox" size="17" /><strong>{{ registrations.length }}</strong
-          ><span>à valider</span>
-        </div>
-      </div>
-    </header>
+    <!-- Hero au style de Ressources humaines (composant commun PageHero). -->
+    <PageHero
+      eyebrow="Configuration"
+      title="Administration"
+      description="Gérez les comptes, les rôles applicatifs et les paramètres de l’application."
+      stats-label="Résumé des comptes"
+    >
+      <template #stats>
+        <PageHeroStat
+          icon="lucide:users"
+          :value="users.length"
+          label="Comptes"
+          tone="blue"
+        />
+        <PageHeroStat
+          icon="lucide:user-round-check"
+          :value="activeUserCount"
+          label="Actifs"
+          tone="green"
+        />
+        <PageHeroStat
+          icon="lucide:inbox"
+          :value="registrations.length"
+          label="À valider"
+          :tone="registrations.length ? 'amber' : 'teal'"
+        />
+      </template>
+    </PageHero>
 
     <div v-if="adminError" class="admin-error" role="alert">
       <Icon name="lucide:circle-alert" size="17" /><span>{{ adminError }}</span>

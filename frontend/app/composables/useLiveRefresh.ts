@@ -41,7 +41,13 @@ function typing() {
 
 export function useLiveRefresh(
   refresh: () => unknown,
-  options: { isBusy?: () => boolean; onFocus?: boolean; paths?: string[] } = {},
+  options: {
+    isBusy?: () => boolean
+    onFocus?: boolean
+    paths?: string[]
+    /** Rafraîchir même pendant une saisie : pour ce qui ne touche à aucun champ (pastilles du menu). */
+    whileTyping?: boolean
+  } = {},
 ) {
   const revision = useState<number>('realtime-data-revision', () => 0)
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -50,7 +56,7 @@ export function useLiveRefresh(
 
   async function run() {
     timer = null
-    if (typing() || options.isBusy?.()) {
+    if ((!options.whileTyping && typing()) || options.isBusy?.()) {
       // Réessai plus tard : la saisie en cours n'est jamais écrasée.
       schedule(RETRY_WHEN_TYPING_MS)
       return

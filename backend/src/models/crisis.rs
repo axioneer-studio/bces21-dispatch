@@ -142,6 +142,16 @@ impl CrisisMember {
 }
 
 impl CrisisVictim {
+    /// Crise en cours : au moins un blessé pas encore soigné (même règle que le
+    /// chrono de la page Crise, qui s'arrête quand tout le monde est soigné).
+    pub async fn any_uncared(db: impl PgExecutor<'_>) -> sqlx::Result<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM crisis_victims WHERE NOT care_done)",
+        )
+        .fetch_one(db)
+        .await
+    }
+
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {VICTIM_COLUMNS} FROM crisis_victims ORDER BY created_at, id"

@@ -10,13 +10,13 @@ use utoipa::ToSchema;
 use crate::controllers::hospital::ensure_can_admit;
 use crate::errors::{AppResult, ErrorBody};
 use crate::extractors::{Path, ValidJson};
-use crate::middleware::auth::{CrisisPage, Require};
+use crate::middleware::auth::{Auth, CrisisPage, Require};
 use crate::services::crisis::{self, NewVictim, VictimChanges};
 use crate::state::AppState;
 use crate::utils::checks::{Checks, Input};
 use crate::utils::patch::Patch;
 use crate::views::common::MessageResponse;
-use crate::views::crisis::{CrisisOut, CrisisVictimOut};
+use crate::views::crisis::{CrisisLiveOut, CrisisOut, CrisisVictimOut};
 
 /// Remplace l'équipe : le Primo Intervenant (ou aucun) et ses assistants.
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -177,6 +177,20 @@ pub async fn get_crisis(
     _: Require<CrisisPage>,
 ) -> AppResult<Json<CrisisOut>> {
     Ok(Json(crisis::crisis(&state).await?))
+}
+
+/// Crise en cours ou non, pour la pastille du menu : ouvert à tout compte
+/// connecté, même sans accès à la page Crise (aucun détail n'est donné).
+#[utoipa::path(get, path = "/api/crisis/live", tag = "crisis", security(("session" = [])),
+    responses((status = 200, body = CrisisLiveOut), (status = 401, body = ErrorBody)))]
+pub async fn get_live(
+    State(state): State<AppState>,
+    _: Auth,
+) -> AppResult<Json<CrisisLiveOut>> {
+    let live = crate::models::crisis::CrisisVictim::any_uncared(&state.db).await?;
+    Ok(Json(CrisisLiveOut {
+        live,
+    }))
 }
 
 /// Remplace l'équipe ; un nouveau Primo est affecté à l'intervention « Primo ».
