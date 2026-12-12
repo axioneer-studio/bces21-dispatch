@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use super::{
-    delete_tree, descendant_ids, drop_objects, folder, name_conflict, require_manage, user_names,
+    Rights, delete_tree, descendant_ids, drop_objects, folder, name_conflict, rights, user_names,
 };
 use crate::errors::{AppError, AppResult};
 use crate::models::document::{Document, DocumentFolder};
@@ -62,6 +62,30 @@ pub async fn select(
     })
 }
 
+/// Chaque élément choisi doit être modifiable là où il est (404 pour ce que le
+/// compte ne voit pas).
+fn require_editable(rights: &Rights, selection: &Selection) -> AppResult<()> {
+    if rights.manager {
+        return Ok(());
+    }
+    for chosen in &selection.chosen_folders {
+        if rights.hidden().contains(&chosen.id) {
+            return Err(AppError::not_found(GONE));
+        }
+        rights.require_edit_folder(&selection.folders, chosen)?;
+    }
+    for document in &selection.documents {
+        if document
+            .folder_id
+            .is_some_and(|id| rights.hidden().contains(&id))
+        {
+            return Err(AppError::not_found(GONE));
+        }
+        rights.require_edit_in(document.folder_id)?;
+    }
+    Ok(())
+}
+
 /// « « a », « b », « c », « d » et 2 autre(s) ».
 fn quoted_list(names: &[String]) -> String {
     const LIMIT: usize = 4;
@@ -86,10 +110,12 @@ pub async fn bulk_move(
     document_ids: &[i32],
     destination: Option<i32>,
 ) -> AppResult<DocumentBulkMoveOut> {
-    require_manage(&state.db, user).await?;
     folder(&state.db, destination).await?;
     let mut tx = state.db.begin().await?;
     let selection = select(&mut tx, folder_ids, document_ids).await?;
+    let (rights, _) = rights(&state.db, user).await?;
+    require_editable(&rights, &selection)?;
+    rights.require_edit_in(destination)?;
     for chosen in &selection.chosen_folders {
         if destination.is_some_and(|d| descendant_ids(&selection.folders, chosen.id).contains(&d)) {
             return Err(AppError::unprocessable(format!(
@@ -180,9 +206,10 @@ pub async fn bulk_delete(
     folder_ids: &[i32],
     document_ids: &[i32],
 ) -> AppResult<String> {
-    require_manage(&state.db, user).await?;
     let mut tx = state.db.begin().await?;
     let selection = select(&mut tx, folder_ids, document_ids).await?;
+    let (rights, _) = rights(&state.db, user).await?;
+    require_editable(&rights, &selection)?;
     let mut ids: HashSet<i32> = HashSet::new();
     for chosen in &selection.chosen_folders {
         ids.extend(descendant_ids(&selection.folders, chosen.id));

@@ -25,6 +25,8 @@ pub struct MorgueEntryCreate {
     #[serde(default)]
     pub identity: String,
     #[serde(default)]
+    pub cid: String,
+    #[serde(default)]
     pub affiliation: String,
     #[serde(default)]
     pub info_shareable: bool,
@@ -36,6 +38,7 @@ impl Input for MorgueEntryCreate {
     fn prepare(&mut self, checks: &mut Checks) {
         for (field, value, max) in [
             ("identity", &mut self.identity, 120),
+            ("cid", &mut self.cid, 32),
             ("affiliation", &mut self.affiliation, 64),
             ("emergency_contacts", &mut self.emergency_contacts, 500),
         ] {
@@ -57,6 +60,8 @@ pub struct MorgueEntryUpdate {
     #[serde(default)]
     pub identity: Option<String>,
     #[serde(default)]
+    pub cid: Option<String>,
+    #[serde(default)]
     pub affiliation: Option<String>,
     #[serde(default)]
     #[schema(value_type = Option<bool>)]
@@ -72,6 +77,7 @@ impl Input for MorgueEntryUpdate {
     fn prepare(&mut self, checks: &mut Checks) {
         for (field, value, max) in [
             ("identity", &mut self.identity, 120),
+            ("cid", &mut self.cid, 32),
             ("affiliation", &mut self.affiliation, 64),
             ("emergency_contacts", &mut self.emergency_contacts, 500),
         ] {
@@ -133,6 +139,7 @@ pub async fn create_entry(
     let entry = NewMorgueEntry {
         death_date: p.death_date.0,
         identity: p.identity,
+        cid: p.cid,
         affiliation: p.affiliation,
         info_shareable: p.info_shareable,
         emergency_contacts: p.emergency_contacts,
@@ -155,6 +162,7 @@ pub async fn update_entry(
     let changes = MorgueChanges {
         death_date: p.death_date.into_value().map(|d| d.0),
         identity: p.identity,
+        cid: p.cid,
         affiliation: p.affiliation,
         info_shareable: p.info_shareable.into_value(),
         emergency_contacts: p.emergency_contacts,
@@ -163,7 +171,7 @@ pub async fn update_entry(
     Ok(Json(morgue::update_entry(&state, entry_id, changes).await?))
 }
 
-/// Déclare l'autopsie faite ou non (légistes et Direction).
+/// Déclare l'autopsie faite ou non (légistes, Direction, EM).
 #[utoipa::path(put, path = "/api/hospital/morgue/{entry_id}/autopsy", tag = "hospital", security(("session" = [])),
     params(("entry_id" = i32, Path)), request_body = MorgueAutopsyRequest,
     responses((status = 200, body = MorgueEntryOut), (status = 403, body = ErrorBody), (status = 409, body = ErrorBody)))]
@@ -179,7 +187,7 @@ pub async fn set_autopsy(
     ))
 }
 
-/// Change le légiste du défunt (légistes et Direction).
+/// Change le légiste du défunt (légistes, Direction, EM).
 #[utoipa::path(put, path = "/api/hospital/morgue/{entry_id}/examiner", tag = "hospital", security(("session" = [])),
     params(("entry_id" = i32, Path)), request_body = MorgueExaminerRequest,
     responses((status = 200, body = MorgueEntryOut), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]

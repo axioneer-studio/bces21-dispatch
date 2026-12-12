@@ -283,7 +283,7 @@ pub async fn archive(
     {
         return Err(AppError::not_found(GONE));
     }
-    // Les sous-dossiers réservés à d'autres grades restent hors du ZIP.
+    // Les sous-dossiers réservés à d'autres grades, rôles ou pôles restent hors du ZIP.
     let folders: Vec<DocumentFolder> = selection
         .folders
         .into_iter()
@@ -355,6 +355,9 @@ mod tests {
             parent_id,
             created_by_user_id: None,
             grade_ids: "[]".into(),
+            role_ids: "[]".into(),
+            pole_ids: "[]".into(),
+            members_can_edit: false,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }

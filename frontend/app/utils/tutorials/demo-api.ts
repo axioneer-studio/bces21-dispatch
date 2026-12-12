@@ -98,6 +98,8 @@ function morgue(data: Json) {
     recoverable: false,
     incinerated_at: null,
     coffined_at: null,
+    report_document_id: null,
+    report_generated_at: null,
   };
   return {
     ...data,
@@ -106,10 +108,48 @@ function morgue(data: Json) {
     examiners: [...list(data.examiners), { id: -1, name: "Alex Exemple" }],
     entries: [
       ...list(data.entries),
-      { ...entry, id: -1, death_date: day(-1), identity: "Défunt Exemple", autopsy_done: true },
-      { ...entry, id: -2, death_date: day(-3), identity: "Cercueil Exemple", autopsy_done: true, coffined_at: iso(-2), recoverable: true },
-      { ...entry, id: -3, death_date: day(-5), identity: "Urne Exemple", autopsy_done: true, incinerated_at: iso(-4) },
+      { ...entry, id: -1, death_date: day(-1), identity: "Défunt Exemple", cid: "829-10462", autopsy_done: true },
+      { ...entry, id: -2, death_date: day(-3), identity: "Cercueil Exemple", cid: "", autopsy_done: true, coffined_at: iso(-2), recoverable: true },
+      { ...entry, id: -3, death_date: day(-5), identity: "Urne Exemple", cid: "", autopsy_done: true, incinerated_at: iso(-4) },
     ],
+  };
+}
+
+/** Rapport d'autopsie d'un défunt d'exemple : brouillon pré-rempli, jamais enregistré. */
+function autopsyReport(id: number): Json {
+  return {
+    entry_id: id,
+    data: {
+      report_date: day(),
+      examiner_name: "Dr. Alex Exemple",
+      patient_name: "Défunt Exemple",
+      patient_cid: id === -1 ? "829-10462" : "",
+      autopsy_at: "",
+      staff: [{ name: "Dr. Alex Exemple", role: "Autopsie" }],
+      beacon: "",
+      beacon_at: "",
+      intervention_report: "",
+      body: "male",
+      wounds: [{ points: [{ x: 0.25, y: 0.3 }], description: "Blessure d’exemple" }],
+      external: { eyes: "", nose_ears: "", neck_mobility: "", struggle_marks: "", under_nails: "", skin: "" },
+      blood: { group: "", toxicology: "", medication: "", alcohol: "" },
+      systems: { brain: "", respiratory: "", cardiovascular: "", digestive: "" },
+      post_autopsy: "sutures (trachée, poumons, cœur et crâne + musculaires et cutanées)",
+      death_cause: "",
+      manner: "",
+      medical_error: "",
+      events_history: "",
+      death_at: "",
+      signature: "Dr. Alex Exemple",
+    },
+    saved: false,
+    has_map: false,
+    document_id: null,
+    document_name: null,
+    generated_at: null,
+    generated_by: null,
+    updated_at: null,
+    updated_by: null,
   };
 }
 
@@ -168,6 +208,9 @@ function documentsPage(data: Json) {
         name: "Dossier d’exemple",
         parent_id: null,
         grade_ids: [],
+        role_ids: [],
+        pole_ids: [],
+        members_can_edit: false,
         created_by: "Visite guidée",
         created_at: iso(-7),
         updated_at: iso(-7),
@@ -422,6 +465,8 @@ export function augmentDemoResponse(path: string, data: unknown) {
 export function demoResponseFor(path: string): unknown {
   const profile = path.match(/^\/api\/employees\/(-\d+)\/profile$/);
   if (profile) return employeeProfile(Number(profile[1]));
+  const autopsy = path.match(/^\/api\/hospital\/morgue\/(-\d+)\/autopsy-report$/);
+  if (autopsy) return autopsyReport(Number(autopsy[1]));
   return null;
 }
 

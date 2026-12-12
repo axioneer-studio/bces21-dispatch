@@ -1,5 +1,6 @@
 //! Chambres et lits de l'hôpital (page Hôpital).
 
+pub mod autopsy;
 pub mod morgue;
 pub mod requests;
 

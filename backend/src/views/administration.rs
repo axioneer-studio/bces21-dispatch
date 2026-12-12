@@ -94,6 +94,8 @@ pub struct GoogleSheetsConfigOut {
     pub read_sheet_name: String,
     pub read_lses_cell: String,
     pub read_safd_cell: String,
+    /// Centrale du LSES ; vide : non lue.
+    pub read_lses_central_cell: String,
     pub write_name_cell: String,
     pub write_phone_cell: String,
     pub write_hospital_cell: String,

@@ -31,9 +31,22 @@ pub struct DocumentFolderUpdate {
     #[serde(default)]
     #[schema(value_type = Option<i32>)]
     pub parent_id: Patch<i32>,
-    /// Grades autorisés ; liste vide : ouvert à tous.
+    /// Grades autorisés (100 au plus, ids inconnus ignorés). Les trois listes
+    /// vides : ouvert à tous ; sinon, visible avec un des grades, un des rôles
+    /// ou un des pôles.
     #[serde(default)]
     pub grade_ids: Option<Vec<i32>>,
+    /// Rôles autorisés (100 au plus, ids inconnus ignorés).
+    #[serde(default)]
+    pub role_ids: Option<Vec<i32>>,
+    /// Pôles autorisés : formations générales (100 au plus, ids inconnus ignorés).
+    #[serde(default)]
+    pub pole_ids: Option<Vec<i32>>,
+    /// Ceux qui voient le dossier peuvent en modifier le contenu (ajouter,
+    /// renommer, déplacer, supprimer, créer des sous-dossiers). Les
+    /// gestionnaires (« Gérer l'hôpital ») le peuvent toujours.
+    #[serde(default)]
+    pub members_can_edit: Option<bool>,
 }
 
 impl Input for DocumentFolderUpdate {
@@ -43,6 +56,12 @@ impl Input for DocumentFolderUpdate {
         }
         if let Some(ids) = &self.grade_ids {
             checks.max_items(&["grade_ids"], ids, 100);
+        }
+        if let Some(ids) = &self.role_ids {
+            checks.max_items(&["role_ids"], ids, 100);
+        }
+        if let Some(ids) = &self.pole_ids {
+            checks.max_items(&["pole_ids"], ids, 100);
         }
     }
 }

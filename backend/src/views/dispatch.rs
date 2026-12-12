@@ -109,6 +109,8 @@ impl RadioOut {
 pub struct StateOut {
     pub hospital_status: String,
     pub lses_status: String,
+    /// Centrale du LSES lue dans le Sheet (texte brut, vide si inconnue).
+    pub lses_central: String,
     pub safd_status: String,
     /// `null` tant qu'aucune fréquence n'a été réglée ou tirée.
     pub freq_bces: Option<String>,
@@ -123,6 +125,7 @@ impl From<&DispatchState> for StateOut {
         Self {
             hospital_status: state.hospital_status.clone(),
             lses_status: state.lses_status.clone(),
+            lses_central: state.lses_central.clone(),
             safd_status: state.safd_status.clone(),
             freq_bces: state.freq_bces.clone(),
             freq_shared: state.freq_shared.clone(),

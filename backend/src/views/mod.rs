@@ -4,6 +4,7 @@ pub mod administration;
 pub mod affiliation;
 pub mod agenda;
 pub mod auth;
+pub mod autopsy;
 pub mod branding;
 pub mod common;
 pub mod crisis;

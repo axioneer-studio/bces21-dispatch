@@ -1,5 +1,6 @@
 //! Morgue : l'autopsie et le légiste ne se renseignent que par un médecin
-//! légiste (droit de formation) ou la Direction ; le légiste qui déclare
+//! légiste (pôle), la Direction ou l'EM (rôle donnant la page Direction) ou
+//! un super-admin (voir `access::autopsy`) ; le légiste qui déclare
 //! l'autopsie devient le légiste du défunt. Seuls les légistes incinèrent ou
 //! mettent en cercueil, une fois l'autopsie faite.
 
@@ -7,25 +8,26 @@ use chrono::Utc;
 
 use crate::errors::{AppError, AppResult};
 use crate::models::affiliation_group::AffiliationGroup;
+use crate::models::autopsy::AutopsyReport;
 use crate::models::employee::Employee;
 use crate::models::morgue::{MorgueEntry, NewMorgueEntry};
 use crate::services::access::CurrentUser;
-use crate::services::access::hospital::{is_direction, linked_employee};
+use crate::services::access::autopsy::{AUTOPSY_DENIED, user_can_autopsy};
+use crate::services::access::hospital::linked_employee;
 use crate::services::access::training_rights::{
     FORENSIC, employees_with_training_permission, user_has_training_permission,
 };
+use crate::services::documents::drop_objects;
 use crate::state::AppState;
 use crate::views::affiliation::AffiliationGroupOut;
 use crate::views::morgue::{MorgueEntryOut, MorgueExaminerOut, MorgueOut};
-
-pub const AUTOPSY_DENIED: &str =
-    "Seuls les médecins légistes et la Direction peuvent renseigner l’autopsie et le légiste.";
 
 /// Modification d'une fiche (`None` : inchangé).
 #[derive(Default)]
 pub struct MorgueChanges {
     pub death_date: Option<chrono::NaiveDate>,
     pub identity: Option<String>,
+    pub cid: Option<String>,
     pub affiliation: Option<String>,
     pub info_shareable: Option<bool>,
     pub emergency_contacts: Option<String>,
@@ -55,20 +57,20 @@ async fn examiners(state: &AppState) -> AppResult<Vec<Employee>> {
         .collect())
 }
 
-/// Légiste ou Direction ; renvoie s'il est légiste et sa tuile.
-async fn require_autopsy_rights(
+/// Légiste, Direction, EM ou super-admin ; renvoie s'il est légiste et sa tuile.
+pub async fn require_autopsy_rights(
     state: &AppState,
     user: &CurrentUser,
 ) -> AppResult<(bool, Option<Employee>)> {
-    let is_forensic = user_has_training_permission(&state.db, user, FORENSIC).await?;
-    let employee = linked_employee(&state.db, user).await?;
-    if !is_forensic && !is_direction(employee.as_ref()) {
+    if !user_can_autopsy(&state.db, user).await? {
         return Err(AppError::forbidden(AUTOPSY_DENIED));
     }
+    let is_forensic = user_has_training_permission(&state.db, user, FORENSIC).await?;
+    let employee = linked_employee(&state.db, user).await?;
     Ok((is_forensic, employee))
 }
 
-async fn get_entry(state: &AppState, id: i32) -> AppResult<MorgueEntry> {
+pub async fn get_entry(state: &AppState, id: i32) -> AppResult<MorgueEntry> {
     MorgueEntry::find(&state.db, id)
         .await?
         .ok_or_else(|| AppError::not_found("Défunt introuvable."))
@@ -101,8 +103,7 @@ async fn saved(state: &AppState, entry: &MorgueEntry) -> AppResult<MorgueEntryOu
 pub async fn morgue(state: &AppState, user: &CurrentUser) -> AppResult<MorgueOut> {
     let entries = MorgueEntry::all(&state.db).await?;
     let is_forensic = user_has_training_permission(&state.db, user, FORENSIC).await?;
-    let can_manage_autopsy =
-        is_forensic || is_direction(linked_employee(&state.db, user).await?.as_ref());
+    let can_manage_autopsy = user_can_autopsy(&state.db, user).await?;
     let examiners = if can_manage_autopsy {
         examiners(state).await?
     } else {
@@ -139,6 +140,9 @@ pub async fn update_entry(
     }
     if let Some(value) = changes.identity {
         entry.identity = value;
+    }
+    if let Some(value) = changes.cid {
+        entry.cid = value;
     }
     if let Some(value) = changes.affiliation {
         entry.affiliation = value;
@@ -213,8 +217,16 @@ pub async fn coffin(state: &AppState, id: i32) -> AppResult<MorgueEntryOut> {
     saved(state, &entry).await
 }
 
+/// Retire le défunt ; son rapport d'autopsie part avec lui (cascade), sa
+/// capture de carte est supprimée du S3. Le PDF reste dans les Documents.
 pub async fn delete_entry(state: &AppState, id: i32) -> AppResult<()> {
     let entry = get_entry(state, id).await?;
+    let map_key = AutopsyReport::find_by_entry(&state.db, entry.id)
+        .await?
+        .and_then(|report| report.map_object_key);
     MorgueEntry::delete(&state.db, entry.id).await?;
+    if let Some(key) = map_key {
+        drop_objects(state, &[key]).await;
+    }
     Ok(())
 }

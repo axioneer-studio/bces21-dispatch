@@ -102,6 +102,8 @@ interface GoogleSheetsConfig {
   read_sheet_name: string;
   read_lses_cell: string;
   read_safd_cell: string;
+  /** Centrale du LSES, affichée dans l'en-tête quand le LSES est ouvert ou de nuit ; vide : non lue. */
+  read_lses_central_cell: string;
 
   // Configuration d'écriture (statut Dispatch), stockée séparément.
   write_name_cell: string;
@@ -407,6 +409,7 @@ const googleSheetsConfig = reactive<GoogleSheetsConfig>({
   read_sheet_name: "",
   read_lses_cell: "B3",
   read_safd_cell: "D3",
+  read_lses_central_cell: "C6",
 
   // Configuration d'écriture (statut Dispatch)
   write_name_cell: "A1",
@@ -441,6 +444,7 @@ type GoogleSheetsConfigValues = Pick<
   | "read_sheet_name"
   | "read_lses_cell"
   | "read_safd_cell"
+  | "read_lses_central_cell"
   | "write_name_cell"
   | "write_phone_cell"
   | "write_hospital_cell"
@@ -466,6 +470,7 @@ const readConfigKeys = [
   "read_sheet_name",
   "read_lses_cell",
   "read_safd_cell",
+  "read_lses_central_cell",
   "read_enabled",
 ] as const satisfies readonly (keyof GoogleSheetsConfigValues)[];
 
@@ -479,6 +484,7 @@ const googleSheetsConfigSnapshot = (): GoogleSheetsConfigValues => ({
   read_sheet_name: googleSheetsConfig.read_sheet_name,
   read_lses_cell: googleSheetsConfig.read_lses_cell,
   read_safd_cell: googleSheetsConfig.read_safd_cell,
+  read_lses_central_cell: googleSheetsConfig.read_lses_central_cell,
   write_name_cell: googleSheetsConfig.write_name_cell,
   write_phone_cell: googleSheetsConfig.write_phone_cell,
   write_hospital_cell: googleSheetsConfig.write_hospital_cell,
@@ -499,6 +505,7 @@ function googleSheetsConfigValuesFrom(
     read_sheet_name: config.read_sheet_name,
     read_lses_cell: config.read_lses_cell,
     read_safd_cell: config.read_safd_cell,
+    read_lses_central_cell: config.read_lses_central_cell,
     write_name_cell: config.write_name_cell,
     write_phone_cell: config.write_phone_cell,
     write_hospital_cell: config.write_hospital_cell,
@@ -2005,6 +2012,7 @@ async function loadGoogleSheetsConfig(preserveUnsaved = false, quiet = false) {
       read_sheet_name: config.read_sheet_name ?? "",
       read_lses_cell: config.read_lses_cell ?? "B3",
       read_safd_cell: config.read_safd_cell ?? "D3",
+      read_lses_central_cell: config.read_lses_central_cell ?? "C6",
       write_name_cell: config.write_name_cell ?? "A1",
       write_phone_cell: config.write_phone_cell ?? "B1",
       write_hospital_cell: config.write_hospital_cell ?? "C1",
@@ -5203,6 +5211,36 @@ useLiveRefresh(refreshAdministration, {
                     "
                   />
                 </div>
+                <div class="google-sheets-field">
+                  <label
+                    for="google-sheets-read-lses-central"
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      color: var(--dp-text-2);
+                      margin-bottom: 4px;
+                    "
+                    >Cellule centrale LSES</label
+                  >
+                  <input
+                    id="google-sheets-read-lses-central"
+                    v-model="googleSheetsConfig.read_lses_central_cell"
+                    type="text"
+                    placeholder="Ex. C6 (vide : non affichée)"
+                    maxlength="32"
+                    style="
+                      width: 100%;
+                      min-height: 40px;
+                      border: 1px solid var(--dp-line);
+                      border-radius: 9px;
+                      padding: 0 10px;
+                      color: var(--dp-text);
+                      background: var(--dp-bg);
+                      font: inherit;
+                      font-size: 11px;
+                    "
+                  />
+                </div>
               </div>
             </div>
             <div class="google-sheets-switch">
@@ -5217,8 +5255,8 @@ useLiveRefresh(refreshAdministration, {
                   Activer la lecture des disponibilités
                 </label>
                 <span>
-                  Lorsque activé, les statuts LSES/SAFD sont lus depuis ce
-                  Sheet.
+                  Lorsque activé, les statuts LSES/SAFD et la centrale du LSES
+                  sont lus depuis ce Sheet.
                 </span>
               </span>
             </div>
@@ -8015,7 +8053,7 @@ useLiveRefresh(refreshAdministration, {
   gap: 12px;
 }
 .google-sheets-cell-grid--read {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .google-sheets-cell-grid--blood {
   grid-template-columns: repeat(3, minmax(0, 1fr));

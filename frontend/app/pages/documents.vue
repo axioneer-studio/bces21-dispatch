@@ -19,8 +19,16 @@ interface DocFolder {
   id: number;
   name: string;
   parent_id: number | null;
-  /** Grades autorisés ; vide : ouvert à tous (sous-dossiers et fichiers compris). */
+  /**
+   * Grades, rôles et pôles autorisés. Les trois vides : ouvert à tous ; sinon,
+   * visible avec un des grades, un des rôles ou un des pôles (sous-dossiers et
+   * fichiers compris).
+   */
   grade_ids: number[];
+  role_ids: number[];
+  pole_ids: number[];
+  /** Ceux qui voient le dossier peuvent en modifier le contenu (sous-dossiers compris). */
+  members_can_edit: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -47,14 +55,30 @@ interface DocumentsPage {
   folders: DocFolder[];
   documents: DocFile[];
   can_manage: boolean;
+  /** Sans can_manage : dossiers dont ce compte peut modifier le contenu. */
+  editable_folder_ids?: number[];
   max_upload_bytes: number;
   grades: DocGrade[];
+  roles: DocRole[];
+  poles: DocPole[];
 }
 
 interface DocGrade {
   id: number;
   name: string;
   color: string;
+}
+
+interface DocRole {
+  id: number;
+  name: string;
+}
+
+/** Pôle ou spécialité (formation générale). */
+interface DocPole {
+  id: number;
+  name: string;
+  emoji: string | null;
 }
 
 interface SearchResult {
@@ -85,6 +109,21 @@ const router = useRouter();
 const folders = ref<DocFolder[]>([]);
 const documents = ref<DocFile[]>([]);
 const canManage = ref(false);
+/** Dossiers « les membres peuvent modifier » (et leurs sous-dossiers) que ce compte voit. */
+const editableFolderIds = ref(new Set<number>());
+
+/**
+ * Ajouter, renommer, déplacer, supprimer dans ce dossier (null : la racine).
+ * Le serveur vérifie de nouveau (sous-dossiers cachés, accès…).
+ */
+function canEditIn(folderId: number | null) {
+  return canManage.value || (folderId !== null && editableFolderIds.value.has(folderId));
+}
+/** Modifier cet élément : il faut pouvoir modifier là où il est rangé. */
+function canEditItem(item: Item) {
+  return canEditIn(parentOf(item));
+}
+const canEditHere = computed(() => canEditIn(currentFolderId.value));
 const maxUploadBytes = ref(50 * 1024 * 1024);
 const loaded = ref(false);
 const loadError = ref("");
@@ -112,8 +151,11 @@ async function load() {
     folders.value = data.folders;
     documents.value = data.documents;
     canManage.value = data.can_manage;
+    editableFolderIds.value = new Set(data.editable_folder_ids ?? []);
     maxUploadBytes.value = data.max_upload_bytes;
     grades.value = data.grades;
+    roles.value = data.roles ?? [];
+    poles.value = data.poles ?? [];
     loadError.value = "";
     if (currentFolderId.value !== null && !folderById.value.has(currentFolderId.value)) {
       openFolder(null);
@@ -363,7 +405,7 @@ function openMenuFromButton(event: MouseEvent, item: Item) {
 
 /** Clic droit sur le fond : nouveau dossier, ajout de fichiers (gestionnaires). */
 function openBackgroundMenu(event: MouseEvent, folderId: number | null = currentFolderId.value) {
-  if (!canManage.value) return;
+  if (!canEditIn(folderId)) return;
   event.preventDefault();
   placeMenu(event.clientX, event.clientY, null, folderId);
 }
@@ -810,7 +852,7 @@ const uploadFolderId = ref<number | null>(null);
 const replaceInput = ref<HTMLInputElement | null>(null);
 const uploading = ref(0);
 const dragDepth = ref(0);
-const dropActive = computed(() => dragDepth.value > 0 && canManage.value && !searchActive.value);
+const dropActive = computed(() => dragDepth.value > 0 && canEditHere.value && !searchActive.value);
 
 function pickFiles(folderId: number | null = currentFolderId.value) {
   uploadFolderId.value = folderId;
@@ -825,7 +867,7 @@ async function onPicked(event: Event) {
 }
 
 async function uploadFiles(files: File[], folderId: number | null = currentFolderId.value) {
-  if (!files.length || !canManage.value) return;
+  if (!files.length || !canEditIn(folderId)) return;
   const tooBig = files.filter((file) => file.size > maxUploadBytes.value);
   for (const file of tooBig) {
     toast.error(`« ${file.name} » est trop lourd : ${formatSize(maxUploadBytes.value)} au plus.`);
@@ -868,13 +910,13 @@ function onDragLeave(event: DragEvent) {
   dragDepth.value = Math.max(0, dragDepth.value - 1);
 }
 function onDragOver(event: DragEvent) {
-  if (hasFiles(event) && canManage.value) event.preventDefault();
+  if (hasFiles(event) && canEditHere.value) event.preventDefault();
 }
 async function onDrop(event: DragEvent) {
   if (!hasFiles(event)) return;
   event.preventDefault();
   dragDepth.value = 0;
-  if (!canManage.value || searchActive.value) return;
+  if (!canEditHere.value || searchActive.value) return;
   await uploadDropped(event, currentFolderId.value);
 }
 
@@ -1080,88 +1122,189 @@ async function saveName() {
   }
 }
 
-// --- Accès par grade (dossiers) ---
+// --- Accès par grade, rôle ou pôle (dossiers) ---
+
+type AccessKind = "grades" | "roles" | "poles";
+
+interface AccessOption {
+  id: number;
+  name: string;
+  /** Pastille (grades). */
+  color?: string;
+  /** Emoji affiché devant le nom (pôles). */
+  emoji?: string | null;
+}
+
+interface AccessSection {
+  kind: AccessKind;
+  label: string;
+  singular: string;
+  plural: string;
+  options: AccessOption[];
+}
+
+const ACCESS_KINDS: AccessKind[] = ["grades", "roles", "poles"];
+const ACCESS_FIELDS = { grades: "grade_ids", roles: "role_ids", poles: "pole_ids" } as const;
 
 const grades = ref<DocGrade[]>([]);
+const roles = ref<DocRole[]>([]);
+const poles = ref<DocPole[]>([]);
 const accessDialog = ref<HTMLDialogElement | null>(null);
 const accessFolder = ref<DocFolder | null>(null);
-const accessGradeIds = ref<number[]>([]);
+const accessIds = reactive<Record<AccessKind, number[]>>({ grades: [], roles: [], poles: [] });
 const accessError = ref("");
 const savingAccess = ref(false);
+/** Ceux qui voient le dossier peuvent en modifier le contenu. */
+const accessMembersCanEdit = ref(false);
 
-/** Dossier réservé à certains grades (lui-même ou un de ses parents). */
+const accessSections = computed<AccessSection[]>(() => [
+  {
+    kind: "grades",
+    label: "Grades",
+    singular: "grade",
+    plural: "grades",
+    options: grades.value.map((grade) => ({ id: grade.id, name: grade.name, color: grade.color })),
+  },
+  {
+    kind: "roles",
+    label: "Rôles",
+    singular: "rôle",
+    plural: "rôles",
+    options: roles.value.map((role) => ({ id: role.id, name: role.name })),
+  },
+  {
+    kind: "poles",
+    label: "Pôles",
+    singular: "pôle",
+    plural: "pôles",
+    options: poles.value.map((pole) => ({ id: pole.id, name: pole.name, emoji: pole.emoji })),
+  },
+]);
+
+function optionLabel(option: AccessOption) {
+  return option.emoji ? `${option.emoji} ${option.name}` : option.name;
+}
+
+function folderAccessIds(folder: DocFolder, kind: AccessKind): number[] {
+  return folder[ACCESS_FIELDS[kind]] ?? [];
+}
+
+function isRestricted(folder: DocFolder) {
+  return ACCESS_KINDS.some((kind) => folderAccessIds(folder, kind).length > 0);
+}
+
+/** Dossier restreint (lui-même ou un de ses parents). */
 function restrictedBy(folderId: number | null): DocFolder | null {
   const seen = new Set<number>();
   let current = folderId === null ? undefined : folderById.value.get(folderId);
   while (current && !seen.has(current.id)) {
-    if (current.grade_ids?.length) return current;
+    if (isRestricted(current)) return current;
     seen.add(current.id);
     current = current.parent_id === null ? undefined : folderById.value.get(current.parent_id);
   }
   return null;
 }
 
-function gradeNames(ids: number[]) {
-  return ids
-    .map((id) => grades.value.find((grade) => grade.id === id)?.name)
+/** « Grades : A, B · Rôles : C · Pôles : 🩺 D » (seulement les listes remplies). */
+function accessNames(folder: DocFolder) {
+  return accessSections.value
+    .map((section) => {
+      const ids = folderAccessIds(folder, section.kind);
+      if (!ids.length) return "";
+      const names = ids
+        .map((id) => section.options.find((option) => option.id === id))
+        .filter((option): option is AccessOption => Boolean(option))
+        .map(optionLabel)
+        .join(", ");
+      return `${section.label} : ${names || `${ids.length} ${ids.length > 1 ? section.plural : section.singular}`}`;
+    })
     .filter(Boolean)
-    .join(", ");
+    .join(" · ");
 }
 
 function lockTitle(folder: DocFolder) {
   const source = restrictedBy(folder.id);
   if (!source) return "";
-  const names = gradeNames(source.grade_ids) || "certains grades";
+  const names = accessNames(source) || "certains comptes";
   return source.id === folder.id
     ? `Réservé à : ${names}`
     : `Réservé à : ${names} (hérité de « ${source.name} »)`;
 }
 
-const gradeSelect = ref<HTMLElement | null>(null);
-const gradeSearchInput = ref<HTMLInputElement | null>(null);
-const gradeSelectOpen = ref(false);
-const gradeSearch = ref("");
-const selectedGrades = computed(() =>
-  grades.value.filter((grade) => accessGradeIds.value.includes(grade.id)),
-);
-const filteredGrades = computed(() => {
-  const query = gradeSearch.value.trim().toLocaleLowerCase("fr");
-  return query
-    ? grades.value.filter((grade) => grade.name.toLocaleLowerCase("fr").includes(query))
-    : grades.value;
+/** « 2 grades, 1 rôle et 1 pôle » : ce qui est coché dans la fenêtre. */
+const accessSummary = computed(() => {
+  const parts = accessSections.value
+    .filter((section) => accessIds[section.kind].length)
+    .map((section) => {
+      const count = accessIds[section.kind].length;
+      return `${count} ${count > 1 ? section.plural : section.singular}`;
+    });
+  if (!parts.length) return "";
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}` : parts[0];
 });
+const accessEmpty = computed(() => ACCESS_KINDS.every((kind) => !accessIds[kind].length));
 
-function openGradeSelect() {
-  gradeSelectOpen.value = true;
-  gradeSearch.value = "";
-  nextTick(() => gradeSearchInput.value?.focus());
+const accessSelects: Partial<Record<AccessKind, HTMLElement | null>> = {};
+let accessSearchInput: HTMLInputElement | null = null;
+const openAccessSelect = ref<AccessKind | null>(null);
+const accessSearch = ref("");
+
+function selectedOptions(section: AccessSection) {
+  return section.options.filter((option) => accessIds[section.kind].includes(option.id));
 }
 
-function toggleGradeSelect() {
-  if (gradeSelectOpen.value) gradeSelectOpen.value = false;
-  else openGradeSelect();
+function filteredOptions(section: AccessSection) {
+  const query = accessSearch.value.trim().toLocaleLowerCase("fr");
+  return query
+    ? section.options.filter((option) => option.name.toLocaleLowerCase("fr").includes(query))
+    : section.options;
 }
 
-function toggleGrade(id: number) {
-  accessGradeIds.value = accessGradeIds.value.includes(id)
-    ? accessGradeIds.value.filter((item) => item !== id)
-    : [...accessGradeIds.value, id];
+function openSelect(kind: AccessKind) {
+  openAccessSelect.value = kind;
+  accessSearch.value = "";
+  nextTick(() => accessSearchInput?.focus());
 }
 
-/** Clic hors de la liste : elle se referme. */
-function onGradeSelectOutside(event: PointerEvent) {
-  if (gradeSelectOpen.value && !gradeSelect.value?.contains(event.target as Node)) {
-    gradeSelectOpen.value = false;
+function setAccessSearchInput(el: unknown) {
+  accessSearchInput = el as HTMLInputElement | null;
+}
+
+function setAccessSelect(kind: AccessKind, el: unknown) {
+  accessSelects[kind] = el as HTMLElement | null;
+}
+
+function toggleSelect(kind: AccessKind) {
+  if (openAccessSelect.value === kind) openAccessSelect.value = null;
+  else openSelect(kind);
+}
+
+function toggleAccess(kind: AccessKind, id: number) {
+  accessIds[kind] = accessIds[kind].includes(id)
+    ? accessIds[kind].filter((item) => item !== id)
+    : [...accessIds[kind], id];
+}
+
+function clearAccess() {
+  for (const kind of ACCESS_KINDS) accessIds[kind] = [];
+}
+
+/** Clic hors de la liste ouverte : elle se referme. */
+function onAccessSelectOutside(event: PointerEvent) {
+  const kind = openAccessSelect.value;
+  if (kind && !accessSelects[kind]?.contains(event.target as Node)) {
+    openAccessSelect.value = null;
   }
 }
-onMounted(() => document.addEventListener("pointerdown", onGradeSelectOutside, true));
-onBeforeUnmount(() => document.removeEventListener("pointerdown", onGradeSelectOutside, true));
+onMounted(() => document.addEventListener("pointerdown", onAccessSelectOutside, true));
+onBeforeUnmount(() => document.removeEventListener("pointerdown", onAccessSelectOutside, true));
 
 function openAccess(folder: DocFolder) {
   accessFolder.value = folder;
-  accessGradeIds.value = [...(folder.grade_ids ?? [])];
+  for (const kind of ACCESS_KINDS) accessIds[kind] = [...folderAccessIds(folder, kind)];
+  accessMembersCanEdit.value = folder.members_can_edit;
   accessError.value = "";
-  gradeSelectOpen.value = false;
+  openAccessSelect.value = null;
   accessDialog.value?.showModal();
 }
 
@@ -1178,13 +1321,18 @@ async function saveAccess() {
   try {
     const saved = await $fetch<DocFolder>(`/api/documents/folders/${folder.id}`, {
       method: "PATCH",
-      body: { grade_ids: accessGradeIds.value },
+      body: {
+        grade_ids: accessIds.grades,
+        role_ids: accessIds.roles,
+        pole_ids: accessIds.poles,
+        members_can_edit: accessMembersCanEdit.value,
+      },
       credentials: "include",
     });
     folders.value = folders.value.map((item) => (item.id === saved.id ? saved : item));
     toast.success(
-      saved.grade_ids.length
-        ? `« ${saved.name} » est réservé à : ${gradeNames(saved.grade_ids)}.`
+      isRestricted(saved)
+        ? `« ${saved.name} » est réservé à : ${accessNames(saved)}.`
         : `« ${saved.name} » est ouvert à tous.`,
     );
     accessDialog.value?.close();
@@ -1242,7 +1390,10 @@ function openMove(target: Item | Item[]) {
   if (!items.length) return;
   moveTargets.value = items;
   const parents = new Set(items.map(parentOf));
-  moveDestination.value = parents.size === 1 ? parentOf(items[0]!) : null;
+  const start = parents.size === 1 ? parentOf(items[0]!) : null;
+  moveDestination.value = canEditIn(start)
+    ? start
+    : (moveOptions.value.find((option) => canEditIn(option.id))?.id ?? null);
   moveError.value = "";
   moveDialog.value?.showModal();
 }
@@ -1368,12 +1519,12 @@ function setGroupDragImage(event: DragEvent, count: number) {
 }
 
 function onItemDragStart(event: DragEvent, item: Item) {
-  if (!canManage.value || !event.dataTransfer) {
+  if (!canEditItem(item) || !event.dataTransfer) {
     event.preventDefault();
     return;
   }
   closeMenu();
-  const group = isSelected(item) && selectionCount.value > 1;
+  const group = isSelected(item) && selectionCount.value > 1 && selectedItems.value.every(canEditItem);
   if (!group && selectionCount.value && !isSelected(item)) clearSelection();
   const items = group ? selectedItems.value : [item];
   dragItems.value = items;
@@ -1396,7 +1547,7 @@ function clearDropTarget() {
 
 /** « move » : élément de la page ; « upload » : fichiers de l'ordinateur. */
 function dropKind(event: DragEvent, folderId: number | null): "move" | "upload" | null {
-  if (!canManage.value) return null;
+  if (!canEditIn(folderId)) return null;
   const items = dragItems.value;
   if (items.length) {
     if (items.every((item) => parentOf(item) === folderId)) return null; // Déjà rangés là.
@@ -1725,7 +1876,7 @@ function onSelectionKeys(event: KeyboardEvent) {
     selectAll(viewMode.value === "columns" ? (selectionFolderId.value ?? currentFolderId.value) : currentFolderId.value);
   } else if (event.key === "Escape" && selectionCount.value && !menu.value) {
     clearSelection();
-  } else if ((event.key === "Delete" || event.key === "Backspace") && selectionCount.value && canManage.value) {
+  } else if ((event.key === "Delete" || event.key === "Backspace") && selectionCount.value && selectedItems.value.every(canEditItem)) {
     event.preventDefault();
     askDelete(selectedItems.value);
   }
@@ -1909,14 +2060,17 @@ onBeforeUnmount(onLassoUp);
         <h1>Documents</h1>
         <p>
           Protocoles, fiches et modèles de l’hôpital.
-          <template v-if="!canManage && loaded">
-            Lecture seule : seuls les super-admins et les rôles « Gérer
-            l’hôpital » les modifient.</template
+          <template v-if="!canManage && loaded && canEditHere">
+            Vous pouvez modifier le contenu de ce dossier.</template
+          >
+          <template v-else-if="!canManage && loaded">
+            Lecture seule ici : seuls les gestionnaires et les membres des
+            dossiers ouverts à la modification peuvent modifier.</template
           >
         </p>
       </div>
       <div
-        v-if="canManage"
+        v-if="canEditHere"
         class="documents-head__actions"
         data-tour="documents-manage"
       >
@@ -2053,7 +2207,7 @@ onBeforeUnmount(onLassoUp);
             />
             <span>{{ row.folder.name }}</span>
             <Icon
-              v-if="row.folder.grade_ids?.length"
+              v-if="isRestricted(row.folder)"
               name="lucide:lock"
               size="11"
               class="documents-lock"
@@ -2236,7 +2390,7 @@ onBeforeUnmount(onLassoUp);
                   : "Télécharger (ZIP)"
               }}
             </button>
-            <template v-if="canManage">
+            <template v-if="selectedItems.every(canEditItem)">
               <button type="button" class="documents-button" @click="openMove(selectedItems)">
                 <Icon name="lucide:folder-input" size="14" /> Déplacer
               </button>
@@ -2261,7 +2415,7 @@ onBeforeUnmount(onLassoUp);
           @contextmenu="openBackgroundMenu"
         >
           <Icon name="lucide:folder-open" size="28" />
-          <template v-if="canManage">
+          <template v-if="canEditHere">
             Dossier vide. Glissez des fichiers ici ou utilisez « Ajouter des
             fichiers ».
           </template>
@@ -2327,7 +2481,7 @@ onBeforeUnmount(onLassoUp);
               class="documents-row__name"
               role="cell"
               tabindex="0"
-              :draggable="canManage"
+              :draggable="canEditItem(item)"
               :title="itemTitle(item)"
               @click="onItemClick($event, item)"
               @keydown.enter.prevent="activate(item)"
@@ -2425,7 +2579,7 @@ onBeforeUnmount(onLassoUp);
               'is-dragging': isDragged(item),
               'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
             }"
-            :draggable="canManage"
+            :draggable="canEditItem(item)"
             @dragstart="onItemDragStart($event, item)"
             @dragend="onItemDragEnd"
             @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
@@ -2529,7 +2683,7 @@ onBeforeUnmount(onLassoUp);
                 'is-dragging': isDragged(item),
                 'is-drop-target': item.kind === 'folder' && dropTargetId === item.folder.id,
               }"
-              :draggable="canManage"
+              :draggable="canEditItem(item)"
               @dragstart="onItemDragStart($event, item)"
               @dragend="onItemDragEnd"
               @dragover="item.kind === 'folder' && onTargetOver($event, item.folder.id)"
@@ -2661,7 +2815,7 @@ onBeforeUnmount(onLassoUp);
           <button type="button" role="menuitem" @click="runMenu((m) => downloadItems(m.group!))">
             <Icon name="lucide:download" size="14" /> Télécharger (ZIP)
           </button>
-          <template v-if="canManage">
+          <template v-if="menu.group.every(canEditItem)">
             <button type="button" role="menuitem" @click="runMenu((m) => openMove(m.group!))">
               <Icon name="lucide:folder-input" size="14" /> Déplacer
             </button>
@@ -2721,7 +2875,7 @@ onBeforeUnmount(onLassoUp);
             <Icon name="lucide:square-check" size="14" />
             {{ isSelected(menu.item) ? "Désélectionner" : "Sélectionner" }}
           </button>
-          <template v-if="canManage">
+          <template v-if="canEditItem(menu.item)">
             <hr />
             <button
               v-if="menu.item.kind === 'file'"
@@ -2738,12 +2892,12 @@ onBeforeUnmount(onLassoUp);
               <Icon name="lucide:folder-input" size="14" /> Déplacer
             </button>
             <button
-              v-if="menu.item.kind === 'folder'"
+              v-if="menu.item.kind === 'folder' && canManage"
               type="button"
               role="menuitem"
               @click="runMenu((m) => m.item!.kind === 'folder' && openAccess(m.item!.folder))"
             >
-              <Icon name="lucide:lock" size="14" /> Accès par grade
+              <Icon name="lucide:lock" size="14" /> Accès
             </button>
             <hr />
             <button
@@ -2834,7 +2988,7 @@ onBeforeUnmount(onLassoUp);
       </form>
     </dialog>
 
-    <!-- Accès par grade -->
+    <!-- Accès par grade, rôle ou pôle -->
     <dialog
       ref="accessDialog"
       class="documents-dialog"
@@ -2850,8 +3004,9 @@ onBeforeUnmount(onLassoUp);
         </header>
         <div class="documents-dialog__body">
           <p class="documents-muted">
-            Cochez un ou plusieurs grades qui voient ce dossier, ses sous-dossiers et ses fichiers. Rien de coché :
-            ouvert à tous. Les gestionnaires des documents voient toujours tout.
+            Aucune case cochée : dossier ouvert à tous. Sinon, visible par ceux qui ont un des grades, un des rôles ou
+            un des pôles cochés. Cela vaut pour ses sous-dossiers et ses fichiers ; les gestionnaires des documents
+            voient toujours tout.
           </p>
           <p
             v-if="accessFolder && accessFolder.parent_id !== null && restrictedBy(accessFolder.parent_id)"
@@ -2859,95 +3014,138 @@ onBeforeUnmount(onLassoUp);
           >
             <Icon name="lucide:info" size="13" />
             Déjà limité par « {{ restrictedBy(accessFolder.parent_id)!.name }} » :
-            {{ gradeNames(restrictedBy(accessFolder.parent_id)!.grade_ids) }}. Il faut passer les deux.
+            {{ accessNames(restrictedBy(accessFolder.parent_id)!) }}. Il faut passer les deux.
           </p>
-          <p v-if="!grades.length" class="documents-muted">
-            Aucun grade défini : créez-les dans
-            <NuxtLink to="/direction#grades">Direction › Grades</NuxtLink>.
-          </p>
-          <div v-else ref="gradeSelect" class="documents-multiselect" :class="{ 'is-open': gradeSelectOpen }">
-            <span class="documents-field__label">Grades autorisés</span>
+          <template v-for="section in accessSections" :key="section.kind">
+            <p v-if="!section.options.length" class="documents-muted">
+              <template v-if="section.kind === 'grades'">
+                Aucun grade défini : créez-les dans
+                <NuxtLink to="/direction#grades">Direction › Grades</NuxtLink>.
+              </template>
+              <template v-else-if="section.kind === 'roles'">
+                Aucun rôle défini : créez-les dans
+                <NuxtLink to="/administration#roles">Administration › Rôles</NuxtLink>.
+              </template>
+              <template v-else>
+                Aucun pôle défini : créez-les dans
+                <NuxtLink to="/poles-specialites">Pôles et spécialités</NuxtLink>.
+              </template>
+            </p>
             <div
-              class="documents-multiselect__control"
-              role="combobox"
-              tabindex="0"
-              aria-haspopup="listbox"
-              :aria-expanded="gradeSelectOpen"
-              @click="toggleGradeSelect"
-              @keydown.enter.prevent="toggleGradeSelect"
-              @keydown.space.prevent="toggleGradeSelect"
-              @keydown.down.prevent="openGradeSelect"
+              v-else
+              :ref="(el) => setAccessSelect(section.kind, el)"
+              class="documents-multiselect"
+              :class="{ 'is-open': openAccessSelect === section.kind }"
             >
-              <span v-if="!accessGradeIds.length" class="documents-multiselect__placeholder">
-                Tous les grades (ouvert à tous)
-              </span>
-              <span
-                v-for="grade in selectedGrades"
-                :key="grade.id"
-                class="documents-multiselect__chip"
-                :style="{ '--chip': grade.color }"
+              <span class="documents-field__label">{{ section.label }}</span>
+              <div
+                class="documents-multiselect__control"
+                role="combobox"
+                tabindex="0"
+                aria-haspopup="listbox"
+                :aria-label="section.label"
+                :aria-expanded="openAccessSelect === section.kind"
+                @click="toggleSelect(section.kind)"
+                @keydown.enter.prevent="toggleSelect(section.kind)"
+                @keydown.space.prevent="toggleSelect(section.kind)"
+                @keydown.down.prevent="openSelect(section.kind)"
               >
-                {{ grade.name }}
-                <button
-                  type="button"
-                  :aria-label="`Retirer ${grade.name}`"
-                  @click.stop="toggleGrade(grade.id)"
+                <span v-if="!accessIds[section.kind].length" class="documents-multiselect__placeholder">
+                  Aucun {{ section.singular }} coché
+                </span>
+                <span
+                  v-for="option in selectedOptions(section)"
+                  :key="option.id"
+                  class="documents-multiselect__chip"
+                  :style="option.color ? { '--chip': option.color } : undefined"
                 >
-                  <Icon name="lucide:x" size="11" />
-                </button>
-              </span>
-              <Icon name="lucide:chevron-down" size="15" class="documents-multiselect__chevron" />
+                  {{ optionLabel(option) }}
+                  <button
+                    type="button"
+                    :aria-label="`Retirer ${option.name}`"
+                    @click.stop="toggleAccess(section.kind, option.id)"
+                  >
+                    <Icon name="lucide:x" size="11" />
+                  </button>
+                </span>
+                <Icon name="lucide:chevron-down" size="15" class="documents-multiselect__chevron" />
+              </div>
+              <div v-if="openAccessSelect === section.kind" class="documents-multiselect__panel">
+                <input
+                  :ref="setAccessSearchInput"
+                  v-model="accessSearch"
+                  type="search"
+                  class="documents-multiselect__search"
+                  :placeholder="`Rechercher un ${section.singular}…`"
+                  :aria-label="`Rechercher un ${section.singular}`"
+                  @keydown.escape.stop.prevent="openAccessSelect = null"
+                />
+                <ul role="listbox" aria-multiselectable="true">
+                  <li
+                    v-for="option in filteredOptions(section)"
+                    :key="option.id"
+                    role="option"
+                    :aria-selected="accessIds[section.kind].includes(option.id)"
+                    :class="{ 'is-selected': accessIds[section.kind].includes(option.id) }"
+                    @click="toggleAccess(section.kind, option.id)"
+                  >
+                    <span
+                      v-if="option.color"
+                      class="documents-access__dot"
+                      :style="{ background: option.color }"
+                    ></span>
+                    <span v-else-if="option.emoji" class="documents-access__emoji" aria-hidden="true">
+                      {{ option.emoji }}
+                    </span>
+                    <span>{{ option.name }}</span>
+                    <Icon
+                      v-if="accessIds[section.kind].includes(option.id)"
+                      name="lucide:check"
+                      size="14"
+                      class="documents-multiselect__check"
+                    />
+                  </li>
+                  <li v-if="!filteredOptions(section).length" class="documents-multiselect__empty">
+                    Aucun {{ section.singular }} trouvé.
+                  </li>
+                </ul>
+              </div>
             </div>
-            <div v-if="gradeSelectOpen" class="documents-multiselect__panel">
-              <input
-                ref="gradeSearchInput"
-                v-model="gradeSearch"
-                type="search"
-                class="documents-multiselect__search"
-                placeholder="Rechercher un grade…"
-                aria-label="Rechercher un grade"
-                @keydown.escape.stop.prevent="gradeSelectOpen = false"
-              />
-              <ul role="listbox" aria-multiselectable="true">
-                <li
-                  v-for="grade in filteredGrades"
-                  :key="grade.id"
-                  role="option"
-                  :aria-selected="accessGradeIds.includes(grade.id)"
-                  :class="{ 'is-selected': accessGradeIds.includes(grade.id) }"
-                  @click="toggleGrade(grade.id)"
-                >
-                  <span class="documents-access__dot" :style="{ background: grade.color }"></span>
-                  <span>{{ grade.name }}</span>
-                  <Icon
-                    v-if="accessGradeIds.includes(grade.id)"
-                    name="lucide:check"
-                    size="14"
-                    class="documents-multiselect__check"
-                  />
-                </li>
-                <li v-if="!filteredGrades.length" class="documents-multiselect__empty">
-                  Aucun grade trouvé.
-                </li>
-              </ul>
-            </div>
-          </div>
+          </template>
+          <label class="documents-access__editors">
+            <input v-model="accessMembersCanEdit" type="checkbox" />
+            <span>
+              <strong>{{ accessEmpty ? "Tout le monde peut modifier" : "Les membres peuvent modifier" }}</strong>
+              <small>
+                {{
+                  accessEmpty
+                    ? "Tous ceux qui ont la page Documents"
+                    : "Ceux qui ont un des grades, rôles ou pôles cochés"
+                }}
+                pourront y ajouter, renommer, déplacer et supprimer des fichiers et
+                des sous-dossiers. Les rôles « Gérer l’hôpital » le peuvent toujours.
+              </small>
+            </span>
+          </label>
           <p class="documents-access__summary">
-            <Icon :name="accessGradeIds.length ? 'lucide:lock' : 'lucide:lock-open'" size="13" />
-            {{
-              accessGradeIds.length
-                ? `Réservé à ${accessGradeIds.length} grade${accessGradeIds.length > 1 ? "s" : ""}.`
-                : "Ouvert à tous."
-            }}
+            <Icon :name="accessEmpty ? 'lucide:lock-open' : 'lucide:lock'" size="13" />
+            <template v-if="accessEmpty">
+              Ouvert à tous{{ accessMembersCanEdit ? ", modifiable par tous" : "" }}.
+            </template>
+            <template v-else>
+              Réservé à {{ accessSummary }}{{
+                accessMembersCanEdit ? ", qui peuvent aussi en modifier le contenu" : ", en lecture seule"
+              }}.
+            </template>
           </p>
           <p v-if="accessError" class="documents-error" role="alert">{{ accessError }}</p>
         </div>
         <footer class="documents-dialog__foot">
           <button
-            v-if="accessGradeIds.length"
+            v-if="!accessEmpty"
             type="button"
             class="documents-button documents-access__clear"
-            @click="accessGradeIds = []"
+            @click="clearAccess"
           >
             Ouvrir à tous
           </button>
@@ -2985,14 +3183,19 @@ onBeforeUnmount(onLassoUp);
               v-for="option in moveOptions"
               :key="option.id ?? 'root'"
               class="documents-move__option"
-              :class="{ 'is-selected': moveDestination === option.id }"
+              :class="{
+                'is-selected': moveDestination === option.id,
+                'is-disabled': !canEditIn(option.id),
+              }"
               :style="{ '--depth': option.depth }"
+              :title="canEditIn(option.id) ? undefined : 'Vous ne pouvez pas modifier ce dossier.'"
             >
               <input
                 v-model="moveDestination"
                 type="radio"
                 name="documents-move"
                 :value="option.id"
+                :disabled="!canEditIn(option.id)"
               />
               <Icon :name="option.id === null ? 'lucide:house' : 'lucide:folder'" size="14" />
               {{ option.label }}
@@ -3947,10 +4150,10 @@ onBeforeUnmount(onLassoUp);
   align-items: center;
   gap: 4px;
   padding: 2px 4px 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--chip) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--chip, var(--dp-text-2)) 55%, transparent);
   border-radius: 999px;
   color: var(--dp-text);
-  background: color-mix(in srgb, var(--chip) 18%, transparent);
+  background: color-mix(in srgb, var(--chip, var(--dp-text-2)) 18%, transparent);
   font-size: 11px;
   font-weight: 600;
 }
@@ -4055,14 +4258,25 @@ onBeforeUnmount(onLassoUp);
   flex: 0 0 8px;
   border-radius: 50%;
 }
+.documents-access__emoji {
+  flex: 0 0 auto;
+  line-height: 1;
+}
 .documents-access__summary,
 .documents-access__inherited {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin: 0;
   color: var(--dp-text-2);
   font-size: 12px;
+  line-height: 1.45;
+}
+/* Sur plusieurs lignes, l'icône garde sa taille, alignée sur la première. */
+.documents-access__summary > .iconify,
+.documents-access__inherited > .iconify {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .documents-access__inherited {
   padding: 8px 10px;
@@ -4071,6 +4285,41 @@ onBeforeUnmount(onLassoUp);
   color: var(--dp-warn);
   background: var(--dp-warn-soft);
 }
+.documents-access__editors {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.documents-access__editors:has(input:checked) {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
+}
+.documents-access__editors input {
+  margin-top: 2px;
+  accent-color: var(--dp-accent);
+}
+.documents-access__editors span {
+  display: grid;
+  gap: 2px;
+}
+.documents-access__editors strong {
+  font-size: 13px;
+}
+.documents-access__editors small {
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.documents-move__option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .documents-access__clear {
   margin-right: auto;
 }

@@ -2,6 +2,7 @@
 //! et de formation, Direction.
 
 pub mod app_permissions;
+pub mod autopsy;
 pub mod grade_permissions;
 pub mod hospital;
 pub mod pages;
