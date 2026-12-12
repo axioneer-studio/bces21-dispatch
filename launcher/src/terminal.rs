@@ -383,6 +383,14 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert!(!port_free(port));
         drop(listener);
-        assert!(port_free(port));
+        // Linux (CI) ne rend pas toujours le port à l'instant où l'écoute se ferme :
+        // on laisse jusqu'à 2 s avant de conclure qu'il reste pris.
+        let freed = (0..100).any(|_| {
+            port_free(port) || {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                false
+            }
+        });
+        assert!(freed, "le port {port} est resté pris après la fermeture");
     }
 }
