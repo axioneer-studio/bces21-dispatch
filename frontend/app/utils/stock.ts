@@ -211,6 +211,15 @@ export interface FleetRepairCompany {
 }
 
 /** Véhicule du catalogue de la flotte. */
+/** Ligne de la flotte du Dispatch : un véhicule sorti, avec son lieu et sa note. */
+export interface FleetEntry {
+  id: number
+  vehicle_id: number | null
+  location: string
+  note: string
+  order: number
+}
+
 export interface FleetVehicle {
   id: number
   name: string
@@ -229,6 +238,7 @@ export interface StockPage {
   orders: StockOrder[]
   /** Dernières répas flotte, la plus récente d'abord. */
   fleet_repairs: FleetRepair[]
+  fleet_entries: FleetEntry[]
   /** Pôle Stock : gérer les articles et les commandes. Le stock actuel est ouvert à tous. */
   can_manage: boolean
 }

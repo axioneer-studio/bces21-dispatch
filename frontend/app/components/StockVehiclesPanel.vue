@@ -5,6 +5,7 @@ import { useAppToast } from '~/composables/useAppToast'
 import {
   apiError,
   formatDateTime,
+  type FleetEntry,
   type FleetRepair,
   type FleetVehicle,
   type StockCompany,
@@ -16,6 +17,8 @@ import {
  */
 const props = defineProps<{
   repairs: FleetRepair[]
+  /** Lignes de la flotte du Dispatch : les véhicules sortis ressortent en orange. */
+  entries: FleetEntry[]
   companies: StockCompany[]
   /** Droit Stock : modifier le catalogue. La répa est ouverte à tous. */
   canManage: boolean
@@ -109,6 +112,17 @@ async function confirmDeleteRepair() {
   }
 }
 
+/** Ligne de la flotte du Dispatch où le véhicule est inscrit, s'il y est. */
+const entryByVehicle = computed(
+  () =>
+    new Map(
+      props.entries.flatMap((entry) =>
+        entry.vehicle_id == null ? [] : [[entry.vehicle_id, entry] as const],
+      ),
+    ),
+)
+const fleetEntry = (vehicle: FleetVehicle) => entryByVehicle.value.get(vehicle.id)
+
 const companyLogo = (repair: FleetRepair) =>
   props.companies.find((company) => company.id === repair.company_id)?.logo_url ?? ''
 
@@ -155,12 +169,22 @@ function resetVehicle(vehicle: FleetVehicle) {
   vehicle.model = model || null
 }
 
-type SortKey = 'name' | 'plate' | 'model'
+type SortKey = 'name' | 'plate' | 'model' | 'fleet'
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'Véhicule' },
   { key: 'plate', label: 'Plaque' },
   { key: 'model', label: 'Modèle' },
+  { key: 'fleet', label: 'Dans la flotte' },
 ]
+/**
+ * Valeur triée d'une colonne. « Dans la flotte » : le lieu (les véhicules
+ * sortis sans lieu passent en tête des sortis) ; `null` hors de la flotte.
+ */
+function sortValue(vehicle: FleetVehicle, key: SortKey): string | null {
+  if (key !== 'fleet') return vehicle[key]
+  const entry = fleetEntry(vehicle)
+  return entry ? entry.location || ' ' : null
+}
 const sort = ref<{ key: SortKey; dir: 1 | -1 }>({ key: 'model', dir: 1 })
 /** Un clic sur une colonne trie par elle (A → Z), un second inverse (Z → A). */
 function sortBy(key: SortKey) {
@@ -180,16 +204,24 @@ const shownVehicles = computed(() => {
     .filter(
       (vehicle) =>
         !query ||
-        [vehicle.name, vehicle.plate ?? '', vehicle.model ?? '']
+        [
+          vehicle.name,
+          vehicle.plate ?? '',
+          vehicle.model ?? '',
+          fleetEntry(vehicle)?.location ?? '',
+          fleetEntry(vehicle)?.note ?? '',
+        ]
           .join(' ')
           .toLocaleLowerCase('fr')
           .includes(query),
     )
     .sort((a, b) => {
       // Les champs vides restent en fin de liste, dans les deux sens.
-      const empty = Number(!a[key]) - Number(!b[key])
+      const left = sortValue(a, key)
+      const right = sortValue(b, key)
+      const empty = Number(!left) - Number(!right)
       if (empty) return empty
-      const main = dir * compare(a[key], b[key])
+      const main = dir * compare(left, right)
       if (main) return main
       for (const other of others) {
         const next = compare(a[other], b[other])
@@ -516,7 +548,7 @@ async function confirmImport() {
             v-model="search"
             type="search"
             aria-label="Rechercher un véhicule"
-            placeholder="Nom, plaque, modèle…"
+            placeholder="Nom, plaque, modèle, lieu…"
           />
         </label>
         <template v-if="props.canManage">
@@ -640,7 +672,7 @@ async function confirmImport() {
           v-for="vehicle in shownVehicles"
           :key="vehicle.id"
           class="stk-fleet__row"
-          :class="{ 'is-dirty': isDirty(vehicle) }"
+          :class="{ 'is-dirty': isDirty(vehicle), 'is-out': fleetEntry(vehicle) }"
           role="row"
           @submit.prevent="saveVehicle(vehicle)"
         >
@@ -669,6 +701,21 @@ async function confirmImport() {
               maxlength="64"
               placeholder="Modèle inconnu"
             />
+            <span role="cell" class="stk-fleet__out">
+              <template v-if="fleetEntry(vehicle)">
+                <strong :title="fleetEntry(vehicle)?.location || 'Lieu non renseigné'"
+                  ><Icon name="lucide:map-pin" size="12" />{{
+                    fleetEntry(vehicle)?.location || 'Lieu non renseigné'
+                  }}</strong
+                >
+                <small
+                  v-if="fleetEntry(vehicle)?.note"
+                  :title="fleetEntry(vehicle)?.note"
+                  >{{ fleetEntry(vehicle)?.note }}</small
+                >
+              </template>
+              <span v-else class="stk-fleet__out-none">—</span>
+            </span>
             <span class="stk-fleet__actions">
               <template v-if="isDirty(vehicle)">
                 <button
@@ -711,6 +758,21 @@ async function confirmImport() {
             <span role="cell" class="stk-fleet__text is-dim">{{
               vehicle.model || '—'
             }}</span>
+            <span role="cell" class="stk-fleet__out">
+              <template v-if="fleetEntry(vehicle)">
+                <strong :title="fleetEntry(vehicle)?.location || 'Lieu non renseigné'"
+                  ><Icon name="lucide:map-pin" size="12" />{{
+                    fleetEntry(vehicle)?.location || 'Lieu non renseigné'
+                  }}</strong
+                >
+                <small
+                  v-if="fleetEntry(vehicle)?.note"
+                  :title="fleetEntry(vehicle)?.note"
+                  >{{ fleetEntry(vehicle)?.note }}</small
+                >
+              </template>
+              <span v-else class="stk-fleet__out-none">—</span>
+            </span>
             <span />
           </template>
         </form>
@@ -1125,7 +1187,9 @@ async function confirmImport() {
 }
 .stk-fleet__row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr) 100px;
+  grid-template-columns:
+    34px minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.4fr)
+    100px;
   align-items: center;
   gap: 10px;
   min-height: 46px;
@@ -1137,9 +1201,48 @@ async function confirmImport() {
 .stk-fleet__row:hover {
   background: var(--dp-panel-2);
 }
-.stk-fleet__row.is-dirty {
+/* Véhicule inscrit dans la flotte du Dispatch. */
+.stk-fleet__row.is-out {
   background: var(--dp-warn-soft);
   box-shadow: inset 3px 0 0 var(--dp-warn);
+}
+.stk-fleet__row.is-out .stk-fleet__icon {
+  color: var(--dp-warn);
+  background: color-mix(in srgb, var(--dp-warn) 18%, transparent);
+}
+/* Modification pas encore enregistrée (prime sur l'orange de la flotte). */
+.stk-fleet__row.is-dirty {
+  background: var(--dp-info-soft);
+  box-shadow: inset 3px 0 0 var(--dp-info);
+}
+.stk-fleet__out {
+  display: grid;
+  min-width: 0;
+  padding: 0 8px;
+}
+.stk-fleet__out strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--dp-warn);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.stk-fleet__out strong .iconify {
+  flex: none;
+}
+.stk-fleet__out small {
+  overflow: hidden;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-fleet__out-none {
+  color: var(--dp-text-dim);
+  font-size: 12px;
 }
 .stk-fleet__row--head {
   min-height: 38px;

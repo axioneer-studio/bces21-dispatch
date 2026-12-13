@@ -34,6 +34,7 @@ const emptyPage: StockPage = {
   price_groups: [],
   orders: [],
   fleet_repairs: [],
+  fleet_entries: [],
   can_manage: false,
 }
 
@@ -262,6 +263,7 @@ const pendingOrders = computed(
       <StockVehiclesPanel
         v-else-if="section.key === 'vehicules'"
         :repairs="stock.fleet_repairs ?? []"
+        :entries="stock.fleet_entries ?? []"
         :companies="stock.companies"
         :can-manage="stock.can_manage"
         @changed="load(true)"
