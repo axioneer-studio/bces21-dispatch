@@ -176,7 +176,7 @@ async fn creations_answer_201_and_are_listed() {
     assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json);
     assert_eq!(
         created.json,
-        json!({"id": 1, "name": "Pharma", "logo_url": "", "orderable": true})
+        json!({"id": 1, "name": "Pharma", "logo_url": "", "orderable": true, "fleet_repair": false})
     );
     let duplicate = call(
         &router,
