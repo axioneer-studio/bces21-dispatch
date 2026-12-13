@@ -9,12 +9,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 
+use crate::controllers::fleet::requests::FleetRepairRequest;
 use crate::errors::{AppError, AppResult, ErrorBody, ValidationIssue};
 use crate::extractors::{Path, ValidJson};
 use crate::middleware::auth::{Require, StockManager, StockPage};
 use crate::services::stock;
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
+use crate::views::dispatch::FleetRepairOut;
 use crate::views::stock::{
     BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut,
     StockItemOut, StockLocationOut, StockOrderOut, StockPageOut, StockPriceGroupOut,
@@ -115,7 +117,16 @@ pub async fn create_company(
 ) -> AppResult<(StatusCode, Json<StockCompanyOut>)> {
     Ok((
         StatusCode::CREATED,
-        Json(stock::create_company(&state, &p.name, &p.logo_url, p.orderable).await?),
+        Json(
+            stock::create_company(
+                &state,
+                &p.name,
+                &p.logo_url,
+                p.orderable,
+                p.fleet_repair,
+            )
+            .await?,
+        ),
     ))
 }
 
@@ -130,8 +141,15 @@ pub async fn update_company(
     ValidJson(p): ValidJson<StockCompanyRequest>,
 ) -> AppResult<Json<StockCompanyOut>> {
     Ok(Json(
-        stock::update_company(&state, company_id, &p.name, &p.logo_url, p.orderable)
-            .await?,
+        stock::update_company(
+            &state,
+            company_id,
+            &p.name,
+            &p.logo_url,
+            p.orderable,
+            p.fleet_repair,
+        )
+        .await?,
     ))
 }
 
@@ -418,4 +436,19 @@ pub async fn delete_order(
 ) -> AppResult<Json<MessageResponse>> {
     stock::delete_order(&state, order_id).await?;
     Ok(Json(MessageResponse::new("Commande supprimée.")))
+}
+
+// --- Répa flotte ---
+
+/// Répa flotte depuis la page Stock (même effet que depuis le Dispatch).
+#[utoipa::path(post, path = "/api/stock/fleet-repairs", tag = "stock", security(("session" = [])),
+    request_body = FleetRepairRequest,
+    responses((status = 201, body = FleetRepairOut), (status = 400, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn repair_fleet(
+    State(state): State<AppState>,
+    Require(user, ..): Require<StockPage>,
+    ValidJson(p): ValidJson<FleetRepairRequest>,
+) -> AppResult<(StatusCode, Json<FleetRepairOut>)> {
+    let repair = crate::services::fleet::repair(&state, p.company_id, &user).await?;
+    Ok((StatusCode::CREATED, Json(FleetRepairOut::from(&repair))))
 }

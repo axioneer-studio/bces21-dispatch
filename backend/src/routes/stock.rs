@@ -32,4 +32,5 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(s::create_order))
         .routes(routes!(s::set_order_status))
         .routes(routes!(s::delete_order))
+        .routes(routes!(s::repair_fleet))
 }

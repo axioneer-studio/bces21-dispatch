@@ -27,6 +27,9 @@ pub struct StockCompanyRequest {
     pub logo_url: String,
     #[serde(default = "yes")]
     pub orderable: bool,
+    /// Peut faire la répa flotte (sans prix).
+    #[serde(default)]
+    pub fleet_repair: bool,
 }
 
 impl Input for StockCompanyRequest {

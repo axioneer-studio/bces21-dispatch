@@ -8,6 +8,7 @@ use chrono::{Duration, NaiveDate, Utc};
 use sqlx::PgConnection;
 
 use crate::errors::{AppError, AppResult};
+use crate::models::fleet::FleetRepair;
 use crate::models::stock::{
     BloodBagBatch, BloodBagDestruction, BloodBagSettings, DEFAULT_LOCATIONS,
     StockCompany, StockItem, StockLocation, StockOrder, StockPriceGroup,
@@ -18,6 +19,7 @@ use crate::services::access::training_rights::{STOCK, user_has_training_permissi
 use crate::state::AppState;
 use crate::utils::json::py_dumps_unicode;
 use crate::utils::number::py_round;
+use crate::views::dispatch::FleetRepairOut;
 use crate::views::stock::{
     BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut,
     StockItemOut, StockLocationOut, StockOrderLine, StockOrderOut, StockPageOut,
@@ -70,7 +72,7 @@ fn plural(count: i64) -> &'static str {
 }
 
 /// Nom affiché : tuile liée, sinon nom RP, sinon pseudo Discord.
-async fn user_name(state: &AppState, user: &CurrentUser) -> AppResult<String> {
+pub(crate) async fn user_name(state: &AppState, user: &CurrentUser) -> AppResult<String> {
     if let Some(employee) = linked_employee(&state.db, user).await? {
         let name =
             format!("{} {}", employee.first_name, employee.last_name).trim().to_owned();
@@ -214,6 +216,11 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<StockPageOu
             .iter()
             .map(StockOrderOut::from)
             .collect(),
+        fleet_repairs: FleetRepair::latest(db, ORDER_HISTORY_LIMIT)
+            .await?
+            .iter()
+            .map(FleetRepairOut::from)
+            .collect(),
         can_manage: can_manage(state, user).await?,
     })
 }
@@ -305,11 +312,13 @@ pub async fn create_company(
     name: &str,
     logo_url: &str,
     orderable: bool,
+    fleet_repair: bool,
 ) -> AppResult<StockCompanyOut> {
     let name = name.trim();
     check_company_name(state, name, None).await?;
     Ok(StockCompanyOut::from(
-        &StockCompany::insert(&state.db, name, logo_url.trim(), orderable).await?,
+        &StockCompany::insert(&state.db, name, logo_url.trim(), orderable, fleet_repair)
+            .await?,
     ))
 }
 
@@ -319,12 +328,21 @@ pub async fn update_company(
     name: &str,
     logo_url: &str,
     orderable: bool,
+    fleet_repair: bool,
 ) -> AppResult<StockCompanyOut> {
     StockCompany::find(&state.db, id).await?.ok_or_else(company_not_found)?;
     let name = name.trim();
     check_company_name(state, name, Some(id)).await?;
     Ok(StockCompanyOut::from(
-        &StockCompany::update(&state.db, id, name, logo_url.trim(), orderable).await?,
+        &StockCompany::update(
+            &state.db,
+            id,
+            name,
+            logo_url.trim(),
+            orderable,
+            fleet_repair,
+        )
+        .await?,
     ))
 }
 

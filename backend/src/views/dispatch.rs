@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use crate::models::dispatch::{
     DispatchAssignment, DispatchRadio, DispatchState, SlotWithAssignments, mask_serial,
 };
-use crate::models::fleet::{FleetEntry, ParkingSpot, Vehicle};
+use crate::models::fleet::{FleetEntry, FleetRepair, ParkingSpot, Vehicle};
 use crate::models::intervention_status::InterventionStatus;
 use crate::utils::time;
 
@@ -119,6 +119,8 @@ pub struct StateOut {
     /// Dernière « répa flotte » ; `null` si elle n'a jamais été faite.
     #[serde(serialize_with = "time::opt_utc")]
     pub fleet_repaired_at: Option<DateTime<Utc>>,
+    /// Entreprise de la dernière répa flotte.
+    pub fleet_repaired_company: Option<String>,
     #[serde(serialize_with = "time::utc")]
     pub updated_at: DateTime<Utc>,
 }
@@ -134,6 +136,7 @@ impl From<&DispatchState> for StateOut {
             freq_shared: state.freq_shared.clone(),
             radio_codes: state.radio_codes.clone(),
             fleet_repaired_at: state.fleet_repaired_at,
+            fleet_repaired_company: state.fleet_repaired_company.clone(),
             updated_at: state.updated_at,
         }
     }
@@ -156,6 +159,40 @@ impl From<&Vehicle> for VehicleOut {
             model: v.model.clone(),
         }
     }
+}
+
+/// Répa flotte faite par une entreprise.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct FleetRepairOut {
+    pub id: i32,
+    pub company_id: Option<i32>,
+    pub company_name: String,
+    pub repaired_by: String,
+    /// Lignes de la flotte retirées par la répa.
+    pub removed_entries: i32,
+    #[serde(serialize_with = "time::utc")]
+    pub repaired_at: DateTime<Utc>,
+}
+
+impl From<&FleetRepair> for FleetRepairOut {
+    fn from(r: &FleetRepair) -> Self {
+        Self {
+            id: r.id,
+            company_id: r.company_id,
+            company_name: r.company_name.clone(),
+            repaired_by: r.repaired_by.clone(),
+            removed_entries: r.removed_entries,
+            repaired_at: r.repaired_at,
+        }
+    }
+}
+
+/// Entreprise proposée pour la répa flotte.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct FleetRepairCompanyOut {
+    pub id: i32,
+    pub name: String,
+    pub logo_url: String,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]

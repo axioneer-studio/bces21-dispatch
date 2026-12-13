@@ -9,6 +9,7 @@ use crate::models::stock::{
     StockOrder, StockPriceGroup,
 };
 use crate::utils::time;
+use crate::views::dispatch::FleetRepairOut;
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct StockCompanyOut {
@@ -16,6 +17,7 @@ pub struct StockCompanyOut {
     pub name: String,
     pub logo_url: String,
     pub orderable: bool,
+    pub fleet_repair: bool,
 }
 
 impl From<&StockCompany> for StockCompanyOut {
@@ -25,6 +27,7 @@ impl From<&StockCompany> for StockCompanyOut {
             name: c.name.clone(),
             logo_url: c.logo_url.clone(),
             orderable: c.orderable,
+            fleet_repair: c.fleet_repair,
         }
     }
 }
@@ -241,6 +244,8 @@ pub struct StockPageOut {
     pub blood_settings: BloodSettingsOut,
     pub blood_destructions: Vec<BloodDestructionOut>,
     pub orders: Vec<StockOrderOut>,
+    /// Dernières répas flotte, la plus récente d'abord.
+    pub fleet_repairs: Vec<FleetRepairOut>,
     /// Droit Stock : articles, entreprises et commandes.
     pub can_manage: bool,
 }

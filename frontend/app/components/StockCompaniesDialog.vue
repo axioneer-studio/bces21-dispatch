@@ -18,7 +18,7 @@ const toast = useAppToast()
 const editingId = ref<number | null>(null)
 const busy = ref(false)
 const error = ref('')
-const form = reactive({ name: '', logo_url: '', orderable: true })
+const form = reactive({ name: '', logo_url: '', orderable: true, fleet_repair: false })
 const toDelete = ref<StockCompany | null>(null)
 const deleteVisible = ref(false)
 
@@ -27,6 +27,7 @@ function reset() {
   form.name = ''
   form.logo_url = ''
   form.orderable = true
+  form.fleet_repair = false
   error.value = ''
 }
 watch(
@@ -41,6 +42,7 @@ function edit(company: StockCompany) {
   form.name = company.name
   form.logo_url = company.logo_url
   form.orderable = company.orderable
+  form.fleet_repair = company.fleet_repair
   error.value = ''
 }
 
@@ -115,9 +117,11 @@ async function confirmDelete() {
             </span>
             <span class="stk-companies__name">
               <strong>{{ company.name }}</strong>
-              <small>{{
-                company.orderable ? 'Commandable' : 'Suivi seulement (pas de commande)'
-              }}</small>
+              <small
+                >{{
+                  company.orderable ? 'Commandable' : 'Suivi seulement (pas de commande)'
+                }}<template v-if="company.fleet_repair"> · Répa flotte</template></small
+              >
             </span>
             <button
               type="button"
@@ -167,6 +171,16 @@ async function confirmDelete() {
                 <small
                   >Décochez pour suivre ses articles sans la proposer dans les
                   commandes.</small
+                ></span
+              >
+            </label>
+            <label class="stk-check is-wide">
+              <input v-model="form.fleet_repair" type="checkbox" />
+              <span
+                >Fait la répa flotte
+                <small
+                  >Proposée au moment de la répa flotte, au Dispatch et dans Stock ›
+                  Véhicules (sans prix).</small
                 ></span
               >
             </label>

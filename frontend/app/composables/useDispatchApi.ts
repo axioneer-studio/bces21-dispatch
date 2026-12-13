@@ -6,6 +6,7 @@ import type {
   FleetEntry,
   FrequencyKind,
 } from './useDispatchStore'
+import type { FleetRepair, FleetRepairCompany } from '~/utils/stock'
 
 function base(): string {
   // Retourne une chaîne vide pour que les appels utilisent des URLs relatives
@@ -99,10 +100,17 @@ export async function createFleetEntry() {
 }
 
 /** Vide toute la flotte du Dispatch. */
-export async function clearFleet() {
-  return await req<{ message: string }>('/api/dispatch/fleet', {
-    method: 'DELETE',
+/** Répa flotte par une entreprise : vide la flotte et l'ajoute à l'historique. */
+export async function repairFleet(companyId: number) {
+  return await req<FleetRepair>('/api/dispatch/fleet/repair', {
+    method: 'POST',
+    body: { company_id: companyId },
   })
+}
+
+/** Entreprises qui peuvent faire la répa flotte. */
+export async function fetchRepairCompanies() {
+  return await req<FleetRepairCompany[]>('/api/dispatch/fleet/repair-companies')
 }
 
 export async function updateFleetEntry(

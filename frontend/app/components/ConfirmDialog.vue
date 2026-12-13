@@ -11,6 +11,8 @@ interface ConfirmDialogProps {
   icon?: string
   busy?: boolean
   closeOnConfirm?: boolean
+  /** Bouton de confirmation grisé (ex. choix obligatoire pas encore fait). */
+  confirmDisabled?: boolean
 }
 
 const props = withDefaults(defineProps<ConfirmDialogProps>(), {
@@ -25,6 +27,7 @@ const props = withDefaults(defineProps<ConfirmDialogProps>(), {
   icon: 'lucide:alert-triangle',
   busy: false,
   closeOnConfirm: true,
+  confirmDisabled: false,
 })
 
 const emit = defineEmits<{
@@ -33,7 +36,7 @@ const emit = defineEmits<{
 }>()
 
 function onConfirm() {
-  if (props.busy) return
+  if (props.busy || props.confirmDisabled) return
   if (props.closeOnConfirm) emit('update:visible', false)
   emit('confirm')
 }
@@ -121,8 +124,11 @@ function onCancel() {
           <button
             type="button"
             class="confirm-button confirm-button--confirm"
-            :class="{ 'confirm-button--danger': props.danger }"
-            :disabled="props.busy"
+            :class="{
+              'confirm-button--danger': props.danger,
+              'is-blocked': props.confirmDisabled && !props.busy,
+            }"
+            :disabled="props.busy || props.confirmDisabled"
             @click="onConfirm"
           >
             <Icon
@@ -277,6 +283,14 @@ function onCancel() {
 .confirm-close:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+/* Choix obligatoire pas encore fait : bouton neutre plutôt que vert pâle. */
+.confirm-button--confirm.is-blocked {
+  border-color: var(--dp-line);
+  color: var(--dp-text-dim);
+  background: var(--dp-panel-3);
+  opacity: 1;
 }
 
 .confirm-spin {

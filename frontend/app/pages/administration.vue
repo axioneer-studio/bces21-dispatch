@@ -113,20 +113,6 @@ interface GoogleSheetsConfig {
   write_info_auto_text: string
 }
 
-interface FleetVehicle {
-  id: number
-  name: string
-  plate: string | null
-  model: string | null
-}
-
-interface VehicleImportResult {
-  created: number
-  updated: number
-  deleted: number
-  vehicles: FleetVehicle[]
-}
-
 interface ParkingSpot {
   id: number
   name: string
@@ -155,7 +141,6 @@ const [
   { data: roleLocks, refresh: refreshRoleLocks },
   { data: initialRequests },
   { data: initialSettings },
-  { data: initialVehicles },
   { data: initialParkingSpots },
   { data: initialGroups },
   { data: initialStatuses },
@@ -193,12 +178,6 @@ const [
   ),
   useAsyncData('admin-settings', () =>
     $fetch<AppSettings>('/api/admin/settings', {
-      credentials: 'include',
-      headers: requestHeaders,
-    }),
-  ),
-  useAsyncData('admin-vehicles', () =>
-    $fetch<FleetVehicle[]>('/api/admin/vehicles', {
       credentials: 'include',
       headers: requestHeaders,
     }),
@@ -544,7 +523,6 @@ const adminSections = [
   'registrations',
   'users',
   'roles',
-  'vehicles',
   'parking',
   'statuses',
   'groups',
@@ -555,40 +533,18 @@ const { active: activeAdminSection, select: selectAdminSection } = useHashTab(
   registrations.value.length ? 'registrations' : 'users',
 )
 
-// --- Flotte : véhicules et emplacements de stationnement ---
-/** Par modèle (Z → A) puis par plaque (A → Z) ; sans modèle ou sans plaque en dernier (même ordre que l'API). */
-const byModelAndPlate = (a: FleetVehicle, b: FleetVehicle) =>
-  Number(a.model === null) - Number(b.model === null) ||
-  (a.model ?? '').localeCompare(b.model ?? '', 'fr', { sensitivity: 'base' }) ||
-  Number(a.plate === null) - Number(b.plate === null) ||
-  (a.plate ?? '').localeCompare(b.plate ?? '', 'fr', { sensitivity: 'base' }) ||
-  a.name.localeCompare(b.name, 'fr') ||
-  a.id - b.id
+// --- Flotte : emplacements de stationnement (les véhicules sont dans Stock) ---
 const bySpotName = (a: ParkingSpot, b: ParkingSpot) => a.name.localeCompare(b.name, 'fr')
 
-const vehicles = ref<FleetVehicle[]>(
-  [...(initialVehicles.value ?? [])].sort(byModelAndPlate),
-)
 const parkingSpots = ref<ParkingSpot[]>(initialParkingSpots.value ?? [])
 /*
- * Véhicules et emplacements se modifient sur place : la ligne garde sa dernière
+ * Les emplacements se modifient sur place : la ligne garde sa dernière
  * version enregistrée pour n'afficher « Enregistrer » et « Annuler » qu'après
  * une modification. Reprise à chaque nouvelle liste (chargement, ajout,
  * enregistrement, mise à jour en direct).
  */
 const catalogBaseline = ref<Record<string, string>>({})
-const vehicleKey = (vehicle: FleetVehicle) =>
-  JSON.stringify([vehicle.name.trim(), vehicle.plate ?? '', vehicle.model ?? ''])
 const spotKey = (spot: ParkingSpot) => JSON.stringify([spot.name.trim()])
-watch(
-  vehicles,
-  (list) => {
-    const next = { ...catalogBaseline.value }
-    for (const vehicle of list) next[`v${vehicle.id}`] = vehicleKey(vehicle)
-    catalogBaseline.value = next
-  },
-  { immediate: true },
-)
 watch(
   parkingSpots,
   (list) => {
@@ -598,81 +554,14 @@ watch(
   },
   { immediate: true },
 )
-const vehicleDirty = (vehicle: FleetVehicle) =>
-  catalogBaseline.value[`v${vehicle.id}`] !== vehicleKey(vehicle)
 const spotDirty = (spot: ParkingSpot) =>
   catalogBaseline.value[`s${spot.id}`] !== spotKey(spot)
-function resetVehicle(vehicle: FleetVehicle) {
-  const saved = catalogBaseline.value[`v${vehicle.id}`]
-  if (!saved) return
-  const [name, plate, model] = JSON.parse(saved) as [string, string, string]
-  vehicle.name = name
-  vehicle.plate = plate || null
-  vehicle.model = model || null
-}
 function resetSpot(spot: ParkingSpot) {
   const saved = catalogBaseline.value[`s${spot.id}`]
   if (saved) spot.name = (JSON.parse(saved) as [string])[0]
 }
-const vehicleSearch = ref('')
-type VehicleSortKey = 'name' | 'plate' | 'model'
-const vehicleSort = ref<{ key: VehicleSortKey; dir: 1 | -1 }>({
-  key: 'model',
-  dir: 1,
-})
-const VEHICLE_COLUMNS: { key: VehicleSortKey; label: string }[] = [
-  { key: 'name', label: 'Véhicule' },
-  { key: 'plate', label: 'Plaque' },
-  { key: 'model', label: 'Modèle' },
-]
-/** Un clic sur une colonne trie par elle (A → Z), un second inverse (Z → A). */
-function sortVehiclesBy(key: VehicleSortKey) {
-  vehicleSort.value =
-    vehicleSort.value.key === key
-      ? { key, dir: vehicleSort.value.dir === 1 ? -1 : 1 }
-      : { key, dir: 1 }
-}
-/** Texte de tri : sans les tirets, puces et emojis du début (« - 🚑 BCES… »). */
-const sortText = (value: string | null) => (value ?? '').replace(/^[^\p{L}\p{N}]+/u, '')
-const sortedVehicles = computed(() => {
-  const { key, dir } = vehicleSort.value
-  const others = (['model', 'plate', 'name'] as const).filter((k) => k !== key)
-  return [...vehicles.value].sort((a, b) => {
-    // Les champs vides restent en fin de liste, dans les deux sens.
-    const empty = Number(!a[key]) - Number(!b[key])
-    if (empty) return empty
-    const main =
-      dir *
-      sortText(a[key]).localeCompare(sortText(b[key]), 'fr', {
-        sensitivity: 'base',
-        numeric: true,
-      })
-    if (main) return main
-    for (const other of others) {
-      const next = sortText(a[other]).localeCompare(sortText(b[other]), 'fr', {
-        sensitivity: 'base',
-        numeric: true,
-      })
-      if (next) return next
-    }
-    return a.id - b.id
-  })
-})
-const filteredVehicles = computed(() => {
-  const query = vehicleSearch.value.trim().toLocaleLowerCase('fr')
-  if (!query) return sortedVehicles.value
-  return sortedVehicles.value.filter((vehicle) =>
-    [vehicle.name, vehicle.plate ?? '', vehicle.model ?? '']
-      .join(' ')
-      .toLocaleLowerCase('fr')
-      .includes(query),
-  )
-})
-const vehicleForm = reactive({ name: '', plate: '', model: '' })
 const spotForm = reactive({ name: '' })
-const savingVehicle = ref(false)
 const savingSpot = ref(false)
-const workingVehicleIds = ref<number[]>([])
 const workingSpotIds = ref<number[]>([])
 
 /** Ordre de la liste : Staff 21, Dev, Direction, puis les autres (par nom). */
@@ -1112,279 +1001,7 @@ async function withWorking(ids: Ref<number[]>, id: number, task: () => Promise<v
   }
 }
 
-async function createVehicle() {
-  if (savingVehicle.value || !vehicleForm.name.trim()) return
-  adminError.value = ''
-  savingVehicle.value = true
-  try {
-    const vehicle = await $fetch<FleetVehicle>('/api/admin/vehicles', {
-      method: 'POST',
-      body: {
-        name: vehicleForm.name,
-        plate: vehicleForm.plate || null,
-        model: vehicleForm.model || null,
-      },
-      credentials: 'include',
-    })
-    vehicles.value = [...vehicles.value, vehicle].sort(byModelAndPlate)
-    vehicleForm.name = ''
-    vehicleForm.plate = ''
-    vehicleForm.model = ''
-  } catch (cause) {
-    adminError.value = messageFromError(cause, 'Création du véhicule impossible.')
-  } finally {
-    savingVehicle.value = false
-  }
-}
-
-async function saveVehicle(vehicle: FleetVehicle) {
-  await withWorking(workingVehicleIds, vehicle.id, async () => {
-    try {
-      const saved = await $fetch<FleetVehicle>(`/api/admin/vehicles/${vehicle.id}`, {
-        method: 'PATCH',
-        body: {
-          name: vehicle.name,
-          plate: vehicle.plate || null,
-          model: vehicle.model || null,
-        },
-        credentials: 'include',
-      })
-      Object.assign(vehicle, saved)
-      vehicles.value = [...vehicles.value].sort(byModelAndPlate)
-    } catch (cause) {
-      adminError.value = messageFromError(cause, 'Modification du véhicule impossible.')
-    }
-  })
-}
-
-async function deleteVehicle(vehicle: FleetVehicle) {
-  if (
-    !(await askConfirm({
-      title: 'Supprimer le véhicule',
-      message: `Supprimer le véhicule « ${vehicle.name} » ? Il sera retiré des lignes de la flotte.`,
-      confirmLabel: 'Supprimer',
-      danger: true,
-      icon: 'lucide:trash-2',
-    }))
-  )
-    return
-  await withWorking(workingVehicleIds, vehicle.id, async () => {
-    try {
-      await $fetch(`/api/admin/vehicles/${vehicle.id}`, {
-        method: 'DELETE',
-        credentials: 'include',
-      })
-      vehicles.value = vehicles.value.filter((item) => item.id !== vehicle.id)
-    } catch (cause) {
-      adminError.value = messageFromError(cause, 'Suppression du véhicule impossible.')
-    }
-  })
-}
-
-// --- Import du garage (JSON exporté du jeu) : seuls nom, plaque et modèle sont repris ---
-
-type ImportedVehicle = {
-  name: string
-  plate: string | null
-  model: string | null
-}
-
 const toast = useAppToast()
-const vehicleFileInput = ref<HTMLInputElement | null>(null)
-const importingVehicles = ref(false)
-
-const optionalText = (value: unknown) =>
-  typeof value === 'string' && value.trim() ? value.trim() : null
-
-function parseGarageJson(text: string): ImportedVehicle[] {
-  let data: unknown
-  try {
-    data = JSON.parse(text)
-  } catch {
-    throw new Error('Le fichier n’est pas un JSON valide.')
-  }
-  if (!Array.isArray(data))
-    throw new Error('Le JSON doit contenir une liste de véhicules.')
-  return data.map((item, index) => {
-    const entry = (item ?? {}) as Record<string, unknown>
-    const name = optionalText(entry.name)
-    if (!name) throw new Error(`Le véhicule n°${index + 1} n’a pas de nom.`)
-    if (name.length > 64) throw new Error(`Le nom « ${name} » dépasse 64 caractères.`)
-    const plate = optionalText(entry.plateText)?.toUpperCase() ?? null
-    if (plate && plate.length > 16)
-      throw new Error(`La plaque « ${plate} » dépasse 16 caractères.`)
-    const model = optionalText(entry.model)
-    if (model && model.length > 64)
-      throw new Error(`Le modèle « ${model} » dépasse 64 caractères.`)
-    return { name, plate, model }
-  })
-}
-
-/**
- * Aperçu de l'import, avec la même correspondance que le serveur : par plaque,
- * sinon par nom pour les véhicules sans plaque.
- */
-function previewVehicleImport(imported: ImportedVehicle[]) {
-  const byPlate = new Map(
-    vehicles.value.flatMap((vehicle) =>
-      vehicle.plate ? [[vehicle.plate.toUpperCase(), vehicle] as const] : [],
-    ),
-  )
-  const withoutPlate = new Map<string, FleetVehicle[]>()
-  for (const vehicle of vehicles.value) {
-    if (vehicle.plate) continue
-    withoutPlate.set(vehicle.name, [...(withoutPlate.get(vehicle.name) ?? []), vehicle])
-  }
-  const kept = new Set<number>()
-  const added: ImportedVehicle[] = []
-  const changed: { before: FleetVehicle; after: ImportedVehicle }[] = []
-  let unchanged = 0
-  for (const item of imported) {
-    const vehicle = item.plate
-      ? byPlate.get(item.plate)
-      : withoutPlate.get(item.name)?.shift()
-    if (!vehicle) {
-      added.push(item)
-      continue
-    }
-    kept.add(vehicle.id)
-    if (
-      vehicle.name !== item.name ||
-      (vehicle.plate ?? null) !== item.plate ||
-      (vehicle.model ?? null) !== item.model
-    )
-      changed.push({ before: vehicle, after: item })
-    else unchanged += 1
-  }
-  const removed = vehicles.value.filter((vehicle) => !kept.has(vehicle.id))
-  return { added, changed, unchanged, removed }
-}
-
-/** Ce qui change sur un véhicule : « Ancien nom → Nouveau nom · modèle ». */
-function vehicleChange(before: FleetVehicle, after: ImportedVehicle): string {
-  const parts: string[] = []
-  if (before.name !== after.name) parts.push(`ancien nom : ${before.name}`)
-  if ((before.plate ?? null) !== after.plate)
-    parts.push(`plaque : ${before.plate || 'aucune'} → ${after.plate || 'aucune'}`)
-  if ((before.model ?? null) !== after.model)
-    parts.push(`modèle : ${before.model || 'aucun'} → ${after.model || 'aucun'}`)
-  return parts.join(' · ')
-}
-
-async function importVehicles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || importingVehicles.value) return
-  adminError.value = ''
-
-  let imported: ImportedVehicle[]
-  try {
-    imported = parseGarageJson(await file.text())
-  } catch (cause) {
-    adminError.value =
-      cause instanceof Error ? cause.message : 'Lecture du fichier impossible.'
-    return
-  }
-
-  const preview = previewVehicleImport(imported)
-  const sections: ConfirmDetails['sections'] = []
-  if (preview.removed.length)
-    sections.push({
-      title: 'Supprimés et retirés des lignes de la flotte',
-      tone: 'remove',
-      icon: 'lucide:minus',
-      rows: preview.removed.map((vehicle) => ({
-        name: vehicle.name,
-        plate: vehicle.plate,
-        detail: vehicle.model ?? undefined,
-      })),
-    })
-  if (preview.added.length)
-    sections.push({
-      title: 'Ajoutés',
-      tone: 'add',
-      icon: 'lucide:plus',
-      rows: preview.added.map((vehicle) => ({
-        name: vehicle.name,
-        plate: vehicle.plate,
-        detail: vehicle.model ?? undefined,
-      })),
-    })
-  if (preview.changed.length)
-    sections.push({
-      title: 'Modifiés',
-      tone: 'edit',
-      icon: 'lucide:pencil',
-      rows: preview.changed.map(({ before, after }) => ({
-        name: after.name,
-        plate: after.plate,
-        detail: vehicleChange(before, after),
-      })),
-    })
-  const nothingChanges = !sections.length
-  if (
-    !(await askConfirm({
-      title: 'Importer les véhicules',
-      message: nothingChanges
-        ? 'Le fichier correspond déjà à la liste actuelle : rien ne changera.'
-        : `La liste des véhicules sera remplacée par les ${imported.length} véhicules du fichier.`,
-      confirmLabel: preview.removed.length
-        ? `Importer et supprimer ${preview.removed.length}`
-        : 'Importer',
-      danger: preview.removed.length > 0,
-      icon: 'lucide:file-up',
-      details: {
-        file: file.name,
-        stats: [
-          {
-            label: 'Ajoutés',
-            count: preview.added.length,
-            tone: 'add',
-            icon: 'lucide:plus',
-          },
-          {
-            label: 'Modifiés',
-            count: preview.changed.length,
-            tone: 'edit',
-            icon: 'lucide:pencil',
-          },
-          {
-            label: 'Inchangés',
-            count: preview.unchanged,
-            tone: 'same',
-            icon: 'lucide:check',
-          },
-          {
-            label: 'Supprimés',
-            count: preview.removed.length,
-            tone: 'remove',
-            icon: 'lucide:minus',
-          },
-        ],
-        sections,
-      },
-    }))
-  )
-    return
-
-  importingVehicles.value = true
-  try {
-    const result = await $fetch<VehicleImportResult>('/api/admin/vehicles/import', {
-      method: 'PUT',
-      body: { vehicles: imported },
-      credentials: 'include',
-    })
-    vehicles.value = result.vehicles
-    toast.success(
-      `Import terminé : ${result.created} ajouté(s), ${result.updated} modifié(s), ${result.deleted} supprimé(s).`,
-    )
-  } catch (cause) {
-    adminError.value = messageFromError(cause, 'Import des véhicules impossible.')
-  } finally {
-    importingVehicles.value = false
-  }
-}
 
 async function createSpot() {
   if (savingSpot.value || !spotForm.name.trim()) return
@@ -2198,7 +1815,6 @@ function statusLabel(status: string) {
  */
 const usersLive = useLiveList(users)
 const rolesLive = useLiveList(roles)
-const vehiclesLive = useLiveList(vehicles)
 const parkingSpotsLive = useLiveList(parkingSpots)
 const statusesLive = useLiveList(interventionStatuses)
 const groupsLive = useLiveList(groups)
@@ -2231,7 +1847,6 @@ async function refreshAdministration() {
     refreshRegistrations(),
     refreshSettings(),
     refreshStorm(),
-    fetchAdmin<FleetVehicle[]>('/api/admin/vehicles').then(vehiclesLive.apply),
     fetchAdmin<ParkingSpot[]>('/api/admin/parking-spots').then(parkingSpotsLive.apply),
     fetchAdmin<AdminInterventionStatus[]>('/api/admin/intervention-statuses').then(
       statusesLive.apply,
@@ -2463,18 +2078,6 @@ useLiveRefresh(refreshAdministration, {
       >
         <Icon name="lucide:user-round-shield" size="16" /> Rôles
         <span>{{ roles.length }}</span>
-      </button>
-      <button
-        id="admin-tab-vehicles"
-        type="button"
-        role="tab"
-        :aria-selected="activeAdminSection === 'vehicles'"
-        aria-controls="admin-vehicles"
-        :class="{ 'is-active': activeAdminSection === 'vehicles' }"
-        @click="selectAdminSection('vehicles')"
-      >
-        <Icon name="lucide:ambulance" size="16" /> Véhicules
-        <span>{{ vehicles.length }}</span>
       </button>
       <button
         id="admin-tab-parking"
@@ -3060,218 +2663,6 @@ useLiveRefresh(refreshAdministration, {
         </div>
       </article>
       <div v-if="!roles.length" class="admin-empty">Aucun rôle applicatif créé.</div>
-    </section>
-
-    <section
-      v-show="activeAdminSection === 'vehicles'"
-      id="admin-vehicles"
-      class="admin-section"
-      role="tabpanel"
-      aria-labelledby="admin-tab-vehicles"
-      tabindex="0"
-    >
-      <div class="admin-section__heading">
-        <div class="admin-section__intro">
-          <span class="admin-section__icon"
-            ><Icon name="lucide:ambulance" size="18"
-          /></span>
-          <div>
-            <h2>Véhicules de la flotte</h2>
-            <p>
-              Véhicules proposés dans l’encart « Flotte de véhicules » du Dispatch.
-              L’import d’un JSON du garage remplace la liste (nom, plaque et modèle).
-            </p>
-          </div>
-        </div>
-        <input
-          ref="vehicleFileInput"
-          type="file"
-          accept="application/json,.json"
-          class="sr-only"
-          tabindex="-1"
-          aria-hidden="true"
-          @change="importVehicles"
-        />
-        <button
-          type="button"
-          class="admin-button"
-          :disabled="importingVehicles"
-          @click="vehicleFileInput?.click()"
-        >
-          <Icon
-            :name="importingVehicles ? 'lucide:loader-circle' : 'lucide:file-up'"
-            size="14"
-            :class="{ 'admin-spin': importingVehicles }"
-          />
-          {{ importingVehicles ? 'Import…' : 'Importer un JSON' }}
-        </button>
-      </div>
-      <form class="admin-catalog-create" @submit.prevent="createVehicle">
-        <p class="admin-new__title">
-          <Icon name="lucide:plus" size="13" /> Nouveau véhicule
-        </p>
-        <label
-          ><span>Nom du véhicule</span
-          ><input
-            v-model="vehicleForm.name"
-            required
-            maxlength="64"
-            placeholder="Ex. Ambulance"
-        /></label>
-        <label
-          ><span>Plaque d’immatriculation</span
-          ><input v-model="vehicleForm.plate" maxlength="16" placeholder="Facultative"
-        /></label>
-        <label
-          ><span>Modèle</span
-          ><input v-model="vehicleForm.model" maxlength="64" placeholder="Facultatif"
-        /></label>
-        <button
-          class="admin-button admin-button--primary"
-          type="submit"
-          :disabled="savingVehicle || !vehicleForm.name.trim()"
-        >
-          <Icon
-            :name="savingVehicle ? 'lucide:loader-circle' : 'lucide:plus'"
-            size="14"
-            :class="{ 'admin-spin': savingVehicle }"
-          />
-          {{ savingVehicle ? 'Création…' : 'Ajouter ce véhicule' }}
-        </button>
-      </form>
-      <div v-if="vehicles.length" class="admin-list-toolbar">
-        <label class="admin-search admin-search--inline">
-          <Icon name="lucide:search" size="14" />
-          <input
-            v-model="vehicleSearch"
-            type="search"
-            aria-label="Rechercher un véhicule"
-            placeholder="Nom, plaque, modèle…"
-          />
-        </label>
-        <span class="admin-list-toolbar__count"
-          >{{ filteredVehicles.length }} véhicule{{
-            filteredVehicles.length > 1 ? 's' : ''
-          }}</span
-        >
-        <span class="admin-list-toolbar__hint">
-          <Icon name="lucide:pencil" size="12" /> Cliquez sur un champ pour le modifier.
-        </span>
-      </div>
-      <div v-if="filteredVehicles.length" class="admin-vehicle-cols">
-        <span />
-        <button
-          v-for="column in VEHICLE_COLUMNS"
-          :key="column.key"
-          type="button"
-          class="admin-sort"
-          :class="{ 'is-active': vehicleSort.key === column.key }"
-          :aria-label="`Trier par ${column.label.toLocaleLowerCase('fr')}`"
-          :title="
-            vehicleSort.key === column.key
-              ? vehicleSort.dir === 1
-                ? 'Trié de A à Z : cliquez pour Z → A'
-                : 'Trié de Z à A : cliquez pour A → Z'
-              : `Trier par ${column.label.toLocaleLowerCase('fr')}`
-          "
-          @click="sortVehiclesBy(column.key)"
-        >
-          {{ column.label }}
-          <Icon
-            :name="
-              vehicleSort.key !== column.key
-                ? 'lucide:chevrons-up-down'
-                : vehicleSort.dir === 1
-                  ? 'lucide:arrow-down-a-z'
-                  : 'lucide:arrow-up-z-a'
-            "
-            size="12"
-          />
-        </button>
-        <span />
-      </div>
-      <form
-        v-for="vehicle in filteredVehicles"
-        :key="vehicle.id"
-        class="admin-vehicle"
-        :class="{ 'is-dirty': vehicleDirty(vehicle) }"
-        @submit.prevent="saveVehicle(vehicle)"
-      >
-        <span class="admin-vehicle__icon" aria-hidden="true"
-          ><Icon name="lucide:ambulance" size="15"
-        /></span>
-        <label
-          ><span class="sr-only">Nom du véhicule</span
-          ><input v-model="vehicle.name" class="admin-ghost" required maxlength="64"
-        /></label>
-        <label
-          ><span class="sr-only">Plaque de {{ vehicle.name }}</span
-          ><input
-            v-model="vehicle.plate"
-            class="admin-ghost admin-plate"
-            maxlength="16"
-            placeholder="Sans plaque"
-        /></label>
-        <label
-          ><span class="sr-only">Modèle de {{ vehicle.name }}</span
-          ><input
-            v-model="vehicle.model"
-            class="admin-ghost"
-            maxlength="64"
-            placeholder="Modèle inconnu"
-        /></label>
-        <div class="admin-inline-actions">
-          <template v-if="vehicleDirty(vehicle)">
-            <button
-              type="button"
-              class="admin-icon-button"
-              title="Annuler la modification"
-              aria-label="Annuler la modification"
-              :disabled="workingVehicleIds.includes(vehicle.id)"
-              @click="resetVehicle(vehicle)"
-            >
-              <Icon name="lucide:undo-2" size="14" />
-            </button>
-            <button
-              type="submit"
-              class="admin-icon-button admin-icon-button--save"
-              title="Enregistrer"
-              aria-label="Enregistrer"
-              :disabled="workingVehicleIds.includes(vehicle.id) || !vehicle.name.trim()"
-            >
-              <Icon
-                :name="
-                  workingVehicleIds.includes(vehicle.id)
-                    ? 'lucide:loader-circle'
-                    : 'lucide:check'
-                "
-                size="14"
-                :class="{
-                  'admin-spin': workingVehicleIds.includes(vehicle.id),
-                }"
-              />
-            </button>
-          </template>
-          <button
-            type="button"
-            class="admin-icon-button admin-icon-button--danger"
-            title="Supprimer"
-            :aria-label="`Supprimer ${vehicle.name}`"
-            :disabled="workingVehicleIds.includes(vehicle.id)"
-            @click="deleteVehicle(vehicle)"
-          >
-            <Icon name="lucide:trash-2" size="14" />
-          </button>
-        </div>
-      </form>
-      <div v-if="vehicles.length && !filteredVehicles.length" class="admin-empty">
-        <Icon name="lucide:search-x" size="21" />
-        <p>Aucun véhicule ne correspond à cette recherche.</p>
-      </div>
-      <div v-if="!vehicles.length" class="admin-empty">
-        <Icon name="lucide:car-front" size="21" />
-        <p>Aucun véhicule enregistré.</p>
-      </div>
     </section>
 
     <section
