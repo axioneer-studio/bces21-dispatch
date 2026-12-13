@@ -108,6 +108,19 @@ pub async fn repair(
     Ok(repair)
 }
 
+/// Supprime une répa de l'historique ; la pastille du Dispatch reprend la
+/// précédente.
+pub async fn delete_repair(state: &AppState, id: i32) -> AppResult<()> {
+    let mut tx = state.db.begin().await?;
+    if !FleetRepair::delete(&mut *tx, id).await? {
+        return Err(AppError::not_found("Répa introuvable."));
+    }
+    DispatchState::sync_fleet_repaired(&mut tx).await?;
+    tx.commit().await?;
+    push_snapshot(state).await;
+    Ok(())
+}
+
 /// Entreprises proposées pour la répa flotte.
 pub async fn repair_companies(state: &AppState) -> AppResult<Vec<StockCompany>> {
     Ok(StockCompany::fleet_repairers(&state.db).await?)

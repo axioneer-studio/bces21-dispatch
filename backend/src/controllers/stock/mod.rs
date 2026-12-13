@@ -452,3 +452,16 @@ pub async fn repair_fleet(
     let repair = crate::services::fleet::repair(&state, p.company_id, &user).await?;
     Ok((StatusCode::CREATED, Json(FleetRepairOut::from(&repair))))
 }
+
+/// Retire une répa de l'historique (pôle Stock et super admins).
+#[utoipa::path(delete, path = "/api/stock/fleet-repairs/{repair_id}", tag = "stock", security(("session" = [])),
+    params(("repair_id" = i32, Path)), responses((status = 200, body = MessageResponse), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn delete_fleet_repair(
+    State(state): State<AppState>,
+    _: Require<StockPage>,
+    _: Require<StockManager>,
+    Path(repair_id): Path<i32>,
+) -> AppResult<Json<MessageResponse>> {
+    crate::services::fleet::delete_repair(&state, repair_id).await?;
+    Ok(Json(MessageResponse::new("Répa supprimée de l'historique.")))
+}

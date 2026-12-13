@@ -9,7 +9,7 @@ use crate::models::stock::{
     StockOrder, StockPriceGroup,
 };
 use crate::utils::time;
-use crate::views::dispatch::FleetRepairOut;
+use crate::views::dispatch::{FleetEntryOut, FleetRepairOut};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct StockCompanyOut {
@@ -246,6 +246,8 @@ pub struct StockPageOut {
     pub orders: Vec<StockOrderOut>,
     /// Dernières répas flotte, la plus récente d'abord.
     pub fleet_repairs: Vec<FleetRepairOut>,
+    /// Lignes de la flotte du Dispatch (véhicule, lieu, note).
+    pub fleet_entries: Vec<FleetEntryOut>,
     /// Droit Stock : articles, entreprises et commandes.
     pub can_manage: bool,
 }

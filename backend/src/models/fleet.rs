@@ -295,6 +295,16 @@ impl FleetRepair {
         .await
     }
 
+    /// Supprime une répa de l'historique ; `false` si elle n'existe pas.
+    pub async fn delete(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<bool> {
+        Ok(sqlx::query("DELETE FROM fleet_repairs WHERE id = $1")
+            .bind(id)
+            .execute(db)
+            .await?
+            .rows_affected()
+            > 0)
+    }
+
     pub async fn insert(
         db: impl PgExecutor<'_>,
         company_id: i32,

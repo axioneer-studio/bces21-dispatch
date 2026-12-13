@@ -8,7 +8,7 @@ use chrono::{Duration, NaiveDate, Utc};
 use sqlx::PgConnection;
 
 use crate::errors::{AppError, AppResult};
-use crate::models::fleet::FleetRepair;
+use crate::models::fleet::{FleetEntry, FleetRepair};
 use crate::models::stock::{
     BloodBagBatch, BloodBagDestruction, BloodBagSettings, DEFAULT_LOCATIONS,
     StockCompany, StockItem, StockLocation, StockOrder, StockPriceGroup,
@@ -19,7 +19,7 @@ use crate::services::access::training_rights::{STOCK, user_has_training_permissi
 use crate::state::AppState;
 use crate::utils::json::py_dumps_unicode;
 use crate::utils::number::py_round;
-use crate::views::dispatch::FleetRepairOut;
+use crate::views::dispatch::{FleetEntryOut, FleetRepairOut};
 use crate::views::stock::{
     BloodBagBatchOut, BloodDestructionOut, BloodSettingsOut, StockCompanyOut,
     StockItemOut, StockLocationOut, StockOrderLine, StockOrderOut, StockPageOut,
@@ -220,6 +220,11 @@ pub async fn page(state: &AppState, user: &CurrentUser) -> AppResult<StockPageOu
             .await?
             .iter()
             .map(FleetRepairOut::from)
+            .collect(),
+        fleet_entries: FleetEntry::all(db)
+            .await?
+            .iter()
+            .map(FleetEntryOut::from)
             .collect(),
         can_manage: can_manage(state, user).await?,
     })

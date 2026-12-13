@@ -632,6 +632,27 @@ impl DispatchState {
         .map(|_| ())
     }
 
+    /// Recale la pastille du Dispatch sur la répa la plus récente de
+    /// l'historique (ou l'efface s'il est vide), après une suppression.
+    pub async fn sync_fleet_repaired(db: &mut PgConnection) -> sqlx::Result<()> {
+        Self::get(&mut *db).await?;
+        sqlx::query(
+            "UPDATE dispatch_state SET \
+               fleet_repaired_at = latest.repaired_at, \
+               fleet_repaired_company = latest.company_name, \
+               updated_at = now() \
+             FROM (SELECT NULL::int AS id) AS anchor \
+             LEFT JOIN LATERAL ( \
+               SELECT repaired_at, company_name FROM fleet_repairs \
+               ORDER BY repaired_at DESC, id DESC LIMIT 1 \
+             ) AS latest ON TRUE \
+             WHERE dispatch_state.id = 1",
+        )
+        .execute(db)
+        .await
+        .map(|_| ())
+    }
+
     /// Fréquence actuelle (« radio » : BCES, « shared » : commune).
     pub fn frequency(&self, kind: &str) -> Option<&String> {
         match kind {

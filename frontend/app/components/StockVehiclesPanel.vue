@@ -82,6 +82,33 @@ async function copyRepair(repair: FleetRepair) {
 }
 onBeforeUnmount(() => clearTimeout(copiedTimer))
 
+/** Retirer une répa de l'historique : pôle Stock (et super admins) seulement. */
+const repairToDelete = ref<FleetRepair | null>(null)
+const repairDeleteVisible = ref(false)
+const deletingRepair = ref(false)
+function askDeleteRepair(repair: FleetRepair) {
+  repairToDelete.value = repair
+  repairDeleteVisible.value = true
+}
+async function confirmDeleteRepair() {
+  const repair = repairToDelete.value
+  if (!repair || deletingRepair.value) return
+  deletingRepair.value = true
+  try {
+    await $fetch(`/api/stock/fleet-repairs/${repair.id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    repairDeleteVisible.value = false
+    toast.success('Répa supprimée de l’historique.')
+    emit('changed')
+  } catch (cause) {
+    toast.error(apiError(cause, 'Suppression de la répa impossible.'))
+  } finally {
+    deletingRepair.value = false
+  }
+}
+
 const companyLogo = (repair: FleetRepair) =>
   props.companies.find((company) => company.id === repair.company_id)?.logo_url ?? ''
 
@@ -702,7 +729,11 @@ async function confirmImport() {
         >
       </div>
       <div class="stk-repair-log__list">
-        <ol v-if="props.repairs.length" class="stk-repair__history">
+        <ol
+          v-if="props.repairs.length"
+          class="stk-repair__history"
+          :class="{ 'can-delete': props.canManage }"
+        >
           <li v-for="entry in visibleRepairs" :key="entry.id">
             <span class="stk-repair__logo">
               <img v-if="companyLogo(entry)" :src="companyLogo(entry)" alt="" />
@@ -737,6 +768,16 @@ async function confirmImport() {
                 size="14"
               />
             </button>
+            <button
+              v-if="props.canManage"
+              type="button"
+              class="stk-icon-button stk-icon-button--danger"
+              title="Supprimer de l’historique"
+              :aria-label="`Supprimer la répa de ${entry.company_name} du ${formatDateTime(entry.repaired_at)}`"
+              @click="askDeleteRepair(entry)"
+            >
+              <Icon name="lucide:trash-2" size="14" />
+            </button>
           </li>
         </ol>
         <button
@@ -764,6 +805,22 @@ async function confirmImport() {
       :busy="repairing"
       :can-manage-companies="props.canManage"
       @confirm="repair"
+    />
+
+    <ConfirmDialog
+      v-model:visible="repairDeleteVisible"
+      title="Supprimer la répa"
+      :message="
+        repairToDelete
+          ? `Retirer de l’historique la répa de ${repairToDelete.company_name} du ${formatDateTime(repairToDelete.repaired_at)} ? La flotte n’est pas modifiée.`
+          : ''
+      "
+      confirm-label="Supprimer"
+      danger
+      icon="lucide:trash-2"
+      :busy="deletingRepair"
+      :close-on-confirm="false"
+      @confirm="confirmDeleteRepair"
     />
 
     <ConfirmDialog
@@ -922,6 +979,9 @@ async function confirmImport() {
 .stk-repair__history li {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto 130px 32px;
+}
+.stk-repair__history.can-delete li {
+  grid-template-columns: 30px minmax(0, 1fr) auto 130px 32px 32px;
   align-items: center;
   gap: 12px;
   min-height: 44px;
@@ -1338,6 +1398,9 @@ async function confirmImport() {
   }
   .stk-repair__history li {
     grid-template-columns: 30px minmax(0, 1fr) auto 32px;
+  }
+  .stk-repair__history.can-delete li {
+    grid-template-columns: 30px minmax(0, 1fr) auto 32px 32px;
   }
   .stk-repair__history time {
     grid-column: 2 / -1;
