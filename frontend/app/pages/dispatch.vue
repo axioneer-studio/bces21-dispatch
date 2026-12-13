@@ -653,7 +653,7 @@ async function finishNoteEdit() {
               v-if="!spectator"
               type="button"
               class="z__clear"
-              :disabled="clearingFleet || !snapshot.fleet.length"
+              :disabled="clearingFleet"
               title="Faire la répa flotte"
               aria-label="Faire la répa flotte : vider toute la flotte"
               @click="openFleetRepair"

@@ -186,6 +186,12 @@ function confirm() {
   color: var(--dp-text-2);
   background: var(--dp-panel);
 }
+/* Logo : affiché tel quel, sans cadre (le fond reste pour l'icône de repli). */
+.fleet-repair__logo:has(img) {
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
 .fleet-repair__logo img {
   width: 100%;
   height: 100%;

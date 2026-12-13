@@ -523,9 +523,9 @@ const adminSections = [
   'registrations',
   'users',
   'roles',
-  'parking',
   'statuses',
   'groups',
+  'parking',
   'settings',
 ] as const
 const { active: activeAdminSection, select: selectAdminSection } = useHashTab(
@@ -2080,18 +2080,6 @@ useLiveRefresh(refreshAdministration, {
         <span>{{ roles.length }}</span>
       </button>
       <button
-        id="admin-tab-parking"
-        type="button"
-        role="tab"
-        :aria-selected="activeAdminSection === 'parking'"
-        aria-controls="admin-parking"
-        :class="{ 'is-active': activeAdminSection === 'parking' }"
-        @click="selectAdminSection('parking')"
-      >
-        <Icon name="lucide:map-pin" size="16" /> Stationnement
-        <span>{{ parkingSpots.length }}</span>
-      </button>
-      <button
         id="admin-tab-statuses"
         type="button"
         role="tab"
@@ -2114,6 +2102,18 @@ useLiveRefresh(refreshAdministration, {
       >
         <Icon name="lucide:flag" size="16" /> Groupes
         <span>{{ groups.length }}</span>
+      </button>
+      <button
+        id="admin-tab-parking"
+        type="button"
+        role="tab"
+        :aria-selected="activeAdminSection === 'parking'"
+        aria-controls="admin-parking"
+        :class="{ 'is-active': activeAdminSection === 'parking' }"
+        @click="selectAdminSection('parking')"
+      >
+        <Icon name="lucide:map-pin" size="16" /> Stationnement
+        <span>{{ parkingSpots.length }}</span>
       </button>
       <button
         id="admin-tab-settings"
