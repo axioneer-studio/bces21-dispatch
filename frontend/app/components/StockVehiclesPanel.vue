@@ -2,10 +2,10 @@
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import FleetRepairDialog from '~/components/FleetRepairDialog.vue'
 import { useAppToast } from '~/composables/useAppToast'
+import type { FleetEntry } from '~/composables/useDispatchStore'
 import {
   apiError,
   formatDateTime,
-  type FleetEntry,
   type FleetRepair,
   type FleetVehicle,
   type StockCompany,
@@ -174,10 +174,10 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'Véhicule' },
   { key: 'plate', label: 'Plaque' },
   { key: 'model', label: 'Modèle' },
-  { key: 'fleet', label: 'Dans la flotte' },
+  { key: 'fleet', label: 'Informations flotte' },
 ]
 /**
- * Valeur triée d'une colonne. « Dans la flotte » : le lieu (les véhicules
+ * Valeur triée d'une colonne. « Informations flotte » : le lieu (les véhicules
  * sortis sans lieu passent en tête des sortis) ; `null` hors de la flotte.
  */
 function sortValue(vehicle: FleetVehicle, key: SortKey): string | null {
@@ -1041,14 +1041,15 @@ async function confirmImport() {
 .stk-repair__history li {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto 130px 32px;
-}
-.stk-repair__history.can-delete li {
-  grid-template-columns: 30px minmax(0, 1fr) auto 130px 32px 32px;
   align-items: center;
   gap: 12px;
   min-height: 44px;
   padding: 0 10px;
   border-radius: 10px;
+}
+/* Pôle Stock : une colonne de plus pour la poubelle. */
+.stk-repair__history.can-delete li {
+  grid-template-columns: 30px minmax(0, 1fr) auto 130px 32px 32px;
 }
 .stk-repair__copy.is-copied {
   color: var(--dp-accent);

@@ -1,5 +1,7 @@
 /** Page Stock : types de l'API et calculs repris du tableur « Gestion Stock BCES ». */
 
+import type { FleetEntry } from '~/composables/useDispatchStore'
+
 export type StockLocationKey = 'frigo' | 'placard' | 'sang'
 export type StockOrderStatus = 'pending' | 'delivered' | 'unknown'
 
@@ -211,15 +213,6 @@ export interface FleetRepairCompany {
 }
 
 /** Véhicule du catalogue de la flotte. */
-/** Ligne de la flotte du Dispatch : un véhicule sorti, avec son lieu et sa note. */
-export interface FleetEntry {
-  id: number
-  vehicle_id: number | null
-  location: string
-  note: string
-  order: number
-}
-
 export interface FleetVehicle {
   id: number
   name: string
