@@ -55,6 +55,8 @@ export interface DispatchState {
   radio_codes: string
   /** Dernière « répa flotte » (flotte vidée) ; `null` si jamais faite. */
   fleet_repaired_at: string | null
+  /** Entreprise de la dernière répa flotte. */
+  fleet_repaired_company: string | null
   updated_at: string
 }
 
@@ -136,6 +138,7 @@ const emptyState = (): DispatchState => ({
   freq_shared: null,
   radio_codes: '',
   fleet_repaired_at: null,
+  fleet_repaired_company: null,
   updated_at: new Date().toISOString(),
 })
 

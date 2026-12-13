@@ -1,5 +1,7 @@
 /** Page Stock : types de l'API et calculs repris du tableur « Gestion Stock BCES ». */
 
+import type { FleetEntry } from '~/composables/useDispatchStore'
+
 export type StockLocationKey = 'frigo' | 'placard' | 'sang'
 export type StockOrderStatus = 'pending' | 'delivered' | 'unknown'
 
@@ -8,6 +10,8 @@ export interface StockCompany {
   name: string
   logo_url: string
   orderable: boolean
+  /** Peut faire la répa flotte (sans prix). */
+  fleet_repair: boolean
 }
 
 export interface StockItem {
@@ -191,6 +195,31 @@ export interface StockOrder {
   created_at: string
 }
 
+/** Répa flotte faite par une entreprise (flotte du Dispatch vidée). */
+export interface FleetRepair {
+  id: number
+  company_id: number | null
+  company_name: string
+  repaired_by: string
+  removed_entries: number
+  repaired_at: string
+}
+
+/** Entreprise qui peut faire la répa flotte. */
+export interface FleetRepairCompany {
+  id: number
+  name: string
+  logo_url: string
+}
+
+/** Véhicule du catalogue de la flotte. */
+export interface FleetVehicle {
+  id: number
+  name: string
+  plate: string | null
+  model: string | null
+}
+
 export interface StockPage {
   items: StockItem[]
   price_groups: StockPriceGroup[]
@@ -200,6 +229,9 @@ export interface StockPage {
   blood_settings: BloodSettings
   blood_destructions: BloodDestruction[]
   orders: StockOrder[]
+  /** Dernières répas flotte, la plus récente d'abord. */
+  fleet_repairs: FleetRepair[]
+  fleet_entries: FleetEntry[]
   /** Pôle Stock : gérer les articles et les commandes. Le stock actuel est ouvert à tous. */
   can_manage: boolean
 }

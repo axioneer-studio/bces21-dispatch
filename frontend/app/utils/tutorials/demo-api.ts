@@ -269,7 +269,13 @@ function documentsPage(data: Json) {
 /* ---------- Stock ---------- */
 
 function stockPage(data: Json) {
-  const company = { id: -1, name: 'Entreprise d’exemple', logo_url: '', orderable: true }
+  const company = {
+    id: -1,
+    name: 'Entreprise d’exemple',
+    logo_url: '',
+    orderable: true,
+    fleet_repair: false,
+  }
   const item = (
     id: number,
     location: string,

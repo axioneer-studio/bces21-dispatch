@@ -5,8 +5,11 @@ use std::collections::{HashMap, HashSet};
 
 use crate::errors::{AppError, AppResult};
 use crate::models::dispatch::DispatchState;
-use crate::models::fleet::{FleetEntry, ParkingSpot, Vehicle};
+use crate::models::fleet::{FleetEntry, FleetRepair, ParkingSpot, Vehicle};
+use crate::models::stock::StockCompany;
+use crate::services::access::CurrentUser;
 use crate::services::dispatch::push_snapshot;
+use crate::services::stock::user_name;
 use crate::state::AppState;
 use crate::utils::patch::Patch;
 
@@ -73,14 +76,54 @@ pub async fn delete_entry(state: &AppState, entry_id: i32) -> AppResult<()> {
     Ok(())
 }
 
-/// Répa flotte : vide toute la flotte du Dispatch et en note l'heure.
-pub async fn clear_entries(state: &AppState) -> AppResult<u64> {
+/// Répa flotte par une entreprise : vide la flotte du Dispatch, note l'heure
+/// et l'entreprise, et l'ajoute à l'historique.
+pub async fn repair(
+    state: &AppState,
+    company_id: i32,
+    user: &CurrentUser,
+) -> AppResult<FleetRepair> {
+    let company = StockCompany::find(&state.db, company_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Entreprise introuvable."))?;
+    if !company.fleet_repair {
+        return Err(AppError::bad_request(
+            "Cette entreprise ne fait pas la répa flotte.",
+        ));
+    }
+    let by = user_name(state, user).await?;
     let mut tx = state.db.begin().await?;
     let removed = FleetEntry::delete_all(&mut *tx).await?;
-    DispatchState::mark_fleet_repaired(&mut tx).await?;
+    DispatchState::mark_fleet_repaired(&mut tx, &company.name).await?;
+    let repair = FleetRepair::insert(
+        &mut *tx,
+        company.id,
+        &company.name,
+        &by,
+        i32::try_from(removed).unwrap_or(i32::MAX),
+    )
+    .await?;
     tx.commit().await?;
     push_snapshot(state).await;
-    Ok(removed)
+    Ok(repair)
+}
+
+/// Supprime une répa de l'historique ; la pastille du Dispatch reprend la
+/// précédente.
+pub async fn delete_repair(state: &AppState, id: i32) -> AppResult<()> {
+    let mut tx = state.db.begin().await?;
+    if !FleetRepair::delete(&mut *tx, id).await? {
+        return Err(AppError::not_found("Répa introuvable."));
+    }
+    DispatchState::sync_fleet_repaired(&mut tx).await?;
+    tx.commit().await?;
+    push_snapshot(state).await;
+    Ok(())
+}
+
+/// Entreprises proposées pour la répa flotte.
+pub async fn repair_companies(state: &AppState) -> AppResult<Vec<StockCompany>> {
+    Ok(StockCompany::fleet_repairers(&state.db).await?)
 }
 
 async fn ensure_plate_available(

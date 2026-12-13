@@ -1,6 +1,7 @@
 //! Flotte : catalogue des véhicules, emplacements de stationnement et lignes
 //! de l'encart « Flotte de véhicules » du Dispatch.
 
+use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgExecutor};
 
 #[derive(Clone, Debug, FromRow)]
@@ -266,5 +267,60 @@ impl FleetEntry {
             .execute(db)
             .await
             .map(|_| ())
+    }
+}
+
+/// Répa flotte faite par une entreprise (historique de la page Stock).
+#[derive(Clone, Debug, FromRow)]
+pub struct FleetRepair {
+    pub id: i32,
+    pub company_id: Option<i32>,
+    pub company_name: String,
+    pub repaired_by: String,
+    pub removed_entries: i32,
+    pub repaired_at: DateTime<Utc>,
+}
+
+const REPAIR_COLUMNS: &str =
+    "id, company_id, company_name, repaired_by, removed_entries, repaired_at";
+
+impl FleetRepair {
+    /// Dernières répas, la plus récente d'abord.
+    pub async fn latest(db: impl PgExecutor<'_>, limit: i64) -> sqlx::Result<Vec<Self>> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {REPAIR_COLUMNS} FROM fleet_repairs ORDER BY repaired_at DESC, id DESC LIMIT $1"
+        )))
+        .bind(limit)
+        .fetch_all(db)
+        .await
+    }
+
+    /// Supprime une répa de l'historique ; `false` si elle n'existe pas.
+    pub async fn delete(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<bool> {
+        Ok(sqlx::query("DELETE FROM fleet_repairs WHERE id = $1")
+            .bind(id)
+            .execute(db)
+            .await?
+            .rows_affected()
+            > 0)
+    }
+
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        company_id: i32,
+        company_name: &str,
+        repaired_by: &str,
+        removed_entries: i32,
+    ) -> sqlx::Result<Self> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO fleet_repairs (company_id, company_name, repaired_by, removed_entries, repaired_at) \
+             VALUES ($1, $2, $3, $4, now()) RETURNING {REPAIR_COLUMNS}"
+        )))
+        .bind(company_id)
+        .bind(company_name)
+        .bind(repaired_by)
+        .bind(removed_entries)
+        .fetch_one(db)
+        .await
     }
 }

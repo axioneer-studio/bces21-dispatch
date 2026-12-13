@@ -28,6 +28,8 @@ pub struct StockCompany {
     pub name: String,
     pub logo_url: String,
     pub orderable: bool,
+    /// Peut faire la répa flotte (sans prix).
+    pub fleet_repair: bool,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -280,7 +282,16 @@ impl BloodBagBatch {
 impl StockCompany {
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
         sqlx::query_as(
-            "SELECT id, name, logo_url, orderable FROM stock_companies ORDER BY name",
+            "SELECT id, name, logo_url, orderable, fleet_repair FROM stock_companies ORDER BY name",
+        )
+        .fetch_all(db)
+        .await
+    }
+
+    /// Entreprises qui peuvent faire la répa flotte, par nom.
+    pub async fn fleet_repairers(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
+        sqlx::query_as(
+            "SELECT id, name, logo_url, orderable, fleet_repair FROM stock_companies WHERE fleet_repair ORDER BY name",
         )
         .fetch_all(db)
         .await
@@ -288,7 +299,7 @@ impl StockCompany {
 
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(
-            "SELECT id, name, logo_url, orderable FROM stock_companies WHERE id = $1",
+            "SELECT id, name, logo_url, orderable, fleet_repair FROM stock_companies WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(db)
@@ -299,7 +310,7 @@ impl StockCompany {
         db: impl PgExecutor<'_>,
         name: &str,
     ) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as("SELECT id, name, logo_url, orderable FROM stock_companies WHERE lower(name) = lower($1) LIMIT 1")
+        sqlx::query_as("SELECT id, name, logo_url, orderable, fleet_repair FROM stock_companies WHERE lower(name) = lower($1) LIMIT 1")
             .bind(name)
             .fetch_optional(db)
             .await
@@ -333,14 +344,16 @@ impl StockCompany {
         name: &str,
         logo_url: &str,
         orderable: bool,
+        fleet_repair: bool,
     ) -> sqlx::Result<Self> {
         sqlx::query_as(
-            "INSERT INTO stock_companies (name, logo_url, orderable, created_at) VALUES ($1, $2, $3, now()) \
-             RETURNING id, name, logo_url, orderable",
+            "INSERT INTO stock_companies (name, logo_url, orderable, fleet_repair, created_at) VALUES ($1, $2, $3, $4, now()) \
+             RETURNING id, name, logo_url, orderable, fleet_repair",
         )
         .bind(name)
         .bind(logo_url)
         .bind(orderable)
+        .bind(fleet_repair)
         .fetch_one(db)
         .await
     }
@@ -351,15 +364,17 @@ impl StockCompany {
         name: &str,
         logo_url: &str,
         orderable: bool,
+        fleet_repair: bool,
     ) -> sqlx::Result<Self> {
         sqlx::query_as(
-            "UPDATE stock_companies SET name = $2, logo_url = $3, orderable = $4 WHERE id = $1 \
-             RETURNING id, name, logo_url, orderable",
+            "UPDATE stock_companies SET name = $2, logo_url = $3, orderable = $4, fleet_repair = $5 WHERE id = $1 \
+             RETURNING id, name, logo_url, orderable, fleet_repair",
         )
         .bind(id)
         .bind(name)
         .bind(logo_url)
         .bind(orderable)
+        .bind(fleet_repair)
         .fetch_one(db)
         .await
     }

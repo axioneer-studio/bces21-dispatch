@@ -7,17 +7,18 @@ use axum::extract::State;
 use axum::http::StatusCode;
 
 use self::requests::{
-    FleetEntryUpdateRequest, ParkingSpotRequest, VehicleCreateRequest,
-    VehicleImportRequest, VehicleUpdateRequest,
+    FleetEntryUpdateRequest, FleetRepairRequest, ParkingSpotRequest,
+    VehicleCreateRequest, VehicleImportRequest, VehicleUpdateRequest,
 };
 use crate::errors::{AppResult, ErrorBody};
 use crate::extractors::{Path, ValidJson};
-use crate::middleware::auth::{Admin, DispatchPage, Require};
+use crate::middleware::auth::{Admin, DispatchPage, Require, StockManager, StockPage};
 use crate::services::fleet::{self, VehicleData};
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
 use crate::views::dispatch::{
-    FleetEntryOut, ParkingSpotOut, VehicleImportResult, VehicleOut,
+    FleetEntryOut, FleetRepairCompanyOut, FleetRepairOut, ParkingSpotOut,
+    VehicleImportResult, VehicleOut,
 };
 
 impl From<VehicleCreateRequest> for VehicleData {
@@ -41,19 +42,37 @@ pub async fn create_fleet_entry(
     Ok((StatusCode::CREATED, Json(FleetEntryOut::from(&entry))))
 }
 
-/// Vide toute la flotte du Dispatch.
-#[utoipa::path(delete, path = "/api/dispatch/fleet", tag = "fleet", security(("session" = [])),
-    responses((status = 200, body = MessageResponse), (status = 403, body = ErrorBody)))]
-pub async fn clear_fleet(
+/// Répa flotte depuis le Dispatch : vide la flotte et note l'entreprise.
+#[utoipa::path(post, path = "/api/dispatch/fleet/repair", tag = "fleet", security(("session" = [])),
+    request_body = FleetRepairRequest,
+    responses((status = 201, body = FleetRepairOut), (status = 400, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn repair_fleet(
+    State(state): State<AppState>,
+    Require(user, ..): Require<DispatchPage>,
+    ValidJson(payload): ValidJson<FleetRepairRequest>,
+) -> AppResult<(StatusCode, Json<FleetRepairOut>)> {
+    let repair = fleet::repair(&state, payload.company_id, &user).await?;
+    Ok((StatusCode::CREATED, Json(FleetRepairOut::from(&repair))))
+}
+
+/// Entreprises qui peuvent faire la répa flotte.
+#[utoipa::path(get, path = "/api/dispatch/fleet/repair-companies", tag = "fleet", security(("session" = [])),
+    responses((status = 200, body = Vec<FleetRepairCompanyOut>), (status = 403, body = ErrorBody)))]
+pub async fn list_repair_companies(
     State(state): State<AppState>,
     _: Require<DispatchPage>,
-) -> AppResult<Json<MessageResponse>> {
-    let removed = fleet::clear_entries(&state).await?;
-    Ok(Json(MessageResponse::new(match removed {
-        0 => "La flotte était déjà vide.".to_owned(),
-        1 => "1 ligne supprimée.".to_owned(),
-        n => format!("{n} lignes supprimées."),
-    })))
+) -> AppResult<Json<Vec<FleetRepairCompanyOut>>> {
+    Ok(Json(
+        fleet::repair_companies(&state)
+            .await?
+            .iter()
+            .map(|c| FleetRepairCompanyOut {
+                id: c.id,
+                name: c.name.clone(),
+                logo_url: c.logo_url.clone(),
+            })
+            .collect(),
+    ))
 }
 
 /// Véhicule, emplacement et note d'une ligne.
@@ -93,7 +112,7 @@ pub async fn delete_fleet_entry(
     responses((status = 200, body = Vec<VehicleOut>), (status = 403, body = ErrorBody)))]
 pub async fn list_vehicles(
     State(state): State<AppState>,
-    _: Require<Admin>,
+    _: Require<StockPage>,
 ) -> AppResult<Json<Vec<VehicleOut>>> {
     let vehicles = crate::models::fleet::Vehicle::all_by_model(&state.db).await?;
     Ok(Json(vehicles.iter().map(VehicleOut::from).collect()))
@@ -105,7 +124,8 @@ pub async fn list_vehicles(
     responses((status = 200, body = VehicleImportResult), (status = 422)))]
 pub async fn import_vehicles(
     State(state): State<AppState>,
-    _: Require<Admin>,
+    _: Require<StockPage>,
+    _: Require<StockManager>,
     ValidJson(payload): ValidJson<VehicleImportRequest>,
 ) -> AppResult<Json<VehicleImportResult>> {
     let summary = fleet::import_vehicles(
@@ -126,7 +146,8 @@ pub async fn import_vehicles(
     responses((status = 201, body = VehicleOut), (status = 409, body = ErrorBody), (status = 422)))]
 pub async fn create_vehicle(
     State(state): State<AppState>,
-    _: Require<Admin>,
+    _: Require<StockPage>,
+    _: Require<StockManager>,
     ValidJson(payload): ValidJson<VehicleCreateRequest>,
 ) -> AppResult<(StatusCode, Json<VehicleOut>)> {
     let vehicle = fleet::create_vehicle(&state, payload.into()).await?;
@@ -138,7 +159,8 @@ pub async fn create_vehicle(
     responses((status = 200, body = VehicleOut), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 pub async fn update_vehicle(
     State(state): State<AppState>,
-    _: Require<Admin>,
+    _: Require<StockPage>,
+    _: Require<StockManager>,
     Path(vehicle_id): Path<i32>,
     ValidJson(payload): ValidJson<VehicleUpdateRequest>,
 ) -> AppResult<Json<VehicleOut>> {
@@ -157,7 +179,8 @@ pub async fn update_vehicle(
     params(("vehicle_id" = i32, Path)), responses((status = 200, body = MessageResponse), (status = 404, body = ErrorBody)))]
 pub async fn delete_vehicle(
     State(state): State<AppState>,
-    _: Require<Admin>,
+    _: Require<StockPage>,
+    _: Require<StockManager>,
     Path(vehicle_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
     fleet::delete_vehicle(&state, vehicle_id).await?;

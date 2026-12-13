@@ -33,6 +33,8 @@ const emptyPage: StockPage = {
   blood_destructions: [],
   price_groups: [],
   orders: [],
+  fleet_repairs: [],
+  fleet_entries: [],
   can_manage: false,
 }
 
@@ -86,6 +88,13 @@ const sections = [
     label: 'Commandes',
     icon: 'lucide:shopping-cart',
     description: 'Commandes passées aux entreprises, à partir des quantités à commander.',
+  },
+  {
+    key: 'vehicules' as const,
+    label: 'Véhicules',
+    icon: 'lucide:ambulance',
+    description:
+      'Répa flotte faite par une entreprise, et véhicules proposés dans la flotte du Dispatch.',
   },
 ]
 type StockSection = (typeof sections)[number]['key']
@@ -250,6 +259,14 @@ const pendingOrders = computed(
         :can-order="stock.can_manage"
         @changed="load(true)"
         @editing="setEditing('commandes', $event)"
+      />
+      <StockVehiclesPanel
+        v-else-if="section.key === 'vehicules'"
+        :repairs="stock.fleet_repairs ?? []"
+        :entries="stock.fleet_entries ?? []"
+        :companies="stock.companies"
+        :can-manage="stock.can_manage"
+        @changed="load(true)"
       />
       <template v-else>
         <StockBloodPanel

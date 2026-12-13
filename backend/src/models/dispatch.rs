@@ -72,10 +72,12 @@ pub struct DispatchState {
     pub radio_codes: String,
     /// Dernière « répa flotte » (flotte vidée). Posée seulement par `mark_fleet_repaired`.
     pub fleet_repaired_at: Option<DateTime<Utc>>,
+    /// Entreprise de la dernière répa flotte.
+    pub fleet_repaired_company: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 
-const STATE_COLUMNS: &str = "id, hospital_status, lses_status, lses_central, safd_status, freq_bces, freq_shared, radio_codes, fleet_repaired_at, updated_at";
+const STATE_COLUMNS: &str = "id, hospital_status, lses_status, lses_central, safd_status, freq_bces, freq_shared, radio_codes, fleet_repaired_at, fleet_repaired_company, updated_at";
 
 impl DispatchSlot {
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
@@ -615,11 +617,36 @@ impl DispatchState {
         .await
     }
 
-    /// Note l'heure de la répa flotte (ligne créée au besoin).
-    pub async fn mark_fleet_repaired(db: &mut PgConnection) -> sqlx::Result<()> {
+    /// Note l'heure et l'entreprise de la répa flotte (ligne créée au besoin).
+    pub async fn mark_fleet_repaired(
+        db: &mut PgConnection,
+        company: &str,
+    ) -> sqlx::Result<()> {
         Self::get(&mut *db).await?;
         sqlx::query(
-            "UPDATE dispatch_state SET fleet_repaired_at = now(), updated_at = now() WHERE id = 1",
+            "UPDATE dispatch_state SET fleet_repaired_at = now(), fleet_repaired_company = $1, updated_at = now() WHERE id = 1",
+        )
+        .bind(company)
+        .execute(db)
+        .await
+        .map(|_| ())
+    }
+
+    /// Recale la pastille du Dispatch sur la répa la plus récente de
+    /// l'historique (ou l'efface s'il est vide), après une suppression.
+    pub async fn sync_fleet_repaired(db: &mut PgConnection) -> sqlx::Result<()> {
+        Self::get(&mut *db).await?;
+        sqlx::query(
+            "UPDATE dispatch_state SET \
+               fleet_repaired_at = latest.repaired_at, \
+               fleet_repaired_company = latest.company_name, \
+               updated_at = now() \
+             FROM (SELECT NULL::int AS id) AS anchor \
+             LEFT JOIN LATERAL ( \
+               SELECT repaired_at, company_name FROM fleet_repairs \
+               ORDER BY repaired_at DESC, id DESC LIMIT 1 \
+             ) AS latest ON TRUE \
+             WHERE dispatch_state.id = 1",
         )
         .execute(db)
         .await

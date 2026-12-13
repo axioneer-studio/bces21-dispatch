@@ -2,7 +2,8 @@
 import {
   assignUser,
   createFleetEntry,
-  clearFleet,
+  fetchRepairCompanies,
+  repairFleet,
   createSlot,
   fetchSnapshot,
   saveDispatchNote,
@@ -19,6 +20,8 @@ import {
   useTutorialDemo,
 } from '~/utils/tutorials/demo'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
+import FleetRepairDialog from '~/components/FleetRepairDialog.vue'
+import { apiError, type FleetRepairCompany } from '~/utils/stock'
 import MarkdownIt from 'markdown-it'
 
 const md = new MarkdownIt({ html: false, breaks: true, linkify: true })
@@ -327,20 +330,44 @@ const fleetRepairedLabel = computed(() => {
   return `${day} à ${time}`
 })
 
-/** Répa flotte (tout vider) : confirmation d'abord, la flotte se recharge par le direct. */
+/** Pastille compacte : le jour seul (« 12/12 »), l'heure est dans l'infobulle. */
+const fleetRepairedShort = computed(() => fleetRepairedLabel.value.split(' à ')[0] ?? '')
+
+/** Entreprise de la dernière répa flotte, après le jour. */
+const fleetRepairedCompany = computed(
+  () => snapshot.value.state?.fleet_repaired_company ?? '',
+)
+
+/**
+ * Répa flotte : choix de l'entreprise puis confirmation ; la flotte se
+ * recharge par le direct. Les entreprises sont relues à chaque ouverture.
+ */
 const clearFleetVisible = ref(false)
 const clearingFleet = ref(false)
-async function clearFleetEntries() {
+const repairCompanies = ref<FleetRepairCompany[]>([])
+const loadingRepairCompanies = ref(false)
+async function openFleetRepair() {
+  clearFleetVisible.value = true
+  loadingRepairCompanies.value = true
+  try {
+    repairCompanies.value = await fetchRepairCompanies()
+  } catch {
+    toast.error('Impossible de charger les entreprises de répa.')
+  } finally {
+    loadingRepairCompanies.value = false
+  }
+}
+async function clearFleetEntries(companyId: number) {
   if (clearingFleet.value) return
   clearingFleet.value = true
   try {
-    await clearFleet()
-    toast.success('Répa flotte faite : la flotte est vidée.')
-  } catch {
-    toast.error('Impossible de faire la répa flotte.')
+    const repair = await repairFleet(companyId)
+    toast.success(`Répa flotte faite par ${repair.company_name} : la flotte est vidée.`)
+    clearFleetVisible.value = false
+  } catch (cause) {
+    toast.error(apiError(cause, 'Impossible de faire la répa flotte.'))
   } finally {
     clearingFleet.value = false
-    clearFleetVisible.value = false
   }
 }
 
@@ -394,21 +421,13 @@ async function finishNoteEdit() {
       @cancel="clearCentraleVisible = false"
     />
 
-    <ConfirmDialog
+    <FleetRepairDialog
       v-model:visible="clearFleetVisible"
-      title="Faire la répa flotte ?"
-      :message="
-        snapshot.fleet.length > 1
-          ? `Les ${snapshot.fleet.length} lignes de la flotte (véhicule, lieu et informations) seront supprimées.`
-          : 'La ligne de la flotte (véhicule, lieu et informations) sera supprimée.'
-      "
-      icon="lucide:wrench"
-      confirm-label="Faire la répa flotte"
-      cancel-label="Annuler"
+      :companies="repairCompanies"
+      :entries="snapshot.fleet.length"
       :busy="clearingFleet"
-      :close-on-confirm="false"
+      :loading="loadingRepairCompanies"
       @confirm="clearFleetEntries"
-      @cancel="clearFleetVisible = false"
     />
 
     <div class="dp__board">
@@ -620,19 +639,24 @@ async function finishNoteEdit() {
             <span
               v-if="fleetRepairedLabel"
               class="z__repaired"
-              :title="`Dernière répa flotte le ${fleetRepairedLabel}`"
+              :title="`Dernière répa flotte le ${fleetRepairedLabel}${
+                fleetRepairedCompany ? ` par ${fleetRepairedCompany}` : ''
+              }`"
             >
               <Icon name="lucide:wrench" size="10" />
-              Répa le {{ fleetRepairedLabel }}
+              Répa le {{ fleetRepairedShort }}
+              <span v-if="fleetRepairedCompany" class="z__repaired-company"
+                >· {{ fleetRepairedCompany }}</span
+              >
             </span>
             <button
               v-if="!spectator"
               type="button"
               class="z__clear"
-              :disabled="clearingFleet || !snapshot.fleet.length"
+              :disabled="clearingFleet"
               title="Faire la répa flotte"
               aria-label="Faire la répa flotte : vider toute la flotte"
-              @click="clearFleetVisible = true"
+              @click="openFleetRepair"
             >
               <Icon name="lucide:wrench" size="11" />
             </button>
@@ -1256,6 +1280,13 @@ async function finishNoteEdit() {
   text-transform: none;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* Entreprise de la répa : coupée si elle est trop longue. */
+.z__repaired-company {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Répa flotte : bouton orange à gauche du +, même taille que lui. */

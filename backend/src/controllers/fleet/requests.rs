@@ -6,6 +6,15 @@ use utoipa::ToSchema;
 use crate::utils::checks::{Checks, Input};
 use crate::utils::patch::Patch;
 
+/// Répa flotte : entreprise qui la fait.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FleetRepairRequest {
+    pub company_id: i32,
+}
+
+impl Input for FleetRepairRequest {}
+
 /// Texte obligatoire : espaces retirés, vide refusé.
 pub fn clean_required(
     checks: &mut Checks,
