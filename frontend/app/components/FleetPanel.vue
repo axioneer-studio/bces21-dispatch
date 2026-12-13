@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import type { FleetEntry, ParkingSpot, Vehicle } from '~/composables/useDispatchStore'
 import { deleteFleetEntry, updateFleetEntry } from '~/composables/useDispatchApi'
 
@@ -103,9 +104,36 @@ function blurField(event: KeyboardEvent) {
 
 // --- Suppression ---
 
-async function removeEntry(entry: FleetEntry) {
+/** Ligne remplie en attente de confirmation (popup au lieu de window.confirm). */
+const entryToRemove = ref<FleetEntry | null>(null)
+const removeVisible = ref(false)
+const removeMessage = computed(() => {
+  const entry = entryToRemove.value
+  if (!entry) return ''
+  const vehicle = props.vehicles.find((item) => item.id === entry.vehicle_id)
+  const what = vehicle
+    ? `le véhicule « ${vehicle.name} »${entry.location ? ` (${entry.location})` : ''}`
+    : 'cette ligne'
+  return `Retirer ${what} de la flotte ?`
+})
+
+function removeEntry(entry: FleetEntry) {
   const filled = entry.vehicle_id !== null || entry.location !== '' || entry.note !== ''
-  if (filled && !window.confirm('Supprimer cette ligne de la flotte ?')) return
+  if (!filled) {
+    void deleteEntry(entry)
+    return
+  }
+  entryToRemove.value = entry
+  removeVisible.value = true
+}
+
+function confirmRemove() {
+  const entry = entryToRemove.value
+  entryToRemove.value = null
+  if (entry) void deleteEntry(entry)
+}
+
+async function deleteEntry(entry: FleetEntry) {
   try {
     await deleteFleetEntry(entry.id)
   } catch (error) {
@@ -220,6 +248,16 @@ async function removeEntry(entry: FleetEntry) {
     <datalist :id="spotsListId">
       <option v-for="spot in parkingSpots" :key="spot.id" :value="spot.name" />
     </datalist>
+
+    <ConfirmDialog
+      v-model:visible="removeVisible"
+      title="Retirer de la flotte"
+      :message="removeMessage"
+      confirm-label="Retirer"
+      danger
+      icon="lucide:trash-2"
+      @confirm="confirmRemove"
+    />
   </div>
 </template>
 
