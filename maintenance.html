@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="https://s3.axioneer.com/maintenance/BCES/logo.png" />
+    <meta name="theme-color" content="#0a0f0d" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Maintenance • Dispatch BCES</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bces-bg: #0a0f0d;
+        --bces-bg-card: rgb(17 24 26 / 82%);
+        --bces-border: rgb(70 153 109 / 28%);
+        --bces-accent: #46996d;
+        --bces-text: #e6efea;
+        --bces-muted: #8ea39a;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        color: var(--bces-text);
+        background: var(--bces-bg);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      * { box-sizing: border-box; }
+      body {
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-image:
+          radial-gradient(circle at 20% 10%, rgb(70 153 109 / 10%), transparent 55%),
+          radial-gradient(circle at 80% 90%, rgb(70 153 109 / 7%), transparent 50%),
+          url("https://s3.axioneer.com/maintenance/BCES/background.png");
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        background-attachment: fixed;
+      }
+      .card {
+        width: 100%;
+        max-width: 500px;
+        padding: 40px 36px 30px;
+        border: 1px solid var(--bces-border);
+        border-radius: 22px;
+        background: var(--bces-bg-card);
+        box-shadow: 0 18px 40px rgb(0 0 0 / 45%);
+        -webkit-backdrop-filter: blur(14px);
+        backdrop-filter: blur(14px);
+      }
+      .brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        margin-bottom: 22px;
+      }
+      .brand img {
+        width: 72px;
+        height: 72px;
+        object-fit: contain;
+        filter: drop-shadow(0 4px 12px rgb(70 153 109 / 45%));
+      }
+      .brand-name {
+        color: var(--bces-accent);
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: .1em;
+        text-align: center;
+        text-transform: uppercase;
+      }
+      .divider {
+        width: 100%;
+        height: 1px;
+        margin: 0 0 24px;
+        background: linear-gradient(90deg, transparent, rgb(255 255 255 / 10%) 20%, rgb(70 153 109 / 55%) 50%, rgb(255 255 255 / 10%) 80%, transparent);
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 12px;
+        color: #a6cbb4;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .1em;
+        text-transform: uppercase;
+      }
+      .status::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--bces-accent);
+        box-shadow: 0 0 10px rgb(70 153 109 / 65%);
+        content: "";
+      }
+      h1 { margin: 0 0 7px; color: var(--bces-text); font-size: 26px; font-weight: 600; letter-spacing: -.02em; text-align: center; }
+      .description { margin: 0; color: var(--bces-muted); font-size: 14px; line-height: 1.65; text-align: center; }
+      .thanks { margin: 12px 0 0; color: #71847b; font-size: 12px; line-height: 1.6; text-align: center; }
+      .refresh {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        margin-top: 25px;
+        padding: 12px 13px;
+        border: 1px solid rgb(142 163 154 / 13%);
+        border-radius: 12px;
+        background: rgb(5 10 8 / 38%);
+      }
+      .refresh-icon {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 34px;
+        place-items: center;
+        border: 1px solid rgb(70 153 109 / 28%);
+        border-radius: 10px;
+        background: rgb(70 153 109 / 10%);
+        color: #8ab99c;
+      }
+      .refresh-icon svg { width: 16px; height: 16px; animation: turn 3s linear infinite; }
+      .refresh-copy { flex: 1; min-width: 0; text-align: left; }
+      .refresh-label { color: #aab8b1; font-size: 11px; font-weight: 600; }
+      .refresh-track { height: 3px; margin-top: 7px; overflow: hidden; border-radius: 4px; background: rgb(142 163 154 / 15%); }
+      .refresh-progress { width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #46996d, #82bd96); transform: scaleX(var(--progress, 1)); transform-origin: left; transition: transform 1s linear; }
+      .refresh-time { min-width: 35px; color: #8ea39a; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 650; text-align: right; }
+      @keyframes turn { to { transform: rotate(360deg); } }
+      @media (max-width: 480px) { .card { padding: 34px 24px 25px; } }
+      @media (prefers-reduced-motion: reduce) { .refresh-icon svg { animation: none; } .refresh-progress { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <img src="https://s3.axioneer.com/maintenance/BCES/logo.png" alt="Logo BCES" />
+        <div class="brand-name">BCES Dispatch</div>
+      </div>
+      <div class="divider" aria-hidden="true"></div>
+      <div class="status">Maintenance en cours</div>
+      <h1>Le Dispatch revient bientôt</h1>
+      <p class="description">La plateforme est momentanément indisponible pendant une opération de maintenance.</p>
+      <p class="thanks">Merci de votre patience. Le service sera rétabli dès que possible.</p>
+      <div class="refresh" role="status" aria-live="polite">
+        <span class="refresh-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/></svg>
+        </span>
+        <span class="refresh-copy">
+          <span class="refresh-label">Vérification automatique</span>
+          <span class="refresh-track" aria-hidden="true"><span class="refresh-progress" id="progress"></span></span>
+        </span>
+        <span class="refresh-time" id="countdown">00:30</span>
+      </div>
+    </main>
+    <script>
+      const interval = 30
+      let remaining = interval
+      const countdown = document.getElementById('countdown')
+      const progress = document.getElementById('progress')
+      window.setInterval(() => {
+        remaining -= 1
+        if (countdown) countdown.textContent = `00:${String(remaining).padStart(2, '0')}`
+        if (progress) progress.style.setProperty('--progress', String(remaining / interval))
+        if (remaining <= 0) window.location.reload()
+      }, 1000)
+    </script>
+  </body>
+</html>

@@ -41,8 +41,19 @@ export default defineEventHandler(async (event) => {
     start_url: '/',
     scope: '/',
     display: 'standalone',
+    orientation: 'any',
+    // Barre d'état de l'appli installée : même fond sombre que l'en-tête.
     background_color: '#0f1216',
-    theme_color: '#46996D',
+    theme_color: '#0f1216',
     icons,
+    // Appui long sur l'icône : accès direct à « En service ».
+    shortcuts: [
+      {
+        name: 'En service',
+        short_name: 'En service',
+        url: '/en-service',
+        icons: [{ src: appIconUrl(192, logoUrl), sizes: '192x192', type: 'image/png' }],
+      },
+    ],
   }
 })

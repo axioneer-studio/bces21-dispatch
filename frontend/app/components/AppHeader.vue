@@ -35,6 +35,8 @@ const title = computed(() => {
   flex: 0 0 auto;
   align-items: stretch;
   min-height: var(--dp-header-height);
+  /* Appli installée : sous la barre d'état et à l'écart de l'encoche (0 ailleurs). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   border-bottom: 1px solid var(--dp-header-line);
   background: var(--dp-panel);
 }

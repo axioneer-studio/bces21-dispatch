@@ -26,10 +26,24 @@ pub struct OnDutyGroup {
     pub people: Vec<OnDutyPerson>,
 }
 
+/// Statuts du bandeau du Dispatch : hôpital, LSES (et sa centrale) et SAFD.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct OnDutyServices {
+    /// `ouvert`, `ferme` ou `nuit`.
+    pub hospital: String,
+    /// `ouvert`, `ferme` ou `nuit` (Google Sheet).
+    pub lses: String,
+    /// Qui tient la centrale du LSES, s'il est connu.
+    pub lses_central: String,
+    /// `disponible` ou `indisponible` (Google Sheet).
+    pub safd: String,
+}
+
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct OnDutyOut {
     pub count: usize,
     pub groups: Vec<OnDutyGroup>,
+    pub services: OnDutyServices,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
