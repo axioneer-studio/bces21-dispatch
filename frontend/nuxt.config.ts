@@ -38,8 +38,15 @@ export default defineNuxtConfig({
       bodyAttrs: { class: 'dark-body' },
       meta: [
         { charset: 'utf-8' },
-        { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        // viewport-fit=cover : l'appli installée occupe tout l'écran, les bords
+        // (encoche, barre du bas) sont gérés avec env(safe-area-inset-*).
+        {
+          name: 'viewport',
+          content: 'width=device-width, initial-scale=1, viewport-fit=cover',
+        },
         { name: 'color-scheme', content: 'dark' },
+        // Appli installée : barre d'état sombre comme l'en-tête ; navigateur : vert.
+        { name: 'theme-color', media: '(display-mode: standalone)', content: '#0f1216' },
         { name: 'theme-color', content: '#46996D' },
         {
           name: 'description',

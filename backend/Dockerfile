@@ -6,14 +6,18 @@ FROM rust:1-slim-trixie AS build
 WORKDIR /src
 
 # Dépendances d'abord : cette couche n'est reconstruite que si Cargo.toml ou
-# Cargo.lock change.
+# Cargo.lock change. Le code est vide à cette étape : l'alerte « dépendance
+# inutilisée » y est coupée (sinon elle liste toutes les dépendances), puis le
+# vrai Cargo.toml est remis avant la compilation du code.
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src \
     && echo 'fn main() {}' > src/main.rs \
     && touch src/lib.rs \
+    && printf '\n[lints.cargo]\nunused_dependencies = "allow"\n' >> Cargo.toml \
     && cargo build --release --locked \
     && rm -rf src
 
+COPY Cargo.toml ./
 COPY assets ./assets
 COPY migrations ./migrations
 COPY src ./src

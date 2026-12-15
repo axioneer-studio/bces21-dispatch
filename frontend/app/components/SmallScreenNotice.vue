@@ -46,7 +46,8 @@ const { branding } = useBranding()
     align-items: center;
     justify-content: center;
     gap: 12px;
-    padding: 32px 24px;
+    padding: calc(32px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+      calc(32px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
     background: #0f1318;
     color: #e2e8f0;
     text-align: center;

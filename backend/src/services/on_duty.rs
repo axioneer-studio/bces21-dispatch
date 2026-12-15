@@ -4,13 +4,13 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::errors::AppResult;
-use crate::models::dispatch::SlotWithAssignments;
+use crate::models::dispatch::{DispatchState, SlotWithAssignments};
 use crate::models::employee::Employee;
 use crate::models::intervention_status::InterventionStatus;
 use crate::services::dispatch_settings::read_card_order;
 use crate::services::hospital_places::consultation_rooms;
 use crate::state::AppState;
-use crate::views::on_duty::{OnDutyGroup, OnDutyOut, OnDutyPerson};
+use crate::views::on_duty::{OnDutyGroup, OnDutyOut, OnDutyPerson, OnDutyServices};
 
 /// Cases fixes, dans l'ordre du Dispatch ; les interventions suivent la Centrale.
 const FIXED: [(&str, &str); 6] = [
@@ -178,8 +178,15 @@ pub async fn on_duty(state: &AppState) -> AppResult<OnDutyOut> {
         }
     }
     let count = seen.len();
+    let dispatch = DispatchState::get(&state.db).await?;
     Ok(OnDutyOut {
         count,
         groups,
+        services: OnDutyServices {
+            hospital: dispatch.hospital_status,
+            lses: dispatch.lses_status,
+            lses_central: dispatch.lses_central,
+            safd: dispatch.safd_status,
+        },
     })
 }
