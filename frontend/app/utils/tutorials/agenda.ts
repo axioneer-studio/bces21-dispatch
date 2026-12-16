@@ -1,10 +1,10 @@
 import type { Tutorial } from './types'
 
 const EVENT_RIGHT =
-  'il faut un grade qui a le droit « Créer, modifier et supprimer les événements de l’agenda » (donné dans Direction › Grades), ou être super-admin'
+  'il faut un grade qui a le droit « **Créer, modifier et supprimer les événements de l’agenda** » (donné dans **Direction › Grades**), ou être super-admin'
 
 const NO_EVENT =
-  'Aucun événement affiché sur cette période (ou l’affichage Année est choisi) : passez sur un mois qui en a.'
+  'Aucun événement affiché sur cette période (ou l’affichage **Année** est choisi) : passez sur un mois qui en a.'
 
 function visibleEvent() {
   return [...document.querySelectorAll<HTMLElement>('[data-tour="agenda-event"]')].find(
@@ -45,7 +45,7 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: 'agenda-navigation',
         title: 'Changer de période',
         text: [
-          'Les flèches passent à la période précédente ou suivante, **Aujourd’hui** revient à la date du jour.',
+          'Les **flèches** passent à la période précédente ou suivante, **Aujourd’hui** revient à la date du jour.',
         ],
       },
       {
@@ -54,7 +54,7 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         title: 'Choisir l’affichage',
         text: [
           '**Jour**, **Semaine**, **Mois** (par défaut), **Année**, ou **À venir** : la liste des prochains événements, jour par jour.',
-          'Dans l’affichage Année, un clic sur un mois l’ouvre.',
+          'Dans l’affichage **Année**, un clic sur un mois l’ouvre.',
         ],
       },
       {
@@ -62,7 +62,7 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: 'agenda-mini-calendar',
         title: 'Le petit calendrier',
         text: [
-          'Un point sous un jour signale des événements. Un clic sur un jour l’ouvre dans l’affichage Jour.',
+          'Un **point** sous un jour signale des événements. Un clic sur un jour l’ouvre dans l’affichage **Jour**.',
         ],
         missing: 'Le petit calendrier n’est pas affiché sur cet écran.',
       },
@@ -71,8 +71,8 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: 'agenda-calendars',
         title: 'Les agendas',
         text: [
-          'Cochez ou décochez chaque agenda (**Événements**, **Congés**…) pour l’afficher ou le masquer ; ce choix reste dans ce navigateur. Les **Anniversaires** sont ajoutés automatiquement d’après la date de naissance des employés actifs. Avec le droit « Gérer l’hôpital », le **+** ajoute un agenda, et au survol d’un agenda on peut le renommer, changer sa couleur ou le supprimer.',
-          'Ce choix ne change que votre affichage.',
+          'Cochez ou décochez chaque agenda (**Événements**, **Congés**…) pour l’afficher ou le masquer ; ce choix reste dans ce navigateur. Les **Anniversaires** sont ajoutés automatiquement d’après la date de naissance des employés actifs. Avec le droit « **Gérer l’hôpital** », le **+** ajoute un agenda, et au survol d’un agenda on peut le renommer, changer sa couleur ou le supprimer.',
+          'Ce choix ne change que **votre affichage**.',
         ],
         missing: 'Ces cases ne sont pas affichées sur cet écran.',
       },
@@ -81,7 +81,7 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: 'agenda-event-detail',
         title: 'Le détail d’un événement',
         text: [
-          'Un clic sur un événement ouvre son détail : date et heure, lieu et description.',
+          'Un clic sur un événement ouvre son détail : **date et heure**, **lieu** et **description**.',
         ],
         missing: NO_EVENT,
         enter: openFirstEventDetail,
@@ -112,15 +112,15 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: 'agenda-day-add',
         title: 'Depuis un jour du mois',
         text: [
-          'Dans l’affichage Mois, le **+** à côté du numéro d’un jour crée un événement ce jour-là. Dans les affichages Jour et Semaine, cliquez sur une heure libre de la grille pour créer un événement à cette heure-là.',
+          'Dans l’affichage **Mois**, le **+** à côté du numéro d’un jour crée un événement ce jour-là. Dans les affichages **Jour** et **Semaine**, cliquez sur une **heure libre** de la grille pour créer un événement à cette heure-là.',
         ],
-        missing: `Le + n’apparaît que dans l’affichage Mois, et qu’à qui peut gérer l’agenda : ${EVENT_RIGHT}.`,
+        missing: `Le **+** n’apparaît que dans l’affichage **Mois**, et qu’à qui peut gérer l’agenda : ${EVENT_RIGHT}.`,
       },
       {
         route: '/agenda',
         title: 'Quoi renseigner',
         text: [
-          'Obligatoires : un **titre** et un **début**. La **fin**, facultative, doit être après le début.',
+          'Obligatoires : un **titre** et un **début**. La **fin**, facultative, doit être après le **début**.',
           '**Toute la journée** retire les heures. Ajoutez au besoin un **lieu**, une **description** et une **couleur**.',
         ],
       },
@@ -129,8 +129,8 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         target: 'agenda-event-actions',
         title: 'Modifier ou supprimer',
         text: [
-          'Dans le détail d’un événement, **Modifier** rouvre le formulaire et **Supprimer** l’efface après confirmation (c’est définitif).',
-          'Les anniversaires, ajoutés automatiquement, ne se modifient pas.',
+          'Dans le détail d’un événement, **Modifier** rouvre le formulaire et **Supprimer** l’efface après confirmation (c’est **définitif**).',
+          'Les **anniversaires**, ajoutés automatiquement, ne se modifient pas.',
         ],
         missing: NO_EVENT,
         enter: openFirstEventDetail,
@@ -142,7 +142,7 @@ export const AGENDA_TUTORIALS: Tutorial[] = [
         requires: 'direction',
         title: 'Donner le droit de gérer l’agenda',
         text: [
-          'Vous avez accès à la Direction : modifiez un grade et cochez **Créer, modifier et supprimer les événements de l’agenda**. Les comptes liés aux employés de ce grade pourront gérer l’agenda.',
+          'Vous avez accès à la **Direction** : modifiez un grade et cochez **Créer, modifier et supprimer les événements de l’agenda**. Les comptes liés aux employés de ce grade pourront gérer l’agenda.',
         ],
       },
     ],
