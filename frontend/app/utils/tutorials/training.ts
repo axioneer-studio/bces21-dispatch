@@ -2,11 +2,11 @@ import type { Tutorial } from './types'
 
 /** Qui gère l'équipe d'une formation, rappelé quand l'élément manque. */
 const ROSTER_RIGHT =
-  'L’équipe d’une formation se gère par la **Direction**, un rôle **« Gérer l’hôpital »** (Administration › Rôles), et le **Responsable** ou un **Second** de la formation.'
+  'L’équipe d’une formation se gère par la **Direction**, un rôle « **Gérer l’hôpital** » (**Administration › Rôles**), et le **Responsable** ou un **Second** de la formation.'
 
 /** Créer, modifier et supprimer une formation. */
 const MANAGE_RIGHT =
-  'Réservé à la **Direction** (grade de la Direction), aux rôles **« Gérer l’hôpital »** (Administration › Rôles) et aux super-admins.'
+  'Réservé à la **Direction** (grade de la **Direction**), aux rôles « **Gérer l’hôpital** » (**Administration › Rôles**) et aux super-admins.'
 
 export const TRAINING_TUTORIALS: Tutorial[] = [
   {
@@ -22,7 +22,7 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         target: 'training-section',
         title: 'Spécialités et pôles',
         text: [
-          'Les formations du service sont rangées en **spécialités** (ex. Médecin légiste) et en **pôles** (ex. Pilote Medicopter, Stock, Formateur).',
+          'Les formations du service sont rangées en **spécialités** (ex. **Médecin légiste**) et en **pôles** (ex. **Pilote Medicopter**, **Stock**, **Formateur**).',
           'Le titre d’une section la replie ou la déplie, et votre navigateur s’en souvient.',
         ],
       },
@@ -32,7 +32,7 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         title: 'Une carte, une formation',
         text: [
           'Son **emoji**, son nom et le nombre d’employés qui l’ont validée.',
-          'Valider une formation ajoute son emoji aux **compétences** de l’employé : on le retrouve sur sa tuile du Dispatch et dans les Ressources humaines. Sans emoji, la validation ne se voit que dans l’équipe.',
+          'Valider une formation ajoute son emoji aux **compétences** de l’employé : on le retrouve sur sa tuile du **Dispatch** et dans les **Ressources humaines**. Sans emoji, la validation ne se voit que dans l’**équipe**.',
         ],
         missing: 'Aucune formation pour le moment.',
       },
@@ -41,7 +41,7 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         target: 'training-right',
         title: 'Les droits donnés',
         text: [
-          'Une formation peut donner des droits au compte lié à la tuile de ceux qui l’ont validée : **Formateur** (page Formation), **Médecin légiste** (morgue), **Ressources humaines** et **Stock**.',
+          'Une formation peut donner des droits au compte lié à la tuile de ceux qui l’ont validée : **Formateur** (**page Formation**), **Médecin légiste** (**morgue**), **Ressources humaines** et **Stock**.',
           'Les droits restent tant que la validation reste.',
         ],
         missing: 'Aucune formation ne donne de droit pour le moment.',
@@ -52,7 +52,7 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         title: 'L’équipe',
         text: [
           'Chacun y a un rôle : **Responsable**, **Second**, **Validé** ou **En cours**.',
-          'Les trois premiers ont l’emoji de la formation. **En cours** n’a pas encore l’emoji, mais a déjà les droits de la formation.',
+          'Les trois premiers ont l’**emoji** de la formation. **En cours** n’a pas encore l’emoji, mais a **déjà les droits** de la formation.',
         ],
         missing: 'Personne n’a encore rejoint de formation.',
       },
@@ -70,8 +70,8 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         route: '/poles-specialites',
         title: 'Qui gère l’équipe',
         text: [
-          'La **Direction** et les rôles **« Gérer l’hôpital »** gèrent toute l’équipe : eux seuls nomment ou retirent le Responsable.',
-          'Le **Responsable** donne ou retire les rôles Second, Validé et En cours. Un **Second** donne ou retire seulement Validé et En cours.',
+          'La **Direction** et les rôles « **Gérer l’hôpital** » gèrent toute l’équipe : eux seuls nomment ou retirent le **Responsable**.',
+          'Le **Responsable** donne ou retire les rôles **Second**, **Validé** et **En cours**. Un **Second** donne ou retire seulement **Validé** et **En cours**.',
         ],
       },
       {
@@ -80,7 +80,7 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         title: 'Ajouter un employé',
         text: [
           'Choisissez d’abord le **rôle** à donner, puis l’**employé** dans la liste : il rejoint aussitôt l’équipe.',
-          'Un employé en période d’essai ou en formation ne rejoint ni pôle ni spécialité : il est suivi dans la page Formation.',
+          'Un employé en période d’essai ou en formation ne rejoint ni pôle ni spécialité : il est suivi dans la **page Formation**.',
         ],
         missing: ROSTER_RIGHT,
       },
@@ -98,7 +98,7 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         target: 'training-member-remove',
         title: 'Retirer de la formation',
         text: [
-          'La croix retire l’employé de la formation : l’emoji quitte ses compétences et il perd son rôle et les droits de la formation.',
+          'La **croix** retire l’employé de la formation : l’**emoji** quitte ses **compétences** et il perd son rôle et les droits de la formation.',
         ],
         missing: `Aucun membre que vous pouvez retirer. ${ROSTER_RIGHT}`,
       },
@@ -125,8 +125,8 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         route: '/poles-specialites',
         title: 'Quoi renseigner',
         text: [
-          'Un **nom**, un **emoji** facultatif (deux formations n’ont jamais le même) et les **droits** donnés à ceux qui l’ont validée : Formateur, Médecin légiste, Ressources humaines, Stock.',
-          'Le droit Formateur ouvre la page Formation, le droit Stock la gestion du Stock.',
+          'Un **nom**, un **emoji** facultatif (deux formations n’ont jamais le même) et les **droits** donnés à ceux qui l’ont validée : **Formateur**, **Médecin légiste**, **Ressources humaines**, **Stock**.',
+          'Le droit **Formateur** ouvre la **page Formation**, le droit **Stock** la gestion du **Stock**.',
         ],
       },
       {
@@ -134,8 +134,8 @@ export const TRAINING_TUTORIALS: Tutorial[] = [
         target: 'training-card-actions',
         title: 'Modifier ou supprimer',
         text: [
-          'Le crayon rouvre la formation : un nouvel emoji remplace l’ancien chez tous ceux qui l’ont validée.',
-          'La corbeille supprime la formation : son emoji quitte les compétences de ceux qui l’avaient, et ils perdent ses droits.',
+          'Le **crayon** rouvre la formation : un **nouvel emoji** remplace l’ancien chez tous ceux qui l’ont validée.',
+          'La **corbeille** supprime la formation : son **emoji** quitte les **compétences** de ceux qui l’avaient, et ils perdent ses droits.',
         ],
         missing: MANAGE_RIGHT,
       },

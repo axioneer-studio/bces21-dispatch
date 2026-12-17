@@ -268,9 +268,16 @@ const popoverStyle = computed(() => {
         </p>
         <p v-if="missing" class="tour__missing">
           <Icon name="lucide:eye-off" size="13" />
-          <span>{{
-            step.missing || 'Cet élément n’est pas affiché pour le moment.'
-          }}</span>
+          <span
+            ><template
+              v-for="(part, partIndex) in parts(
+                step.missing || 'Cet élément n’est pas affiché pour le moment.',
+              )"
+              :key="partIndex"
+              ><strong v-if="part.bold">{{ part.value }}</strong
+              ><template v-else>{{ part.value }}</template></template
+            ></span
+          >
         </p>
         <div class="tour__dots" aria-hidden="true">
           <span
