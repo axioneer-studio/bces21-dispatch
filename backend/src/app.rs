@@ -92,6 +92,8 @@ pub fn build(state: AppState) -> Router {
         // Réponses de Starlette pour une route inconnue ou une méthode non servie.
         .fallback(|| async { AppError::not_found("Not Found") })
         .method_not_allowed_fallback(|| async { AppError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed") })
+        // Avant la diffusion de `api_layer` : les pages rechargées voient déjà le log.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::middleware::activity::activity_layer))
         .layer(axum::middleware::from_fn_with_state(state.clone(), crate::middleware::api::api_layer))
         .layer(DefaultBodyLimit::disable())
         .layer(cors)

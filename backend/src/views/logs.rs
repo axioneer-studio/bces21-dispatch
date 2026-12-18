@@ -1,10 +1,14 @@
 //! Vues des Logs.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::models::logs::{AgendaLog, SlotChange, SlotLog, StormLog, TileMove};
+use crate::models::logs::{
+    ActivityLog, AgendaLog, SlotChange, SlotLog, StormLog, TileMove,
+};
 use crate::utils::time;
 
 /// Volume d'un type de logs.
@@ -23,7 +27,44 @@ pub struct LogsSummaryOut {
     pub storms: LogsKindSummary,
     /// Interventions et Centrale.
     pub interventions: LogsKindSummary,
+    /// Statut de l'hôpital.
+    pub hospital: LogsKindSummary,
     pub agenda: LogsKindSummary,
+    /// Autres actions du site, par type (`services::activity::rules::KINDS`).
+    pub activity: BTreeMap<String, LogsKindSummary>,
+}
+
+/// Action du site : « logged_by verb label ».
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ActivityLogOut {
+    pub id: i32,
+    #[serde(serialize_with = "time::utc")]
+    pub logged_at: DateTime<Utc>,
+    pub logged_by: String,
+    /// `radios`, `stock`, `documents`…
+    pub kind: String,
+    /// `created`, `updated`, `deleted` ou `event`.
+    pub action: String,
+    /// Début de phrase : « a modifié le produit ».
+    pub verb: String,
+    /// Ce qui est concerné, au moment du log.
+    pub label: String,
+    pub changes: Vec<SlotChange>,
+}
+
+impl From<&ActivityLog> for ActivityLogOut {
+    fn from(l: &ActivityLog) -> Self {
+        Self {
+            id: l.id,
+            logged_at: l.logged_at,
+            logged_by: l.logged_by.clone(),
+            kind: l.kind.clone(),
+            action: l.action.clone(),
+            verb: l.verb.clone(),
+            label: l.label.clone(),
+            changes: l.changes.0.clone(),
+        }
+    }
 }
 
 /// Événement de l'Agenda créé, modifié ou supprimé.
@@ -68,7 +109,7 @@ pub struct SlotLogOut {
     #[serde(serialize_with = "time::utc")]
     pub logged_at: DateTime<Utc>,
     pub logged_by: String,
-    /// `intervention` ou `centrale`.
+    /// `intervention`, `centrale` ou `hopital`.
     pub target: String,
     /// `created`, `updated` ou `deleted`.
     pub action: String,

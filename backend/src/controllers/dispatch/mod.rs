@@ -171,7 +171,7 @@ pub async fn update_radio(
     responses((status = 200, body = StateOut), (status = 403, body = ErrorBody), (status = 422)))]
 pub async fn update_state(
     State(state): State<AppState>,
-    _: Require<ManageState>,
+    Require(user, ..): Require<ManageState>,
     _: Require<DispatchPage>,
     ValidJson(payload): ValidJson<StateUpdateRequest>,
 ) -> AppResult<Json<StateOut>> {
@@ -179,6 +179,7 @@ pub async fn update_state(
         &state,
         payload.hospital_status,
         payload.radio_codes,
+        &user,
     )
     .await?;
     Ok(Json(StateOut::from(&current)))

@@ -1,9 +1,9 @@
-//! Logs : déplacements des tuiles du Dispatch.
+//! Logs : tuiles du Dispatch, Tempêtes, interventions, Agenda et activité du site.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
-use sqlx::{FromRow, PgExecutor};
+use sqlx::{FromRow, PgExecutor, PgPool};
 use utoipa::ToSchema;
 
 /// Déplacement d'une tuile : `from_label` vide = depuis « Hors service »,
@@ -178,7 +178,8 @@ pub struct SlotChange {
     pub to: Option<String>,
 }
 
-/// Intervention créée, modifiée ou supprimée, ou changement de la Centrale.
+/// Intervention créée, modifiée ou supprimée, ou changement de la Centrale ou du
+/// statut de l'hôpital.
 #[derive(Clone, Debug, FromRow)]
 pub struct SlotLog {
     pub id: i32,
@@ -194,9 +195,10 @@ pub struct SlotLog {
 const SLOT_LOG_COLUMNS: &str =
     "id, logged_at, logged_by, target, action, slot_id, slot_label, changes";
 
-/// Case du log : interventions (et consultations) ou Centrale.
+/// Sujet du log : interventions (et consultations), Centrale ou statut de l'hôpital.
 pub const TARGET_INTERVENTION: &str = "intervention";
 pub const TARGET_CENTRALE: &str = "centrale";
+pub const TARGET_HOSPITAL: &str = "hopital";
 
 impl SlotLog {
     /// Dernières lignes (interventions et Centrale), la plus récente d'abord.
@@ -210,24 +212,36 @@ impl SlotLog {
         .await
     }
 
-    /// Nombre de lignes et date de la plus ancienne.
+    /// Nombre de lignes et date de la plus ancienne : statut de l'hôpital (`hospital`),
+    /// sinon interventions et Centrale.
     pub async fn summary(
         db: impl PgExecutor<'_>,
+        hospital: bool,
     ) -> sqlx::Result<(i64, Option<DateTime<Utc>>)> {
-        sqlx::query_as("SELECT count(*), min(logged_at) FROM dispatch_slot_logs")
-            .fetch_one(db)
-            .await
+        sqlx::query_as(
+            "SELECT count(*), min(logged_at) FROM dispatch_slot_logs \
+             WHERE (target = $1) = $2",
+        )
+        .bind(TARGET_HOSPITAL)
+        .bind(hospital)
+        .fetch_one(db)
+        .await
     }
 
-    /// Efface les lignes (toutes, ou celles d'avant `before`) ; renvoie leur nombre.
+    /// Efface les lignes du même lot que `summary` (toutes, ou celles d'avant
+    /// `before`) ; renvoie leur nombre.
     pub async fn clear(
         db: impl PgExecutor<'_>,
+        hospital: bool,
         before: Option<DateTime<Utc>>,
     ) -> sqlx::Result<u64> {
         Ok(sqlx::query(
-            "DELETE FROM dispatch_slot_logs WHERE $1::timestamptz IS NULL OR logged_at < $1",
+            "DELETE FROM dispatch_slot_logs WHERE (target = $2) = $3 \
+             AND ($1::timestamptz IS NULL OR logged_at < $1)",
         )
         .bind(before)
+        .bind(TARGET_HOSPITAL)
+        .bind(hospital)
         .execute(db)
         .await?
         .rows_affected())
@@ -239,7 +253,7 @@ impl SlotLog {
         logged_by: &str,
         target: &str,
         action: &str,
-        slot_id: i32,
+        slot_id: Option<i32>,
         slot_label: &str,
         changes: &[SlotChange],
     ) -> sqlx::Result<()> {
@@ -342,5 +356,176 @@ impl AgendaLog {
         .execute(db)
         .await?;
         Ok(())
+    }
+}
+
+/// Action du site (voir `services::activity`) : « logged_by verb label ».
+#[derive(Clone, Debug, FromRow)]
+pub struct ActivityLog {
+    pub id: i32,
+    pub logged_at: DateTime<Utc>,
+    pub logged_by: String,
+    pub kind: String,
+    pub action: String,
+    pub verb: String,
+    pub label: String,
+    pub changes: Json<Vec<SlotChange>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewActivityLog {
+    pub logged_by: String,
+    pub kind: &'static str,
+    /// `created`, `updated`, `deleted` ou `event`.
+    pub action: &'static str,
+    pub verb: String,
+    /// Ligne concernée (`None` pour `event`).
+    pub item_id: Option<String>,
+    pub label: String,
+    pub changes: Vec<SlotChange>,
+}
+
+/// Ajoute `new` aux changements d'un log récent : on garde la première valeur
+/// d'avant et la dernière d'après. `None` si une valeur revient à son point de
+/// départ : l'aller-retour garde alors ses deux lignes.
+fn merge_changes(
+    mut changes: Vec<SlotChange>,
+    new: &[SlotChange],
+) -> Option<Vec<SlotChange>> {
+    for change in new {
+        match changes.iter_mut().find(|c| c.field == change.field) {
+            // Valeur cachée (des deux côtés) : le changement reste signalé.
+            Some(_) if change.from == change.to => {}
+            Some(old) if old.from == change.to => return None,
+            Some(old) => old.to = change.to.clone(),
+            None => changes.push(change.clone()),
+        }
+    }
+    Some(changes)
+}
+
+impl ActivityLog {
+    /// Enregistre ces actions. La même personne qui reprend la même chose dans les
+    /// deux minutes (note en cours d'écriture, stock compté…) complète sa ligne.
+    pub async fn record(db: &PgPool, logs: &[NewActivityLog]) -> sqlx::Result<()> {
+        let mut tx = db.begin().await?;
+        for log in logs {
+            if matches!(log.action, "updated" | "event") {
+                let recent: Option<(i32, String, Json<Vec<SlotChange>>, bool)> =
+                    sqlx::query_as(
+                        "SELECT id, logged_by, changes, logged_at > now() - interval '2 minutes' \
+                         FROM activity_logs WHERE kind = $1 AND action = $2 AND verb = $3 \
+                         AND item_id IS NOT DISTINCT FROM $4 AND ($4 IS NOT NULL OR label = $5) \
+                         ORDER BY logged_at DESC, id DESC LIMIT 1 FOR UPDATE",
+                    )
+                    .bind(log.kind)
+                    .bind(log.action)
+                    .bind(&log.verb)
+                    .bind(&log.item_id)
+                    .bind(&log.label)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                if let Some((id, by, changes, true)) = recent
+                    && by == log.logged_by
+                    && let Some(changes) = merge_changes(changes.0, &log.changes)
+                {
+                    sqlx::query(
+                        "UPDATE activity_logs SET logged_at = now(), label = $2, changes = $3 \
+                         WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(&log.label)
+                    .bind(Json(changes))
+                    .execute(&mut *tx)
+                    .await?;
+                    continue;
+                }
+            }
+            sqlx::query(
+                "INSERT INTO activity_logs (logged_by, kind, action, verb, item_id, label, changes) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(&log.logged_by)
+            .bind(log.kind)
+            .bind(log.action)
+            .bind(&log.verb)
+            .bind(&log.item_id)
+            .bind(&log.label)
+            .bind(Json(&log.changes))
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await
+    }
+
+    /// Dernières lignes, `per_kind` au plus par type, la plus récente d'abord.
+    pub async fn latest(
+        db: impl PgExecutor<'_>,
+        per_kind: i64,
+    ) -> sqlx::Result<Vec<Self>> {
+        sqlx::query_as(
+            "SELECT id, logged_at, logged_by, kind, action, verb, label, changes FROM ( \
+               SELECT *, row_number() OVER (PARTITION BY kind ORDER BY logged_at DESC, id DESC) AS rank \
+               FROM activity_logs) AS ranked \
+             WHERE rank <= $1 ORDER BY logged_at DESC, id DESC",
+        )
+        .bind(per_kind)
+        .fetch_all(db)
+        .await
+    }
+
+    /// Par type : nombre de lignes et date de la plus ancienne.
+    pub async fn summary(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<Vec<(String, i64, Option<DateTime<Utc>>)>> {
+        sqlx::query_as(
+            "SELECT kind, count(*), min(logged_at) FROM activity_logs GROUP BY kind",
+        )
+        .fetch_all(db)
+        .await
+    }
+
+    /// Efface les lignes d'un type (toutes, ou celles d'avant `before`) ; renvoie
+    /// leur nombre.
+    pub async fn clear(
+        db: impl PgExecutor<'_>,
+        kind: &str,
+        before: Option<DateTime<Utc>>,
+    ) -> sqlx::Result<u64> {
+        Ok(sqlx::query(
+            "DELETE FROM activity_logs WHERE kind = $1 \
+             AND ($2::timestamptz IS NULL OR logged_at < $2)",
+        )
+        .bind(kind)
+        .bind(before)
+        .execute(db)
+        .await?
+        .rows_affected())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_changes_are_merged() {
+        let change = |field: &str, from: &str, to: &str| SlotChange {
+            field: field.into(),
+            from: Some(from.into()),
+            to: Some(to.into()),
+        };
+        let start = vec![change("Stock", "1", "2")];
+        let merged = merge_changes(
+            start.clone(),
+            &[change("Stock", "2", "5"), change("Nom", "a", "b")],
+        );
+        assert_eq!(
+            merged,
+            Some(vec![change("Stock", "1", "5"), change("Nom", "a", "b")])
+        );
+        assert_eq!(merge_changes(start, &[change("Stock", "2", "1")]), None);
+        let hidden = vec![change("Droits", "•••", "•••")];
+        assert_eq!(merge_changes(hidden.clone(), &hidden), Some(hidden));
     }
 }

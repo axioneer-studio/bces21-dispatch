@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use tokio::sync::Mutex;
 
 use crate::errors::AppResult;
@@ -17,7 +17,7 @@ use crate::models::dispatch_link::DispatchLink;
 use crate::models::fleet::{FleetEntry, ParkingSpot, Vehicle};
 use crate::models::hospital::RoomWithBeds;
 use crate::models::intervention_status::InterventionStatus;
-use crate::models::logs::StormLog;
+use crate::models::logs::{SlotChange, SlotLog, StormLog, TARGET_HOSPITAL};
 use crate::services::google_sheets::SheetsSettings;
 use crate::services::{crisis_link, dispatch_settings, hospital_places};
 use crate::state::AppState;
@@ -192,7 +192,9 @@ pub async fn reset_dispatch(
         DispatchSlot::delete_interventions(&mut *tx).await?;
         DispatchSlot::clear_central(&mut *tx).await?;
     }
-    let mut dispatch_state = DispatchState::get(&mut *tx).await?;
+    let mut dispatch_state = DispatchState::get_for_update(&mut tx).await?;
+    log_hospital_status(&mut *tx, triggered_by, &dispatch_state.hospital_status, "ferme")
+        .await?;
     dispatch_state.hospital_status = "ferme".into();
     let dispatch_state = dispatch_state.save(&mut *tx).await?;
     tx.commit().await?;
@@ -204,6 +206,33 @@ pub async fn reset_dispatch(
         .await;
     spawn_sheets_sync(state, SheetsScope::All(dispatch_state.hospital_status));
     Ok(snapshot)
+}
+
+/// Logs : changement du statut de l'hôpital (`by` vide = automatique).
+pub async fn log_hospital_status(
+    db: impl PgExecutor<'_>,
+    by: Option<&str>,
+    from: &str,
+    to: &str,
+) -> sqlx::Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    let change = SlotChange {
+        field: "Statut".into(),
+        from: Some(hospital_status_label(from)),
+        to: Some(hospital_status_label(to)),
+    };
+    SlotLog::insert(
+        db,
+        by.unwrap_or("Automatique"),
+        TARGET_HOSPITAL,
+        "updated",
+        None,
+        "Hôpital",
+        &[change],
+    )
+    .await
 }
 
 // --- Google Sheets ---

@@ -2,53 +2,141 @@
 /**
  * Logs : réservés à « Gérer l'hôpital » et aux super-admins
  * (middleware access.global, page `logs` ; l'API vérifie le même droit).
- * Tuiles du Dispatch, interventions et Centrale, Tempêtes, événements de l'Agenda.
+ * Un seul fil d'activité, par jour ; les filtres (type, période, auteur) à gauche.
  */
 definePageMeta({ layout: 'dispatch' })
 useHead({ title: 'Logs' })
 
+/** Types de logs, rangés par thème ; `api` = chemin d'effacement. */
+const GROUPS = [
+  {
+    label: 'Dispatch',
+    kinds: [
+      { key: 'tuiles', label: 'Tuiles', icon: 'lucide:move', api: 'tile-moves' },
+      {
+        key: 'interventions',
+        label: 'Interventions & Centrale',
+        icon: 'lucide:siren',
+        api: 'interventions',
+      },
+      {
+        key: 'hopital',
+        label: 'Statut de l’hôpital',
+        icon: 'lucide:hospital',
+        api: 'hospital',
+      },
+      {
+        key: 'tempetes',
+        label: 'Tempêtes',
+        icon: 'lucide:cloud-lightning',
+        api: 'storms',
+      },
+      {
+        key: 'radios',
+        label: 'Radios & fréquences',
+        icon: 'lucide:radio',
+        api: 'activity/radios',
+      },
+      {
+        key: 'note',
+        label: 'Prise de note',
+        icon: 'lucide:notebook-pen',
+        api: 'activity/note',
+      },
+      {
+        key: 'flotte',
+        label: 'Flotte',
+        icon: 'lucide:ambulance',
+        api: 'activity/flotte',
+      },
+    ],
+  },
+  {
+    label: 'Hôpital',
+    kinds: [
+      {
+        key: 'patients',
+        label: 'Chambres & morgue',
+        icon: 'lucide:bed',
+        api: 'activity/patients',
+      },
+      {
+        key: 'crise',
+        label: 'Crise',
+        icon: 'lucide:triangle-alert',
+        api: 'activity/crise',
+      },
+      { key: 'agenda', label: 'Agenda', icon: 'lucide:calendar-days', api: 'agenda' },
+      {
+        key: 'documents',
+        label: 'Documents',
+        icon: 'lucide:folder-open',
+        api: 'activity/documents',
+      },
+      { key: 'stock', label: 'Stock', icon: 'lucide:boxes', api: 'activity/stock' },
+    ],
+  },
+  {
+    label: 'Équipe',
+    kinds: [
+      {
+        key: 'poles',
+        label: 'Pôles & spécialités',
+        icon: 'lucide:badge-check',
+        api: 'activity/poles',
+      },
+      {
+        key: 'formation',
+        label: 'Formation',
+        icon: 'lucide:graduation-cap',
+        api: 'activity/formation',
+      },
+      {
+        key: 'rh',
+        label: 'Ressources humaines',
+        icon: 'lucide:users',
+        api: 'activity/rh',
+      },
+      {
+        key: 'direction',
+        label: 'Direction',
+        icon: 'lucide:landmark',
+        api: 'activity/direction',
+      },
+      {
+        key: 'administration',
+        label: 'Administration',
+        icon: 'lucide:settings',
+        api: 'activity/administration',
+      },
+    ],
+  },
+] as const
+type Kind = (typeof GROUPS)[number]['kinds'][number]['key']
+interface KindInfo {
+  key: Kind
+  label: string
+  icon: string
+  api: string
+}
+const KINDS: KindInfo[] = GROUPS.flatMap((group): KindInfo[] => [...group.kinds])
+const kindOf = (key: Kind) => KINDS.find((kind) => kind.key === key)!
+
+const { active: activeKind, select: selectKind } = useHashTab<Kind | 'tout'>(
+  ['tout', ...KINDS.map((kind) => kind.key)],
+  'tout',
+)
+
+// --- Données ---
 interface TileMove {
   id: number
   moved_at: string
   moved_by: string
-  employee_id: number | null
   employee_name: string
   /** `null` = « Hors service ». */
   from_label: string | null
   to_label: string | null
 }
-
-const OFF_DUTY = 'Hors service'
-
-/** Types de logs : un onglet chacun. */
-const sections = [
-  { key: 'tout', label: 'Tout', icon: 'lucide:layers' },
-  { key: 'tuiles', label: 'Tuiles du Dispatch', icon: 'lucide:move' },
-  { key: 'interventions', label: 'Interventions & Centrale', icon: 'lucide:siren' },
-  { key: 'tempetes', label: 'Tempêtes', icon: 'lucide:cloud-lightning' },
-  { key: 'agenda', label: 'Agenda', icon: 'lucide:calendar-days' },
-] as const
-type LogsSection = (typeof sections)[number]['key']
-
-const { active: activeSection, select: selectSection } = useHashTab(
-  sections.map((section) => section.key) as LogsSection[],
-  'tout',
-)
-
-function moveSectionTab(step: -1 | 1) {
-  const index = sections.findIndex((section) => section.key === activeSection.value)
-  const next = sections[(index + step + sections.length) % sections.length]
-  if (!next) return
-  selectSection(next.key)
-  nextTick(() => document.querySelector<HTMLElement>(`#logs-tab-${next.key}`)?.focus())
-}
-
-const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
-const { data, refresh, pending } = await useAsyncData('logs-tile-moves', () =>
-  $fetch<TileMove[]>('/api/logs/tile-moves', { credentials: 'include', headers }),
-)
-const moves = computed(() => data.value ?? [])
-
 interface StormLog {
   id: number
   triggered_at: string
@@ -58,68 +146,216 @@ interface StormLog {
   with_interventions: boolean
   deleted_interventions: number
 }
-const { data: stormsData, refresh: refreshStorms } = await useAsyncData(
-  'logs-storms',
-  () => $fetch<StormLog[]>('/api/logs/storms', { credentials: 'include', headers }),
-)
-const storms = computed(() => stormsData.value ?? [])
-const openStormId = ref<number | null>(null)
-
-// --- Interventions et Centrale : créations, modifications, suppressions ---
-interface SlotChange {
+interface LogChange {
   field: string
   from: string | null
   to: string | null
 }
+type Action = 'created' | 'updated' | 'deleted'
 interface SlotLog {
   id: number
   logged_at: string
   logged_by: string
-  /** `intervention` ou `centrale` ; nom de l'agenda pour un événement. */
-  target: string
-  action: 'created' | 'updated' | 'deleted'
-  slot_id: number | null
+  target: 'intervention' | 'centrale' | 'hopital'
+  action: Action
   slot_label: string
-  changes: SlotChange[]
-}
-/** Ligne affichée : intervention, événement, ou n'importe quel log dans « Tout ». */
-interface LogLine {
-  /** Unique entre tous les types de logs. */
-  key: string
-  kind: Exclude<LogsSection, 'tout'>
-  logged_at: string
-  logged_by: string
-  target: string
-  action: SlotLog['action'] | 'moved' | 'storm'
-  action_label: string
-  label: string
-  changes: SlotChange[]
-  /** Événement : son agenda et ses dates ; Tempête : ce qu'elle a retiré. */
-  detail?: string
-  /** Au survol du détail, et dans la recherche. */
-  more?: string
+  changes: LogChange[]
 }
 /** Événement de l'Agenda (les anniversaires, automatiques, n'ont pas de log). */
 interface AgendaLog {
   id: number
   logged_at: string
   logged_by: string
-  action: SlotLog['action']
-  event_id: number | null
+  action: Action
   event_title: string
   calendar_name: string | null
   period: string
-  changes: SlotChange[]
+  changes: LogChange[]
 }
-const { data: interventionData, refresh: refreshInterventions } = await useAsyncData(
-  'logs-interventions',
-  () => $fetch<SlotLog[]>('/api/logs/interventions', { credentials: 'include', headers }),
+
+/** Autres actions du site : « logged_by verb label ». */
+interface ActivityLog {
+  id: number
+  logged_at: string
+  logged_by: string
+  kind: Kind
+  action: Action | 'event'
+  verb: string
+  label: string
+  changes: LogChange[]
+}
+interface LogsSummary {
+  tile_moves: { count: number }
+  storms: { count: number }
+  interventions: { count: number }
+  hospital: { count: number }
+  agenda: { count: number }
+  activity: Partial<Record<Kind, { count: number }>>
+}
+
+const headers = import.meta.server ? useRequestHeaders(['cookie']) : undefined
+const load = <T,>(path: string) =>
+  $fetch<T>(`/api/logs/${path}`, { credentials: 'include', headers })
+const [
+  { data: moves, refresh: refreshMoves },
+  { data: storms, refresh: refreshStorms },
+  { data: slots, refresh: refreshSlots },
+  { data: events, refresh: refreshEvents },
+  { data: activity, refresh: refreshActivity },
+  { data: summary, refresh: refreshSummary },
+] = await Promise.all([
+  useAsyncData('logs-tile-moves', () => load<TileMove[]>('tile-moves')),
+  useAsyncData('logs-storms', () => load<StormLog[]>('storms')),
+  useAsyncData('logs-interventions', () => load<SlotLog[]>('interventions')),
+  useAsyncData('logs-agenda', () => load<AgendaLog[]>('agenda')),
+  useAsyncData('logs-activity', () => load<ActivityLog[]>('activity')),
+  useAsyncData('logs-summary', () => load<LogsSummary>('summary')),
+])
+
+// Le fil se recharge seul à chaque changement du site.
+useLiveRefresh(() => Promise.all([refreshMoves(), refreshStorms(), refreshSlots()]), {
+  paths: ['/api/dispatch'],
+})
+useLiveRefresh(() => refreshEvents(), { paths: ['/api/agenda'] })
+useLiveRefresh(() => refreshActivity(), { paths: ['/api/'] })
+const toast = useAppToast()
+
+// --- Fil d'activité : une phrase par ligne ---
+interface LogLine {
+  /** Unique entre tous les types de logs. */
+  key: string
+  kind: Kind
+  at: string
+  by: string
+  /** « a déplacé », « a créé »… */
+  verb: string
+  /** Ce qui est concerné, en gras. */
+  label: string
+  tone: 'accent' | 'danger' | 'warn' | 'info' | 'neutral'
+  icon: string
+  changes: LogChange[]
+  detail?: string
+  /** Tempête : les personnes retirées, à déplier. */
+  people?: string[]
+}
+
+const OFF_DUTY = 'Hors service'
+/** Auteur des changements faits tout seuls (le même mot que sur le serveur). */
+const AUTOMATIC = 'Automatique'
+const ACTIONS = {
+  created: { verb: 'a créé', tone: 'accent', icon: 'lucide:plus' },
+  updated: { verb: 'a modifié', tone: 'info', icon: 'lucide:pencil' },
+  deleted: { verb: 'a supprimé', tone: 'danger', icon: 'lucide:trash-2' },
+} as const
+
+const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
+const normalize = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+const isColor = (value: string | null) => /^#[0-9a-f]{6}$/i.test(value ?? '')
+
+/** « Intervention · Intervention » (anciens logs, titre par défaut) → « Intervention ». */
+function slotName(label: string) {
+  const [kind, detail] = label.split(' · ')
+  return kind && detail?.toLowerCase() === kind.toLowerCase() ? kind : label
+}
+
+function moveLine(move: TileMove): LogLine {
+  return {
+    key: `tuiles-${move.id}`,
+    kind: 'tuiles',
+    at: move.moved_at,
+    by: move.moved_by,
+    verb: 'a déplacé',
+    label: move.employee_name,
+    tone: 'neutral',
+    icon: kindOf('tuiles').icon,
+    changes: [
+      { field: '', from: move.from_label ?? OFF_DUTY, to: move.to_label ?? OFF_DUTY },
+    ],
+  }
+}
+function slotLine(log: SlotLog): LogLine {
+  const line = { key: `slots-${log.id}`, at: log.logged_at, by: log.logged_by }
+  if (log.target === 'hopital') {
+    return {
+      ...line,
+      kind: 'hopital',
+      verb: 'a changé le',
+      label: 'statut de l’hôpital',
+      tone: 'warn',
+      icon: kindOf('hopital').icon,
+      changes: log.changes.map((change) => ({ ...change, field: '' })),
+    }
+  }
+  return {
+    ...line,
+    ...ACTIONS[log.action],
+    kind: 'interventions',
+    label: slotName(log.slot_label),
+    changes: log.changes,
+  }
+}
+function stormLine(storm: StormLog): LogLine {
+  const removed = storm.deleted_interventions
+  return {
+    key: `tempetes-${storm.id}`,
+    kind: 'tempetes',
+    at: storm.triggered_at,
+    by: storm.triggered_by ?? AUTOMATIC,
+    verb: 'a lancé une',
+    label: 'Tempête',
+    tone: 'danger',
+    icon: kindOf('tempetes').icon,
+    changes: [],
+    detail: storm.with_interventions
+      ? `${plural(removed, 'intervention')} supprimée${removed > 1 ? 's' : ''}`
+      : undefined,
+    people: storm.people,
+  }
+}
+function eventLine(log: AgendaLog): LogLine {
+  return {
+    ...ACTIONS[log.action],
+    key: `agenda-${log.id}`,
+    kind: 'agenda',
+    at: log.logged_at,
+    by: log.logged_by,
+    verb: `${ACTIONS[log.action].verb} l’événement`,
+    label: log.event_title,
+    changes: log.changes,
+    detail: [log.calendar_name, log.period].filter(Boolean).join(' · '),
+  }
+}
+function activityLine(log: ActivityLog): LogLine {
+  const style =
+    log.action === 'event'
+      ? { tone: 'neutral' as const, icon: kindOf(log.kind).icon }
+      : ACTIONS[log.action]
+  return {
+    ...style,
+    key: `activity-${log.id}`,
+    kind: log.kind,
+    at: log.logged_at,
+    by: log.logged_by,
+    verb: log.verb,
+    label: log.label,
+    changes: log.changes,
+  }
+}
+const lines = computed(() =>
+  [
+    ...(moves.value ?? []).map(moveLine),
+    ...(slots.value ?? []).map(slotLine),
+    ...(storms.value ?? []).map(stormLine),
+    ...(events.value ?? []).map(eventLine),
+    ...(activity.value ?? []).map(activityLine),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
 )
-const { data: agendaData, refresh: refreshAgenda } = await useAsyncData(
-  'logs-agenda',
-  () => $fetch<AgendaLog[]>('/api/logs/agenda', { credentials: 'include', headers }),
-)
-// --- Période : la même dans tous les onglets ---
+
+// --- Filtres ---
 const PERIODS = [
   { value: '', label: 'Toutes les dates' },
   { value: 'hour', label: 'Dernière heure' },
@@ -132,24 +368,30 @@ const PERIODS = [
 const period = ref<(typeof PERIODS)[number]['value']>('')
 /** « Un jour précis » (AAAA-MM-JJ), à l'heure locale. */
 const periodDay = ref('')
+const search = ref('')
+const author = ref('')
 const now = useNow({ interval: 60_000 })
-const [DefinePeriod, PeriodField] = createReusableTemplate()
+/** Minuit, à `offset` jours d'aujourd'hui. */
+const dayStart = (offset: number) =>
+  new Date(
+    now.value.getFullYear(),
+    now.value.getMonth(),
+    now.value.getDate() + offset,
+  ).getTime()
+
 /** Début et fin (exclue) de la période ; `null` : toutes les dates. */
 const periodRange = computed<[number, number] | null>(() => {
-  const at = now.value
-  const day = (offset: number) =>
-    new Date(at.getFullYear(), at.getMonth(), at.getDate() + offset).getTime()
   switch (period.value) {
     case 'hour':
-      return [at.getTime() - 3_600_000, Infinity]
+      return [now.value.getTime() - 3_600_000, Infinity]
     case 'today':
-      return [day(0), Infinity]
+      return [dayStart(0), Infinity]
     case 'yesterday':
-      return [day(-1), day(0)]
+      return [dayStart(-1), dayStart(0)]
     case 'week':
-      return [day(-6), Infinity]
+      return [dayStart(-6), Infinity]
     case 'month':
-      return [day(-29), Infinity]
+      return [dayStart(-29), Infinity]
     case 'day': {
       if (!periodDay.value) return null
       const start = new Date(`${periodDay.value}T00:00:00`)
@@ -161,345 +403,168 @@ const periodRange = computed<[number, number] | null>(() => {
       return null
   }
 })
-function inPeriod(moment: string) {
-  if (!periodRange.value) return true
-  const at = Date.parse(moment)
-  return at >= periodRange.value[0] && at < periodRange.value[1]
-}
-const shownStorms = computed(() => storms.value.filter((s) => inPeriod(s.triggered_at)))
+const authors = computed(() =>
+  [...new Set(lines.value.map((line) => line.by))].sort((a, b) =>
+    a.localeCompare(b, 'fr'),
+  ),
+)
+const authorChoices = computed(() => [
+  {
+    options: [
+      { value: '', label: 'Tout le monde' },
+      ...authors.value.map((name) => ({ value: name, label: name })),
+    ],
+  },
+])
+const searchText = (line: LogLine) =>
+  normalize(
+    [
+      line.by,
+      line.verb,
+      line.label,
+      kindOf(line.kind).label,
+      line.detail ?? '',
+      ...(line.people ?? []),
+      ...line.changes.flatMap((c) => [c.field, c.from ?? '', c.to ?? '']),
+    ].join(' '),
+  )
 
-const ACTION_ICONS = {
-  created: 'lucide:plus',
-  updated: 'lucide:pencil',
-  deleted: 'lucide:trash-2',
-  moved: 'lucide:move',
-  storm: 'lucide:cloud-lightning',
-} as const
-const ACTION_LABELS = {
-  created: 'Créé',
-  updated: 'Modifié',
-  deleted: 'Supprimé',
-} as const
-
-const interventionLogs = computed(() =>
-  (interventionData.value ?? []).map((log): LogLine => ({
-    key: `interventions-${log.id}`,
-    kind: 'interventions',
-    logged_at: log.logged_at,
-    logged_by: log.logged_by,
-    target: log.target,
-    action: log.action,
-    // « Créée » : une intervention.
-    action_label: `${ACTION_LABELS[log.action]}e`,
-    label: slotName(log.slot_label),
-    changes: log.changes,
-  })),
-)
-const agendaLogs = computed(() =>
-  (agendaData.value ?? []).map((log): LogLine => ({
-    key: `agenda-${log.id}`,
-    kind: 'agenda',
-    logged_at: log.logged_at,
-    logged_by: log.logged_by,
-    target: log.calendar_name ?? '',
-    action: log.action,
-    action_label: ACTION_LABELS[log.action],
-    label: log.event_title,
-    changes: log.changes,
-    detail: [log.calendar_name, log.period].filter(Boolean).join(' · '),
-  })),
-)
-const moveLines = computed(() =>
-  moves.value.map((move): LogLine => ({
-    key: `tuiles-${move.id}`,
-    kind: 'tuiles',
-    logged_at: move.moved_at,
-    logged_by: move.moved_by,
-    target: '',
-    action: 'moved',
-    action_label: 'Déplacé',
-    label: move.employee_name,
-    changes: [{ field: '', from: placeOf(move.from_label), to: placeOf(move.to_label) }],
-  })),
-)
-const stormLines = computed(() =>
-  storms.value.map((storm): LogLine => ({
-    key: `tempetes-${storm.id}`,
-    kind: 'tempetes',
-    logged_at: storm.triggered_at,
-    logged_by: storm.triggered_by ?? 'Automatique',
-    target: '',
-    action: 'storm',
-    action_label: 'Lancée',
-    label: 'Tempête',
-    changes: [],
-    detail: [
-      `${plural(storm.people.length, 'personne')} retirée${storm.people.length > 1 ? 's' : ''}`,
-      storm.with_interventions &&
-        `${plural(storm.deleted_interventions, 'intervention')} supprimée${storm.deleted_interventions > 1 ? 's' : ''}`,
-    ]
-      .filter(Boolean)
-      .join(' · '),
-    more: storm.people.join(', '),
-  })),
-)
-const allLogs = computed(() =>
-  [
-    ...moveLines.value,
-    ...interventionLogs.value,
-    ...stormLines.value,
-    ...agendaLogs.value,
-  ].sort((a, b) => Date.parse(b.logged_at) - Date.parse(a.logged_at)),
-)
-const sectionOf = (key: LogsSection) => sections.find((section) => section.key === key)!
-const slotSearch = reactive({ tout: '', interventions: '', agenda: '' })
-/** Filtre : type de log, case (Centrale ou interventions), ou agenda de l'événement. */
-const slotTarget = reactive({ tout: '', interventions: '', agenda: '' })
-function filterSlotLogs(logs: LogLine[], key: keyof typeof slotSearch) {
-  const wanted = normalize(slotSearch[key].trim())
-  return logs.filter((log) => {
-    const target = key === 'tout' ? log.kind : log.target
-    if (slotTarget[key] && target !== slotTarget[key]) return false
-    if (!inPeriod(log.logged_at)) return false
-    if (!wanted) return true
-    return normalize(
-      [
-        log.label,
-        log.logged_by,
-        log.action_label,
-        log.detail ?? '',
-        log.more ?? '',
-        ...log.changes.flatMap((c) => [c.field, c.from ?? '', c.to ?? '']),
-      ].join(' '),
-    ).includes(wanted)
+/** Tous les filtres sauf le type : sert aussi aux compteurs par type. */
+const matching = computed(() => {
+  const words = normalize(search.value).split(/\s+/).filter(Boolean)
+  const range = periodRange.value
+  return lines.value.filter((line) => {
+    if (author.value && line.by !== author.value) return false
+    const at = Date.parse(line.at)
+    if (range && (at < range[0] || at >= range[1])) return false
+    if (!words.length) return true
+    const text = searchText(line)
+    return words.every((word) => text.includes(word))
   })
-}
-const isColor = (value: string | null) => /^#[0-9a-f]{6}$/i.test(value ?? '')
-/** « Intervention · Intervention » (anciens logs, titre par défaut) → « Intervention ». */
-function slotName(label: string) {
-  const [kind, detail] = label.split(' · ')
-  return kind && detail?.toLowerCase() === kind.toLowerCase() ? kind : label
+})
+const kindCounts = computed(() => {
+  const counts: Record<string, number> = { tout: matching.value.length }
+  for (const line of matching.value) counts[line.kind] = (counts[line.kind] ?? 0) + 1
+  return counts
+})
+const shown = computed(() =>
+  activeKind.value === 'tout'
+    ? matching.value
+    : matching.value.filter((line) => line.kind === activeKind.value),
+)
+/** Colonne de gauche : tout, puis chaque thème. */
+const ALL = { key: 'tout', label: 'Toute l’activité', icon: 'lucide:layers' } as const
+const FACETS = [{ label: 'Activité', kinds: [ALL] }, ...GROUPS]
+const title = computed(() =>
+  activeKind.value === 'tout' ? ALL.label : kindOf(activeKind.value).label,
+)
+const hasFilters = computed(() =>
+  Boolean(search.value.trim() || author.value || period.value),
+)
+function resetFilters() {
+  search.value = ''
+  author.value = ''
+  period.value = ''
+  periodDay.value = ''
 }
 
-/** Lignes identiques à la suite (même auteur, action, case et changements, à moins
- * d'une minute d'écart) : une seule ligne « ×N ». */
-interface SlotLogGroup {
-  log: LogLine
+// --- Lignes identiques à la suite (« ×N »), puis par jour ---
+interface LogGroup {
+  line: LogLine
   count: number
   /** Heure de la plus ancienne ligne du groupe. */
   firstAt: string
 }
 const GROUP_WINDOW_MS = 60_000
-function groupSlotLogs(logs: LogLine[]): SlotLogGroup[] {
-  const groups: SlotLogGroup[] = []
-  const signature = (log: LogLine) =>
-    JSON.stringify([
-      log.logged_by,
-      log.kind,
-      log.action,
-      log.label,
-      log.target,
-      log.detail,
-      log.changes,
-    ])
-  for (const log of logs) {
-    const last = groups.at(-1)
+const signature = (line: LogLine) => JSON.stringify({ ...line, key: '', at: '' })
+const groups = computed(() => {
+  const result: LogGroup[] = []
+  for (const line of shown.value) {
+    const last = result.at(-1)
     if (
       last &&
-      signature(last.log) === signature(log) &&
-      Date.parse(last.firstAt) - Date.parse(log.logged_at) <= GROUP_WINDOW_MS
+      Date.parse(last.firstAt) - Date.parse(line.at) <= GROUP_WINDOW_MS &&
+      signature(last.line) === signature(line)
     ) {
       last.count += 1
-      last.firstAt = log.logged_at
+      last.firstAt = line.at
     } else {
-      groups.push({ log, count: 1, firstAt: log.logged_at })
+      result.push({ line, count: 1, firstAt: line.at })
     }
   }
-  return groups
-}
+  return result
+})
 
-const slotTabs = computed(() => {
-  const tabs = [
-    {
-      key: 'tout' as const,
-      title: 'Tous les logs',
-      icon: sectionOf('tout').icon,
-      all: allLogs.value,
-      targetLabel: 'Filtrer par type de log',
-      targets: sections.map(({ key, label }) =>
-        key === 'tout'
-          ? { value: '', label: 'Tous les types' }
-          : { value: key as string, label: label as string },
-      ),
-      empty: 'Tout ce qui se passe au Dispatch et dans l’Agenda apparaîtra ici.',
-    },
-    {
-      key: 'interventions' as const,
-      title: 'Interventions & Centrale',
-      icon: 'lucide:siren',
-      all: interventionLogs.value,
-      targetLabel: 'Filtrer par case',
-      targets: [
-        { value: '', label: 'Toutes les cases' },
-        { value: 'centrale', label: 'Centrale' },
-        { value: 'intervention', label: 'Interventions' },
-      ],
-      empty:
-        'Chaque intervention créée, modifiée ou supprimée, et chaque changement de la Centrale apparaîtra ici.',
-    },
-    {
-      key: 'agenda' as const,
-      title: 'Événements de l’Agenda',
-      icon: 'lucide:calendar-days',
-      all: agendaLogs.value,
-      targetLabel: 'Filtrer par agenda',
-      targets: [
-        { value: '', label: 'Tous les agendas' },
-        ...sortedUnique(agendaLogs.value.map((log) => log.target).filter(Boolean)).map(
-          (name) => ({ value: name, label: name }),
-        ),
-      ],
-      empty:
-        'Chaque événement créé, modifié ou supprimé apparaîtra ici, sauf les anniversaires.',
-    },
-  ]
-  return tabs.map((tab) => {
-    const shown = filterSlotLogs(tab.all, tab.key)
-    return {
-      ...tab,
-      shown,
-      groups: groupSlotLogs(shown),
-      filtered: Boolean(
-        slotSearch[tab.key].trim() || slotTarget[tab.key] || periodRange.value,
-      ),
-    }
+/** Lignes affichées, par paquets : la suite au clic. */
+const PAGE_SIZE = 100
+const limit = ref(PAGE_SIZE)
+const feed = useTemplateRef<HTMLElement>('feed')
+watch([activeKind, search, author, period, periodDay], () => {
+  limit.value = PAGE_SIZE
+  feed.value?.scrollTo({ top: 0 })
+})
+
+function dayLabel(start: number) {
+  if (start === dayStart(0)) return 'Aujourd’hui'
+  if (start === dayStart(-1)) return 'Hier'
+  const date = new Date(start)
+  return date.toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: date.getFullYear() === now.value.getFullYear() ? undefined : 'numeric',
   })
-})
-
-// Changement au Dispatch ou à l'Agenda : les listes se rechargent seules.
-useLiveRefresh(() => Promise.all([refresh(), refreshStorms(), refreshInterventions()]), {
-  paths: ['/api/dispatch'],
-})
-useLiveRefresh(() => refreshAgenda(), { paths: ['/api/agenda'] })
-const toast = useAppToast()
-
-const search = ref('')
-const personFilter = ref('')
-const authorFilter = ref('')
-const placeFilter = ref('')
-
-const normalize = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-
-const placeOf = (label: string | null) => label ?? OFF_DUTY
-const sortedUnique = (values: string[]) =>
-  [...new Set(values)].sort((a, b) => a.localeCompare(b, 'fr'))
-
-const people = computed(() => sortedUnique(moves.value.map((m) => m.employee_name)))
-const authors = computed(() => sortedUnique(moves.value.map((m) => m.moved_by)))
-const places = computed(() =>
-  sortedUnique(moves.value.flatMap((m) => [placeOf(m.from_label), placeOf(m.to_label)])),
-)
-
-const hasFilters = computed(
-  () =>
-    Boolean(search.value.trim()) ||
-    Boolean(personFilter.value) ||
-    Boolean(authorFilter.value) ||
-    Boolean(placeFilter.value) ||
-    periodRange.value !== null,
-)
-
-function resetFilters() {
-  search.value = ''
-  personFilter.value = ''
-  authorFilter.value = ''
-  placeFilter.value = ''
-  period.value = ''
 }
-
-const shownMoves = computed(() => {
-  const query = normalize(search.value.trim())
-  return moves.value.filter((move) => {
-    if (personFilter.value && move.employee_name !== personFilter.value) return false
-    if (authorFilter.value && move.moved_by !== authorFilter.value) return false
-    if (
-      placeFilter.value &&
-      placeOf(move.from_label) !== placeFilter.value &&
-      placeOf(move.to_label) !== placeFilter.value
-    )
-      return false
-    if (!inPeriod(move.moved_at)) return false
-    if (!query) return true
-    return normalize(
-      [
-        move.employee_name,
-        move.moved_by,
-        placeOf(move.from_label),
-        placeOf(move.to_label),
-      ].join(' '),
-    ).includes(query)
-  })
+const days = computed(() => {
+  const result: { start: number; label: string; groups: LogGroup[] }[] = []
+  for (const group of groups.value.slice(0, limit.value)) {
+    const start = new Date(group.line.at).setHours(0, 0, 0, 0)
+    const last = result.at(-1)
+    if (last?.start === start) last.groups.push(group)
+    else result.push({ start, label: dayLabel(start), groups: [group] })
+  }
+  return result
 })
 
-// --- Effacer les logs (tout, ou avant un jour) : bouton sur la carte ---
-interface LogsKindSummary {
-  count: number
-  oldest: string | null
-}
-const { data: summary, refresh: refreshSummary } = await useAsyncData(
-  'logs-summary',
-  () =>
-    $fetch<{
-      tile_moves: LogsKindSummary
-      storms: LogsKindSummary
-      interventions: LogsKindSummary
-      agenda: LogsKindSummary
-    }>('/api/logs/summary', {
-      credentials: 'include',
-      headers,
-    }),
-)
+const timeOf = (value: string) =>
+  new Date(value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+const momentOf = (value: string) =>
+  new Date(value).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'medium' })
+const momentTitle = ({ line, count, firstAt }: LogGroup) =>
+  count > 1 ? `${momentOf(firstAt)} → ${momentOf(line.at)}` : momentOf(line.at)
 
+/** Tempête dont la liste des personnes est dépliée. */
+const openKey = ref<string | null>(null)
+
+// --- Effacer les logs d'un type (tout, ou avant un jour) ---
+const clearKind = ref<Kind | ''>('')
 /** Jour (AAAA-MM-JJ) : on efface ce qui est antérieur à ce jour, à 0 h locale. */
 const clearBefore = ref('')
 const clearMode = ref<'all' | 'before'>('all')
 const clearVisible = ref(false)
 const clearing = ref(false)
-/** Type de logs à effacer. */
-type ClearKind = 'tile-moves' | 'storms' | 'interventions' | 'agenda'
-const clearKind = ref<ClearKind>('tile-moves')
-const CLEAR_WORDS = {
-  'tile-moves': {
-    one: 'déplacement',
-    title: 'Effacer les déplacements',
-    feminine: false,
-  },
-  storms: { one: 'Tempête', title: 'Effacer les Tempêtes', feminine: true },
-  interventions: {
-    one: 'ligne',
-    title: 'Effacer les logs des interventions et de la Centrale',
-    feminine: true,
-  },
-  agenda: { one: 'ligne', title: 'Effacer les logs de l’Agenda', feminine: true },
-} as const
 const clearTotal = computed(() => {
-  const counts = {
-    'tile-moves': summary.value?.tile_moves.count ?? moves.value.length,
-    storms: summary.value?.storms.count ?? storms.value.length,
-    interventions:
-      summary.value?.interventions.count ?? interventionData.value?.length ?? 0,
-    agenda: summary.value?.agenda.count ?? agendaLogs.value.length,
+  const counts = summary.value
+  if (!counts || !clearKind.value) return 0
+  const own: Partial<Record<Kind, number>> = {
+    tuiles: counts.tile_moves.count,
+    tempetes: counts.storms.count,
+    interventions: counts.interventions.count,
+    hopital: counts.hospital.count,
+    agenda: counts.agenda.count,
   }
-  return counts[clearKind.value]
+  // Les calendriers de l'Agenda sont dans les deux.
+  const other = counts.activity[clearKind.value]?.count ?? 0
+  return (own[clearKind.value] ?? 0) + other
 })
-const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`
 
-function openClear(kind: ClearKind) {
-  clearKind.value = kind
+const clearChoices = GROUPS.map((group) => ({
+  label: group.label,
+  options: group.kinds.map(({ key, label, icon }) => ({ value: key, label, icon })),
+}))
+
+function openClear() {
+  clearKind.value = activeKind.value === 'tout' ? '' : activeKind.value
   clearMode.value = 'all'
   clearBefore.value = ''
   clearVisible.value = true
@@ -507,33 +572,33 @@ function openClear(kind: ClearKind) {
 }
 
 async function confirmClear() {
-  if (clearMode.value === 'before' && !clearBefore.value) return
+  if (!clearKind.value || (clearMode.value === 'before' && !clearBefore.value)) return
   const before =
-    clearMode.value === 'before' && clearBefore.value
+    clearMode.value === 'before'
       ? new Date(`${clearBefore.value}T00:00:00`).toISOString()
       : undefined
   clearing.value = true
   try {
     const { deleted } = await $fetch<{ deleted: number }>(
-      `/api/logs/${clearKind.value}`,
+      `/api/logs/${kindOf(clearKind.value).api}`,
       {
         method: 'DELETE',
         credentials: 'include',
         query: before ? { before } : undefined,
       },
     )
-    const word = CLEAR_WORDS[clearKind.value].one
     toast.success(
       deleted
-        ? `${plural(deleted, word)} effacé${CLEAR_WORDS[clearKind.value].feminine ? 'e' : ''}${deleted > 1 ? 's' : ''}.`
+        ? `${plural(deleted, 'ligne')} effacée${deleted > 1 ? 's' : ''}.`
         : 'Rien à effacer.',
     )
     clearVisible.value = false
     await Promise.all([
-      refresh(),
+      refreshMoves(),
       refreshStorms(),
-      refreshInterventions(),
-      refreshAgenda(),
+      refreshSlots(),
+      refreshEvents(),
+      refreshActivity(),
       refreshSummary(),
     ])
   } catch (cause) {
@@ -542,408 +607,216 @@ async function confirmClear() {
     clearing.value = false
   }
 }
-
-function formatMoment(value: string) {
-  return new Date(value).toLocaleString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
-}
 </script>
 
 <template>
   <main class="logs-page">
-    <DefinePeriod>
-      <label class="logs-field">
-        <Icon name="lucide:calendar" size="14" />
-        <select v-model="period" aria-label="Filtrer par période">
-          <option v-for="item in PERIODS" :key="item.value" :value="item.value">
-            {{ item.label }}
-          </option>
-        </select>
-      </label>
-      <label v-if="period === 'day'" class="logs-field">
-        <input v-model="periodDay" type="date" aria-label="Jour à afficher" />
-      </label>
-    </DefinePeriod>
+    <aside class="logs-side" aria-label="Types de logs">
+      <section class="logs-facet logs-facet--kinds">
+        <template v-for="group in FACETS" :key="group.label">
+          <h2>{{ group.label }}</h2>
+          <div class="logs-facet__list">
+            <button
+              v-for="tab in group.kinds"
+              :key="tab.key"
+              type="button"
+              :aria-pressed="activeKind === tab.key"
+              @click="selectKind(tab.key)"
+            >
+              <Icon :name="tab.icon" size="15" />
+              <span class="logs-facet__label">{{ tab.label }}</span>
+              <small v-if="kindCounts[tab.key]">{{ kindCounts[tab.key] }}</small>
+            </button>
+          </div>
+        </template>
+      </section>
+    </aside>
 
-    <nav
-      class="logs-nav"
-      role="tablist"
-      aria-label="Types de logs"
-      @keydown.left.prevent="moveSectionTab(-1)"
-      @keydown.right.prevent="moveSectionTab(1)"
-    >
-      <button
-        v-for="section in sections"
-        :id="`logs-tab-${section.key}`"
-        :key="section.key"
-        type="button"
-        role="tab"
-        :aria-selected="activeSection === section.key"
-        :aria-controls="`logs-${section.key}`"
-        :tabindex="activeSection === section.key ? 0 : -1"
-        :class="{ 'is-active': activeSection === section.key }"
-        @click="selectSection(section.key)"
-      >
-        <Icon :name="section.icon" size="16" /> {{ section.label }}
-      </button>
-    </nav>
-
-    <section
-      v-show="activeSection === 'tuiles'"
-      id="logs-tuiles"
-      class="logs-card"
-      role="tabpanel"
-      aria-labelledby="logs-tab-tuiles"
-    >
-      <header class="logs-card__head">
-        <div class="logs-card__title">
-          <Icon name="lucide:move" size="16" />
-          <h2>Déplacements des tuiles</h2>
-          <span class="logs-count">
-            {{ hasFilters ? `${shownMoves.length} / ${moves.length}` : moves.length }}
+    <section class="logs-main" aria-labelledby="logs-title">
+      <header class="logs-head">
+        <div class="logs-head__title">
+          <h1 id="logs-title">{{ title }}</h1>
+          <span class="logs-count" aria-live="polite">
+            {{ plural(shown.length, 'ligne') }}
           </span>
         </div>
-        <button
-          type="button"
-          class="logs-button logs-button--danger"
-          :disabled="!moves.length"
-          @click="openClear('tile-moves')"
-        >
-          <Icon name="lucide:trash-2" size="14" /> Effacer les logs
-        </button>
-      </header>
-
-      <div class="logs-filters">
         <label class="logs-field logs-field--search">
           <Icon name="lucide:search" size="14" />
           <input
             v-model="search"
             type="search"
-            placeholder="Rechercher…"
-            aria-label="Rechercher dans les déplacements"
+            placeholder="Une personne, un lieu, une intervention…"
+            aria-label="Rechercher dans les logs"
           />
         </label>
-        <label class="logs-field">
-          <Icon name="lucide:user" size="14" />
-          <select v-model="personFilter" aria-label="Filtrer par personne">
-            <option value="">Toutes les personnes</option>
-            <option v-for="name in people" :key="name" :value="name">{{ name }}</option>
-          </select>
-        </label>
-        <label class="logs-field">
-          <Icon name="lucide:user-round-pen" size="14" />
-          <select v-model="authorFilter" aria-label="Filtrer par auteur">
-            <option value="">Tous les auteurs</option>
-            <option v-for="name in authors" :key="name" :value="name">{{ name }}</option>
-          </select>
-        </label>
-        <label class="logs-field">
-          <Icon name="lucide:map-pin" size="14" />
-          <select v-model="placeFilter" aria-label="Filtrer par case">
-            <option value="">Toutes les cases</option>
-            <option v-for="place in places" :key="place" :value="place">
-              {{ place }}
-            </option>
-          </select>
-        </label>
-        <PeriodField />
-        <button v-if="hasFilters" type="button" class="logs-reset" @click="resetFilters">
-          <Icon name="lucide:x" size="13" /> Effacer
-        </button>
-      </div>
-
-      <ol v-if="shownMoves.length" class="logs-list">
-        <li v-for="move in shownMoves" :key="move.id" class="logs-row">
-          <time class="logs-row__time" :datetime="move.moved_at">
-            {{ formatMoment(move.moved_at) }}
-          </time>
-          <strong class="logs-row__who" :title="move.employee_name">
-            {{ move.employee_name }}
-          </strong>
-          <span class="logs-row__path">
-            <span class="logs-place" :class="{ 'is-off': !move.from_label }">
-              {{ move.from_label ?? OFF_DUTY }}
-            </span>
-            <Icon name="lucide:arrow-right" size="13" class="logs-row__arrow" />
-            <span class="logs-place" :class="{ 'is-off': !move.to_label }">
-              {{ move.to_label ?? OFF_DUTY }}
-            </span>
-          </span>
-          <span class="logs-row__by" :title="`Déplacé par ${move.moved_by}`">
-            <Icon name="lucide:user-round" size="12" />
-            {{ move.moved_by }}
-          </span>
-        </li>
-      </ol>
-
-      <div v-else class="logs-empty">
-        <span class="logs-empty__icon" aria-hidden="true">
-          <Icon name="lucide:scroll-text" size="20" />
-        </span>
-        <strong>{{
-          pending
-            ? 'Chargement…'
-            : hasFilters
-              ? 'Aucun déplacement trouvé'
-              : 'Aucun déplacement pour l’instant'
-        }}</strong>
-        <p v-if="!pending && !hasFilters">
-          Chaque tuile déplacée sur le Dispatch apparaîtra ici.
-        </p>
-      </div>
-    </section>
-
-    <section
-      v-for="tab in slotTabs"
-      v-show="activeSection === tab.key"
-      :id="`logs-${tab.key}`"
-      :key="tab.key"
-      class="logs-card"
-      role="tabpanel"
-      :aria-labelledby="`logs-tab-${tab.key}`"
-    >
-      <header class="logs-card__head">
-        <div class="logs-card__title">
-          <Icon :name="tab.icon" size="16" />
-          <h2>{{ tab.title }}</h2>
-          <span class="logs-count">
-            {{
-              tab.filtered ? `${tab.shown.length} / ${tab.all.length}` : tab.all.length
-            }}
-          </span>
-        </div>
         <button
-          v-if="tab.key !== 'tout'"
           type="button"
-          class="logs-button logs-button--danger"
-          :disabled="!tab.all.length"
-          @click="openClear(tab.key)"
+          class="logs-button logs-button--clear"
+          :disabled="!lines.length"
+          @click="openClear"
         >
-          <Icon name="lucide:trash-2" size="14" /> Effacer les logs
+          <Icon name="lucide:trash-2" size="14" /> Effacer…
         </button>
       </header>
 
       <div class="logs-filters">
-        <label class="logs-field logs-field--search">
-          <Icon name="lucide:search" size="14" />
-          <input
-            v-model="slotSearch[tab.key]"
-            type="search"
-            placeholder="Rechercher…"
-            :aria-label="`Rechercher dans les logs ${tab.title}`"
-          />
+        <SelectMenu
+          v-model="period"
+          label="Période"
+          icon="lucide:calendar"
+          :groups="[{ options: PERIODS }]"
+        />
+        <label v-if="period === 'day'" class="logs-field">
+          <input v-model="periodDay" type="date" aria-label="Jour à afficher" />
         </label>
-        <label class="logs-field">
-          <Icon name="lucide:filter" size="14" />
-          <select v-model="slotTarget[tab.key]" :aria-label="tab.targetLabel">
-            <option
-              v-for="target in tab.targets"
-              :key="target.value"
-              :value="target.value"
-            >
-              {{ target.label }}
-            </option>
-          </select>
-        </label>
-        <PeriodField />
+        <SelectMenu
+          v-model="author"
+          label="Auteur"
+          icon="lucide:user-round"
+          :groups="authorChoices"
+        />
+        <button v-if="hasFilters" type="button" class="logs-button" @click="resetFilters">
+          <Icon name="lucide:x" size="14" /> Réinitialiser
+        </button>
       </div>
 
-      <ol v-if="tab.shown.length" class="logs-list">
-        <li
-          v-for="{ log, count, firstAt } in tab.groups"
-          :key="log.key"
-          class="logs-row logs-row--slot"
-        >
-          <time
-            class="logs-row__time"
-            :datetime="log.logged_at"
-            :title="
-              count > 1
-                ? `Du ${formatMoment(firstAt)} au ${formatMoment(log.logged_at)}`
-                : undefined
-            "
+      <div ref="feed" class="logs-feed">
+        <!-- Jours et heures : ceux du navigateur, pas du serveur. -->
+        <ClientOnly>
+          <section v-for="day in days" :key="day.start" class="logs-day">
+            <h2>{{ day.label }}</h2>
+            <ol>
+              <li v-for="group in day.groups" :key="group.line.key" class="logs-row">
+                <time :datetime="group.line.at" :title="momentTitle(group)">
+                  {{ timeOf(group.line.at) }}
+                </time>
+                <span
+                  class="logs-row__icon"
+                  :class="`is-${group.line.tone}`"
+                  :title="kindOf(group.line.kind).label"
+                >
+                  <Icon :name="group.line.icon" size="14" />
+                </span>
+                <div class="logs-row__body">
+                  <p v-if="group.line.by === AUTOMATIC">
+                    <strong class="is-first">{{ group.line.label }}</strong>
+                    <span class="logs-auto">
+                      <Icon name="lucide:clock" size="11" /> {{ AUTOMATIC }}
+                    </span>
+                  </p>
+                  <p v-else>
+                    <strong>{{ group.line.by }}</strong>
+                    {{ group.line.verb }}
+                    <strong>{{ group.line.label }}</strong>
+                    <span
+                      v-if="group.count > 1"
+                      class="logs-auto"
+                      :title="`${group.count} fois à la suite`"
+                    >
+                      ×{{ group.count }}
+                    </span>
+                  </p>
+                  <small v-if="group.line.detail">{{ group.line.detail }}</small>
+                  <span
+                    v-for="(change, index) in group.line.changes"
+                    :key="index"
+                    class="logs-change"
+                  >
+                    <small v-if="change.field">{{ change.field }}</small>
+                    <template v-for="side in ['from', 'to'] as const" :key="side">
+                      <Icon v-if="side === 'to'" name="lucide:arrow-right" size="12" />
+                      <span
+                        class="logs-place"
+                        :class="{ 'is-off': [null, OFF_DUTY].includes(change[side]) }"
+                        :title="change[side] ?? undefined"
+                      >
+                        <span
+                          v-if="isColor(change[side])"
+                          class="logs-swatch"
+                          role="img"
+                          :aria-label="change[side] ?? ''"
+                          :style="{ background: change[side] ?? undefined }"
+                        />
+                        <template v-else>{{ change[side] ?? 'vide' }}</template>
+                      </span>
+                    </template>
+                  </span>
+                  <button
+                    v-if="group.line.people?.length"
+                    type="button"
+                    class="logs-place logs-more"
+                    :aria-expanded="openKey === group.line.key"
+                    @click="openKey = openKey === group.line.key ? null : group.line.key"
+                  >
+                    {{ plural(group.line.people.length, 'personne') }} retirée{{
+                      group.line.people.length > 1 ? 's' : ''
+                    }}
+                    <Icon
+                      :name="
+                        openKey === group.line.key
+                          ? 'lucide:chevron-up'
+                          : 'lucide:chevron-down'
+                      "
+                      size="12"
+                    />
+                  </button>
+                  <p v-if="openKey === group.line.key" class="logs-people">
+                    {{ group.line.people?.join(', ') }}
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <button
+            v-if="groups.length > limit"
+            type="button"
+            class="logs-button logs-next"
+            @click="limit += PAGE_SIZE"
           >
-            {{ formatMoment(log.logged_at) }}
-          </time>
-          <span class="logs-row__slot">
-            <Icon
-              v-if="tab.key === 'tout'"
-              :name="sectionOf(log.kind).icon"
-              size="14"
-              class="logs-row__kind"
-              :title="sectionOf(log.kind).label"
-            />
-            <span class="logs-action" :class="`is-${log.action}`">
-              <Icon :name="ACTION_ICONS[log.action]" size="12" />
-              {{ log.action_label }}
-            </span>
-            <strong :title="log.label">{{ log.label }}</strong>
-            <span v-if="count > 1" class="logs-times" :title="`${count} fois à la suite`">
-              ×{{ count }}
-            </span>
-          </span>
-          <span class="logs-changes">
-            <small v-if="log.detail" class="logs-detail" :title="log.more">{{
-              log.detail
-            }}</small>
-            <span v-for="change in log.changes" :key="change.field" class="logs-change">
-              <small v-if="change.field">{{ change.field }}</small>
-              <span
-                class="logs-place"
-                :class="{ 'is-off': !change.from }"
-                :title="change.from ?? undefined"
-              >
-                <span
-                  v-if="isColor(change.from)"
-                  class="logs-swatch"
-                  role="img"
-                  :aria-label="change.from ?? ''"
-                  :style="{ background: change.from ?? undefined }"
-                />
-                <template v-else>{{ change.from ?? 'vide' }}</template>
-              </span>
-              <Icon name="lucide:arrow-right" size="12" class="logs-row__arrow" />
-              <span
-                class="logs-place"
-                :class="{ 'is-off': !change.to }"
-                :title="change.to ?? undefined"
-              >
-                <span
-                  v-if="isColor(change.to)"
-                  class="logs-swatch"
-                  role="img"
-                  :aria-label="change.to ?? ''"
-                  :style="{ background: change.to ?? undefined }"
-                />
-                <template v-else>{{ change.to ?? 'vide' }}</template>
-              </span>
-            </span>
-          </span>
-          <span class="logs-row__by" :title="`Par ${log.logged_by}`">
-            <Icon name="lucide:user-round" size="12" />
-            {{ log.logged_by }}
-          </span>
-        </li>
-      </ol>
+            Afficher plus
+          </button>
 
-      <div v-else class="logs-empty">
-        <span class="logs-empty__icon" aria-hidden="true">
-          <Icon :name="tab.icon" size="20" />
-        </span>
-        <strong>{{
-          tab.filtered ? 'Aucune ligne trouvée' : 'Aucun log pour l’instant'
-        }}</strong>
-        <p v-if="!tab.filtered">{{ tab.empty }}</p>
-      </div>
-    </section>
-
-    <section
-      v-show="activeSection === 'tempetes'"
-      id="logs-tempetes"
-      class="logs-card"
-      role="tabpanel"
-      aria-labelledby="logs-tab-tempetes"
-    >
-      <header class="logs-card__head">
-        <div class="logs-card__title">
-          <Icon name="lucide:cloud-lightning" size="16" />
-          <h2>Tempêtes</h2>
-          <span class="logs-count">
-            {{ periodRange ? `${shownStorms.length} / ${storms.length}` : storms.length }}
-          </span>
-        </div>
-        <button
-          type="button"
-          class="logs-button logs-button--danger"
-          :disabled="!storms.length"
-          @click="openClear('storms')"
-        >
-          <Icon name="lucide:trash-2" size="14" /> Effacer les logs
-        </button>
-      </header>
-
-      <div class="logs-filters">
-        <PeriodField />
-      </div>
-
-      <ol v-if="shownStorms.length" class="logs-list">
-        <li v-for="storm in shownStorms" :key="storm.id" class="logs-storm">
-          <div class="logs-row logs-row--storm">
-            <time class="logs-row__time" :datetime="storm.triggered_at">
-              {{ formatMoment(storm.triggered_at) }}
-            </time>
-            <strong class="logs-row__who">
-              <span v-if="storm.triggered_by">{{ storm.triggered_by }}</span>
-              <span v-else class="logs-auto">
-                <Icon name="lucide:clock" size="12" /> Automatique
-              </span>
-            </strong>
-            <span class="logs-row__path">
-              <button
-                type="button"
-                class="logs-place logs-place--button"
-                :disabled="!storm.people.length"
-                :aria-expanded="openStormId === storm.id"
-                @click="openStormId = openStormId === storm.id ? null : storm.id"
-              >
-                <Icon name="lucide:users" size="12" />
-                {{ plural(storm.people.length, 'personne') }} retirée{{
-                  storm.people.length > 1 ? 's' : ''
-                }}
-                <Icon
-                  v-if="storm.people.length"
-                  :name="
-                    openStormId === storm.id ? 'lucide:chevron-up' : 'lucide:chevron-down'
-                  "
-                  size="12"
-                />
-              </button>
-              <span v-if="storm.with_interventions" class="logs-place logs-place--danger">
-                <Icon name="lucide:trash-2" size="12" />
-                {{ plural(storm.deleted_interventions, 'intervention') }} supprimée{{
-                  storm.deleted_interventions > 1 ? 's' : ''
-                }}
-              </span>
+          <div v-if="!groups.length" class="logs-empty">
+            <span class="logs-empty__icon" aria-hidden="true">
+              <Icon :name="hasFilters ? 'lucide:search-x' : 'lucide:history'" size="22" />
             </span>
+            <strong>{{ hasFilters ? 'Aucun résultat' : 'Rien pour l’instant' }}</strong>
+            <p>
+              {{
+                hasFilters
+                  ? 'Aucune ligne ne correspond à ces filtres.'
+                  : 'L’activité apparaîtra ici dès qu’il se passera quelque chose.'
+              }}
+            </p>
           </div>
-          <p v-if="openStormId === storm.id" class="logs-storm__people">
-            {{ storm.people.join(', ') }}
-          </p>
-        </li>
-      </ol>
-
-      <div v-else class="logs-empty">
-        <span class="logs-empty__icon" aria-hidden="true">
-          <Icon name="lucide:cloud-lightning" size="20" />
-        </span>
-        <strong>{{
-          periodRange ? 'Aucune Tempête trouvée' : 'Aucune Tempête pour l’instant'
-        }}</strong>
-        <p v-if="!periodRange">
-          Chaque Tempête, lancée à la main ou automatique, apparaîtra ici.
-        </p>
+        </ClientOnly>
       </div>
     </section>
 
     <ConfirmDialog
       v-model:visible="clearVisible"
-      :title="CLEAR_WORDS[clearKind].title"
+      title="Effacer des logs"
       message="Les lignes effacées ne peuvent pas être récupérées."
       confirm-label="Effacer"
       danger
       icon="lucide:trash-2"
       :busy="clearing"
       :close-on-confirm="false"
-      :confirm-disabled="clearMode === 'before' && !clearBefore"
+      :confirm-disabled="!clearKind || (clearMode === 'before' && !clearBefore)"
       @confirm="confirmClear"
     >
       <template #content>
         <div class="logs-clear">
+          <p class="logs-clear__label">Type de logs</p>
+          <SelectMenu
+            v-model="clearKind"
+            class="logs-clear__kind"
+            label="Type de logs à effacer"
+            icon="lucide:layers"
+            placeholder="Choisir un type…"
+            :groups="clearChoices"
+          />
           <p class="logs-clear__label">Quoi effacer</p>
           <div class="logs-clear__options" role="radiogroup" aria-label="Quoi effacer">
             <label class="logs-option" :class="{ 'is-on': clearMode === 'all' }">
@@ -956,7 +829,9 @@ function formatMoment(value: string) {
               <span class="logs-option__dot" aria-hidden="true" />
               <span class="logs-option__text">
                 <strong>Tout effacer</strong>
-                <small>{{ plural(clearTotal, CLEAR_WORDS[clearKind].one) }}</small>
+                <small>{{
+                  clearKind ? plural(clearTotal, 'ligne') : 'Choisissez d’abord un type.'
+                }}</small>
               </span>
             </label>
             <label class="logs-option" :class="{ 'is-on': clearMode === 'before' }">
@@ -994,228 +869,328 @@ function formatMoment(value: string) {
 
 <style scoped>
 .logs-page {
-  display: flex;
+  display: grid;
   flex: 1;
+  grid-template-columns: 236px minmax(0, 1fr);
   min-height: 0;
-  flex-direction: column;
-  gap: 14px;
   overflow: hidden;
-  padding: 18px 20px 20px;
   background: var(--dp-bg);
 }
 
-.logs-nav {
+.logs-side {
   display: flex;
-  flex: none;
-  gap: 6px;
-  padding: 7px;
-  overflow-x: auto;
-  border: 1px solid var(--dp-line);
-  border-radius: 14px;
-  background: var(--dp-panel);
+  flex-direction: column;
+  gap: 22px;
+  padding: 20px 12px;
+  overflow: auto;
+  border-right: 1px solid var(--dp-line);
 }
 
-.logs-nav button {
-  display: inline-flex;
-  min-height: 42px;
+.logs-facet h2 {
+  margin: 0 0 4px;
+  padding: 0 10px;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.logs-facet__list {
+  display: grid;
+  gap: 1px;
+}
+
+.logs-facet__list:not(:last-child) {
+  margin-bottom: 16px;
+}
+
+.logs-facet button {
+  display: flex;
+  min-height: 32px;
   align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: 9px;
+  gap: 9px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--dp-text-2);
   font: inherit;
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12.5px;
+  text-align: left;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background 0.12s ease,
+    color 0.12s ease;
 }
 
-.logs-nav button:hover {
+.logs-facet button:hover {
   background: var(--dp-panel-2);
   color: var(--dp-text);
 }
 
-.logs-nav button.is-active {
-  border-color: var(--dp-accent-line);
+.logs-facet button[aria-pressed='true'] {
   background: var(--dp-accent-soft);
+  color: var(--dp-text);
+  font-weight: 600;
+}
+
+.logs-facet button[aria-pressed='true'] .iconify {
   color: var(--dp-accent);
 }
 
-.logs-nav button:focus-visible {
+.logs-facet__label {
+  flex: 1;
+}
+
+.logs-facet button small {
+  color: var(--dp-text-2);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.logs-page button:focus-visible {
   outline: 2px solid var(--dp-accent);
   outline-offset: -2px;
 }
 
-.logs-card {
+.logs-main {
   display: flex;
-  flex: 1;
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
-  border: 1px solid var(--dp-line);
-  border-radius: 16px;
-  background: var(--dp-panel);
-  overflow: hidden;
 }
 
-.logs-card__head {
+.logs-head {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 18px;
+  gap: 10px;
+  padding: 14px 24px;
   border-bottom: 1px solid var(--dp-line);
 }
 
-.logs-card__title {
+.logs-head__title {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--dp-text-2);
+  align-items: baseline;
+  gap: 10px;
+  margin-right: auto;
+  white-space: nowrap;
 }
 
-.logs-card__title h2 {
+.logs-head h1 {
   margin: 0;
   color: var(--dp-text);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .logs-count {
-  padding: 2px 8px;
-  border: 1px solid var(--dp-line);
-  border-radius: 999px;
   color: var(--dp-text-2);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .logs-filters {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
-  align-items: center;
   gap: 8px;
-  padding: 12px 18px;
+  padding: 10px 24px;
   border-bottom: 1px solid var(--dp-line);
 }
 
 .logs-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  display: flex;
   min-height: 34px;
+  align-items: center;
+  gap: 8px;
   padding: 0 11px;
   border: 1px solid var(--dp-line);
-  border-radius: 10px;
-  background: var(--dp-bg);
-  color: var(--dp-text-dim);
+  border-radius: 9px;
+  background: var(--dp-panel);
+  color: var(--dp-text-2);
 }
 
 .logs-field:focus-within {
   border-color: var(--dp-accent);
 }
 
-.logs-field input,
-.logs-field select {
+.logs-field input {
+  width: 100%;
   min-width: 0;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--dp-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   color-scheme: dark;
 }
 
-.logs-field select option {
-  background: var(--dp-panel);
-}
-
 .logs-field--search {
-  flex: 1 1 200px;
+  width: min(360px, 40vw);
 }
 
-.logs-field--search input {
-  width: 100%;
-}
-
-.logs-reset {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 34px;
-  padding: 0 11px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--dp-text-dim);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.logs-reset:hover {
-  border-color: var(--dp-line);
-  color: var(--dp-text);
-}
-
-.logs-list {
+.logs-feed {
   flex: 1;
   min-height: 0;
-  margin: 0;
-  padding: 0;
+  padding-bottom: 24px;
   overflow: auto;
+}
+
+.logs-day h2 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 14px 24px 8px;
+  background: var(--dp-bg);
+  color: var(--dp-text);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.logs-day h2::first-letter,
+.is-first::first-letter {
+  text-transform: uppercase;
+}
+
+.logs-day ol {
+  margin: 0;
+  padding: 0 12px;
   list-style: none;
 }
 
 .logs-row {
+  position: relative;
   display: grid;
-  grid-template-columns: 120px minmax(140px, 1fr) minmax(0, 2fr) minmax(120px, auto);
+  grid-template-columns: 38px 28px minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.logs-row:hover {
+  background: var(--dp-panel);
+}
+
+/* Le fil qui relie les lignes d'un même jour. */
+.logs-row:not(:last-child)::before {
+  position: absolute;
+  top: 35px;
+  bottom: -7px;
+  left: 75px;
+  width: 1px;
+  background: var(--dp-line);
+  content: '';
+}
+
+.logs-row time {
+  color: var(--dp-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 28px;
+}
+
+.logs-row__icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--dp-panel-3);
+  color: var(--dp-text-2);
+  place-items: center;
+}
+
+.logs-row__icon.is-accent {
+  background: var(--dp-accent-soft);
+  color: var(--dp-accent);
+}
+
+.logs-row__icon.is-danger {
+  background: var(--dp-danger-soft);
+  color: var(--dp-danger);
+}
+
+.logs-row__icon.is-warn {
+  background: var(--dp-warn-soft);
+  color: var(--dp-warn);
+}
+
+.logs-row__icon.is-info {
+  background: var(--dp-info-soft);
+  color: var(--dp-info);
+}
+
+.logs-row__body {
+  display: flex;
+  min-width: 0;
+  min-height: 28px;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  padding: 10px 18px;
+  gap: 4px 14px;
+}
+
+.logs-row__body p {
+  margin: 0;
+  color: var(--dp-text-2);
+  overflow-wrap: anywhere;
+}
+
+.logs-row__body strong {
+  color: var(--dp-text);
+  font-weight: 600;
+}
+
+.logs-row__body .is-first {
+  display: inline-block;
+}
+
+.logs-row__body small {
+  color: var(--dp-text-2);
   font-size: 12px;
 }
 
-.logs-row + .logs-row {
-  border-top: 1px solid var(--dp-line);
-}
-
-.logs-row__time {
-  color: var(--dp-text-dim);
+/* « Automatique » ou « ×3 ». */
+.logs-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--dp-panel-3);
+  color: var(--dp-text);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
-.logs-row__who {
-  overflow: hidden;
-  color: var(--dp-text);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.logs-row__path {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.logs-change {
+  display: inline-flex;
   min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  color: var(--dp-text-2);
 }
 
-.logs-row__arrow {
+.logs-change > small,
+.logs-change > .iconify {
   flex: none;
-  color: var(--dp-text-dim);
 }
 
 .logs-place {
+  max-width: 260px;
+  padding: 2px 8px;
   overflow: hidden;
-  padding: 3px 9px;
   border: 1px solid var(--dp-line);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--dp-panel-2);
-  color: var(--dp-text-2);
+  color: var(--dp-text);
+  font: inherit;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1223,131 +1198,7 @@ function formatMoment(value: string) {
 .logs-place.is-off {
   border-style: dashed;
   background: transparent;
-  color: var(--dp-text-dim);
-}
-
-.logs-row__by {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  overflow: hidden;
-  color: var(--dp-text-dim);
-  white-space: nowrap;
-}
-
-.logs-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 24px;
   color: var(--dp-text-2);
-  text-align: center;
-}
-
-.logs-empty__icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--dp-panel-2);
-  color: var(--dp-text-dim);
-}
-
-.logs-empty strong {
-  color: var(--dp-text);
-  font-size: 14px;
-}
-
-.logs-empty p {
-  margin: 0;
-  font-size: 12px;
-}
-
-.logs-row--slot {
-  grid-template-columns: 120px minmax(180px, 1.2fr) minmax(0, 3fr) minmax(120px, auto);
-}
-
-.logs-row__slot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.logs-row__kind {
-  flex: none;
-  color: var(--dp-text-dim);
-}
-
-.logs-row__slot strong {
-  overflow: hidden;
-  color: var(--dp-text);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.logs-action {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border: 1px solid var(--dp-line);
-  border-radius: 999px;
-  color: var(--dp-text-2);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.logs-action.is-created {
-  border-color: var(--dp-accent-line);
-  background: var(--dp-accent-soft);
-  color: var(--dp-accent);
-}
-
-.logs-action.is-deleted {
-  border-color: var(--dp-danger-line);
-  background: var(--dp-danger-soft);
-  color: var(--dp-danger);
-}
-
-.logs-times {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--dp-panel-2);
-  color: var(--dp-text);
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.logs-changes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  min-width: 0;
-}
-
-.logs-change {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.logs-detail {
-  flex-basis: 100%;
-  color: var(--dp-text-dim);
-  font-size: 11px;
-}
-
-.logs-change .logs-place {
-  max-width: 260px;
 }
 
 .logs-swatch {
@@ -1358,59 +1209,154 @@ function formatMoment(value: string) {
   border-radius: 50%;
 }
 
-.logs-change small {
-  color: var(--dp-text-dim);
-  font-size: 11px;
-}
-
-.logs-row--storm {
-  grid-template-columns: 120px minmax(140px, 1fr) minmax(0, 3fr);
-}
-
-.logs-storm + .logs-storm {
-  border-top: 1px solid var(--dp-line);
-}
-
-.logs-auto {
+.logs-more {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--dp-text-2);
-  font-weight: 600;
-}
-
-.logs-place--button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: inherit;
   cursor: pointer;
 }
 
-.logs-place--button:hover:not(:disabled) {
+.logs-more:hover {
+  border-color: var(--dp-line-strong);
+}
+
+.logs-row__body .logs-people {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.logs-next {
+  display: flex;
+  margin: 16px auto 0;
+}
+
+.logs-empty {
+  display: grid;
+  min-height: 70%;
+  align-content: center;
+  gap: 6px;
+  padding: 48px 24px;
+  color: var(--dp-text-2);
+  justify-items: center;
+  text-align: center;
+}
+
+.logs-empty__icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: var(--dp-panel-2);
+  place-items: center;
+}
+
+.logs-empty strong {
+  color: var(--dp-text);
+  font-size: 15px;
+}
+
+.logs-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.logs-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  background: var(--dp-panel);
+  color: var(--dp-text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.logs-button:hover:not(:disabled) {
   border-color: var(--dp-line-strong);
   color: var(--dp-text);
 }
 
-.logs-place--button:disabled {
-  cursor: default;
-}
-
-.logs-place--danger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.logs-button--clear:hover:not(:disabled) {
   border-color: var(--dp-danger-line);
   background: var(--dp-danger-soft);
   color: var(--dp-danger);
 }
 
-.logs-storm__people {
-  margin: 0;
-  padding: 0 18px 12px calc(120px + 16px + 18px);
-  color: var(--dp-text-2);
-  font-size: 12px;
-  line-height: 1.6;
+.logs-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (width <= 900px) {
+  .logs-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .logs-side {
+    gap: 8px;
+    padding: 10px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--dp-line);
+  }
+
+  .logs-facet h2 {
+    display: none;
+  }
+
+  .logs-facet--kinds {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .logs-facet__list {
+    display: flex;
+    flex: none;
+  }
+
+  .logs-facet__list:not(:last-child) {
+    margin-bottom: 0;
+  }
+
+  .logs-filters {
+    padding: 10px 12px;
+  }
+
+  .logs-facet button {
+    min-height: 36px;
+    flex: none;
+  }
+
+  .logs-head {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .logs-field--search {
+    width: 100%;
+    order: 1;
+  }
+
+  .logs-day h2 {
+    padding-inline: 12px;
+  }
+
+  .logs-day ol {
+    padding: 0;
+  }
+}
+
+.logs-clear__kind {
+  margin-bottom: 8px;
 }
 
 .logs-clear {
@@ -1550,42 +1496,5 @@ function formatMoment(value: string) {
 .logs-option__date input::-webkit-calendar-picker-indicator {
   opacity: 0.55;
   cursor: pointer;
-}
-
-.logs-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--dp-line);
-  border-radius: 10px;
-  background: var(--dp-bg);
-  color: var(--dp-text-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.logs-button:hover:not(:disabled) {
-  border-color: var(--dp-line-strong);
-  color: var(--dp-text);
-}
-
-.logs-button--danger {
-  border-color: var(--dp-danger-line);
-  background: var(--dp-danger-soft);
-  color: var(--dp-danger);
-}
-
-.logs-button--danger:hover:not(:disabled) {
-  border-color: var(--dp-danger);
-  color: var(--dp-danger);
-}
-
-.logs-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 </style>
