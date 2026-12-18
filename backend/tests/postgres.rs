@@ -406,7 +406,7 @@ async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
     assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.json);
     assert_eq!(
         first.json,
-        json!({"id": 1, "title": "Doc", "url": "https://127.0.0.1:1/a", "logo_url": null})
+        json!({"id": 1, "title": "Doc", "url": "https://127.0.0.1:1/a", "logo_url": null, "logo_light_url": null})
     );
     send("POST", PATH, json!({"title": "Carte", "url": local})).await;
     let bad =
@@ -436,6 +436,17 @@ async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
     let logo = links[1]["logo_url"].as_str().expect("logo");
     let image = call(&router, get(logo, Some(&token))).await;
     assert_eq!(&image.bytes[..], b"png");
+    // Sans logo clair, le même sert aux deux thèmes.
+    assert_eq!(links[1]["logo_light_url"], Value::Null);
+    let light = format!("{logo}&light=true");
+    let image = call(&router, get(&light, Some(&token))).await;
+    assert_eq!(&image.bytes[..], b"png");
+    sqlx::query("UPDATE dispatch_links SET logo_light = 'clair' WHERE id = 1")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let image = call(&router, get(&light, Some(&token))).await;
+    assert_eq!(&image.bytes[..], b"clair");
     assert_eq!(call(&router, get(logo, None)).await.status, StatusCode::UNAUTHORIZED);
 
     assert_eq!(send("DELETE", &one, Value::Null).await.status, StatusCode::OK);

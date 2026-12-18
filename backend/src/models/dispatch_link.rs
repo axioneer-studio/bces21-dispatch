@@ -2,17 +2,22 @@
 
 use sqlx::{FromRow, PgExecutor};
 
+use crate::services::site_logo::SiteLogos;
+
 #[derive(Clone, Debug, FromRow)]
 pub struct DispatchLink {
     pub id: i32,
     pub title: String,
     pub url: String,
     pub has_logo: bool,
+    /// Un autre logo sert aux thèmes clairs.
+    pub has_light_logo: bool,
     /// Change avec le logo : le navigateur garde l'image en cache jusque-là.
     pub logo_version: i32,
 }
 
-const COLUMNS: &str = "id, title, url, logo IS NOT NULL AS has_logo, logo_version";
+const COLUMNS: &str = "id, title, url, logo IS NOT NULL AS has_logo, \
+    logo_light IS NOT NULL AS has_light_logo, logo_version";
 
 impl DispatchLink {
     pub async fn all(db: impl PgExecutor<'_>) -> sqlx::Result<Vec<Self>> {
@@ -32,12 +37,18 @@ impl DispatchLink {
         .await
     }
 
-    /// Image PNG du logo.
-    pub async fn logo(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Vec<u8>>> {
+    /// Image PNG du logo, pour un thème clair ou sombre.
+    pub async fn logo(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        light: bool,
+    ) -> sqlx::Result<Option<Vec<u8>>> {
         Ok(sqlx::query_scalar::<_, Option<Vec<u8>>>(
-            "SELECT logo FROM dispatch_links WHERE id = $1",
+            "SELECT CASE WHEN $2 THEN coalesce(logo_light, logo) ELSE logo END \
+             FROM dispatch_links WHERE id = $1",
         )
         .bind(id)
+        .bind(light)
         .fetch_optional(db)
         .await?
         .flatten())
@@ -48,16 +59,17 @@ impl DispatchLink {
         db: impl PgExecutor<'_>,
         title: &str,
         url: &str,
-        logo: Option<&[u8]>,
+        logos: Option<&SiteLogos>,
     ) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO dispatch_links (title, url, logo, \"order\") \
-             SELECT $1, $2, $3, coalesce(max(\"order\") + 1, 0) FROM dispatch_links \
+            "INSERT INTO dispatch_links (title, url, logo, logo_light, \"order\") \
+             SELECT $1, $2, $3, $4, coalesce(max(\"order\") + 1, 0) FROM dispatch_links \
              RETURNING {COLUMNS}"
         )))
         .bind(title)
         .bind(url)
-        .bind(logo)
+        .bind(logos.map(|logos| logos.dark.as_slice()))
+        .bind(logos.and_then(|logos| logos.light.as_deref()))
         .fetch_one(db)
         .await
     }
@@ -82,15 +94,16 @@ impl DispatchLink {
         db: impl PgExecutor<'_>,
         id: i32,
         url: &str,
-        logo: Option<&[u8]>,
+        logos: Option<&SiteLogos>,
     ) -> sqlx::Result<()> {
         sqlx::query(
-            "UPDATE dispatch_links SET logo = $3, logo_version = logo_version + 1 \
+            "UPDATE dispatch_links SET logo = $3, logo_light = $4, logo_version = logo_version + 1 \
              WHERE id = $1 AND url = $2",
         )
         .bind(id)
         .bind(url)
-        .bind(logo)
+        .bind(logos.map(|logos| logos.dark.as_slice()))
+        .bind(logos.and_then(|logos| logos.light.as_deref()))
         .execute(db)
         .await?;
         Ok(())

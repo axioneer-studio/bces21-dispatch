@@ -1,16 +1,25 @@
 <script setup lang="ts">
-/** Logo d'un site ; un globe s'il n'en a pas. */
-const props = defineProps<{ src: string | null }>()
+/** Logo d'un site ; un globe s'il n'en a pas. `lightSrc` : celui des thèmes clairs. */
+const props = defineProps<{ src: string | null; lightSrc?: string | null }>()
 const failed = ref(false)
 watch(
-  () => props.src,
+  () => [props.src, props.lightSrc],
   () => (failed.value = false),
 )
 </script>
 
 <template>
-  <span class="site-logo" aria-hidden="true">
-    <img v-if="src && !failed" :src="src" alt="" @error="failed = true" />
+  <span class="site-logo" :class="{ 'has-light': lightSrc }" aria-hidden="true">
+    <template v-if="src && !failed">
+      <img :src="src" alt="" class="site-logo__dark" @error="failed = true" />
+      <img
+        v-if="lightSrc"
+        :src="lightSrc"
+        alt=""
+        class="site-logo__light"
+        @error="failed = true"
+      />
+    </template>
     <Icon v-else name="lucide:globe" size="16" />
   </span>
 </template>
@@ -30,7 +39,15 @@ watch(
   height: 24px;
   border-radius: 5px;
   object-fit: contain;
-  /* Fin contour : un logo noir reste visible sur un thème sombre (et l'inverse). */
-  filter: drop-shadow(0 0 0.6px var(--dp-text)) drop-shadow(0 0 0.6px var(--dp-text));
+}
+
+/* `data-scheme` : thème clair ou sombre de l'application (useAppearance). */
+.site-logo__light,
+:root[data-scheme='light'] .has-light .site-logo__dark {
+  display: none;
+}
+
+:root[data-scheme='light'] .site-logo__light {
+  display: block;
 }
 </style>

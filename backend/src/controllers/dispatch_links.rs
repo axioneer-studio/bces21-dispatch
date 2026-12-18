@@ -14,7 +14,7 @@ use crate::extractors::{Path, Query, ValidJson};
 use crate::middleware::auth::{Admin, Auth, Require};
 use crate::models::dispatch_link::DispatchLink;
 use crate::services::dispatch::push_snapshot;
-use crate::services::site_logo::fetch_logo;
+use crate::services::site_logo::fetch_logos;
 use crate::state::AppState;
 use crate::utils::checks::{Checks, Input};
 use crate::utils::fields::clean_required;
@@ -70,6 +70,13 @@ pub struct MoveLinkParams {
     pub direction: i32,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct LogoParams {
+    /// `true` : logo pour un thème clair.
+    #[serde(default)]
+    pub light: bool,
+}
+
 fn not_found() -> AppError {
     AppError::not_found("Lien introuvable.")
 }
@@ -104,8 +111,8 @@ pub async fn create_link(
     if DispatchLink::all(&state.db).await?.len() >= MAX_LINKS {
         return Err(AppError::conflict(format!("{MAX_LINKS} liens au plus.")));
     }
-    let logo = fetch_logo(&p.url).await;
-    let link = DispatchLink::insert(&state.db, &p.title, &p.url, logo.as_deref()).await?;
+    let logos = fetch_logos(&p.url).await;
+    let link = DispatchLink::insert(&state.db, &p.title, &p.url, logos.as_ref()).await?;
     push_snapshot(&state).await;
     Ok((StatusCode::CREATED, Json(DispatchLinkOut::from(&link))))
 }
@@ -123,8 +130,8 @@ pub async fn update_link(
     let previous = find(&state, link_id).await?;
     DispatchLink::update(&state.db, link_id, &p.title, &p.url).await?;
     if previous.url != p.url {
-        let logo = fetch_logo(&p.url).await;
-        DispatchLink::set_logo(&state.db, link_id, &p.url, logo.as_deref()).await?;
+        let logos = fetch_logos(&p.url).await;
+        DispatchLink::set_logo(&state.db, link_id, &p.url, logos.as_ref()).await?;
     }
     push_snapshot(&state).await;
     Ok(Json(DispatchLinkOut::from(&find(&state, link_id).await?)))
@@ -140,10 +147,10 @@ pub async fn refresh_logo(
     Path(link_id): Path<i32>,
 ) -> AppResult<Json<DispatchLinkOut>> {
     let link = find(&state, link_id).await?;
-    let logo = fetch_logo(&link.url)
+    let logos = fetch_logos(&link.url)
         .await
         .ok_or_else(|| AppError::bad_gateway("Aucun logo trouvé sur ce site."))?;
-    DispatchLink::set_logo(&state.db, link_id, &link.url, Some(&logo)).await?;
+    DispatchLink::set_logo(&state.db, link_id, &link.url, Some(&logos)).await?;
     push_snapshot(&state).await;
     Ok(Json(DispatchLinkOut::from(&find(&state, link_id).await?)))
 }
@@ -194,14 +201,15 @@ pub async fn delete_link(
 
 /// Logo PNG du lien. L'adresse change avec lui (`?v=`) : gardé en cache.
 #[utoipa::path(get, path = "/api/dispatch/links/{link_id}/logo", tag = "dispatch", security(("session" = [])),
-    params(("link_id" = i32, Path)),
+    params(("link_id" = i32, Path), LogoParams),
     responses((status = 200, content_type = "image/png", body = Vec<u8>), (status = 404, body = ErrorBody)))]
 pub async fn get_logo(
     State(state): State<AppState>,
     _: Auth,
     Path(link_id): Path<i32>,
+    Query(params): Query<LogoParams>,
 ) -> AppResult<Response> {
-    let logo = DispatchLink::logo(&state.db, link_id)
+    let logo = DispatchLink::logo(&state.db, link_id, params.light)
         .await?
         .ok_or_else(|| AppError::not_found("Aucun logo."))?;
     Ok((

@@ -28,7 +28,7 @@ defineProps<{ links: DispatchLink[] }>()
             class="lk__link"
             @click="visible = false"
           >
-            <SiteLogo :src="link.logo_url" />
+            <SiteLogo :src="link.logo_url" :light-src="link.logo_light_url" />
             <span class="lk__text">
               <strong>{{ link.title }}</strong>
               <small>{{ linkHost(link.url) }}</small>

@@ -314,17 +314,19 @@ pub struct DispatchLinkOut {
     pub url: String,
     /// `null` : aucun logo trouvé sur le site.
     pub logo_url: Option<String>,
+    /// Logo des thèmes clairs ; `null` : le même.
+    pub logo_light_url: Option<String>,
 }
 
 impl From<&DispatchLink> for DispatchLinkOut {
     fn from(l: &DispatchLink) -> Self {
+        let logo = format!("/api/dispatch/links/{}/logo?v={}", l.id, l.logo_version);
         Self {
             id: l.id,
             title: l.title.clone(),
             url: l.url.clone(),
-            logo_url: l.has_logo.then(|| {
-                format!("/api/dispatch/links/{}/logo?v={}", l.id, l.logo_version)
-            }),
+            logo_light_url: l.has_light_logo.then(|| format!("{logo}&light=true")),
+            logo_url: l.has_logo.then_some(logo),
         }
     }
 }

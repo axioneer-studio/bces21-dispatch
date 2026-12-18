@@ -1149,6 +1149,7 @@ async function refreshLinkLogo(link: DispatchLink) {
         },
       )
       link.logo_url = saved.logo_url
+      link.logo_light_url = saved.logo_light_url
       toast.success('Logo récupéré.')
     } catch (cause) {
       toast.error(messageFromError(cause, 'Récupération du logo impossible.'))
@@ -3023,7 +3024,7 @@ useLiveRefresh(refreshAdministration, {
               <Icon name="lucide:chevron-down" size="15" />
             </button>
           </span>
-          <SiteLogo :src="link.logo_url" />
+          <SiteLogo :src="link.logo_url" :light-src="link.logo_light_url" />
           <label
             ><span class="sr-only">Titre</span
             ><input v-model="link.title" class="admin-ghost" required maxlength="64"

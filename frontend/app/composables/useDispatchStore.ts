@@ -96,6 +96,8 @@ export interface DispatchLink {
   url: string
   /** `null` : aucun logo trouvé sur le site. */
   logo_url: string | null
+  /** Logo des thèmes clairs ; `null` : le même. */
+  logo_light_url: string | null
 }
 
 export interface DispatchSnapshot {
