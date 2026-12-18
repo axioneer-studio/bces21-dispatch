@@ -15,8 +15,8 @@ use crate::models::logs::{
 };
 use crate::services::access::CurrentUser;
 use crate::services::dispatch::{
-    FIXED_SLOT_KINDS, SheetsScope, current_snapshot, push_employees_changed,
-    push_snapshot, spawn_sheets_sync,
+    FIXED_SLOT_KINDS, SheetsScope, current_snapshot, log_hospital_status,
+    push_employees_changed, push_snapshot, spawn_sheets_sync,
 };
 use crate::services::stock::user_name;
 use crate::services::{crisis_link, hospital_places};
@@ -70,7 +70,7 @@ pub async fn create_slot(
             &logged_by,
             target,
             "created",
-            slot.id,
+            Some(slot.id),
             &slot_label(&slot),
             &[],
         )
@@ -137,7 +137,7 @@ pub async fn update_slot(
                 &logged_by,
                 target,
                 "updated",
-                slot.id,
+                Some(slot.id),
                 &slot_label(&slot),
                 &diff,
             )
@@ -171,7 +171,7 @@ pub async fn delete_slot(
             &logged_by,
             target,
             "deleted",
-            slot.id,
+            Some(slot.id),
             &slot_label(&slot),
             &[],
         )
@@ -462,15 +462,24 @@ pub async fn update_state(
     state: &AppState,
     hospital_status: Option<String>,
     radio_codes: Option<String>,
+    user: &CurrentUser,
 ) -> AppResult<DispatchState> {
-    let mut current = DispatchState::get(&state.db).await?;
+    let by = user_name(state, user).await?;
+    // Ligne bloquée : plusieurs Dispatch ouverts peuvent fermer l'hôpital en même temps.
+    let mut tx = state.db.begin().await?;
+    let mut current = DispatchState::get_for_update(&mut tx).await?;
     if let Some(status) = hospital_status {
+        // Plus personne en service : c'est la page Dispatch qui ferme, pas la personne.
+        let automatic = status == "ferme" && !DispatchAssignment::any(&mut *tx).await?;
+        let by = (!automatic).then_some(by.as_str());
+        log_hospital_status(&mut *tx, by, &current.hospital_status, &status).await?;
         current.hospital_status = status;
     }
     if let Some(codes) = radio_codes {
         current.radio_codes = codes;
     }
-    let current = current.save(&state.db).await?;
+    let current = current.save(&mut *tx).await?;
+    tx.commit().await?;
     spawn_sheets_sync(state, SheetsScope::State(current.hospital_status.clone()));
     push_snapshot(state).await;
     Ok(current)

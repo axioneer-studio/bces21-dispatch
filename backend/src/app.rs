@@ -1,5 +1,6 @@
 //! Assemblage de l'application : routes, documentation, middlewares.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use axum::Router;
@@ -11,16 +12,19 @@ use tower_http::request_id::{
 };
 use tower_http::trace::TraceLayer;
 use tracing::Span;
-use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::openapi::security::{
+    ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme,
+};
 use utoipa::{Modify, OpenApi};
 use utoipa_swagger_ui::SwaggerUi;
 
 use crate::errors::AppError;
+use crate::services::access::api_keys::SCOPES;
 use crate::state::AppState;
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
-/// Cookie de session, décrit dans la documentation.
+/// Cookie de session et clés API, décrits dans la documentation.
 struct SessionCookie;
 
 impl Modify for SessionCookie {
@@ -32,6 +36,17 @@ impl Modify for SessionCookie {
                 "bces_session",
                 "Cookie de session posé par la connexion Discord (/api/auth/discord/login).",
             ))),
+        );
+        components.add_security_scheme(
+            "api_key",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .description(Some(
+                        "Clé API (Administration › Clés API), en lecture seule.",
+                    ))
+                    .build(),
+            ),
         );
     }
 }
@@ -86,12 +101,26 @@ pub fn build(state: AppState) -> Router {
         let target = openapi.components.get_or_insert_with(Default::default);
         target.security_schemes.extend(components.security_schemes);
     }
+    let reads = SCOPES.iter().flat_map(|scope| scope.parts).flat_map(|part| part.reads);
+    let routes: BTreeSet<&str> = reads.map(|read| read.route).collect();
+    for route in routes {
+        if let Some(get) =
+            openapi.paths.paths.get_mut(route).and_then(|item| item.get.as_mut())
+        {
+            get.security
+                .get_or_insert_with(Vec::new)
+                .push(SecurityRequirement::new("api_key", Vec::<String>::new()));
+        }
+    }
     let cors = cors(&state.config.cors_allow_origins);
     router
         .merge(SwaggerUi::new("/docs").url("/openapi.json", openapi))
         // Réponses de Starlette pour une route inconnue ou une méthode non servie.
         .fallback(|| async { AppError::not_found("Not Found") })
         .method_not_allowed_fallback(|| async { AppError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed") })
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::middleware::api_key::api_key_layer))
+        // Avant la diffusion de `api_layer` : les pages rechargées voient déjà le log.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::middleware::activity::activity_layer))
         .layer(axum::middleware::from_fn_with_state(state.clone(), crate::middleware::api::api_layer))
         .layer(DefaultBodyLimit::disable())
         .layer(cors)

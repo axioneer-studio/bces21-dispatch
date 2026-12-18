@@ -258,6 +258,13 @@ impl SlotWithAssignments {
 }
 
 impl DispatchAssignment {
+    /// Quelqu'un est-il dans une case ?
+    pub async fn any(db: impl PgExecutor<'_>) -> sqlx::Result<bool> {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM dispatch_employee_assignments)")
+            .fetch_one(db)
+            .await
+    }
+
     async fn all_by_slot(
         db: impl PgExecutor<'_>,
     ) -> sqlx::Result<HashMap<i32, Vec<Self>>> {
@@ -594,6 +601,16 @@ impl DispatchState {
                 INSERT INTO dispatch_state (id, hospital_status, lses_status, safd_status, radio_codes, updated_at) \
                 VALUES (1, 'ouvert', 'ferme', 'disponible', '', now()) ON CONFLICT (id) DO NOTHING RETURNING {STATE_COLUMNS}) \
              SELECT {STATE_COLUMNS} FROM created UNION ALL SELECT {STATE_COLUMNS} FROM dispatch_state WHERE id = 1 LIMIT 1"
+        )))
+        .fetch_one(db)
+        .await
+    }
+
+    /// Comme `get`, en bloquant la ligne jusqu'à la fin de la transaction.
+    pub async fn get_for_update(db: &mut PgConnection) -> sqlx::Result<Self> {
+        Self::get(&mut *db).await?;
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {STATE_COLUMNS} FROM dispatch_state WHERE id = 1 FOR UPDATE"
         )))
         .fetch_one(db)
         .await

@@ -8,6 +8,7 @@ import { CARD_CATEGORIES, STATUS_KINDS } from '~/utils/statuses'
 import type { CardCategory, InterventionStatusKind } from '~/utils/statuses'
 import type { AffiliationGroup } from '~/utils/groups'
 import type { Branding } from '~/composables/useBranding'
+import type { ApiKeysData } from '~/components/AdminApiKeys.vue'
 
 definePageMeta({ layout: 'dispatch' })
 useHead({ title: 'Administration' })
@@ -146,6 +147,7 @@ const [
   { data: initialGroups },
   { data: initialStatuses },
   { data: initialStorm },
+  { data: apiKeys, refresh: refreshApiKeys },
 ] = await Promise.all([
   useAsyncData('admin-users', () =>
     $fetch<AppUser[]>('/api/admin/users', {
@@ -212,6 +214,13 @@ const [
       credentials: 'include',
       headers: requestHeaders,
     }),
+  ),
+  // Réservé aux super-admins : `null` pour les autres, sans onglet.
+  useAsyncData('admin-api-keys', () =>
+    $fetch<ApiKeysData>('/api/admin/api-keys', {
+      credentials: 'include',
+      headers: requestHeaders,
+    }).catch(() => null),
   ),
 ])
 
@@ -526,16 +535,19 @@ const processingRegistrationIds = ref<number[]>([])
 const workingUserIds = ref<number[]>([])
 const savingRole = ref(false)
 const deletingRoleIds = ref<number[]>([])
-const adminSections = [
-  'registrations',
-  'users',
-  'roles',
-  'statuses',
-  'groups',
-  'parking',
-  'links',
-  'settings',
-] as const
+const adminSections = (
+  [
+    'registrations',
+    'users',
+    'roles',
+    'statuses',
+    'groups',
+    'parking',
+    'links',
+    'api',
+    'settings',
+  ] as const
+).filter((section) => section !== 'api' || apiKeys.value)
 const { active: activeAdminSection, select: selectAdminSection } = useHashTab(
   adminSections,
   registrations.value.length ? 'registrations' : 'users',
@@ -1984,6 +1996,7 @@ async function refreshAdministration() {
     ),
     fetchAdmin<AffiliationGroup[]>('/api/admin/groups').then(groupsLive.apply),
     loadCardOrder(),
+    refreshApiKeys(),
     loadGoogleSheetsConfig(true, true),
     loadBloodSheet(true),
   ])
@@ -2257,6 +2270,19 @@ useLiveRefresh(refreshAdministration, {
       >
         <Icon name="lucide:globe" size="16" /> Liens
         <span>{{ links.length }}</span>
+      </button>
+      <button
+        v-if="apiKeys"
+        id="admin-tab-api"
+        type="button"
+        role="tab"
+        :aria-selected="activeAdminSection === 'api'"
+        aria-controls="admin-api"
+        :class="{ 'is-active': activeAdminSection === 'api' }"
+        @click="selectAdminSection('api')"
+      >
+        <Icon name="lucide:key-round" size="16" /> Clés API
+        <span>{{ apiKeys.keys.length }}</span>
       </button>
       <button
         id="admin-tab-settings"
@@ -3104,6 +3130,18 @@ useLiveRefresh(refreshAdministration, {
         <Icon name="lucide:globe" size="21" />
         <p>Aucun lien enregistré.</p>
       </div>
+    </section>
+
+    <section
+      v-if="apiKeys"
+      v-show="activeAdminSection === 'api'"
+      id="admin-api"
+      class="admin-section"
+      role="tabpanel"
+      aria-labelledby="admin-tab-api"
+      tabindex="0"
+    >
+      <AdminApiKeys :data="apiKeys" @changed="refreshApiKeys()" />
     </section>
 
     <section

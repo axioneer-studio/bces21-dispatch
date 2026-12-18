@@ -2,8 +2,10 @@
 
 pub mod access;
 pub mod account_cleanup;
+pub mod activity;
 pub mod administration;
 pub mod agenda;
+pub mod api_docs;
 pub mod auth;
 pub mod autopsy;
 pub mod avatars;

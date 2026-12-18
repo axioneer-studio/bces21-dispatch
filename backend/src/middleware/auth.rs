@@ -91,7 +91,8 @@ pub async fn load_current_user(
     Ok(current)
 }
 
-/// Compte connecté (cookie de session).
+/// Compte connecté (cookie de session), ou celui posé par une clé API
+/// (`middleware::api_key`).
 #[derive(Clone, Debug)]
 pub struct Auth(pub CurrentUser);
 

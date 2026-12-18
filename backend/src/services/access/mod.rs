@@ -1,6 +1,7 @@
 //! Contrôle d'accès : compte connecté, pages, permissions de rôle, de grade
 //! et de formation, Direction.
 
+pub mod api_keys;
 pub mod app_permissions;
 pub mod autopsy;
 pub mod grade_permissions;

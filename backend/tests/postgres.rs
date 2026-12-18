@@ -390,6 +390,364 @@ async fn game_scores_keep_the_best_and_rank_players() {
 }
 
 #[tokio::test]
+async fn hospital_status_changes_are_logged_once() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let set = async |status: &str| {
+        let body = json!({"hospital_status": status});
+        let path = "/api/dispatch/state";
+        let reply = call(&router, send_json("PATCH", path, Some(&token), &body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json);
+    };
+    set("ferme").await;
+    call(&router, send_json("DELETE", "/api/logs/hospital", Some(&token), &json!({})))
+        .await;
+
+    set("nuit").await;
+    set("nuit").await; // Inchangé : pas de ligne.
+    // Plusieurs pages ouvertes ferment en même temps, sans personne en service.
+    tokio::join!(set("ferme"), set("ferme"), set("ferme"));
+    set("ouvert").await;
+    let storm = json!({"delete_interventions": false});
+    let path = "/api/dispatch/assignments/reset";
+    let reply = call(&router, send_json("POST", path, Some(&token), &storm)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json);
+
+    let logs = call(&router, get("/api/logs/interventions", Some(&token))).await;
+    let lines: Vec<Value> = logs
+        .json
+        .as_array()
+        .expect("logs")
+        .iter()
+        .map(|log| {
+            assert_eq!(log["target"], "hopital");
+            let change = &log["changes"][0];
+            json!([log["logged_by"], change["from"], change["to"]])
+        })
+        .collect();
+    assert_eq!(
+        json!(lines),
+        json!([
+            ["admin", "Ouvert", "Fermé"],
+            ["admin", "Fermé", "Ouvert"],
+            ["Automatique", "Mode nuit", "Fermé"],
+            ["admin", "Fermé", "Mode nuit"],
+        ])
+    );
+
+    // Comptés et effacés à part des interventions.
+    let summary = call(&router, get("/api/logs/summary", Some(&token))).await;
+    assert_eq!(summary.json["hospital"]["count"], 4);
+    assert_eq!(summary.json["interventions"]["count"], 0);
+    let clear = async |kind: &str| {
+        let path = format!("/api/logs/{kind}");
+        call(&router, send_json("DELETE", &path, Some(&token), &json!({}))).await.json
+    };
+    assert_eq!(clear("interventions").await, json!({"deleted": 0}));
+    assert_eq!(clear("hospital").await, json!({"deleted": 4}));
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn site_actions_are_logged_as_sentences() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    bces_dispatch::services::activity::check_queries(&db.pool).await.expect("requêtes");
+    let router = app::build(state_with(db.pool.clone()));
+    let send = async |method: &str, path: &str, body: Value| {
+        let reply = call(&router, send_json(method, path, Some(&token), &body)).await;
+        assert!(reply.status.is_success(), "{method} {path} : {}", reply.status);
+        reply.json
+    };
+    // Dernières phrases d'un type, la plus récente d'abord.
+    let sentences = async |kind: &str| -> Vec<String> {
+        let logs = call(&router, get("/api/logs/activity", Some(&token))).await.json;
+        let logs = logs.as_array().expect("logs").clone();
+        logs.iter()
+            .filter(|log| log["kind"] == kind)
+            .map(|log| {
+                let changes = log["changes"].as_array().expect("changements");
+                let changes: Vec<String> = changes
+                    .iter()
+                    .map(|c| {
+                        let side = |v: &Value| v.as_str().unwrap_or("vide").to_owned();
+                        format!(
+                            "{} {}>{}",
+                            side(&c["field"]),
+                            side(&c["from"]),
+                            side(&c["to"])
+                        )
+                    })
+                    .collect();
+                let text = |key: &str| log[key].as_str().expect("texte").to_owned();
+                let line =
+                    format!("{} {} {}", text("logged_by"), text("verb"), text("label"));
+                format!("{line} [{}]", changes.join(", "))
+            })
+            .collect()
+    };
+
+    let vehicle =
+        send("POST", "/api/admin/vehicles", json!({"name": "Ambulance", "plate": "AB1"}))
+            .await;
+    let path = format!("/api/admin/vehicles/{}", vehicle["id"]);
+    send("PATCH", &path, json!({"name": "Ambulance", "plate": "AB2"})).await;
+    // Tout de suite après, par la même personne : la ligne est complétée.
+    send("PATCH", &path, json!({"name": "Ambulance", "plate": "AB3"})).await;
+    // Retour à la valeur de départ : l'aller-retour reste visible.
+    send("PATCH", &path, json!({"name": "Ambulance", "plate": "AB1"})).await;
+    send("DELETE", &path, json!({})).await;
+    assert_eq!(
+        sentences("flotte").await,
+        [
+            "admin a supprimé le véhicule Ambulance · AB1 []",
+            "admin a modifié le véhicule Ambulance · AB1 [Plaque AB3>AB1]",
+            "admin a modifié le véhicule Ambulance · AB3 [Plaque AB1>AB3]",
+            "admin a ajouté le véhicule Ambulance · AB1 []",
+        ]
+    );
+
+    send("PUT", "/api/dispatch/note", json!({"content": "RAS"})).await;
+    send("PUT", "/api/dispatch/note", json!({"content": "RAS"})).await;
+    let note = sentences("note").await;
+    assert_eq!(note, ["admin a modifié la prise de note centrale [Note vide>RAS]"]);
+
+    let person = json!({"first_name": "Mike", "last_name": "Ross"});
+    let id = send("POST", "/api/employees", person).await["id"].clone();
+    let path = format!("/api/employees/{id}");
+    send("PATCH", &path, json!({"phone": "555-123456"})).await;
+    let rh = sentences("rh").await;
+    assert_eq!(rh[0], "admin a modifié l’employé Mike Ross [Téléphone •••>•••]");
+    assert_eq!(rh[1], "admin a ajouté l’employé Mike Ross []");
+
+    let pole =
+        send("POST", "/api/trainings", json!({"name": "Chirurgie", "emoji": "🔪"}));
+    let member = format!("/api/trainings/{}/employees/{id}", pole.await["id"]);
+    send("PUT", &member, json!({"status": "in_progress"})).await;
+    send("PUT", &member, json!({"status": "lead"})).await;
+    let poles = sentences("poles").await;
+    assert_eq!(
+        poles,
+        [
+            "admin a changé le rôle de Mike Ross · Chirurgie [Rôle En cours>Responsable]",
+            "admin a ajouté Mike Ross · Chirurgie [Rôle vide>En cours]",
+            "admin a créé le pôle Chirurgie []",
+        ]
+    );
+
+    let victim = json!({"full_name": "Bill", "affiliation": "", "injuries": "Bras"});
+    let victim = send("POST", "/api/crisis/victims", victim).await["id"].clone();
+    let path = format!("/api/crisis/victims/{victim}");
+    send("PATCH", &path, json!({"coma": true})).await;
+    let crisis = sentences("crise").await;
+    assert_eq!(crisis[0], "admin a modifié le blessé Bill [Coma Non>Oui]");
+    assert_eq!(crisis[1], "admin a ajouté le blessé Bill []");
+
+    let room = send("POST", "/api/hospital/rooms", json!({"name": "Test 9"})).await;
+    let bed = format!("/api/hospital/rooms/{}/beds", room["id"]);
+    let bed = send("POST", &bed, json!({"label": "Lit 1"})).await["id"].clone();
+    let path = format!("/api/hospital/beds/{bed}/patient");
+    send(
+        "PUT",
+        &path,
+        json!({"patient_name": "Bill", "reason": "Repos", "arrival_date": "2026-12-18"}),
+    )
+    .await;
+    send("DELETE", &path, json!({})).await;
+    let dead = json!({"death_date": "2026-12-18", "identity": "John"});
+    send("POST", "/api/hospital/morgue", dead).await;
+    let patients = sentences("patients").await;
+    assert_eq!(patients[0], "admin a ajouté le défunt John []");
+    assert_eq!(patients[1], "admin a sorti de chambre Bill []");
+    let entered = &patients[2];
+    assert!(entered.starts_with("admin a mis en chambre Bill [Lit vide>Test 9 · Lit 1"));
+
+    send("POST", "/api/documents/folders", json!({"name": "Notes"})).await;
+    let documents = sentences("documents").await;
+    assert_eq!(documents, ["admin a créé le dossier Notes []"]);
+
+    // Les statuts LSES et SAFD, ou une demande refusée : aucune ligne.
+    let refused = send_json("POST", "/api/admin/vehicles", Some(&token), &json!({}));
+    assert_eq!(call(&router, refused).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(sentences("flotte").await.len(), 4);
+
+    // Effacer un type se voit aussi.
+    let cleared = send("DELETE", "/api/logs/activity/flotte", json!({})).await;
+    assert_eq!(cleared, json!({"deleted": 4}));
+    let admin = sentences("administration").await;
+    assert_eq!(admin, ["admin a effacé les logs Flotte []"]);
+    let summary = call(&router, get("/api/logs/summary", Some(&token))).await;
+    assert_eq!(summary.json["activity"]["note"]["count"], 1);
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn api_keys_read_only_their_parts() {
+    use bces_dispatch::services::access::api_keys::SCOPES;
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let with_key = |method: &str, path: &str, key: &str| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {key}"))
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from("{}"))
+            .expect("requête")
+    };
+    let path = "/api/admin/api-keys";
+    let create = async |name: &str, scopes: Value| {
+        let body = json!({"name": name, "scopes": scopes});
+        call(&router, send_json("POST", path, Some(&token), &body)).await
+    };
+    for scopes in [json!([]), json!(["inconnu"])] {
+        assert_eq!(create("X", scopes).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let stock = create("Bot", json!(["stock"])).await;
+    assert_eq!(stock.status, StatusCode::CREATED, "{:?}", stock.json);
+    let key = stock.json["token"].as_str().expect("clé").to_owned();
+    let status = async |method: &str, path: &str, key: &str| {
+        call(&router, with_key(method, path, key)).await.status
+    };
+    assert_eq!(status("GET", "/api/stock", &key).await, StatusCode::OK);
+    assert_eq!(status("GET", "/api/employees", &key).await, StatusCode::FORBIDDEN);
+    assert_eq!(status("POST", "/api/stock/items", &key).await, StatusCode::FORBIDDEN);
+    assert_eq!(status("GET", "/api/stock", "bces_faux").await, StatusCode::UNAUTHORIZED);
+
+    // « Tout » : chaque lecture sans paramètre répond, rien ne s'écrit.
+    let all: Vec<&str> = SCOPES.iter().map(|scope| scope.key).collect();
+    let full = create("Tout", json!(all)).await.json;
+    assert_eq!(full["scopes"], json!(["*"]));
+    let full = full["token"].as_str().expect("clé").to_owned();
+    let reads = SCOPES.iter().flat_map(|scope| scope.parts).flat_map(|part| part.reads);
+    for route in reads.map(|read| read.route) {
+        // Ces deux-là demandent une recherche ou une sélection.
+        if route.contains('{')
+            || route.ends_with("/search")
+            || route.ends_with("/archive")
+        {
+            continue;
+        }
+        let reply = call(&router, with_key("GET", route, &full)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{route} : {:?}", reply.json);
+    }
+    let search = "/api/documents/search?q=test";
+    assert_eq!(status("GET", search, &full).await, StatusCode::OK);
+    for closed in [path, "/api/me", "/api/auth/ws-ticket"] {
+        assert_eq!(status("GET", closed, &full).await, StatusCode::FORBIDDEN, "{closed}");
+    }
+    assert_eq!(status("POST", path, &full).await, StatusCode::FORBIDDEN);
+
+    // La liste ne montre jamais la clé complète.
+    let list = call(&router, get(path, Some(&token))).await;
+    assert_eq!(list.json["keys"].as_array().map(Vec::len), Some(2));
+    assert!(!String::from_utf8_lossy(&list.bytes).contains(&key));
+    assert!(list.json["keys"][1]["last_used_at"].is_string());
+
+    // Sous-catégories : seule leur part de la réponse sort.
+    let fields = async |key: &str, path: &str| -> Vec<String> {
+        let reply = call(&router, with_key("GET", path, key)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path} : {:?}", reply.json);
+        reply.json.as_object().expect("objet").keys().cloned().collect()
+    };
+    assert!(fields(&key, "/api/stock").await.len() > 5);
+    let parts = create("Parties", json!(["stock.commandes", "crise.zip"])).await.json;
+    assert_eq!(parts["scopes"], json!(["crise.zip", "stock.commandes"]));
+    let parts = parts["token"].as_str().expect("clé").to_owned();
+    assert_eq!(fields(&parts, "/api/stock").await, ["orders"]);
+    assert_eq!(fields(&parts, "/api/crisis").await, ["zip_code"]);
+    assert_eq!(status("GET", "/api/stock/stale", &parts).await, StatusCode::FORBIDDEN);
+    let snapshot = "/api/dispatch/snapshot";
+    assert_eq!(status("GET", snapshot, &parts).await, StatusCode::FORBIDDEN);
+
+    // Centrale : vide, puis le nom de la personne placée dessus.
+    let central = create("Centrale", json!(["dispatch.centrale"])).await.json;
+    let central = central["token"].as_str().expect("clé").to_owned();
+    let people = async || {
+        let reply =
+            call(&router, with_key("GET", "/api/on-duty/central", &central)).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        reply.json["people"].clone()
+    };
+    assert_eq!(people().await, json!([]));
+    let person = json!({"first_name": "Mike", "last_name": "Ross"});
+    let employee =
+        call(&router, send_json("POST", "/api/employees", Some(&token), &person)).await;
+    let slot: i32 =
+        sqlx::query_scalar("SELECT id FROM dispatch_slots WHERE kind = 'centrale'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    let assign = format!("/api/dispatch/slots/{slot}/assign");
+    let body = json!({"employee_id": employee.json["id"]});
+    let placed = call(&router, send_json("POST", &assign, Some(&token), &body)).await;
+    assert_eq!(placed.status, StatusCode::OK);
+    assert_eq!(people().await[0]["name"], "Mike Ross");
+    let details = "/api/on-duty/details";
+    assert_eq!(status("GET", details, &central).await, StatusCode::FORBIDDEN);
+
+    let state = async |scope: &str| -> Vec<String> {
+        let key = create(scope, json!([scope])).await.json;
+        let key = key["token"].as_str().expect("clé").to_owned();
+        let reply = call(&router, with_key("GET", snapshot, &key)).await;
+        reply.json["state"].as_object().expect("état").keys().cloned().collect()
+    };
+    assert_eq!(state("dispatch.freq-bces").await, ["freq_bces"]);
+    assert_eq!(state("dispatch.safd").await, ["safd_status"]);
+
+    // Téléphones : avec le nom, sans le reste de la fiche.
+    let phones = create("Téléphones", json!(["rh.telephones"])).await.json;
+    let phones = phones["token"].as_str().expect("clé").to_owned();
+    let reply = call(&router, with_key("GET", "/api/employees", &phones)).await;
+    let row = reply.json[0].as_object().expect("employé");
+    let mut names: Vec<&str> = row.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["display_name", "first_name", "id", "last_name", "phone"]);
+
+    // Une clé d'avant le découpage garde ce qu'elle lisait.
+    sqlx::query(
+        r#"UPDATE api_keys SET scopes = '["crise", "rh.employes", "rh.profils"]'
+           WHERE name = 'Téléphones'"#,
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/20261218110000_api_key_split_parts.sql"))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let reply = call(&router, with_key("GET", "/api/employees", &phones)).await;
+    assert!(reply.json[0].as_object().expect("employé").len() > 25);
+    assert_eq!(status("GET", "/api/crisis", &phones).await, StatusCode::OK);
+
+    // Changer les accès ou supprimer la clé compte aussitôt.
+    let one = format!("{path}/{}", stock.json["id"]);
+    let body = json!({"name": "Bot", "scopes": ["rh"]});
+    let changed = call(&router, send_json("PATCH", &one, Some(&token), &body)).await;
+    assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.json);
+    assert_eq!(status("GET", "/api/stock", &key).await, StatusCode::FORBIDDEN);
+    assert_eq!(status("GET", "/api/employees", &key).await, StatusCode::OK);
+    let gone = call(&router, send_json("DELETE", &one, Some(&token), &Value::Null)).await;
+    assert_eq!(gone.status, StatusCode::OK);
+    assert_eq!(status("GET", "/api/employees", &key).await, StatusCode::UNAUTHORIZED);
+
+    // Un compte sans droits super-admin ne gère pas les clés.
+    sqlx::query("UPDATE users SET super_admin_enabled = false")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let refused = call(&router, get(path, Some(&token))).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    db.drop_database().await;
+}
+
+#[tokio::test]
 async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
     let Some((db, token)) = prepared().await else {
         return;

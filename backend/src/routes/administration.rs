@@ -4,6 +4,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::controllers::administration as a;
+use crate::controllers::api_keys as k;
 use crate::state::AppState;
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -30,4 +31,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(a::sync_blood_sheet))
         .routes(routes!(a::approve_registration))
         .routes(routes!(a::reject_registration))
+        .routes(routes!(k::api_docs))
+        .routes(routes!(k::list_api_keys, k::create_api_key))
+        .routes(routes!(k::update_api_key, k::delete_api_key))
 }

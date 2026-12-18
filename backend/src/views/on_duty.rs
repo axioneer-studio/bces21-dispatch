@@ -46,6 +46,14 @@ pub struct OnDutyOut {
     pub services: OnDutyServices,
 }
 
+/// Qui tient la Centrale ; liste vide si personne.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct CentralOut {
+    pub people: Vec<OnDutyPerson>,
+    /// Statut de la Centrale, puis ZIP ou salle.
+    pub detail: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct AgentSummary {
     pub id: i32,
