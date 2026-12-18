@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::models::logs::{SlotChange, SlotLog, StormLog, TileMove};
+use crate::models::logs::{AgendaLog, SlotChange, SlotLog, StormLog, TileMove};
 use crate::utils::time;
 
 /// Volume d'un type de logs.
@@ -23,6 +23,42 @@ pub struct LogsSummaryOut {
     pub storms: LogsKindSummary,
     /// Interventions et Centrale.
     pub interventions: LogsKindSummary,
+    pub agenda: LogsKindSummary,
+}
+
+/// Événement de l'Agenda créé, modifié ou supprimé.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct AgendaLogOut {
+    pub id: i32,
+    #[serde(serialize_with = "time::utc")]
+    pub logged_at: DateTime<Utc>,
+    pub logged_by: String,
+    /// `created`, `updated` ou `deleted`.
+    pub action: String,
+    pub event_id: Option<i32>,
+    pub event_title: String,
+    /// Agenda de l'événement au moment du log.
+    pub calendar_name: Option<String>,
+    /// Dates de l'événement, déjà mises en forme.
+    pub period: String,
+    /// Champs modifiés (vide pour une création ou une suppression).
+    pub changes: Vec<SlotChange>,
+}
+
+impl From<&AgendaLog> for AgendaLogOut {
+    fn from(l: &AgendaLog) -> Self {
+        Self {
+            id: l.id,
+            logged_at: l.logged_at,
+            logged_by: l.logged_by.clone(),
+            action: l.action.clone(),
+            event_id: l.event_id,
+            event_title: l.event_title.clone(),
+            calendar_name: l.calendar_name.clone(),
+            period: l.period.clone(),
+            changes: l.changes.0.clone(),
+        }
+    }
 }
 
 /// Intervention créée, modifiée ou supprimée, ou changement de la Centrale.

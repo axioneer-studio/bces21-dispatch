@@ -17,6 +17,7 @@ use crate::middleware::auth::{AgendaPage, HospitalManager, ManageAgenda, Require
 use crate::models::agenda::{AgendaCalendar, AgendaEvent};
 use crate::services::access::hospital::user_can_manage_hospital;
 use crate::services::agenda;
+use crate::services::stock::user_name;
 use crate::state::AppState;
 use crate::utils::time::parse_datetime;
 use crate::views::agenda::{
@@ -108,7 +109,7 @@ pub async fn update_calendar(
     responses((status = 200, body = MessageResponse), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 pub async fn delete_calendar(
     State(state): State<AppState>,
-    _: Require<AgendaPage>,
+    Require(user, ..): Require<AgendaPage>,
     _: Require<HospitalManager>,
     Path(calendar_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
@@ -123,7 +124,15 @@ pub async fn delete_calendar(
     if AgendaCalendar::count(&state.db).await? <= 1 {
         return Err(AppError::conflict("Gardez au moins un agenda pour les événements."));
     }
-    AgendaCalendar::delete(&state.db, calendar_id).await?;
+    // Ses événements partent avec lui : une ligne de log chacun.
+    let logged_by = user_name(&state, &user).await?;
+    let mut tx = state.db.begin().await?;
+    for event in AgendaEvent::of_calendar(&mut *tx, calendar_id).await? {
+        agenda::log_event(&mut tx, &logged_by, "deleted", &event, state.config.timezone)
+            .await?;
+    }
+    AgendaCalendar::delete(&mut *tx, calendar_id).await?;
+    tx.commit().await?;
     Ok(Json(MessageResponse::new("Agenda supprimé.")))
 }
 
@@ -186,7 +195,7 @@ fn ends_before_start() -> AppError {
 pub async fn create_event(
     State(state): State<AppState>,
     _: Require<AgendaPage>,
-    _: Require<ManageAgenda>,
+    Require(user, ..): Require<ManageAgenda>,
     _: Require<AgendaPage>,
     ValidJson(payload): ValidJson<AgendaEventCreate>,
 ) -> AppResult<(StatusCode, Json<AgendaEventOut>)> {
@@ -204,8 +213,10 @@ pub async fn create_event(
         (title, _) => title.to_owned(),
     };
     let now = chrono::Utc::now();
+    let logged_by = user_name(&state, &user).await?;
+    let mut tx = state.db.begin().await?;
     let event = AgendaEvent::insert(
-        &state.db,
+        &mut *tx,
         &AgendaEvent {
             id: 0,
             calendar_id: Some(calendar.id),
@@ -222,6 +233,9 @@ pub async fn create_event(
         },
     )
     .await?;
+    agenda::log_event(&mut tx, &logged_by, "created", &event, state.config.timezone)
+        .await?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(AgendaEventOut::from(&event))))
 }
 
@@ -231,13 +245,14 @@ pub async fn create_event(
 pub async fn update_event(
     State(state): State<AppState>,
     _: Require<AgendaPage>,
-    _: Require<ManageAgenda>,
+    Require(user, ..): Require<ManageAgenda>,
     _: Require<AgendaPage>,
     Path(event_id): Path<i32>,
     ValidJson(payload): ValidJson<AgendaEventUpdate>,
 ) -> AppResult<Json<AgendaEventOut>> {
     let mut event =
         AgendaEvent::find(&state.db, event_id).await?.ok_or_else(event_not_found)?;
+    let before = event.clone();
     if let Some(calendar_id) = payload.calendar_id.into_option() {
         event.calendar_id = Some(agenda::check_calendar(&state, calendar_id).await?.id);
     }
@@ -281,7 +296,12 @@ pub async fn update_event(
     if event.ends_at.is_some_and(|end| end < event.starts_at) {
         return Err(ends_before_start());
     }
-    let event = event.save(&state.db).await?;
+    let logged_by = user_name(&state, &user).await?;
+    let mut tx = state.db.begin().await?;
+    let event = event.save(&mut *tx).await?;
+    agenda::log_event_update(&mut tx, &logged_by, &before, &event, state.config.timezone)
+        .await?;
+    tx.commit().await?;
     Ok(Json(AgendaEventOut::from(&event)))
 }
 
@@ -290,11 +310,17 @@ pub async fn update_event(
 pub async fn delete_event(
     State(state): State<AppState>,
     _: Require<AgendaPage>,
-    _: Require<ManageAgenda>,
+    Require(user, ..): Require<ManageAgenda>,
     _: Require<AgendaPage>,
     Path(event_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
-    AgendaEvent::find(&state.db, event_id).await?.ok_or_else(event_not_found)?;
-    AgendaEvent::delete(&state.db, event_id).await?;
+    let event =
+        AgendaEvent::find(&state.db, event_id).await?.ok_or_else(event_not_found)?;
+    let logged_by = user_name(&state, &user).await?;
+    let mut tx = state.db.begin().await?;
+    AgendaEvent::delete(&mut *tx, event_id).await?;
+    agenda::log_event(&mut tx, &logged_by, "deleted", &event, state.config.timezone)
+        .await?;
+    tx.commit().await?;
     Ok(Json(MessageResponse::new("Événement supprimé.")))
 }

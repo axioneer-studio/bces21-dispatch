@@ -4,10 +4,12 @@
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde_json::{Value, json};
+use sqlx::PgConnection;
 
 use crate::errors::{AppError, AppResult};
 use crate::models::agenda::{AgendaCalendar, AgendaEvent};
 use crate::models::employee::Employee;
+use crate::models::logs::{AgendaLog, NewAgendaLog, SlotChange};
 use crate::state::AppState;
 use crate::views::agenda::{AgendaEmployeeOut, AgendaEventOut};
 
@@ -168,9 +170,213 @@ pub async fn leave_employees(state: &AppState) -> AppResult<Vec<AgendaEmployeeOu
         .collect())
 }
 
+/// Date d'un log : le jour seul si l'événement dure toute la journée.
+fn log_date(at: DateTime<Utc>, all_day: bool, tz: Tz) -> String {
+    let format = if all_day {
+        "%d/%m/%Y"
+    } else {
+        "%d/%m/%Y %H:%M"
+    };
+    at.with_timezone(&tz).format(format).to_string()
+}
+
+/// Dates d'un événement dans les Logs : « 18/12/2026 09:00 → 10:00 ».
+fn log_period(event: &AgendaEvent, tz: Tz) -> String {
+    let start = log_date(event.starts_at, event.all_day, tz);
+    let Some(ends_at) = event.ends_at else {
+        return start;
+    };
+    let same_day = event.starts_at.with_timezone(&tz).date_naive()
+        == ends_at.with_timezone(&tz).date_naive();
+    match (same_day, event.all_day) {
+        (true, true) => start,
+        (true, false) => {
+            format!("{start} → {}", ends_at.with_timezone(&tz).format("%H:%M"))
+        }
+        (false, all_day) => format!("{start} → {}", log_date(ends_at, all_day, tz)),
+    }
+}
+
+async fn calendar_name(
+    conn: &mut PgConnection,
+    calendar_id: Option<i32>,
+) -> sqlx::Result<Option<String>> {
+    Ok(match calendar_id {
+        Some(id) => AgendaCalendar::find(conn, id).await?.map(|calendar| calendar.name),
+        None => None,
+    })
+}
+
+async fn employee_name(
+    conn: &mut PgConnection,
+    employee_id: Option<i32>,
+) -> sqlx::Result<Option<String>> {
+    Ok(match employee_id {
+        Some(id) => Employee::find(conn, id).await?.map(|employee| employee.full_name()),
+        None => None,
+    })
+}
+
+/// Logs : événement créé ou supprimé.
+pub async fn log_event(
+    conn: &mut PgConnection,
+    logged_by: &str,
+    action: &str,
+    event: &AgendaEvent,
+    tz: Tz,
+) -> sqlx::Result<()> {
+    let calendar = calendar_name(conn, event.calendar_id).await?;
+    AgendaLog::insert(
+        conn,
+        NewAgendaLog {
+            logged_by,
+            action,
+            event_id: event.id,
+            event_title: &event.title,
+            calendar_name: calendar.as_deref(),
+            period: &log_period(event, tz),
+            changes: &[],
+        },
+    )
+    .await
+}
+
+/// Logs : événement modifié, avec ses champs changés ; rien si rien n'a changé.
+pub async fn log_event_update(
+    conn: &mut PgConnection,
+    logged_by: &str,
+    before: &AgendaEvent,
+    after: &AgendaEvent,
+    tz: Tz,
+) -> sqlx::Result<()> {
+    let calendar = calendar_name(conn, after.calendar_id).await?;
+    let mut changes = event_changes(before, after, tz);
+    if before.calendar_id != after.calendar_id {
+        changes.push(SlotChange {
+            field: "Agenda".into(),
+            from: calendar_name(conn, before.calendar_id).await?,
+            to: calendar.clone(),
+        });
+    }
+    if before.employee_id != after.employee_id {
+        changes.push(SlotChange {
+            field: "Employé".into(),
+            from: employee_name(conn, before.employee_id).await?,
+            to: employee_name(conn, after.employee_id).await?,
+        });
+    }
+    if changes.is_empty() {
+        return Ok(());
+    }
+    AgendaLog::insert(
+        conn,
+        NewAgendaLog {
+            logged_by,
+            action: "updated",
+            event_id: after.id,
+            event_title: &after.title,
+            calendar_name: calendar.as_deref(),
+            period: &log_period(after, tz),
+            changes: &changes,
+        },
+    )
+    .await
+}
+
+/// Champs changés d'un événement (hors agenda et employé, lus en base).
+fn event_changes(before: &AgendaEvent, after: &AgendaEvent, tz: Tz) -> Vec<SlotChange> {
+    let clean = |value: &Option<String>| {
+        value.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+    };
+    let yes_no = |value: bool| {
+        Some(
+            if value {
+                "Oui"
+            } else {
+                "Non"
+            }
+            .to_owned(),
+        )
+    };
+    let start = |event: &AgendaEvent| Some(log_date(event.starts_at, event.all_day, tz));
+    let end =
+        |event: &AgendaEvent| event.ends_at.map(|at| log_date(at, event.all_day, tz));
+    [
+        ("Titre", Some(before.title.clone()), Some(after.title.clone())),
+        ("Début", start(before), start(after)),
+        ("Fin", end(before), end(after)),
+        ("Toute la journée", yes_no(before.all_day), yes_no(after.all_day)),
+        ("Lieu", clean(&before.location), clean(&after.location)),
+        ("Description", clean(&before.description), clean(&after.description)),
+        ("Couleur", Some(before.color.clone()), Some(after.color.clone())),
+    ]
+    .into_iter()
+    .filter(|(_, from, to)| from != to)
+    .map(|(field, from, to)| SlotChange {
+        field: field.to_owned(),
+        from,
+        to,
+    })
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event(start: &str, end: Option<&str>, all_day: bool) -> AgendaEvent {
+        let at = |text: &str| text.parse::<DateTime<Utc>>().unwrap();
+        AgendaEvent {
+            id: 1,
+            calendar_id: Some(1),
+            employee_id: None,
+            title: "Réunion".into(),
+            starts_at: at(start),
+            ends_at: end.map(at),
+            all_day,
+            location: None,
+            description: None,
+            color: "#58ad7b".into(),
+            created_at: at(start),
+            updated_at: at(start),
+        }
+    }
+
+    #[test]
+    fn log_periods_are_local_and_short() {
+        let tz = chrono_tz::Europe::Paris;
+        let period = |start, end, all_day| log_period(&event(start, end, all_day), tz);
+        let nine = "2026-12-18T08:00:00Z";
+        assert_eq!(period(nine, None, false), "18/12/2026 09:00");
+        assert_eq!(
+            period(nine, Some("2026-12-18T09:00:00Z"), false),
+            "18/12/2026 09:00 → 10:00"
+        );
+        let midnight = "2026-12-17T23:00:00Z";
+        assert_eq!(period(midnight, Some("2026-12-18T22:59:59Z"), true), "18/12/2026");
+        assert_eq!(
+            period(midnight, Some("2026-12-20T22:59:59Z"), true),
+            "18/12/2026 → 20/12/2026"
+        );
+    }
+
+    #[test]
+    fn only_changed_fields_are_logged() {
+        let tz = chrono_tz::Europe::Paris;
+        let before = event("2026-12-18T08:00:00Z", None, false);
+        assert!(event_changes(&before, &before, tz).is_empty());
+        let mut after = before.clone();
+        after.location = Some("Hôpital".into());
+        after.description = Some("  ".into());
+        assert_eq!(
+            event_changes(&before, &after, tz),
+            vec![SlotChange {
+                field: "Lieu".into(),
+                from: None,
+                to: Some("Hôpital".into()),
+            }]
+        );
+    }
 
     #[test]
     fn february_29_falls_back_to_28() {

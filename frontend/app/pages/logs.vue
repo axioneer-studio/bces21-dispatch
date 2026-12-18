@@ -2,7 +2,7 @@
 /**
  * Logs : réservés à « Gérer l'hôpital » et aux super-admins
  * (middleware access.global, page `logs` ; l'API vérifie le même droit).
- * Pour l'instant : les déplacements des tuiles du Dispatch.
+ * Tuiles du Dispatch, interventions et Centrale, Tempêtes, événements de l'Agenda.
  */
 definePageMeta({ layout: 'dispatch' })
 useHead({ title: 'Logs' })
@@ -25,6 +25,7 @@ const sections = [
   { key: 'tuiles', label: 'Tuiles du Dispatch', icon: 'lucide:move' },
   { key: 'interventions', label: 'Interventions & Centrale', icon: 'lucide:siren' },
   { key: 'tempetes', label: 'Tempêtes', icon: 'lucide:cloud-lightning' },
+  { key: 'agenda', label: 'Agenda', icon: 'lucide:calendar-days' },
 ] as const
 type LogsSection = (typeof sections)[number]['key']
 
@@ -63,7 +64,6 @@ const { data: stormsData, refresh: refreshStorms } = await useAsyncData(
 const storms = computed(() => stormsData.value ?? [])
 const openStormId = ref<number | null>(null)
 
-// Nouveau déplacement ou Tempête au Dispatch : les listes se rechargent seules.
 // --- Interventions et Centrale : créations, modifications, suppressions ---
 interface SlotChange {
   field: string
@@ -74,45 +74,92 @@ interface SlotLog {
   id: number
   logged_at: string
   logged_by: string
-  target: 'intervention' | 'centrale'
+  /** `intervention` ou `centrale` ; nom de l'agenda pour un événement. */
+  target: string
   action: 'created' | 'updated' | 'deleted'
   slot_id: number | null
   slot_label: string
+  changes: SlotChange[]
+  /** Événement : son agenda et ses dates. */
+  detail?: string
+}
+/** Événement de l'Agenda (les anniversaires, automatiques, n'ont pas de log). */
+interface AgendaLog {
+  id: number
+  logged_at: string
+  logged_by: string
+  action: SlotLog['action']
+  event_id: number | null
+  event_title: string
+  calendar_name: string | null
+  period: string
   changes: SlotChange[]
 }
 const { data: interventionData, refresh: refreshInterventions } = await useAsyncData(
   'logs-interventions',
   () => $fetch<SlotLog[]>('/api/logs/interventions', { credentials: 'include', headers }),
 )
-const ACTIONS = {
-  created: { label: 'Créée', icon: 'lucide:plus' },
-  updated: { label: 'Modifiée', icon: 'lucide:pencil' },
-  deleted: { label: 'Supprimée', icon: 'lucide:trash-2' },
+const { data: agendaData, refresh: refreshAgenda } = await useAsyncData(
+  'logs-agenda',
+  () => $fetch<AgendaLog[]>('/api/logs/agenda', { credentials: 'include', headers }),
+)
+const interventionLogs = computed<SlotLog[]>(() =>
+  (interventionData.value ?? []).map((log) => ({
+    ...log,
+    slot_label: slotName(log.slot_label),
+  })),
+)
+const agendaLogs = computed<SlotLog[]>(() =>
+  (agendaData.value ?? []).map((log) => ({
+    id: log.id,
+    logged_at: log.logged_at,
+    logged_by: log.logged_by,
+    target: log.calendar_name ?? '',
+    action: log.action,
+    slot_id: log.event_id,
+    slot_label: log.event_title,
+    changes: log.changes,
+    detail: [log.calendar_name, log.period].filter(Boolean).join(' · '),
+  })),
+)
+const ACTION_ICONS = {
+  created: 'lucide:plus',
+  updated: 'lucide:pencil',
+  deleted: 'lucide:trash-2',
 } as const
-const slotSearch = reactive({ interventions: '' })
-/** Filtre de case : tout, la Centrale seule ou les interventions seules. */
-const slotTarget = ref<'' | 'centrale' | 'intervention'>('')
-function filterSlotLogs(logs: SlotLog[] | null | undefined, query: string) {
-  const wanted = normalize(query.trim())
-  const kept = (logs ?? []).filter(
-    (log) => !slotTarget.value || log.target === slotTarget.value,
-  )
-  if (!wanted) return kept
-  return kept.filter((log) =>
-    normalize(
+/** « Créée » (intervention) ou « Créé » (événement). */
+const actionLabels = (feminine: boolean) => {
+  const e = feminine ? 'e' : ''
+  return { created: `Créé${e}`, updated: `Modifié${e}`, deleted: `Supprimé${e}` }
+}
+const slotSearch = reactive({ interventions: '', agenda: '' })
+/** Filtre : case (Centrale ou interventions), ou agenda de l'événement. */
+const slotTarget = reactive({ interventions: '', agenda: '' })
+function filterSlotLogs(
+  logs: SlotLog[],
+  key: keyof typeof slotSearch,
+  labels: ReturnType<typeof actionLabels>,
+) {
+  const wanted = normalize(slotSearch[key].trim())
+  return logs.filter((log) => {
+    if (slotTarget[key] && log.target !== slotTarget[key]) return false
+    if (!wanted) return true
+    return normalize(
       [
-        slotName(log.slot_label),
+        log.slot_label,
         log.logged_by,
-        ACTIONS[log.action]?.label ?? '',
+        labels[log.action],
+        log.detail ?? '',
         ...log.changes.flatMap((c) => [c.field, c.from ?? '', c.to ?? '']),
       ].join(' '),
-    ).includes(wanted),
-  )
+    ).includes(wanted)
+  })
 }
+const isColor = (value: string | null) => /^#[0-9a-f]{6}$/i.test(value ?? '')
 /** « Intervention · Intervention » (anciens logs, titre par défaut) → « Intervention ». */
 function slotName(label: string) {
   const [kind, detail] = label.split(' · ')
-  return detail && detail.toLowerCase() === kind?.toLowerCase() ? kind : label
+  return kind && detail?.toLowerCase() === kind.toLowerCase() ? kind : label
 }
 
 /** Lignes identiques à la suite (même auteur, action, case et changements, à moins
@@ -127,7 +174,14 @@ const GROUP_WINDOW_MS = 60_000
 function groupSlotLogs(logs: SlotLog[]): SlotLogGroup[] {
   const groups: SlotLogGroup[] = []
   const signature = (log: SlotLog) =>
-    JSON.stringify([log.logged_by, log.action, log.slot_label, log.target, log.changes])
+    JSON.stringify([
+      log.logged_by,
+      log.action,
+      log.slot_label,
+      log.target,
+      log.detail,
+      log.changes,
+    ])
   for (const log of logs) {
     const last = groups.at(-1)
     if (
@@ -144,24 +198,56 @@ function groupSlotLogs(logs: SlotLog[]): SlotLogGroup[] {
   return groups
 }
 
-const slotTabs = computed(() => [
-  {
-    key: 'interventions' as const,
-    title: 'Interventions & Centrale',
-    icon: 'lucide:siren',
-    all: interventionData.value ?? [],
-    shown: filterSlotLogs(interventionData.value, slotSearch.interventions),
-    groups: groupSlotLogs(
-      filterSlotLogs(interventionData.value, slotSearch.interventions),
-    ),
-    empty:
-      'Chaque intervention créée, modifiée ou supprimée, et chaque changement de la Centrale apparaîtra ici.',
-  },
-])
+const slotTabs = computed(() => {
+  const tabs = [
+    {
+      key: 'interventions' as const,
+      title: 'Interventions & Centrale',
+      icon: 'lucide:siren',
+      all: interventionLogs.value,
+      labels: actionLabels(true),
+      targetLabel: 'Filtrer par case',
+      targets: [
+        { value: '', label: 'Toutes les cases' },
+        { value: 'centrale', label: 'Centrale' },
+        { value: 'intervention', label: 'Interventions' },
+      ],
+      empty:
+        'Chaque intervention créée, modifiée ou supprimée, et chaque changement de la Centrale apparaîtra ici.',
+    },
+    {
+      key: 'agenda' as const,
+      title: 'Événements de l’Agenda',
+      icon: 'lucide:calendar-days',
+      all: agendaLogs.value,
+      labels: actionLabels(false),
+      targetLabel: 'Filtrer par agenda',
+      targets: [
+        { value: '', label: 'Tous les agendas' },
+        ...sortedUnique(agendaLogs.value.map((log) => log.target).filter(Boolean)).map(
+          (name) => ({ value: name, label: name }),
+        ),
+      ],
+      empty:
+        'Chaque événement créé, modifié ou supprimé apparaîtra ici, sauf les anniversaires.',
+    },
+  ]
+  return tabs.map((tab) => {
+    const shown = filterSlotLogs(tab.all, tab.key, tab.labels)
+    return {
+      ...tab,
+      shown,
+      groups: groupSlotLogs(shown),
+      filtered: Boolean(slotSearch[tab.key].trim() || slotTarget[tab.key]),
+    }
+  })
+})
 
+// Changement au Dispatch ou à l'Agenda : les listes se rechargent seules.
 useLiveRefresh(() => Promise.all([refresh(), refreshStorms(), refreshInterventions()]), {
   paths: ['/api/dispatch'],
 })
+useLiveRefresh(() => refreshAgenda(), { paths: ['/api/agenda'] })
 const toast = useAppToast()
 
 const search = ref('')
@@ -246,6 +332,7 @@ const { data: summary, refresh: refreshSummary } = await useAsyncData(
       tile_moves: LogsKindSummary
       storms: LogsKindSummary
       interventions: LogsKindSummary
+      agenda: LogsKindSummary
     }>('/api/logs/summary', {
       credentials: 'include',
       headers,
@@ -258,7 +345,7 @@ const clearMode = ref<'all' | 'before'>('all')
 const clearVisible = ref(false)
 const clearing = ref(false)
 /** Type de logs à effacer. */
-type ClearKind = 'tile-moves' | 'storms' | 'interventions'
+type ClearKind = 'tile-moves' | 'storms' | 'interventions' | 'agenda'
 const clearKind = ref<ClearKind>('tile-moves')
 const CLEAR_WORDS = {
   'tile-moves': {
@@ -272,6 +359,7 @@ const CLEAR_WORDS = {
     title: 'Effacer les logs des interventions et de la Centrale',
     feminine: true,
   },
+  agenda: { one: 'ligne', title: 'Effacer les logs de l’Agenda', feminine: true },
 } as const
 const clearTotal = computed(() => {
   const counts = {
@@ -279,6 +367,7 @@ const clearTotal = computed(() => {
     storms: summary.value?.storms.count ?? storms.value.length,
     interventions:
       summary.value?.interventions.count ?? interventionData.value?.length ?? 0,
+    agenda: summary.value?.agenda.count ?? agendaLogs.value.length,
   }
   return counts[clearKind.value]
 })
@@ -319,6 +408,7 @@ async function confirmClear() {
       refresh(),
       refreshStorms(),
       refreshInterventions(),
+      refreshAgenda(),
       refreshSummary(),
     ])
   } catch (cause) {
@@ -487,9 +577,7 @@ function formatMoment(value: string) {
           <h2>{{ tab.title }}</h2>
           <span class="logs-count">
             {{
-              slotSearch[tab.key].trim() || slotTarget
-                ? `${tab.shown.length} / ${tab.all.length}`
-                : tab.all.length
+              tab.filtered ? `${tab.shown.length} / ${tab.all.length}` : tab.all.length
             }}
           </span>
         </div>
@@ -515,10 +603,14 @@ function formatMoment(value: string) {
         </label>
         <label class="logs-field">
           <Icon name="lucide:filter" size="14" />
-          <select v-model="slotTarget" aria-label="Filtrer par case">
-            <option value="">Toutes les cases</option>
-            <option value="centrale">Centrale</option>
-            <option value="intervention">Interventions</option>
+          <select v-model="slotTarget[tab.key]" :aria-label="tab.targetLabel">
+            <option
+              v-for="target in tab.targets"
+              :key="target.value"
+              :value="target.value"
+            >
+              {{ target.label }}
+            </option>
           </select>
         </label>
       </div>
@@ -542,25 +634,46 @@ function formatMoment(value: string) {
           </time>
           <span class="logs-row__slot">
             <span class="logs-action" :class="`is-${log.action}`">
-              <Icon :name="ACTIONS[log.action]?.icon ?? 'lucide:dot'" size="12" />
-              {{ ACTIONS[log.action]?.label ?? log.action }}
+              <Icon :name="ACTION_ICONS[log.action]" size="12" />
+              {{ tab.labels[log.action] }}
             </span>
-            <strong :title="slotName(log.slot_label)">{{
-              slotName(log.slot_label)
-            }}</strong>
+            <strong :title="log.slot_label">{{ log.slot_label }}</strong>
             <span v-if="count > 1" class="logs-times" :title="`${count} fois à la suite`">
               ×{{ count }}
             </span>
           </span>
           <span class="logs-changes">
+            <small v-if="log.detail" class="logs-detail">{{ log.detail }}</small>
             <span v-for="change in log.changes" :key="change.field" class="logs-change">
               <small>{{ change.field }}</small>
-              <span class="logs-place" :class="{ 'is-off': !change.from }">
-                {{ change.from ?? 'vide' }}
+              <span
+                class="logs-place"
+                :class="{ 'is-off': !change.from }"
+                :title="change.from ?? undefined"
+              >
+                <span
+                  v-if="isColor(change.from)"
+                  class="logs-swatch"
+                  role="img"
+                  :aria-label="change.from ?? ''"
+                  :style="{ background: change.from ?? undefined }"
+                />
+                <template v-else>{{ change.from ?? 'vide' }}</template>
               </span>
               <Icon name="lucide:arrow-right" size="12" class="logs-row__arrow" />
-              <span class="logs-place" :class="{ 'is-off': !change.to }">
-                {{ change.to ?? 'vide' }}
+              <span
+                class="logs-place"
+                :class="{ 'is-off': !change.to }"
+                :title="change.to ?? undefined"
+              >
+                <span
+                  v-if="isColor(change.to)"
+                  class="logs-swatch"
+                  role="img"
+                  :aria-label="change.to ?? ''"
+                  :style="{ background: change.to ?? undefined }"
+                />
+                <template v-else>{{ change.to ?? 'vide' }}</template>
               </span>
             </span>
           </span>
@@ -576,11 +689,9 @@ function formatMoment(value: string) {
           <Icon :name="tab.icon" size="20" />
         </span>
         <strong>{{
-          slotSearch[tab.key].trim() || slotTarget
-            ? 'Aucune ligne trouvée'
-            : 'Aucun log pour l’instant'
+          tab.filtered ? 'Aucune ligne trouvée' : 'Aucun log pour l’instant'
         }}</strong>
-        <p v-if="!slotSearch[tab.key].trim() && !slotTarget">{{ tab.empty }}</p>
+        <p v-if="!tab.filtered">{{ tab.empty }}</p>
       </div>
     </section>
 
@@ -1065,6 +1176,24 @@ function formatMoment(value: string) {
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.logs-detail {
+  flex-basis: 100%;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+
+.logs-change .logs-place {
+  max-width: 260px;
+}
+
+.logs-swatch {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px 0;
+  border-radius: 50%;
 }
 
 .logs-change small {

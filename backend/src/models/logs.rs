@@ -259,3 +259,88 @@ impl SlotLog {
         Ok(())
     }
 }
+
+/// Événement de l'Agenda créé, modifié ou supprimé.
+#[derive(Clone, Debug, FromRow)]
+pub struct AgendaLog {
+    pub id: i32,
+    pub logged_at: DateTime<Utc>,
+    pub logged_by: String,
+    pub action: String,
+    pub event_id: Option<i32>,
+    pub event_title: String,
+    pub calendar_name: Option<String>,
+    pub period: String,
+    pub changes: Json<Vec<SlotChange>>,
+}
+
+/// Ligne à enregistrer : libellés figés au moment du log.
+#[derive(Clone, Debug)]
+pub struct NewAgendaLog<'a> {
+    pub logged_by: &'a str,
+    /// `created`, `updated` ou `deleted`.
+    pub action: &'a str,
+    pub event_id: i32,
+    pub event_title: &'a str,
+    pub calendar_name: Option<&'a str>,
+    pub period: &'a str,
+    pub changes: &'a [SlotChange],
+}
+
+impl AgendaLog {
+    /// Dernières lignes, la plus récente d'abord.
+    pub async fn latest(db: impl PgExecutor<'_>, limit: i64) -> sqlx::Result<Vec<Self>> {
+        sqlx::query_as(
+            "SELECT id, logged_at, logged_by, action, event_id, event_title, \
+             calendar_name, period, changes FROM agenda_event_logs \
+             ORDER BY logged_at DESC, id DESC LIMIT $1",
+        )
+        .bind(limit)
+        .fetch_all(db)
+        .await
+    }
+
+    /// Nombre de lignes et date de la plus ancienne.
+    pub async fn summary(
+        db: impl PgExecutor<'_>,
+    ) -> sqlx::Result<(i64, Option<DateTime<Utc>>)> {
+        sqlx::query_as("SELECT count(*), min(logged_at) FROM agenda_event_logs")
+            .fetch_one(db)
+            .await
+    }
+
+    /// Efface les lignes (toutes, ou celles d'avant `before`) ; renvoie leur nombre.
+    pub async fn clear(
+        db: impl PgExecutor<'_>,
+        before: Option<DateTime<Utc>>,
+    ) -> sqlx::Result<u64> {
+        Ok(sqlx::query(
+            "DELETE FROM agenda_event_logs WHERE $1::timestamptz IS NULL OR logged_at < $1",
+        )
+        .bind(before)
+        .execute(db)
+        .await?
+        .rows_affected())
+    }
+
+    pub async fn insert(
+        db: impl PgExecutor<'_>,
+        log: NewAgendaLog<'_>,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "INSERT INTO agenda_event_logs \
+             (logged_by, action, event_id, event_title, calendar_name, period, changes) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(log.logged_by)
+        .bind(log.action)
+        .bind(log.event_id)
+        .bind(log.event_title)
+        .bind(log.calendar_name)
+        .bind(log.period)
+        .bind(Json(log.changes))
+        .execute(db)
+        .await?;
+        Ok(())
+    }
+}

@@ -9,11 +9,12 @@ use utoipa::IntoParams;
 use crate::errors::{AppError, AppResult, ErrorBody, ValidationIssue};
 use crate::extractors::Query;
 use crate::middleware::auth::{LogsAccess, Require};
-use crate::models::logs::{SlotLog, StormLog, TileMove};
+use crate::models::logs::{AgendaLog, SlotLog, StormLog, TileMove};
 use crate::state::AppState;
 use crate::utils::time::parse_datetime;
 use crate::views::logs::{
-    LogsClearedOut, LogsKindSummary, LogsSummaryOut, SlotLogOut, StormLogOut, TileMoveOut,
+    AgendaLogOut, LogsClearedOut, LogsKindSummary, LogsSummaryOut, SlotLogOut,
+    StormLogOut, TileMoveOut,
 };
 
 /// Nombre de déplacements renvoyés, du plus récent au plus ancien.
@@ -22,6 +23,8 @@ const TILE_MOVES_LIMIT: i64 = 500;
 const STORMS_LIMIT: i64 = 200;
 /// Nombre de lignes d'interventions et de Centrale renvoyées.
 const SLOT_LOGS_LIMIT: i64 = 500;
+/// Nombre de lignes de l'Agenda renvoyées.
+const AGENDA_LOGS_LIMIT: i64 = 500;
 
 /// Derniers déplacements des tuiles du Dispatch.
 #[utoipa::path(get, path = "/api/logs/tile-moves", tag = "logs", security(("session" = [])),
@@ -44,7 +47,12 @@ pub async fn logs_summary(
     let (count, oldest) = TileMove::summary(&state.db).await?;
     let (storm_count, storm_oldest) = StormLog::summary(&state.db).await?;
     let interventions = SlotLog::summary(&state.db).await?;
+    let agenda = AgendaLog::summary(&state.db).await?;
     Ok(Json(LogsSummaryOut {
+        agenda: LogsKindSummary {
+            count: agenda.0,
+            oldest: agenda.1,
+        },
         interventions: LogsKindSummary {
             count: interventions.0,
             oldest: interventions.1,
@@ -146,6 +154,33 @@ pub async fn clear_intervention_logs(
 ) -> AppResult<Json<LogsClearedOut>> {
     let deleted =
         SlotLog::clear(&state.db, parse_before(params.before.as_deref())?).await?;
+    Ok(Json(LogsClearedOut {
+        deleted,
+    }))
+}
+
+/// Événements de l'Agenda créés, modifiés ou supprimés (sans les anniversaires).
+#[utoipa::path(get, path = "/api/logs/agenda", tag = "logs", security(("session" = [])),
+    responses((status = 200, body = [AgendaLogOut]), (status = 403, body = ErrorBody)))]
+pub async fn list_agenda_logs(
+    State(state): State<AppState>,
+    _: Require<LogsAccess>,
+) -> AppResult<Json<Vec<AgendaLogOut>>> {
+    let logs = AgendaLog::latest(&state.db, AGENDA_LOGS_LIMIT).await?;
+    Ok(Json(logs.iter().map(AgendaLogOut::from).collect()))
+}
+
+/// Efface les logs de l'Agenda (tous, ou ceux d'avant `before`).
+#[utoipa::path(delete, path = "/api/logs/agenda", tag = "logs", security(("session" = [])),
+    params(ClearParams),
+    responses((status = 200, body = LogsClearedOut), (status = 403, body = ErrorBody), (status = 422)))]
+pub async fn clear_agenda_logs(
+    State(state): State<AppState>,
+    _: Require<LogsAccess>,
+    Query(params): Query<ClearParams>,
+) -> AppResult<Json<LogsClearedOut>> {
+    let deleted =
+        AgendaLog::clear(&state.db, parse_before(params.before.as_deref())?).await?;
     Ok(Json(LogsClearedOut {
         deleted,
     }))

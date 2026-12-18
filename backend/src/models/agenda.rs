@@ -151,6 +151,19 @@ impl AgendaEvent {
         .await
     }
 
+    /// Événements d'un agenda, par date de début.
+    pub async fn of_calendar(
+        db: impl PgExecutor<'_>,
+        calendar_id: i32,
+    ) -> sqlx::Result<Vec<Self>> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {EVENT_COLUMNS} FROM agenda_events WHERE calendar_id = $1 ORDER BY starts_at, id"
+        )))
+        .bind(calendar_id)
+        .fetch_all(db)
+        .await
+    }
+
     pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {EVENT_COLUMNS} FROM agenda_events WHERE id = $1"
