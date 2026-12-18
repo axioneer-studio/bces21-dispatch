@@ -459,7 +459,7 @@ async fn site_actions_are_logged_as_sentences() {
     let router = app::build(state_with(db.pool.clone()));
     let send = async |method: &str, path: &str, body: Value| {
         let reply = call(&router, send_json(method, path, Some(&token), &body)).await;
-        assert!(reply.status.is_success(), "{method} {path} : {:?}", reply.json);
+        assert!(reply.status.is_success(), "{method} {path} : {}", reply.status);
         reply.json
     };
     // Dernières phrases d'un type, la plus récente d'abord.
@@ -665,6 +665,66 @@ async fn api_keys_read_only_their_parts() {
     assert_eq!(status("GET", "/api/stock/stale", &parts).await, StatusCode::FORBIDDEN);
     let snapshot = "/api/dispatch/snapshot";
     assert_eq!(status("GET", snapshot, &parts).await, StatusCode::FORBIDDEN);
+
+    // Centrale : vide, puis le nom de la personne placée dessus.
+    let central = create("Centrale", json!(["dispatch.centrale"])).await.json;
+    let central = central["token"].as_str().expect("clé").to_owned();
+    let people = async || {
+        let reply =
+            call(&router, with_key("GET", "/api/on-duty/central", &central)).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        reply.json["people"].clone()
+    };
+    assert_eq!(people().await, json!([]));
+    let person = json!({"first_name": "Mike", "last_name": "Ross"});
+    let employee =
+        call(&router, send_json("POST", "/api/employees", Some(&token), &person)).await;
+    let slot: i32 =
+        sqlx::query_scalar("SELECT id FROM dispatch_slots WHERE kind = 'centrale'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    let assign = format!("/api/dispatch/slots/{slot}/assign");
+    let body = json!({"employee_id": employee.json["id"]});
+    let placed = call(&router, send_json("POST", &assign, Some(&token), &body)).await;
+    assert_eq!(placed.status, StatusCode::OK);
+    assert_eq!(people().await[0]["name"], "Mike Ross");
+    let details = "/api/on-duty/details";
+    assert_eq!(status("GET", details, &central).await, StatusCode::FORBIDDEN);
+
+    let state = async |scope: &str| -> Vec<String> {
+        let key = create(scope, json!([scope])).await.json;
+        let key = key["token"].as_str().expect("clé").to_owned();
+        let reply = call(&router, with_key("GET", snapshot, &key)).await;
+        reply.json["state"].as_object().expect("état").keys().cloned().collect()
+    };
+    assert_eq!(state("dispatch.freq-bces").await, ["freq_bces"]);
+    assert_eq!(state("dispatch.safd").await, ["safd_status"]);
+
+    // Téléphones : avec le nom, sans le reste de la fiche.
+    let phones = create("Téléphones", json!(["rh.telephones"])).await.json;
+    let phones = phones["token"].as_str().expect("clé").to_owned();
+    let reply = call(&router, with_key("GET", "/api/employees", &phones)).await;
+    let row = reply.json[0].as_object().expect("employé");
+    let mut names: Vec<&str> = row.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["display_name", "first_name", "id", "last_name", "phone"]);
+
+    // Une clé d'avant le découpage garde ce qu'elle lisait.
+    sqlx::query(
+        r#"UPDATE api_keys SET scopes = '["crise", "rh.employes", "rh.profils"]'
+           WHERE name = 'Téléphones'"#,
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/20261218110000_api_key_split_parts.sql"))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let reply = call(&router, with_key("GET", "/api/employees", &phones)).await;
+    assert!(reply.json[0].as_object().expect("employé").len() > 25);
+    assert_eq!(status("GET", "/api/crisis", &phones).await, StatusCode::OK);
 
     // Changer les accès ou supprimer la clé compte aussitôt.
     let one = format!("{path}/{}", stock.json["id"]);

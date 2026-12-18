@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::services::access::api_keys::{Read, SCOPES};
+use crate::services::access::api_keys::{Read, SCOPES, keep_fields, with_always};
 use crate::views::api_keys::{
     ApiDocsOut, ApiDocsParamOut, ApiDocsPartOut, ApiDocsReadOut, ApiDocsScopeOut,
 };
@@ -17,11 +17,13 @@ pub static DOCS: LazyLock<ApiDocsOut> = LazyLock::new(|| {
     let scopes = SCOPES.iter().map(|scope| ApiDocsScopeOut {
         key: scope.key.into(),
         label: scope.label.into(),
+        help: scope.help.into(),
         parts: scope
             .parts
             .iter()
             .map(|part| ApiDocsPartOut {
                 label: part.label.into(),
+                help: part.help.into(),
                 reads: part.reads.iter().map(|read| describe(&api, read)).collect(),
             })
             .collect(),
@@ -37,8 +39,11 @@ fn describe(api: &Value, read: &Read) -> ApiDocsReadOut {
     let content = get["responses"]["200"]["content"].as_object();
     let example = content.and_then(|c| c.get("application/json")).map(|json| {
         let mut example = sample(api, &json["schema"], &mut Vec::new());
-        if let (Some(object), false) = (example.as_object_mut(), read.fields.is_empty()) {
-            object.retain(|key, _| read.fields.contains(&key.as_str()));
+        if !read.fields.is_empty() {
+            for (path, kind) in read.fields.iter().filter_map(|f| f.split_once('=')) {
+                set_kind(&mut example, path, kind);
+            }
+            keep_fields(&mut example, &with_always(read.route, read.fields));
         }
         example
     });
@@ -54,6 +59,25 @@ fn describe(api: &Value, read: &Read) -> ApiDocsReadOut {
             })
             .collect(),
         example,
+    }
+}
+
+/// Donne à la ligne d'exemple le type que la partie garde.
+fn set_kind(example: &mut Value, path: &str, kind: &str) {
+    match example {
+        Value::Array(rows) => rows.iter_mut().for_each(|row| set_kind(row, path, kind)),
+        Value::Object(object) => {
+            if let Some((key, rest)) = path.split_once('.') {
+                if let Some(value) = object.get_mut(key) {
+                    set_kind(value, rest, kind);
+                }
+            } else {
+                let value =
+                    kind.parse::<bool>().map_or_else(|_| json!(kind), Value::Bool);
+                object.insert(path.into(), value);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -157,7 +181,9 @@ mod tests {
         for read in reads() {
             let in_path = read.params.iter().filter(|p| p.in_path).count();
             assert_eq!(in_path, read.route.matches('{').count(), "{}", read.route);
-            assert_ne!(read.example, Some(Value::Null), "{}", read.route);
+            let empty = [json!(null), json!([]), json!({})];
+            let shown = read.example.as_ref().is_none_or(|e| !empty.contains(e));
+            assert!(shown, "{}", read.route);
         }
         // Une réponse partagée ne montre que la part de la sous-catégorie.
         let orders = DOCS

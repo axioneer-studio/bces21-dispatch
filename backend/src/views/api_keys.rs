@@ -51,6 +51,7 @@ pub struct ApiKeyCreatedOut {
 pub struct ApiScopePartOut {
     pub key: String,
     pub label: String,
+    pub help: String,
     /// Adresses ouvertes (`GET`).
     pub routes: Vec<String>,
 }
@@ -60,6 +61,7 @@ pub struct ApiScopePartOut {
 pub struct ApiScopeOut {
     pub key: String,
     pub label: String,
+    pub help: String,
     pub parts: Vec<ApiScopePartOut>,
 }
 
@@ -68,12 +70,14 @@ impl From<&Scope> for ApiScopeOut {
         Self {
             key: s.key.into(),
             label: s.label.into(),
+            help: s.help.into(),
             parts: s
                 .parts
                 .iter()
                 .map(|part| ApiScopePartOut {
                     key: format!("{}.{}", s.key, part.key),
                     label: part.label.into(),
+                    help: part.help.into(),
                     routes: part.reads.iter().map(|read| read.route.into()).collect(),
                 })
                 .collect(),
@@ -97,12 +101,14 @@ pub struct ApiDocsOut {
 pub struct ApiDocsScopeOut {
     pub key: String,
     pub label: String,
+    pub help: String,
     pub parts: Vec<ApiDocsPartOut>,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct ApiDocsPartOut {
     pub label: String,
+    pub help: String,
     pub reads: Vec<ApiDocsReadOut>,
 }
 

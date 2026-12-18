@@ -20,7 +20,8 @@ interface Docs {
   scopes: {
     key: string
     label: string
-    parts: { label: string; reads: Read[] }[]
+    help: string
+    parts: { label: string; help: string; reads: Read[] }[]
   }[]
 }
 
@@ -54,6 +55,42 @@ const javascript = computed(
 const data = await response.json()`,
 )
 
+// --- Sommaire : la section en cours de lecture ---
+const sections = computed(() => [
+  { key: 'commencer', label: 'Commencer' },
+  { key: 'erreurs', label: 'Erreurs' },
+  ...(docs.value?.scopes ?? []),
+])
+const active = ref('commencer')
+let frame = 0
+/** Dernière section passée en haut de l'écran ; tout en bas, la dernière. */
+function updateActive() {
+  frame = 0
+  const boxes = sections.value.flatMap(({ key }) => {
+    const box = document.getElementById(key)?.getBoundingClientRect()
+    return box ? [{ key, box }] : []
+  })
+  const last = boxes.at(-1)
+  const current =
+    last && last.box.bottom <= window.innerHeight
+      ? last
+      : boxes.findLast(({ box }) => box.top <= 120)
+  active.value = current?.key ?? 'commencer'
+}
+function onScroll() {
+  frame ||= requestAnimationFrame(updateActive)
+}
+onMounted(() => {
+  updateActive()
+  window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+  window.addEventListener('resize', onScroll)
+})
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  window.removeEventListener('scroll', onScroll, { capture: true })
+  window.removeEventListener('resize', onScroll)
+})
+
 async function copy(text: string, message: string) {
   try {
     await navigator.clipboard.writeText(text)
@@ -68,10 +105,13 @@ async function copy(text: string, message: string) {
   <div class="doc-page">
     <div class="doc">
       <nav class="doc-nav" aria-label="Sommaire">
-        <a href="#commencer">Commencer</a>
-        <a href="#erreurs">Erreurs</a>
-        <a v-for="scope in docs?.scopes" :key="scope.key" :href="`#${scope.key}`">
-          {{ scope.label }}
+        <a
+          v-for="section in sections"
+          :key="section.key"
+          :href="`#${section.key}`"
+          :aria-current="active === section.key ? 'location' : undefined"
+        >
+          {{ section.label }}
         </a>
       </nav>
 
@@ -141,8 +181,10 @@ async function copy(text: string, message: string) {
         </p>
         <section v-for="scope in docs?.scopes" :id="scope.key" :key="scope.key">
           <h2>{{ scope.label }}</h2>
+          <p>{{ scope.help }}</p>
           <template v-for="part in scope.parts" :key="part.label">
             <h3>{{ part.label }}</h3>
+            <p class="doc-help">{{ part.help }}</p>
             <details v-for="read in part.reads" :key="read.route" class="doc-read">
               <summary>
                 <span>GET</span><code>{{ read.route }}</code>
@@ -192,6 +234,11 @@ async function copy(text: string, message: string) {
 </template>
 
 <style scoped>
+.doc-help {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
 .doc-page {
   min-height: 100vh;
   background: var(--dp-panel);
@@ -230,6 +277,12 @@ async function copy(text: string, message: string) {
 .doc-nav a:focus-visible {
   background: var(--dp-panel-2);
   color: var(--dp-text);
+}
+
+.doc-nav a[aria-current] {
+  background: var(--dp-accent-soft);
+  color: var(--dp-accent);
+  font-weight: 600;
 }
 
 .doc-head {

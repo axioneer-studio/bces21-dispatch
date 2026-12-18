@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
 use crate::errors::{AppError, AppResult};
-use crate::services::access::api_keys::{View, authenticate, bearer};
+use crate::services::access::api_keys::{View, authenticate, bearer, keep_fields};
 use crate::state::AppState;
 
 pub async fn api_key_layer(
@@ -31,14 +31,14 @@ pub async fn api_key_layer(
     let response = next.run(request).await;
     match view {
         View::Only(fields) if response.status().is_success() => {
-            keep_fields(response, &fields).await.unwrap_or_else(|e| e.into_response())
+            reduce(response, &fields).await.unwrap_or_else(|e| e.into_response())
         }
         _ => response,
     }
 }
 
 /// Ne garde que ces champs ; une réponse illisible n'est jamais renvoyée telle quelle.
-async fn keep_fields(response: Response, fields: &[&str]) -> AppResult<Response> {
+async fn reduce(response: Response, fields: &[&str]) -> AppResult<Response> {
     let (mut parts, body) = response.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.map_err(AppError::internal)?;
     parts.headers.remove(header::CONTENT_LENGTH);
@@ -46,9 +46,8 @@ async fn keep_fields(response: Response, fields: &[&str]) -> AppResult<Response>
     if bytes.is_empty() {
         return Ok(Response::from_parts(parts, Body::empty()));
     }
-    let mut json: serde_json::Map<String, Value> =
-        serde_json::from_slice(&bytes).map_err(AppError::internal)?;
-    json.retain(|key, _| fields.contains(&key.as_str()));
+    let mut json: Value = serde_json::from_slice(&bytes).map_err(AppError::internal)?;
+    keep_fields(&mut json, fields);
     let bytes = serde_json::to_vec(&json).map_err(AppError::internal)?;
     Ok(Response::from_parts(parts, Body::from(bytes)))
 }

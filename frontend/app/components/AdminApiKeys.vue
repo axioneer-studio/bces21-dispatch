@@ -16,7 +16,8 @@ export interface ApiKey {
 interface Scope {
   key: string
   label: string
-  parts: { key: string; label: string; routes: string[] }[]
+  help: string
+  parts: { key: string; label: string; help: string; routes: string[] }[]
 }
 export interface ApiKeysData {
   keys: ApiKey[]
@@ -29,14 +30,15 @@ const toast = useAppToast()
 
 const ALL = '*'
 const isFull = (key: ApiKey) => key.scopes.includes(ALL)
-/** Accès d'une clé, par catégorie : « Hôpital », « Stock : Commandes ». */
+/** Accès d'une clé, par catégorie : « Hôpital », « Stock : Commandes », « RH : 8/19 ». */
 const accessLabels = (key: ApiKey) =>
   props.data.scopes.flatMap((scope) => {
     if (key.scopes.includes(scope.key)) return [scope.label]
     const parts = scope.parts.filter((part) => key.scopes.includes(part.key))
-    return parts.length
-      ? [`${scope.label} : ${parts.map((part) => part.label).join(', ')}`]
-      : []
+    if (!parts.length) return []
+    return parts.length > 3
+      ? [`${scope.label} : ${parts.length}/${scope.parts.length}`]
+      : [`${scope.label} : ${parts.map((part) => part.label).join(', ')}`]
   })
 const formatDate = (value: string) =>
   new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(value))
@@ -76,7 +78,36 @@ function toggleScope(scope: Scope, on: boolean) {
   if (on) chosen.value.push(...keys)
 }
 
+/** Catégories dépliées ; une recherche déplie celles qu'elle trouve. */
+const opened = ref<string[]>([])
+const search = ref('')
+const plain = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/’/g, "'")
+    .toLowerCase()
+const shownScopes = computed(() => {
+  const query = plain(search.value.trim())
+  return props.data.scopes.flatMap((scope) => {
+    const all = !query || plain(scope.label).includes(query)
+    const parts = all
+      ? scope.parts
+      : scope.parts.filter((part) => plain(part.label).includes(query))
+    return parts.length
+      ? [{ scope, parts, open: !!query || opened.value.includes(scope.key) }]
+      : []
+  })
+})
+function toggleOpen(key: string) {
+  opened.value = opened.value.includes(key)
+    ? opened.value.filter((other) => other !== key)
+    : [...opened.value, key]
+}
+
 function openForm(key?: ApiKey) {
+  search.value = ''
+  opened.value = []
   editing.value = key ?? null
   name.value = key?.name ?? ''
   chosen.value = key
@@ -253,17 +284,26 @@ async function remove() {
               <small>Toutes les infos du site, même celles ajoutées plus tard</small>
             </span>
           </label>
+          <input
+            v-model="search"
+            type="search"
+            class="api-form__search"
+            placeholder="Rechercher un accès"
+            aria-label="Rechercher un accès"
+            @keydown.enter.prevent
+          />
           <div class="api-form__scopes">
             <fieldset
-              v-for="scope in data.scopes"
+              v-for="{ scope, parts, open } in shownScopes"
               :key="scope.key"
               class="api-group"
               :class="{ 'is-on': countIn(scope) }"
               :aria-label="scope.label"
             >
-              <label class="api-group__head">
+              <div class="api-group__head">
                 <input
                   type="checkbox"
+                  :aria-label="`Tout cocher : ${scope.label}`"
                   :checked="countIn(scope) === scope.parts.length"
                   :indeterminate="
                     countIn(scope) > 0 && countIn(scope) < scope.parts.length
@@ -272,14 +312,29 @@ async function remove() {
                     toggleScope(scope, ($event.target as HTMLInputElement).checked)
                   "
                 />
-                <strong>{{ scope.label }}</strong>
-                <small>{{ countIn(scope) }}/{{ scope.parts.length }}</small>
-              </label>
-              <label v-for="part in scope.parts" :key="part.key" class="api-group__part">
-                <input v-model="chosen" type="checkbox" :value="part.key" />
-                {{ part.label }}
-              </label>
+                <button
+                  type="button"
+                  :aria-expanded="open"
+                  :disabled="!!search.trim()"
+                  @click="toggleOpen(scope.key)"
+                >
+                  <strong>{{ scope.label }}</strong>
+                  <small>{{ countIn(scope) }}/{{ scope.parts.length }}</small>
+                  <Icon name="lucide:chevron-down" size="15" />
+                </button>
+                <InfoTip :label="scope.label" :text="scope.help" />
+              </div>
+              <div v-if="open" class="api-group__parts">
+                <div v-for="part in parts" :key="part.key">
+                  <label>
+                    <input v-model="chosen" type="checkbox" :value="part.key" />
+                    {{ part.label }}
+                  </label>
+                  <InfoTip :label="part.label" :text="part.help" />
+                </div>
+              </div>
             </fieldset>
+            <p v-if="!shownScopes.length" class="api-form__none">Aucun accès trouvé.</p>
           </div>
         </form>
       </template>
@@ -499,7 +554,8 @@ async function remove() {
   font-size: 12px;
 }
 
-.api-form__name input {
+.api-form__name input,
+.api-form__search {
   min-height: 40px;
   padding: 0 12px;
   border: 1px solid var(--dp-line);
@@ -510,40 +566,66 @@ async function remove() {
   font-size: 14px;
 }
 
-.api-form__name input:focus-visible {
+.api-form__name input:focus-visible,
+.api-form__search:focus-visible {
   border-color: var(--dp-accent);
   outline: 0;
 }
 
 .api-form__scopes {
-  columns: 2;
-  column-gap: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.api-form__none {
+  margin: 0;
+  padding: 20px;
+  color: var(--dp-text-2);
+  font-size: 13px;
+  text-align: center;
 }
 
 .api-group {
   min-width: 0;
-  margin: 0 0 10px;
-  padding: 4px 0;
+  margin: 0;
+  padding: 0;
   border: 1px solid var(--dp-line);
   border-radius: 10px;
-  break-inside: avoid;
 }
 
 .api-group.is-on {
   border-color: var(--dp-accent-line);
 }
 
-.api-group label {
+.api-group__head {
   display: flex;
   align-items: center;
+  padding: 0 8px 0 12px;
+}
+
+.api-group__head > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
   gap: 10px;
-  padding: 6px 12px;
-  font-size: 12.5px;
+  min-height: 40px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--dp-text);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.api-group label:hover {
-  background: var(--dp-panel-3);
+.api-group__head > button:disabled {
+  cursor: default;
+}
+
+.api-group__head > button:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: -2px;
 }
 
 .api-group__head strong {
@@ -558,12 +640,48 @@ async function remove() {
   font-variant-numeric: tabular-nums;
 }
 
-.api-group .api-group__part {
-  padding-left: 38px;
+.api-group__head > button svg,
+.api-group__head > button .iconify {
   color: var(--dp-text-2);
+  transition: transform 0.15s;
 }
 
-.api-group__part:has(input:checked) {
+.api-group__head [aria-expanded='true'] svg,
+.api-group__head [aria-expanded='true'] .iconify {
+  transform: rotate(180deg);
+}
+
+.api-group__parts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px 6px 8px 28px;
+}
+
+.api-group__parts > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-right: 4px;
+  border-radius: 7px;
+}
+
+.api-group__parts label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  color: var(--dp-text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.api-group__parts > div:hover {
+  background: var(--dp-panel-3);
+}
+
+.api-group__parts label:has(input:checked) {
   color: var(--dp-text);
 }
 
@@ -646,8 +764,8 @@ async function remove() {
 }
 
 @media (max-width: 640px) {
-  .api-form__scopes {
-    columns: 1;
+  .api-group__parts {
+    grid-template-columns: 1fr;
   }
 
   .api-keys__head,

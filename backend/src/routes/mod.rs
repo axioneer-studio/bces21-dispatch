@@ -29,6 +29,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(system::root))
         .routes(routes!(system::health))
         .routes(routes!(crate::controllers::on_duty::on_duty_details))
+        .routes(routes!(crate::controllers::on_duty::central))
         .routes(routes!(crate::controllers::on_duty::list_users))
         .routes(routes!(crate::websocket::handler::dispatch_ws))
         .merge(auth::router())
