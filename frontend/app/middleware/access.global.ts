@@ -11,6 +11,7 @@ const protectedPages: Record<string, string> = {
   '/direction': 'direction',
   '/administration': 'administration',
   '/en-service': 'on-duty',
+  '/logs': 'logs',
 }
 
 /**
@@ -89,6 +90,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (page === 'trainer') {
     if (user.is_super_admin || user.training_permissions.includes(TRAINER_PERMISSION))
       return
+    return navigateTo('/dispatch')
+  }
+  if (page === 'logs') {
+    if (user.is_super_admin || user.app_permissions?.includes(LOGS_PERMISSION)) return
     return navigateTo('/dispatch')
   }
   if (user.is_super_admin || user.page_access.includes(page)) return

@@ -193,6 +193,10 @@ export interface StockOrder {
   total_price: number
   total_weight: number
   created_at: string
+  /** Stock mis à jour avec la commande (`null` : pas encore). */
+  applied_at: string | null
+  /** Qui l'a fait ; vide pour les commandes d'avant la mise à jour en un clic. */
+  applied_by: string | null
 }
 
 /** Répa flotte faite par une entreprise (flotte du Dispatch vidée). */

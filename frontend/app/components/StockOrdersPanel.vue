@@ -10,6 +10,7 @@ import {
   formatCount,
   formatPrice,
   formatWeight,
+  isBloodDestructionLine,
   orderQuantity,
   orderRecap,
   stockApi,
@@ -305,6 +306,127 @@ async function setStatus(order: StockOrder, status: StockOrderStatus) {
     toast.error(apiError(err, 'Statut non enregistré.'))
   }
 }
+/** Poches de sang reçues avec la commande (article « Perfusion sanguine »). */
+function bloodReceived(order: StockOrder) {
+  const bloodIds = new Set(props.items.filter((i) => i.is_blood).map((i) => i.id))
+  return order.lines
+    .filter((line) => line.item_id !== null && bloodIds.has(line.item_id))
+    .reduce((total, line) => total + line.quantity, 0)
+}
+/** Bouton affiché tant que la commande n'est pas mise en stock ; grisé tant
+ *  qu'elle n'est pas livrée ou sans le droit Stock. */
+function canApply(order: StockOrder) {
+  return !order.applied_at
+}
+function applyBlocked(order: StockOrder) {
+  if (!props.canOrder) return 'Réservé au pôle Stock'
+  if (order.status !== 'delivered') return 'Disponible une fois la commande livrée'
+  return ''
+}
+function appliedTitle(order: StockOrder) {
+  if (!order.applied_by) return 'Stock à jour'
+  return `Stock à jour · ${order.applied_by}`
+}
+
+const applying = ref<number | null>(null)
+const applyVisible = ref(false)
+const toApply = ref<StockOrder | null>(null)
+const applyExpiry = ref('')
+
+/** Toujours une confirmation ; la péremption n'est demandée que pour des poches reçues. */
+function askApply(order: StockOrder) {
+  toApply.value = order
+  applyExpiry.value = ''
+  applyVisible.value = true
+}
+async function applyOrder(order: StockOrder, bloodExpiresOn?: string) {
+  applying.value = order.id
+  try {
+    const saved = await stockApi<StockOrder>(`/orders/${order.id}/apply`, 'POST', {
+      blood_expires_on: bloodExpiresOn || null,
+    })
+    Object.assign(order, saved)
+    toast.success('Stock mis à jour avec la commande.')
+    emit('changed')
+  } catch (err) {
+    toast.error(apiError(err, 'Mise à jour du stock impossible.'))
+  } finally {
+    applying.value = null
+  }
+}
+/** Ce que la mise à jour va faire, en une phrase. */
+interface ApplyRow {
+  key: string
+  name: string
+  image: string
+  quantity: number
+  kind: 'add' | 'blood' | 'destroy' | 'missing'
+  /** Emplacement · stock avant → après, ou ce qui arrive à la ligne. */
+  detail: string
+}
+/** Détail ligne par ligne de ce que la mise à jour va faire. */
+const applyRows = computed<ApplyRow[]>(() => {
+  const order = toApply.value
+  if (!order) return []
+  return order.lines
+    .filter((line) => line.quantity > 0)
+    .flatMap((line, index): ApplyRow[] => {
+      const key = `${index}-${line.name}`
+      if (isBloodDestructionLine(line)) {
+        return [
+          {
+            key,
+            name: 'Poches périmées détruites',
+            image: line.image_url,
+            quantity: line.quantity,
+            kind: 'destroy',
+            detail: 'Retirées des poches de sang',
+          },
+        ]
+      }
+      if (line.item_id === null) return []
+      const item = props.items.find((entry) => entry.id === line.item_id)
+      if (!item) {
+        return [
+          {
+            key,
+            name: line.name,
+            image: line.image_url,
+            quantity: line.quantity,
+            kind: 'missing',
+            detail: 'Retiré du catalogue : ignoré',
+          },
+        ]
+      }
+      const after = item.current_stock + line.quantity
+      return [
+        {
+          key,
+          name: item.name,
+          image: item.image_url || line.image_url,
+          quantity: line.quantity,
+          kind: item.is_blood ? 'blood' : 'add',
+          detail: item.is_blood
+            ? `Nouveau lot · ${formatCount(item.current_stock)} → ${formatCount(after)}`
+            : `${locationLabel(item.location)} · ${formatCount(item.current_stock)} → ${formatCount(after)}`,
+        },
+      ]
+    })
+})
+const applyMessage = computed(() =>
+  toApply.value
+    ? `Commande ${toApply.value.company_name} : le stock ne peut être mis à jour qu’une fois.`
+    : '',
+)
+const applyNeedsExpiry = computed(
+  () => !!toApply.value && bloodReceived(toApply.value) > 0,
+)
+function confirmApply() {
+  const order = toApply.value
+  if (order) void applyOrder(order, applyExpiry.value)
+  toApply.value = null
+}
+
 async function copyRecap(order: StockOrder) {
   try {
     await navigator.clipboard.writeText(orderRecap(order, props.items))
@@ -547,6 +669,35 @@ onBeforeUnmount(() => emit('editing', false))
             >{{ statusOf(order.status).emoji }} {{ statusOf(order.status).label }}</span
           >
           <button
+            v-if="canApply(order)"
+            type="button"
+            class="stk-icon-button stk-order-apply"
+            :class="{ 'is-busy': applying === order.id }"
+            :disabled="!!applyBlocked(order) || applying === order.id"
+            aria-label="Mettre à jour le stock"
+            data-tour="stock-order-apply"
+            :title="applyBlocked(order) || 'Mettre à jour le stock'"
+            @click="askApply(order)"
+          >
+            <Icon
+              :name="
+                applying === order.id ? 'lucide:loader-circle' : 'lucide:package-plus'
+              "
+              size="14"
+              :class="{ 'is-spinning': applying === order.id }"
+            />
+          </button>
+          <span
+            v-else-if="order.applied_at"
+            class="stk-icon-button stk-order-applied"
+            role="img"
+            :aria-label="appliedTitle(order)"
+            data-tour="stock-order-apply"
+            :title="appliedTitle(order)"
+          >
+            <Icon name="lucide:package-check" size="14" />
+          </span>
+          <button
             type="button"
             class="stk-icon-button"
             aria-label="Copier le récapitulatif"
@@ -642,7 +793,7 @@ onBeforeUnmount(() => emit('editing', false))
                 }}
                 périmée{{ expiredBags > 1 ? 's' : '' }} ·
                 {{ formatPrice(props.bloodSettings.price_per_bag) }} la poche · retirées
-                du stock à la commande
+                du stock à la mise à jour, une fois livrée
               </small>
               <small v-else>Aucune poche périmée à détruire.</small>
             </span>
@@ -767,6 +918,48 @@ onBeforeUnmount(() => emit('editing', false))
       icon="lucide:trash-2"
       @confirm="confirmDelete"
     />
+    <ConfirmDialog
+      v-model:visible="applyVisible"
+      title="Mettre à jour le stock"
+      :message="applyMessage"
+      wide
+      confirm-label="Mettre à jour"
+      icon="lucide:package-check"
+      :confirm-disabled="applyNeedsExpiry && !applyExpiry"
+      @confirm="confirmApply"
+    >
+      <template #content>
+        <div class="stk-apply">
+          <p class="stk-apply__label">Ce qui change</p>
+          <ul v-if="applyRows.length" class="stk-apply-list">
+            <li
+              v-for="row in applyRows"
+              :key="row.key"
+              class="stk-apply-row"
+              :class="`is-${row.kind}`"
+            >
+              <span class="stk-thumb stk-apply-row__thumb">
+                <img v-if="row.image" :src="row.image" alt="" />
+                <Icon v-else name="lucide:package" size="15" />
+              </span>
+              <span class="stk-apply-row__main">
+                <strong>{{ row.name }}</strong>
+                <small>{{ row.detail }}</small>
+              </span>
+              <span class="stk-apply-row__qty"
+                >{{ row.kind === 'destroy' ? '−' : row.kind === 'missing' ? '' : '+'
+                }}{{ formatCount(row.quantity) }}</span
+              >
+            </li>
+          </ul>
+          <p v-else class="stk-apply-empty">Aucune ligne ne change le stock.</p>
+          <label v-if="applyNeedsExpiry" class="stk-field stk-apply-expiry">
+            <span>Péremption des poches reçues <i>*</i></span>
+            <input v-model="applyExpiry" type="date" />
+          </label>
+        </div>
+      </template>
+    </ConfirmDialog>
     <StockCompaniesDialog
       v-model:visible="companiesVisible"
       :companies="props.companies"
@@ -982,6 +1175,130 @@ onBeforeUnmount(() => emit('editing', false))
 }
 .stk-order-list > li.is-open {
   border-color: var(--dp-accent-line);
+}
+/* Mettre à jour le stock : icône verte comme ses voisines copier / supprimer. */
+.stk-order-apply {
+  color: var(--dp-accent);
+}
+.stk-order-apply:hover:not(:disabled) {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.stk-order-apply.is-busy {
+  cursor: progress;
+}
+.stk-order-apply .is-spinning {
+  animation: stk-spin 0.9s linear infinite;
+}
+@keyframes stk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Déjà fait : même icône, grisée, sans clic. */
+.stk-order-applied,
+.stk-icon-button.stk-order-applied:hover {
+  border-color: transparent;
+  color: var(--dp-text-dim);
+  background: transparent;
+  opacity: 0.55;
+  cursor: help;
+}
+/* Remplit la fenêtre (jusqu'à 90 % de l'écran, comme une nouvelle commande) :
+   seule la liste défile, l'en-tête et les boutons restent visibles. */
+.stk-apply {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 18px 24px 20px;
+}
+.stk-apply__label {
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.stk-apply-list {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  /* L'espace gardé à droite évite que la barre touche les cartes. */
+  scrollbar-gutter: stable;
+  padding-right: 4px;
+}
+.stk-apply-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 14px 6px 8px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-panel-2);
+}
+.stk-apply-row__thumb {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+}
+.stk-apply-row__main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.stk-apply-row__main strong {
+  overflow: hidden;
+  color: var(--dp-text);
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-apply-row__main small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.stk-apply-row__qty {
+  padding: 3px 9px;
+  border-radius: 99px;
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.stk-apply-row.is-destroy .stk-apply-row__qty {
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+.stk-apply-row.is-missing {
+  opacity: 0.55;
+}
+.stk-apply-row.is-missing .stk-apply-row__qty {
+  color: var(--dp-text-dim);
+  background: transparent;
+  text-decoration: line-through;
+}
+.stk-apply-empty {
+  margin: 0;
+  color: var(--dp-text-dim);
+  font-size: 12px;
+}
+.stk-apply-expiry {
+  margin-top: 4px;
 }
 .stk-order-row {
   display: flex;

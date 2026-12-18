@@ -95,6 +95,9 @@ pub struct StockOrder {
     pub total_price: f64,
     pub total_weight: f64,
     pub created_at: DateTime<Utc>,
+    /// Stock mis à jour avec cette commande (vide : commande d'avant la mise à jour en un clic).
+    pub applied_at: Option<DateTime<Utc>>,
+    pub applied_by: Option<String>,
 }
 
 const ITEM_COLUMNS: &str = "i.id, i.location, i.position, i.name, i.emoji, i.image_url, i.unit_price, i.unit_weight, \
@@ -699,7 +702,7 @@ impl BloodBagDestruction {
     }
 }
 
-const ORDER_COLUMNS: &str = "id, company_id, company_name, ordered_by, status, lines, total_price, total_weight, created_at";
+const ORDER_COLUMNS: &str = "id, company_id, company_name, ordered_by, status, lines, total_price, total_weight, created_at, applied_at, applied_by";
 
 impl StockOrder {
     pub async fn latest(db: impl PgExecutor<'_>, limit: i64) -> sqlx::Result<Vec<Self>> {
@@ -745,6 +748,30 @@ impl StockOrder {
         .bind(id)
         .bind(status)
         .fetch_optional(db)
+        .await
+    }
+
+    pub async fn find(db: impl PgExecutor<'_>, id: i32) -> sqlx::Result<Option<Self>> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {ORDER_COLUMNS} FROM stock_company_orders WHERE id = $1 FOR UPDATE"
+        )))
+        .bind(id)
+        .fetch_optional(db)
+        .await
+    }
+
+    /// Note que le stock a été mis à jour avec la commande.
+    pub async fn mark_applied(
+        db: impl PgExecutor<'_>,
+        id: i32,
+        applied_by: &str,
+    ) -> sqlx::Result<Self> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "UPDATE stock_company_orders SET applied_at = now(), applied_by = $2 WHERE id = $1 RETURNING {ORDER_COLUMNS}"
+        )))
+        .bind(id)
+        .bind(applied_by)
+        .fetch_one(db)
         .await
     }
 

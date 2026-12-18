@@ -89,6 +89,17 @@ export interface FrequencyBounds {
   max: number | null
 }
 
+/** Lien important, géré dans Administration › Liens. */
+export interface DispatchLink {
+  id: number
+  title: string
+  url: string
+  /** `null` : aucun logo trouvé sur le site. */
+  logo_url: string | null
+  /** Logo des thèmes clairs ; `null` : le même. */
+  logo_light_url: string | null
+}
+
 export interface DispatchSnapshot {
   slots: DispatchSlot[]
   radios: DispatchRadio[]
@@ -97,6 +108,7 @@ export interface DispatchSnapshot {
   fleet: FleetEntry[]
   vehicles: Vehicle[]
   parking_spots: ParkingSpot[]
+  links?: DispatchLink[]
   /** Statuts d'intervention, gérés dans Administration. */
   statuses: InterventionStatus[]
   /** Ordre des cartes d'intervention par catégorie, réglé dans Administration. */

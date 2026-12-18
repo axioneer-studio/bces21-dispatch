@@ -88,4 +88,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
     page: 'administration',
     group: 'Gestion',
   },
+  {
+    to: '/logs',
+    label: 'Logs',
+    icon: 'lucide:scroll-text',
+    page: 'logs',
+    group: 'Gestion',
+  },
 ]

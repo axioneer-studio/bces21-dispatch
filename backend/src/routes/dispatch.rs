@@ -4,6 +4,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::controllers::dispatch as c;
+use crate::controllers::dispatch_links as l;
 use crate::controllers::temporary_tiles as t;
 use crate::state::AppState;
 
@@ -22,4 +23,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(t::get_emojis, t::set_emojis))
         .routes(routes!(t::update_tile, t::delete_tile))
         .routes(routes!(t::randomize_frequency))
+        .routes(routes!(l::list_links, l::create_link))
+        .routes(routes!(l::update_link, l::delete_link))
+        .routes(routes!(l::refresh_logo))
+        .routes(routes!(l::move_link))
+        .routes(routes!(l::get_logo))
 }

@@ -337,3 +337,119 @@ async fn autopsy_report_draft_preview_and_rights() {
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     db.drop_database().await;
 }
+
+#[tokio::test]
+async fn game_scores_keep_the_best_and_rank_players() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let other = User::insert_from_discord(
+        &db.pool,
+        "2000",
+        "rival",
+        None,
+        None,
+        true,
+        Utc::now(),
+    )
+    .await
+    .expect("compte");
+    let config = bces_dispatch::config::Config::for_tests();
+    let (rival, _) = session::issue_token(&config, &other).expect("jeton");
+    let router = app::build(state_with(db.pool.clone()));
+    let play = async |game: &str, token: &str, score: i64| {
+        let path = format!("/api/games/{game}/scores");
+        call(&router, send_json("PUT", &path, Some(token), &json!({"score": score})))
+            .await
+    };
+    let line = |rank: i64, name: &str, score: i64, is_me: bool| json!({"rank": rank, "name": name, "score": score, "is_me": is_me});
+
+    // Aux points : le plus grand gagne, un moins bon score ne remplace rien.
+    play("cargo", &token, 300).await;
+    play("cargo", &rival, 500).await;
+    let worse = play("cargo", &token, 200).await;
+    assert_eq!(worse.status, StatusCode::OK, "{:?}", worse.json);
+    let expected = json!([line(1, "rival", 500, false), line(2, "admin", 300, true)]);
+    assert_eq!(worse.json, expected);
+    let better = play("cargo", &token, 900).await;
+    assert_eq!(better.json[0], line(1, "admin", 900, true));
+
+    // Au temps : le plus petit gagne.
+    play("mines-small", &token, 40).await;
+    play("mines-small", &rival, 25).await;
+    let slower = play("mines-small", &rival, 60).await;
+    let expected = json!([line(1, "rival", 25, true), line(2, "admin", 40, false)]);
+    assert_eq!(slower.json, expected);
+
+    let snake = call(&router, get("/api/games/snake/scores", Some(&token))).await;
+    assert_eq!(snake.json, json!([]), "un classement par jeu");
+    assert_eq!(play("poker", &token, 5).await.status, StatusCode::NOT_FOUND);
+    let zero = play("cargo", &token, 0).await;
+    assert_eq!(zero.status, StatusCode::UNPROCESSABLE_ENTITY);
+    db.drop_database().await;
+}
+
+#[tokio::test]
+async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let send = async |method: &str, path: &str, body: Value| {
+        call(&router, send_json(method, path, Some(&token), &body)).await
+    };
+    const PATH: &str = "/api/admin/dispatch-links";
+    // Adresses locales : jamais contactées, donc sans logo.
+    let local = "http://127.0.0.1:1/";
+    let first =
+        send("POST", PATH, json!({"title": " Doc ", "url": "127.0.0.1:1/a"})).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.json);
+    assert_eq!(
+        first.json,
+        json!({"id": 1, "title": "Doc", "url": "https://127.0.0.1:1/a", "logo_url": null, "logo_light_url": null})
+    );
+    send("POST", PATH, json!({"title": "Carte", "url": local})).await;
+    let bad =
+        send("POST", PATH, json!({"title": "X", "url": "javascript:alert(1)"})).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let moved = send("POST", &format!("{PATH}/2/move?direction=-1"), Value::Null).await;
+    assert_eq!(moved.status, StatusCode::OK, "{:?}", moved.json);
+    let one = format!("{PATH}/1");
+    let renamed = send("PATCH", &one, json!({"title": "Wiki", "url": local})).await;
+    assert_eq!(renamed.json["title"], "Wiki");
+
+    sqlx::query("UPDATE dispatch_links SET logo = 'png' WHERE id = 1")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let lost = send("POST", &format!("{one}/logo"), Value::Null).await;
+    assert_eq!(lost.status, StatusCode::BAD_GATEWAY, "l'ancien logo reste");
+    send("PATCH", &format!("{PATH}/2"), json!({"title": "Plan", "url": local})).await;
+
+    let snapshot = call(&router, get("/api/dispatch/snapshot", Some(&token))).await;
+    let links = snapshot.json["links"].as_array().expect("liens");
+    assert_eq!(
+        (&links[0]["title"], &links[1]["title"]),
+        (&json!("Plan"), &json!("Wiki"))
+    );
+    let logo = links[1]["logo_url"].as_str().expect("logo");
+    let image = call(&router, get(logo, Some(&token))).await;
+    assert_eq!(&image.bytes[..], b"png");
+    // Sans logo clair, le même sert aux deux thèmes.
+    assert_eq!(links[1]["logo_light_url"], Value::Null);
+    let light = format!("{logo}&light=true");
+    let image = call(&router, get(&light, Some(&token))).await;
+    assert_eq!(&image.bytes[..], b"png");
+    sqlx::query("UPDATE dispatch_links SET logo_light = 'clair' WHERE id = 1")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let image = call(&router, get(&light, Some(&token))).await;
+    assert_eq!(&image.bytes[..], b"clair");
+    assert_eq!(call(&router, get(logo, None)).await.status, StatusCode::UNAUTHORIZED);
+
+    assert_eq!(send("DELETE", &one, Value::Null).await.status, StatusCode::OK);
+    assert_eq!(send("DELETE", &one, Value::Null).await.status, StatusCode::NOT_FOUND);
+    db.drop_database().await;
+}

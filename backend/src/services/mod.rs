@@ -31,6 +31,7 @@ pub mod me;
 pub mod morgue;
 pub mod on_duty;
 pub mod session;
+pub mod site_logo;
 pub mod stock;
 pub mod storage;
 pub mod temporary_tiles;

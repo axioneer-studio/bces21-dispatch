@@ -362,7 +362,7 @@ pub fn next_storm(now: chrono::DateTime<Tz>, at: NaiveTime) -> chrono::DateTime<
 }
 
 async fn run_storm(state: &AppState) -> anyhow::Result<()> {
-    dispatch::reset_dispatch(state, false).await?;
+    dispatch::reset_dispatch(state, false, None).await?;
     state.realtime.notify_data_changed("").await;
     tracing::info!("Tempête automatique : Dispatch réinitialisé");
     Ok(())

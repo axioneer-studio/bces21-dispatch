@@ -4,6 +4,10 @@ interface ShareDialogProps {
   title?: string
   /** Icône de l'en-tête (Lucide). */
   icon?: string
+  /** Couleur de l'icône : vert de l'application ou bleu d'information. */
+  tone?: 'accent' | 'info'
+  /** Popup à consulter : seul le bouton de fermeture reste. */
+  hideConfirm?: boolean
   error?: string
   confirmLabel?: string
   cancelLabel?: string
@@ -15,6 +19,8 @@ const props = withDefaults(defineProps<ShareDialogProps>(), {
   visible: false,
   title: 'Partager',
   icon: 'lucide:share-2',
+  tone: 'accent',
+  hideConfirm: false,
   error: '',
   confirmLabel: 'Enregistrer',
   cancelLabel: 'Annuler',
@@ -54,7 +60,10 @@ function onCancel() {
       >
         <header class="share-header">
           <div class="share-header__start">
-            <div class="share-header__icon">
+            <div
+              class="share-header__icon"
+              :class="{ 'share-header__icon--info': props.tone === 'info' }"
+            >
               <Icon :name="props.icon" size="18" />
             </div>
             <div class="share-header__info">
@@ -86,6 +95,7 @@ function onCancel() {
                 {{ props.cancelLabel }}
               </button>
               <button
+                v-if="!props.hideConfirm"
                 type="button"
                 class="share-button share-button--confirm"
                 :class="{ 'share-button--danger': props.danger }"
@@ -169,6 +179,12 @@ function onCancel() {
   color: var(--dp-accent);
   background: var(--dp-accent-soft);
   flex-shrink: 0;
+}
+
+.share-header__icon--info {
+  border-color: var(--dp-info-line);
+  color: var(--dp-info);
+  background: var(--dp-info-soft);
 }
 
 .share-header__info {

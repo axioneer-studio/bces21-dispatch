@@ -13,12 +13,15 @@ use crate::models::dispatch::{
     DispatchAssignment, DispatchNote, DispatchRadio, DispatchSlot, DispatchState,
     SlotWithAssignments, assigned_grades, first_central_employee,
 };
+use crate::models::dispatch_link::DispatchLink;
 use crate::models::fleet::{FleetEntry, ParkingSpot, Vehicle};
 use crate::models::hospital::RoomWithBeds;
 use crate::models::intervention_status::InterventionStatus;
+use crate::models::logs::StormLog;
 use crate::services::google_sheets::SheetsSettings;
 use crate::services::{crisis_link, dispatch_settings, hospital_places};
 use crate::state::AppState;
+use crate::views::dispatch::DispatchLinkOut;
 use crate::views::dispatch::{
     DispatchSnapshot, FleetEntryOut, InterventionStatusOut, ParkingSpotOut, RadioOut,
     SlotOut, StateOut, VehicleOut,
@@ -58,6 +61,7 @@ pub async fn build_snapshot(db: &PgPool) -> AppResult<DispatchSnapshot> {
         card_order,
         bounds,
         alerts,
+        links,
     ) = tokio::try_join!(
         DispatchRadio::all(db),
         DispatchState::get(db),
@@ -70,6 +74,7 @@ pub async fn build_snapshot(db: &PgPool) -> AppResult<DispatchSnapshot> {
         dispatch_settings::read_card_order(db),
         dispatch_settings::read_all_bounds(db),
         dispatch_settings::read_astreinte_alerts(db),
+        DispatchLink::all(db),
     )?;
     let mut status_views: Vec<InterventionStatusOut> =
         statuses.iter().map(InterventionStatusOut::from).collect();
@@ -83,6 +88,7 @@ pub async fn build_snapshot(db: &PgPool) -> AppResult<DispatchSnapshot> {
         fleet: fleet.iter().map(FleetEntryOut::from).collect(),
         vehicles: vehicles.iter().map(VehicleOut::from).collect(),
         parking_spots: parking_spots.iter().map(ParkingSpotOut::from).collect(),
+        links: links.iter().map(DispatchLinkOut::from).collect(),
         statuses: status_views,
         card_order,
         consultation_rooms: hospital_places::consultation_rooms_from(&rooms),
@@ -156,11 +162,27 @@ pub async fn push_employees_changed(state: &AppState) {
 
 /// Tempête : retire les affectations, éteint les radios, ferme l'hôpital et,
 /// sur demande, supprime les interventions.
+/// `triggered_by` : qui lance la Tempête (`None` = Tempête automatique), pour les Logs.
 pub async fn reset_dispatch(
     state: &AppState,
     delete_interventions: bool,
+    triggered_by: Option<&str>,
 ) -> AppResult<Value> {
     let mut tx = state.db.begin().await?;
+    let people = StormLog::assigned_people(&mut *tx).await?;
+    let deleted_interventions = if delete_interventions {
+        StormLog::intervention_count(&mut *tx).await?
+    } else {
+        0
+    };
+    StormLog::insert(
+        &mut *tx,
+        triggered_by,
+        &people,
+        delete_interventions,
+        i32::try_from(deleted_interventions).unwrap_or(i32::MAX),
+    )
+    .await?;
     if let Some(linked) = crisis_link::linked_slot_id(&mut tx).await? {
         crisis_link::slot_emptied(&mut tx, linked).await?;
     }

@@ -211,6 +211,11 @@ pub struct StockOrderOut {
     pub total_weight: f64,
     #[serde(serialize_with = "time::utc")]
     pub created_at: DateTime<Utc>,
+    /// Stock mis à jour avec la commande (`None` : pas encore).
+    #[serde(serialize_with = "time::opt_utc")]
+    pub applied_at: Option<DateTime<Utc>>,
+    /// Qui l'a fait ; vide pour les commandes d'avant la mise à jour en un clic.
+    pub applied_by: Option<String>,
 }
 
 impl From<&StockOrder> for StockOrderOut {
@@ -230,6 +235,8 @@ impl From<&StockOrder> for StockOrderOut {
             total_price: o.total_price,
             total_weight: o.total_weight,
             created_at: o.created_at,
+            applied_at: o.applied_at,
+            applied_by: o.applied_by.clone(),
         }
     }
 }

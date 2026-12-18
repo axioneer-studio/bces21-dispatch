@@ -25,9 +25,9 @@ use crate::views::stock::{
 use requests::{
     BloodBagBatchRequest, BloodDestroyerRequest, BloodDestructionCreate,
     BloodDonationRequest, BloodWindowRequest, LOCATIONS, StockCompanyRequest,
-    StockCurrentRequest, StockItemRequest, StockLocationRequest, StockOrderCreate,
-    StockOrderStatusRequest, StockPriceGroupRequest, StockReorderRequest,
-    StockSortRequest,
+    StockCurrentRequest, StockItemRequest, StockLocationRequest, StockOrderApplyRequest,
+    StockOrderCreate, StockOrderStatusRequest, StockPriceGroupRequest,
+    StockReorderRequest, StockSortRequest,
 };
 
 /// Clé d'emplacement en chemin (`Literal["frigo", "placard", "sang"]`).
@@ -424,6 +424,19 @@ pub async fn set_order_status(
     ValidJson(p): ValidJson<StockOrderStatusRequest>,
 ) -> AppResult<Json<StockOrderOut>> {
     Ok(Json(stock::set_order_status(&state, order_id, &p.status).await?))
+}
+
+#[utoipa::path(post, path = "/api/stock/orders/{order_id}/apply", tag = "stock", security(("session" = [])),
+    params(("order_id" = i32, Path)), request_body = StockOrderApplyRequest,
+    responses((status = 200, body = StockOrderOut), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody), (status = 422)))]
+pub async fn apply_order(
+    State(state): State<AppState>,
+    _: Require<StockPage>,
+    Require(user, ..): Require<StockManager>,
+    Path(order_id): Path<i32>,
+    ValidJson(p): ValidJson<StockOrderApplyRequest>,
+) -> AppResult<Json<StockOrderOut>> {
+    Ok(Json(stock::apply_order(&state, order_id, p.blood_expires_on, &user).await?))
 }
 
 #[utoipa::path(delete, path = "/api/stock/orders/{order_id}", tag = "stock", security(("session" = [])),

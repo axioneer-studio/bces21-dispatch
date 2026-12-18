@@ -342,6 +342,7 @@ const fleetRepairedCompany = computed(
  * Répa flotte : choix de l'entreprise puis confirmation ; la flotte se
  * recharge par le direct. Les entreprises sont relues à chaque ouverture.
  */
+const linksVisible = ref(false)
 const clearFleetVisible = ref(false)
 const clearingFleet = ref(false)
 const repairCompanies = ref<FleetRepairCompany[]>([])
@@ -420,6 +421,8 @@ async function finishNoteEdit() {
       @confirm="clearCentraleInfo"
       @cancel="clearCentraleVisible = false"
     />
+
+    <DispatchLinksDialog v-model:visible="linksVisible" :links="snapshot.links ?? []" />
 
     <FleetRepairDialog
       v-model:visible="clearFleetVisible"
@@ -658,7 +661,7 @@ async function finishNoteEdit() {
               aria-label="Faire la répa flotte : vider toute la flotte"
               @click="openFleetRepair"
             >
-              <Icon name="lucide:wrench" size="11" />
+              <Icon name="lucide:wrench" size="12" />
             </button>
             <button
               v-if="!spectator"
@@ -669,7 +672,7 @@ async function finishNoteEdit() {
               aria-label="Ajouter une ligne à la flotte"
               @click="addFleetEntry"
             >
-              <Icon name="lucide:plus" size="11" />
+              <Icon name="lucide:plus" size="12" />
             </button>
           </header>
           <FleetPanel
@@ -684,6 +687,15 @@ async function finishNoteEdit() {
             <Icon name="lucide:notebook-pen" size="12" />
             <span>Prise de note centrale</span>
             <span v-if="savingNote" class="dp__note-status">Mise à jour…</span>
+            <button
+              type="button"
+              class="z__links"
+              title="Liens importants"
+              aria-label="Ouvrir les liens importants"
+              @click="linksVisible = true"
+            >
+              <Icon name="lucide:globe" size="12" />
+            </button>
           </header>
           <textarea
             v-if="editingNote"
@@ -799,7 +811,30 @@ async function finishNoteEdit() {
 }
 
 .z--notes .z__head {
+  position: relative;
   justify-content: center;
+}
+
+/* Liens importants : même taille et même place que le « + » de la flotte. */
+.z__links {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 3px;
+  color: var(--dp-on-info);
+  background: var(--dp-info);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.z__links:hover {
+  background: color-mix(in srgb, var(--dp-info) 88%, var(--dp-lift));
 }
 
 .dp__note-input {
@@ -1246,7 +1281,7 @@ async function finishNoteEdit() {
 
 .z__head--fleet .z__plus {
   position: absolute;
-  top: 50%;
+  top: 5px;
   right: 8px;
   display: grid;
   width: 16px;
@@ -1258,7 +1293,6 @@ async function finishNoteEdit() {
   align-items: center;
   justify-content: center;
   place-items: center;
-  transform: translateY(-50%);
 }
 
 /* Date de la dernière répa : pastille orange douce, poussée à droite. */
@@ -1292,7 +1326,7 @@ async function finishNoteEdit() {
 /* Répa flotte : bouton orange à gauche du +, même taille que lui. */
 .z__head--fleet .z__clear {
   position: absolute;
-  top: 50%;
+  top: 5px;
   right: 28px;
   display: grid;
   width: 16px;
@@ -1304,7 +1338,6 @@ async function finishNoteEdit() {
   color: #fff;
   background: var(--dp-warn);
   cursor: pointer;
-  transform: translateY(-50%);
   transition:
     background 0.12s ease,
     color 0.12s ease;

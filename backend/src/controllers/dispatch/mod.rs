@@ -70,7 +70,10 @@ pub async fn reset_assignments(
             "Votre grade ne vous autorise pas à supprimer les interventions.",
         ));
     }
-    Ok(Json(dispatch::reset_dispatch(&state, payload.delete_interventions).await?))
+    let by = crate::services::stock::user_name(&state, &user).await?;
+    Ok(Json(
+        dispatch::reset_dispatch(&state, payload.delete_interventions, Some(&by)).await?,
+    ))
 }
 
 /// Nouvelle intervention ou consultation.
@@ -79,11 +82,11 @@ pub async fn reset_assignments(
     responses((status = 201, body = SlotOut), (status = 403, body = ErrorBody), (status = 422)))]
 pub async fn create_slot(
     State(state): State<AppState>,
-    _: Require<ManageSlots>,
+    Require(user, ..): Require<ManageSlots>,
     _: Require<DispatchPage>,
     ValidJson(payload): ValidJson<SlotCreateRequest>,
 ) -> AppResult<(StatusCode, Json<SlotOut>)> {
-    let slot = dispatch_board::create_slot(&state, &payload.kind).await?;
+    let slot = dispatch_board::create_slot(&state, &payload.kind, &user).await?;
     Ok((StatusCode::CREATED, Json(SlotOut::from(&slot))))
 }
 
@@ -93,12 +96,13 @@ pub async fn create_slot(
     responses((status = 200, body = SlotOut), (status = 404, body = ErrorBody), (status = 422)))]
 pub async fn update_slot(
     State(state): State<AppState>,
-    _: Require<ManageSlots>,
+    Require(user, ..): Require<ManageSlots>,
     _: Require<DispatchPage>,
     Path(slot_id): Path<i32>,
     ValidJson(payload): ValidJson<SlotUpdateRequest>,
 ) -> AppResult<Json<SlotOut>> {
-    let slot = dispatch_board::update_slot(&state, slot_id, payload.into()).await?;
+    let slot =
+        dispatch_board::update_slot(&state, slot_id, payload.into(), &user).await?;
     Ok(Json(SlotOut::from(&slot)))
 }
 
@@ -108,11 +112,11 @@ pub async fn update_slot(
     responses((status = 200, body = MessageResponse), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
 pub async fn delete_slot(
     State(state): State<AppState>,
-    _: Require<ManageSlots>,
+    Require(user, ..): Require<ManageSlots>,
     _: Require<DispatchPage>,
     Path(slot_id): Path<i32>,
 ) -> AppResult<Json<MessageResponse>> {
-    dispatch_board::delete_slot(&state, slot_id).await?;
+    dispatch_board::delete_slot(&state, slot_id, &user).await?;
     Ok(Json(MessageResponse::new("Supprimé")))
 }
 
@@ -122,12 +126,13 @@ pub async fn delete_slot(
     responses((status = 200, body = SlotOut), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 pub async fn assign_user(
     State(state): State<AppState>,
-    _: Require<ManageAssignments>,
+    Require(user, ..): Require<ManageAssignments>,
     _: Require<DispatchPage>,
     Path(slot_id): Path<i32>,
     ValidJson(payload): ValidJson<AssignRequest>,
 ) -> AppResult<Json<SlotOut>> {
-    let slot = dispatch_board::assign(&state, slot_id, payload.employee_id).await?;
+    let slot =
+        dispatch_board::assign(&state, slot_id, payload.employee_id, &user).await?;
     Ok(Json(SlotOut::from(&slot)))
 }
 
@@ -137,11 +142,11 @@ pub async fn assign_user(
     responses((status = 200, body = SlotOut), (status = 404, body = ErrorBody)))]
 pub async fn unassign_user(
     State(state): State<AppState>,
-    _: Require<ManageAssignments>,
+    Require(user, ..): Require<ManageAssignments>,
     _: Require<DispatchPage>,
     Path((slot_id, employee_id)): Path<(i32, i32)>,
 ) -> AppResult<Json<SlotOut>> {
-    let slot = dispatch_board::unassign(&state, slot_id, employee_id).await?;
+    let slot = dispatch_board::unassign(&state, slot_id, employee_id, &user).await?;
     Ok(Json(SlotOut::from(&slot)))
 }
 

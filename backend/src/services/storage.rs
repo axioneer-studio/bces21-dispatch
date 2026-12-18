@@ -23,7 +23,8 @@ pub struct StorageError(pub String);
 #[derive(Clone)]
 pub struct Storage {
     client: Option<Client>,
-    endpoint: String,
+    /// Base des adresses publiques (`S3_PUBLIC_URL`, sinon `S3_ENDPOINT`).
+    public_base: String,
     bucket: String,
     fernet: Option<Fernet>,
 }
@@ -87,7 +88,11 @@ impl Storage {
         };
         Self {
             client,
-            endpoint: config.s3_endpoint.clone(),
+            public_base: if config.s3_public_url.is_empty() {
+                config.s3_endpoint.clone()
+            } else {
+                config.s3_public_url.clone()
+            },
             bucket: config.s3_bucket.clone(),
             fernet,
         }
@@ -120,7 +125,7 @@ impl Storage {
 
     /// Adresse publique d'un objet : `endpoint/bucket/clé`.
     pub fn public_url(&self, key: &str) -> String {
-        format!("{}/{}/{}", self.endpoint.trim_end_matches('/'), self.bucket, key)
+        format!("{}/{}/{}", self.public_base.trim_end_matches('/'), self.bucket, key)
     }
 
     // --- Compte de service Google (chiffré) ---
@@ -312,6 +317,18 @@ mod tests {
         assert_eq!(
             storage.public_url("images/logos/a.webp"),
             "https://s3.example.com/bces/images/logos/a.webp"
+        );
+    }
+
+    #[test]
+    fn public_url_prefers_the_public_base() {
+        let mut config = Config::for_tests();
+        config.s3_endpoint = "http://rustfs:9000".into();
+        config.s3_public_url = "http://localhost:9000/".into();
+        config.s3_bucket = "bces".into();
+        assert_eq!(
+            Storage::new(&config).public_url("images/a.webp"),
+            "http://localhost:9000/bces/images/a.webp"
         );
     }
 

@@ -13,6 +13,8 @@ interface ConfirmDialogProps {
   closeOnConfirm?: boolean
   /** Bouton de confirmation grisé (ex. choix obligatoire pas encore fait). */
   confirmDisabled?: boolean
+  /** Largeur des grandes fenêtres (760 px, comme une nouvelle commande). */
+  wide?: boolean
 }
 
 const props = withDefaults(defineProps<ConfirmDialogProps>(), {
@@ -28,6 +30,7 @@ const props = withDefaults(defineProps<ConfirmDialogProps>(), {
   busy: false,
   closeOnConfirm: true,
   confirmDisabled: false,
+  wide: false,
 })
 
 const emit = defineEmits<{
@@ -58,6 +61,7 @@ function onCancel() {
     >
       <section
         class="confirm-panel"
+        :class="{ 'confirm-panel--wide': props.wide }"
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
@@ -169,6 +173,9 @@ function onCancel() {
   border-radius: 16px;
   overflow: hidden;
   animation: confirm-panel-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.confirm-panel--wide {
+  width: min(760px, 94%);
 }
 
 .confirm-header {

@@ -24,6 +24,19 @@ export default defineNuxtConfig({
     localApiEndpoint: '/_nuxt_icon',
   },
 
+  // Inter et Cascadia Code viennent de Google. Les autres services sont coupés :
+  // une panne chez l'un d'eux suffisait à faire échouer la construction.
+  fonts: {
+    providers: {
+      adobe: false,
+      bunny: false,
+      fontshare: false,
+      fontsource: false,
+      googleicons: false,
+      npm: false,
+    },
+  },
+
   css: ['~/assets/css/main.css', '~/assets/css/dispatch.css'],
 
   vite: {
@@ -98,6 +111,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** Journal des requêtes : NUXT_REQUEST_LOG=false le coupe, =all ajoute /_nuxt. */
     requestLog: 'true',
+    /** Adresse de l'API pour le serveur Nuxt (NUXT_API_SERVER_BASE) ; vide : apiBase. */
+    apiServerBase: '',
     public: {
       appVersion: frontendPackage.version,
       apiBase: publicApiBase,

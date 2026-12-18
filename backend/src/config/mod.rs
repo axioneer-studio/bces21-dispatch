@@ -53,6 +53,10 @@ pub struct Config {
     pub status_sync_interval_seconds: u64,
 
     pub s3_endpoint: String,
+    /// Adresse des fichiers publics vue par le navigateur, si elle diffère de
+    /// `s3_endpoint` (dev Docker : `http://rustfs:9000` côté API,
+    /// `http://localhost:9000` côté navigateur). Vide : `s3_endpoint`.
+    pub s3_public_url: String,
     pub s3_region: String,
     pub s3_bucket: String,
     pub s3_access_key: String,
@@ -177,6 +181,7 @@ impl Config {
             cleanup_interval_seconds: number("cleanup_interval_seconds", 60 * 30)?,
             status_sync_interval_seconds: number("status_sync_interval_seconds", 10)?,
             s3_endpoint: string("s3_endpoint", ""),
+            s3_public_url: string("s3_public_url", "").trim().to_owned(),
             s3_region: string("s3_region", "us-east-1"),
             s3_bucket: string("s3_bucket", ""),
             s3_access_key: string("s3_access_key", ""),
@@ -266,6 +271,7 @@ impl Config {
             cleanup_interval_seconds: 1800,
             status_sync_interval_seconds: 10,
             s3_endpoint: String::new(),
+            s3_public_url: String::new(),
             s3_region: "us-east-1".into(),
             s3_bucket: String::new(),
             s3_access_key: String::new(),

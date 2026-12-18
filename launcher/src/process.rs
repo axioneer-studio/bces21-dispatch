@@ -22,6 +22,8 @@ pub struct State {
     /// Shell running the service inside a separate Linux terminal.
     pub backend_shell_pid: Option<u32>,
     pub frontend_shell_pid: Option<u32>,
+    /// Launcher running the containers (Docker mode).
+    pub docker_launcher_pid: Option<u32>,
 }
 
 /// One managed service, as recorded in the state.
@@ -49,13 +51,22 @@ impl State {
         })
     }
 
-    /// All recorded PIDs (services and their shells).
+    pub fn docker_launcher(&self) -> Option<Managed> {
+        self.docker_launcher_pid.map(|pid| Managed {
+            pid,
+            group: false,
+            shell_pid: None,
+        })
+    }
+
+    /// All recorded PIDs (services, their shells, Docker launcher).
     pub fn pids(&self) -> Vec<u32> {
         [
             self.backend_pid,
             self.frontend_pid,
             self.backend_shell_pid,
             self.frontend_shell_pid,
+            self.docker_launcher_pid,
         ]
         .into_iter()
         .flatten()

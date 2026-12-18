@@ -210,6 +210,11 @@ export function presetVariables(preset: AppearancePreset): Record<string, string
     variables['--dp-danger'] = preset.states.danger
     variables['--dp-warn'] = preset.states.warn
     variables['--dp-info'] = preset.states.info
+    variables['--dp-on-info'] =
+      contrastRatio(preset.states.info, '#000000') >=
+      contrastRatio(preset.states.info, '#ffffff')
+        ? '#000000'
+        : '#ffffff'
   }
   return variables
 }

@@ -142,6 +142,7 @@ const [
   { data: initialRequests },
   { data: initialSettings },
   { data: initialParkingSpots },
+  { data: initialLinks },
   { data: initialGroups },
   { data: initialStatuses },
   { data: initialStorm },
@@ -184,6 +185,12 @@ const [
   ),
   useAsyncData('admin-parking-spots', () =>
     $fetch<ParkingSpot[]>('/api/admin/parking-spots', {
+      credentials: 'include',
+      headers: requestHeaders,
+    }),
+  ),
+  useAsyncData('admin-dispatch-links', () =>
+    $fetch<DispatchLink[]>('/api/admin/dispatch-links', {
       credentials: 'include',
       headers: requestHeaders,
     }),
@@ -526,6 +533,7 @@ const adminSections = [
   'statuses',
   'groups',
   'parking',
+  'links',
   'settings',
 ] as const
 const { active: activeAdminSection, select: selectAdminSection } = useHashTab(
@@ -1064,6 +1072,127 @@ async function deleteSpot(spot: ParkingSpot) {
         cause,
         'Suppression de l’emplacement impossible.',
       )
+    }
+  })
+}
+
+// --- Liens importants du Dispatch (bouton globe de la prise de note) ---
+const links = ref<DispatchLink[]>(initialLinks.value ?? [])
+const linkForm = reactive({ title: '', url: '' })
+const savingLink = ref(false)
+const workingLinkIds = ref<number[]>([])
+const linkKey = (link: DispatchLink) =>
+  JSON.stringify([link.title.trim(), link.url.trim()])
+watch(
+  links,
+  (list) => {
+    const next = { ...catalogBaseline.value }
+    for (const link of list) next[`l${link.id}`] = linkKey(link)
+    catalogBaseline.value = next
+  },
+  { immediate: true },
+)
+const linkDirty = (link: DispatchLink) =>
+  catalogBaseline.value[`l${link.id}`] !== linkKey(link)
+function resetLink(link: DispatchLink) {
+  const saved = catalogBaseline.value[`l${link.id}`]
+  if (saved) [link.title, link.url] = JSON.parse(saved) as [string, string]
+}
+
+async function createLink() {
+  if (savingLink.value || !linkForm.title.trim() || !linkForm.url.trim()) return
+  adminError.value = ''
+  savingLink.value = true
+  try {
+    const link = await $fetch<DispatchLink>('/api/admin/dispatch-links', {
+      method: 'POST',
+      body: { ...linkForm },
+      credentials: 'include',
+    })
+    // La mise à jour en direct a pu l'ajouter avant cette réponse.
+    if (!links.value.some((item) => item.id === link.id))
+      links.value = [...links.value, link]
+    linkForm.title = ''
+    linkForm.url = ''
+    if (!link.logo_url) toast.info('Lien ajouté, sans logo : le site n’en donne pas.')
+  } catch (cause) {
+    adminError.value = messageFromError(cause, 'Ajout du lien impossible.')
+  } finally {
+    savingLink.value = false
+  }
+}
+
+async function saveLink(link: DispatchLink) {
+  await withWorking(workingLinkIds, link.id, async () => {
+    try {
+      const saved = await $fetch<DispatchLink>(`/api/admin/dispatch-links/${link.id}`, {
+        method: 'PATCH',
+        body: { title: link.title, url: link.url },
+        credentials: 'include',
+      })
+      Object.assign(link, saved)
+      catalogBaseline.value[`l${link.id}`] = linkKey(link)
+    } catch (cause) {
+      adminError.value = messageFromError(cause, 'Modification du lien impossible.')
+    }
+  })
+}
+
+async function refreshLinkLogo(link: DispatchLink) {
+  await withWorking(workingLinkIds, link.id, async () => {
+    try {
+      const saved = await $fetch<DispatchLink>(
+        `/api/admin/dispatch-links/${link.id}/logo`,
+        {
+          method: 'POST',
+          credentials: 'include',
+        },
+      )
+      link.logo_url = saved.logo_url
+      link.logo_light_url = saved.logo_light_url
+      toast.success('Logo récupéré.')
+    } catch (cause) {
+      toast.error(messageFromError(cause, 'Récupération du logo impossible.'))
+    }
+  })
+}
+
+async function moveLink(link: DispatchLink, direction: -1 | 1) {
+  await withWorking(workingLinkIds, link.id, async () => {
+    try {
+      linksLive.apply(
+        await $fetch<DispatchLink[]>(`/api/admin/dispatch-links/${link.id}/move`, {
+          method: 'POST',
+          query: { direction },
+          credentials: 'include',
+        }),
+      )
+    } catch (cause) {
+      adminError.value = messageFromError(cause, 'Déplacement du lien impossible.')
+    }
+  })
+}
+
+async function deleteLink(link: DispatchLink) {
+  if (
+    !(await askConfirm({
+      title: 'Supprimer le lien',
+      message: `Supprimer le lien « ${link.title} » ?`,
+      confirmLabel: 'Supprimer',
+      danger: true,
+      icon: 'lucide:trash-2',
+    }))
+  )
+    return
+  await withWorking(workingLinkIds, link.id, async () => {
+    try {
+      await $fetch(`/api/admin/dispatch-links/${link.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+      links.value = links.value.filter((item) => item.id !== link.id)
+    } catch (cause) {
+      adminError.value = messageFromError(cause, 'Suppression du lien impossible.')
     }
   })
 }
@@ -1708,9 +1837,9 @@ watch(
     siteNameDraft.value = name
   },
 )
-const siteNameDirty = computed(
-  () => (siteNameDraft.value.trim() || 'BCES') !== branding.value.name,
-)
+/** Nom affiché dans les aperçus : celui saisi, « BCES » si le champ est vide. */
+const siteNamePreview = computed(() => siteNameDraft.value.trim() || 'BCES')
+const siteNameDirty = computed(() => siteNamePreview.value !== branding.value.name)
 
 async function saveSiteName() {
   if (siteNameSaving.value || !siteNameDirty.value) return
@@ -1816,6 +1945,7 @@ function statusLabel(status: string) {
 const usersLive = useLiveList(users)
 const rolesLive = useLiveList(roles)
 const parkingSpotsLive = useLiveList(parkingSpots)
+const linksLive = useLiveList(links)
 const statusesLive = useLiveList(interventionStatuses)
 const groupsLive = useLiveList(groups)
 
@@ -1848,6 +1978,7 @@ async function refreshAdministration() {
     refreshSettings(),
     refreshStorm(),
     fetchAdmin<ParkingSpot[]>('/api/admin/parking-spots').then(parkingSpotsLive.apply),
+    fetchAdmin<DispatchLink[]>('/api/admin/dispatch-links').then(linksLive.apply),
     fetchAdmin<AdminInterventionStatus[]>('/api/admin/intervention-statuses').then(
       statusesLive.apply,
     ),
@@ -2114,6 +2245,18 @@ useLiveRefresh(refreshAdministration, {
       >
         <Icon name="lucide:map-pin" size="16" /> Stationnement
         <span>{{ parkingSpots.length }}</span>
+      </button>
+      <button
+        id="admin-tab-links"
+        type="button"
+        role="tab"
+        :aria-selected="activeAdminSection === 'links'"
+        aria-controls="admin-links"
+        :class="{ 'is-active': activeAdminSection === 'links' }"
+        @click="selectAdminSection('links')"
+      >
+        <Icon name="lucide:globe" size="16" /> Liens
+        <span>{{ links.length }}</span>
       </button>
       <button
         id="admin-tab-settings"
@@ -2790,6 +2933,180 @@ useLiveRefresh(refreshAdministration, {
     </section>
 
     <section
+      v-show="activeAdminSection === 'links'"
+      id="admin-links"
+      class="admin-section"
+      role="tabpanel"
+      aria-labelledby="admin-tab-links"
+      tabindex="0"
+    >
+      <div class="admin-section__heading">
+        <div class="admin-section__intro">
+          <span class="admin-section__icon"><Icon name="lucide:globe" size="18" /></span>
+          <div>
+            <h2>Liens importants</h2>
+            <p>
+              Ouverts par le bouton globe de la prise de note centrale, au Dispatch. Le
+              logo du site est récupéré automatiquement.
+            </p>
+          </div>
+        </div>
+      </div>
+      <form
+        class="admin-catalog-create admin-catalog-create--link"
+        @submit.prevent="createLink"
+      >
+        <p class="admin-new__title"><Icon name="lucide:plus" size="13" /> Nouveau lien</p>
+        <label
+          ><span>Titre</span
+          ><input
+            v-model="linkForm.title"
+            required
+            maxlength="64"
+            placeholder="Ex. Protocoles"
+        /></label>
+        <label
+          ><span>Adresse</span
+          ><input
+            v-model="linkForm.url"
+            required
+            maxlength="2000"
+            inputmode="url"
+            autocomplete="off"
+            placeholder="https://…"
+        /></label>
+        <button
+          class="admin-button admin-button--primary"
+          type="submit"
+          :disabled="savingLink || !linkForm.title.trim() || !linkForm.url.trim()"
+        >
+          <Icon
+            :name="savingLink ? 'lucide:loader-circle' : 'lucide:plus'"
+            size="14"
+            :class="{ 'admin-spin': savingLink }"
+          />
+          {{ savingLink ? 'Ajout…' : 'Ajouter ce lien' }}
+        </button>
+      </form>
+      <div v-if="links.length" class="admin-list-toolbar">
+        <span class="admin-list-toolbar__count"
+          >{{ links.length }} lien{{ links.length > 1 ? 's' : '' }}</span
+        >
+        <span class="admin-list-toolbar__hint">
+          <Icon name="lucide:pencil" size="12" /> Cliquez sur un texte pour le modifier.
+        </span>
+      </div>
+      <div v-if="links.length" class="admin-links">
+        <form
+          v-for="(link, index) in links"
+          :key="link.id"
+          class="admin-spot admin-link"
+          :class="{ 'is-dirty': linkDirty(link) }"
+          @submit.prevent="saveLink(link)"
+        >
+          <span class="admin-card-order__moves">
+            <button
+              type="button"
+              class="admin-card-order__move"
+              :disabled="index === 0 || workingLinkIds.length > 0"
+              :aria-label="`Monter ${link.title}`"
+              @click="moveLink(link, -1)"
+            >
+              <Icon name="lucide:chevron-up" size="15" />
+            </button>
+            <button
+              type="button"
+              class="admin-card-order__move"
+              :disabled="index === links.length - 1 || workingLinkIds.length > 0"
+              :aria-label="`Descendre ${link.title}`"
+              @click="moveLink(link, 1)"
+            >
+              <Icon name="lucide:chevron-down" size="15" />
+            </button>
+          </span>
+          <SiteLogo :src="link.logo_url" :light-src="link.logo_light_url" />
+          <label
+            ><span class="sr-only">Titre</span
+            ><input v-model="link.title" class="admin-ghost" required maxlength="64"
+          /></label>
+          <label
+            ><span class="sr-only">Adresse</span
+            ><input
+              v-model="link.url"
+              class="admin-ghost"
+              required
+              maxlength="2000"
+              inputmode="url"
+          /></label>
+          <div class="admin-inline-actions">
+            <template v-if="linkDirty(link)">
+              <button
+                type="button"
+                class="admin-icon-button"
+                title="Annuler la modification"
+                aria-label="Annuler la modification"
+                :disabled="workingLinkIds.includes(link.id)"
+                @click="resetLink(link)"
+              >
+                <Icon name="lucide:undo-2" size="14" />
+              </button>
+              <button
+                type="submit"
+                class="admin-icon-button admin-icon-button--save"
+                title="Enregistrer"
+                aria-label="Enregistrer"
+                :disabled="
+                  workingLinkIds.includes(link.id) ||
+                  !link.title.trim() ||
+                  !link.url.trim()
+                "
+              >
+                <Icon
+                  :name="
+                    workingLinkIds.includes(link.id)
+                      ? 'lucide:loader-circle'
+                      : 'lucide:check'
+                  "
+                  size="14"
+                  :class="{ 'admin-spin': workingLinkIds.includes(link.id) }"
+                />
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="admin-icon-button"
+              title="Récupérer de nouveau le logo"
+              :aria-label="`Récupérer de nouveau le logo de ${link.title}`"
+              :disabled="workingLinkIds.includes(link.id)"
+              @click="refreshLinkLogo(link)"
+            >
+              <Icon
+                name="lucide:refresh-cw"
+                size="14"
+                :class="{ 'admin-spin': workingLinkIds.includes(link.id) }"
+              />
+            </button>
+            <button
+              type="button"
+              class="admin-icon-button admin-icon-button--danger"
+              title="Supprimer"
+              :aria-label="`Supprimer ${link.title}`"
+              :disabled="workingLinkIds.includes(link.id)"
+              @click="deleteLink(link)"
+            >
+              <Icon name="lucide:trash-2" size="14" />
+            </button>
+          </div>
+        </form>
+      </div>
+      <div v-if="!links.length" class="admin-empty">
+        <Icon name="lucide:globe" size="21" />
+        <p>Aucun lien enregistré.</p>
+      </div>
+    </section>
+
+    <section
       v-show="activeAdminSection === 'statuses'"
       id="admin-statuses"
       ref="statusSection"
@@ -3265,37 +3582,40 @@ useLiveRefresh(refreshAdministration, {
             <div class="admin-branding__sidebar" aria-hidden="true">
               <div class="admin-branding__sidebar-brand">
                 <img :src="branding.logo_url" alt="" width="28" height="28" />
-                <span class="admin-branding__sidebar-name">{{
-                  siteNameDraft.trim() || 'BCES'
-                }}</span>
+                <span class="admin-branding__sidebar-name">{{ siteNamePreview }}</span>
                 <span class="admin-branding__sidebar-version"> v{{ appVersion }} </span>
               </div>
               <div class="admin-branding__sidebar-nav">
                 <p class="admin-branding__sidebar-group">Opérations</p>
                 <span class="is-active">
-                  <i><Icon name="lucide:radio-tower" size="16" /></i>Dispatch
+                  <i><Icon name="lucide:radio-tower" size="18" /></i>Dispatch
                 </span>
                 <span>
-                  <i><Icon name="lucide:hospital" size="16" /></i>Hôpital
+                  <i><Icon name="lucide:hospital" size="18" /></i>Hôpital
                 </span>
               </div>
             </div>
-            <div class="admin-branding__info">
+            <div class="admin-branding__info admin-branding__name-info">
               <div class="admin-branding__meta">
-                <label for="admin-branding-name" class="admin-storm__time-label">
-                  Nom du site
-                </label>
-                <span class="admin-storm__time-help">
-                  Barre latérale, pages de connexion et titre des onglets (« Dispatch •
-                  {{ siteNameDraft.trim() || 'BCES' }} »).
+                <span class="admin-branding__title">
+                  <label for="admin-branding-name" class="admin-storm__time-label">
+                    Nom du site
+                  </label>
+                  <span
+                    class="admin-branding__badge"
+                    :class="{
+                      'admin-branding__badge--custom': siteNamePreview !== 'BCES',
+                    }"
+                  >
+                    {{ siteNamePreview === 'BCES' ? 'Par défaut' : 'Personnalisé' }}
+                  </span>
                 </span>
-                <span class="admin-storm__time-help">
+                <span id="admin-branding-name-help" class="admin-storm__time-help">
                   Laisser vide pour revenir à « BCES ».
                 </span>
               </div>
               <div class="admin-branding__name-row">
                 <div class="admin-branding__field">
-                  <Icon name="lucide:type" size="15" aria-hidden="true" />
                   <input
                     id="admin-branding-name"
                     v-model="siteNameDraft"
@@ -3304,15 +3624,27 @@ useLiveRefresh(refreshAdministration, {
                     placeholder="BCES"
                     autocomplete="off"
                     spellcheck="false"
+                    aria-describedby="admin-branding-name-help"
                     @keydown.esc="siteNameDraft = branding.name"
                   />
                   <span class="admin-branding__count">
                     {{ siteNameDraft.length }}/32
                   </span>
+                  <button
+                    v-if="siteNameDirty && !siteNameSaving"
+                    type="button"
+                    class="admin-branding__undo"
+                    title="Annuler"
+                    aria-label="Annuler la modification du nom"
+                    @click="siteNameDraft = branding.name"
+                  >
+                    <Icon name="lucide:undo-2" size="14" />
+                  </button>
                 </div>
                 <button
                   type="submit"
-                  class="admin-button admin-button--primary"
+                  class="admin-button"
+                  :class="{ 'admin-button--primary': siteNameDirty }"
                   :disabled="siteNameSaving || !siteNameDirty"
                 >
                   <Icon
@@ -3322,15 +3654,21 @@ useLiveRefresh(refreshAdministration, {
                   />
                   {{ siteNameSaving ? 'Enregistrement…' : 'Enregistrer' }}
                 </button>
-                <button
-                  v-if="siteNameDirty && !siteNameSaving"
-                  type="button"
-                  class="admin-button"
-                  @click="siteNameDraft = branding.name"
-                >
-                  <Icon name="lucide:undo-2" size="14" />
-                  Annuler
-                </button>
+              </div>
+            </div>
+            <!-- Les deux autres endroits où le nom apparaît. -->
+            <div class="admin-branding__places" aria-hidden="true">
+              <div class="admin-branding__place">
+                <small>Onglet du navigateur</small>
+                <span class="admin-branding__tab">
+                  <img :src="branding.logo_url" alt="" width="16" height="16" />
+                  <span>Dispatch • {{ siteNamePreview }}</span>
+                  <Icon name="lucide:x" size="12" />
+                </span>
+              </div>
+              <div class="admin-branding__place">
+                <small>Page de connexion</small>
+                <span class="admin-branding__login">{{ siteNamePreview }} Connexion</span>
               </div>
             </div>
           </form>
@@ -5661,6 +5999,9 @@ useLiveRefresh(refreshAdministration, {
 .admin-catalog-create--single {
   grid-template-columns: minmax(160px, 1fr) auto;
 }
+.admin-catalog-create--link {
+  grid-template-columns: minmax(140px, 0.6fr) minmax(180px, 1fr) auto;
+}
 .admin-catalog-create > label {
   display: grid;
   gap: 5px;
@@ -6292,7 +6633,26 @@ useLiveRefresh(refreshAdministration, {
   align-items: center;
   gap: 6px;
 }
+
+/* --- Liens importants : une ligne par lien --- */
+.admin-links {
+  display: grid;
+  gap: 5px;
+}
+.admin-link {
+  grid-template-columns: auto 30px minmax(0, 0.6fr) minmax(0, 1fr) 106px;
+}
 @media (max-width: 760px) {
+  .admin-catalog-create--link {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-link {
+    grid-template-columns: auto 30px minmax(0, 1fr) auto;
+  }
+  .admin-link > label:last-of-type {
+    grid-column: 3 / -1;
+    grid-row: 2;
+  }
   .admin-vehicle-cols {
     display: none;
   }
@@ -7557,8 +7917,10 @@ useLiveRefresh(refreshAdministration, {
 /* Mêmes couleurs et proportions que components/AppSidebar.vue. */
 .admin-branding__sidebar {
   flex: none;
-  width: 230px;
-  max-width: 42%;
+  box-sizing: border-box;
+  /* Même largeur intérieure que la barre latérale étendue (223 px + bords). */
+  width: 225px;
+  max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--dp-line);
   border-radius: 10px;
@@ -7574,9 +7936,9 @@ useLiveRefresh(refreshAdministration, {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 56px;
+  height: var(--dp-header-height);
   padding: 0 15px;
-  border-bottom: 1px solid var(--dp-line);
+  border-bottom: 1px solid var(--dp-header-line);
 }
 .admin-branding__sidebar-brand img {
   flex: none;
@@ -7611,7 +7973,7 @@ useLiveRefresh(refreshAdministration, {
 .admin-branding__sidebar-nav {
   display: grid;
   gap: 2px;
-  padding: 12px 8px 10px;
+  padding: 14px 8px 10px;
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
@@ -7624,7 +7986,7 @@ useLiveRefresh(refreshAdministration, {
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-.admin-branding__sidebar-nav span {
+.admin-branding__sidebar-nav > span {
   position: relative;
   display: flex;
   align-items: center;
@@ -7714,6 +8076,82 @@ useLiveRefresh(refreshAdministration, {
   color: var(--dp-text-dim);
   font-weight: 400;
 }
+.admin-branding__undo {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: -6px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dp-text-dim);
+  background: transparent;
+  cursor: pointer;
+}
+.admin-branding__undo:hover {
+  color: var(--dp-text);
+  background: var(--dp-panel-2);
+}
+/* Les textes d'aide se suivent, sans la hauteur réservée des autres réglages. */
+.admin-branding .admin-storm__time-help {
+  min-height: 0;
+}
+.admin-branding__name {
+  flex-wrap: wrap;
+}
+.admin-branding__name-info {
+  flex: 1 1 340px;
+}
+.admin-branding__places {
+  display: grid;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 380px;
+  gap: 14px;
+  margin-left: auto;
+  padding: 4px 4px 4px 22px;
+  border-left: 1px solid var(--dp-line);
+}
+.admin-branding__place {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 6px;
+}
+.admin-branding__place small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-branding__tab {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel-2);
+  font-size: 12px;
+}
+.admin-branding__tab img,
+.admin-branding__tab .iconify {
+  flex: none;
+}
+.admin-branding__tab > span:not(.iconify),
+.admin-branding__login {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-branding__login {
+  max-width: 100%;
+  color: var(--dp-text);
+  font-size: 17px;
+  font-weight: 700;
+}
 .admin-branding__count {
   flex: none;
   color: var(--dp-text-dim);
@@ -7788,7 +8226,19 @@ useLiveRefresh(refreshAdministration, {
 @media (max-width: 520px) {
   .admin-branding__card {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
+  }
+  .admin-branding__name-info,
+  .admin-branding__places {
+    flex: none;
+    max-width: none;
+  }
+  .admin-branding__places {
+    margin-left: 0;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--dp-line);
+    border-left: 0;
   }
   .admin-branding__preview {
     align-self: center;
