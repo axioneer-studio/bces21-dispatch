@@ -1,8 +1,9 @@
 //! `bces-dev` : lance l'environnement de développement de BCES Dispatch
 //! (backend Rust avec `cargo watch`, frontend Nuxt), l'arrête et affiche son
-//! état, sous Windows, Linux et WSL2.
+//! état, sous Windows, Linux et WSL2, sur la machine ou dans Docker.
 
 mod backend;
+mod docker;
 mod frontend;
 mod process;
 mod project;
@@ -13,9 +14,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use crate::backend::{BackendMode, prepare_backend};
+use crate::docker::{Target, ask_target};
 use crate::frontend::{dev_command, prepare_frontend};
 use crate::process::{
     State, ensure_not_running, load_state, pid_alive, save_state, terminate,
@@ -43,18 +45,50 @@ struct Cli {
 #[derive(Subcommand, Debug, PartialEq, Eq)]
 enum Commands {
     /// Prepare dependencies and start backend + frontend (default)
-    Start {
-        /// Run the compiled backend binary instead of `cargo watch -x run`
-        #[arg(long)]
-        no_watch: bool,
-        /// Run both services in this terminal with prefixed logs
-        #[arg(long)]
-        inline: bool,
-    },
+    Start(StartOptions),
     /// Stop the processes started by this launcher
     Stop,
     /// Display launcher process status
     Status,
+}
+
+/// Without these options, `start` asks where to run.
+#[derive(Args, Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct StartOptions {
+    /// Run in Docker
+    #[arg(long, conflicts_with_all = ["no_docker", "no_watch", "inline"])]
+    docker: bool,
+    /// Run on this machine, without Docker
+    #[arg(long)]
+    no_docker: bool,
+    /// Docker: with local PostgreSQL and RustFS containers
+    #[arg(long, requires = "docker", conflicts_with_all = ["no_local", "no_docker", "no_watch", "inline"])]
+    local: bool,
+    /// Docker: with the database and S3 of launcher/docker/.env
+    #[arg(long, requires = "docker", conflicts_with_all = ["no_docker", "no_watch", "inline"])]
+    no_local: bool,
+    /// Without Docker: run the compiled backend binary instead of `cargo watch -x run`
+    #[arg(long)]
+    no_watch: bool,
+    /// Without Docker: run both services in this terminal with prefixed logs
+    #[arg(long)]
+    inline: bool,
+}
+
+impl StartOptions {
+    /// Answer to « in Docker? », when the options give it.
+    fn docker_choice(self) -> Option<bool> {
+        if self.docker {
+            Some(true)
+        } else {
+            (self.no_docker || self.no_watch || self.inline).then_some(false)
+        }
+    }
+
+    /// Answer to « local PostgreSQL and RustFS? », when the options give it.
+    fn local_choice(self) -> Option<bool> {
+        (self.local || self.no_local).then_some(self.local)
+    }
 }
 
 #[tokio::main]
@@ -62,18 +96,29 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let root = resolve_root(cli.root.as_deref(), &std::env::current_dir()?)?;
     let paths = ProjectPaths::in_user_cache(root)?;
-    match cli.command.unwrap_or(Commands::Start {
-        no_watch: false,
-        inline: false,
-    }) {
-        Commands::Start {
-            no_watch,
-            inline,
-        } => start(&paths, no_watch, inline).await,
-        Commands::Stop => {
-            stop(&paths);
-            Ok(())
+    match cli.command.unwrap_or(Commands::Start(StartOptions::default())) {
+        Commands::Start(options) => {
+            let target = ask_target(options.docker_choice(), options.local_choice())?;
+            // After the questions: another launcher may have started meanwhile.
+            ensure_not_running(&paths.state)?;
+            match target {
+                Target::Docker {
+                    local,
+                } => {
+                    let state = State {
+                        docker_launcher_pid: Some(std::process::id()),
+                        ..State::default()
+                    };
+                    // Two launchers would remove each other's containers.
+                    save_state(&paths.state, &state)?;
+                    let result = docker::start(&paths, local).await;
+                    clean_state(&paths);
+                    result
+                }
+                Target::Native => start(&paths, options.no_watch, options.inline).await,
+            }
         }
+        Commands::Stop => stop(&paths),
         Commands::Status => {
             status(&paths);
             Ok(())
@@ -138,7 +183,6 @@ fn clean_state(paths: &ProjectPaths) {
 }
 
 async fn start(paths: &ProjectPaths, no_watch: bool, inline: bool) -> Result<()> {
-    ensure_not_running(&paths.state)?;
     check_ports()?;
     let mode = prepare_backend(paths, no_watch)?;
     prepare_frontend(paths)?;
@@ -182,6 +226,7 @@ async fn start(paths: &ProjectPaths, no_watch: bool, inline: bool) -> Result<()>
         frontend_group: Some(frontend.group),
         backend_shell_pid: backend.shell_pid,
         frontend_shell_pid: frontend.shell_pid,
+        docker_launcher_pid: None,
     };
     if let Err(error) = save_state(&paths.state, &state) {
         eprintln!(
@@ -231,7 +276,7 @@ fn describe(result: std::io::Result<std::process::ExitStatus>) -> String {
     }
 }
 
-fn stop(paths: &ProjectPaths) {
+fn stop(paths: &ProjectPaths) -> Result<()> {
     let state = load_state(&paths.state);
     let mut found = false;
     for (name, managed) in [("frontend", state.frontend()), ("backend", state.backend())]
@@ -242,12 +287,24 @@ fn stop(paths: &ProjectPaths) {
             terminate(managed);
         }
     }
+    if let Some(managed) = state.docker_launcher().filter(|m| pid_alive(m.pid)) {
+        found = true;
+        println!("[BCES] Stopping the Docker launcher (PID {})...", managed.pid);
+        terminate(managed);
+    }
     clean_state(paths);
     if found {
         println!("[BCES] Stop signal sent.");
-    } else {
+    }
+    if !docker::running_services(paths).is_empty() {
+        found = true;
+        println!("[BCES] Stopping the Docker containers...");
+        docker::down(paths)?;
+    }
+    if !found {
         println!("[BCES] No launcher-managed processes found.");
     }
+    Ok(())
 }
 
 fn status_line(name: &str, pid: Option<u32>, url: &str) -> String {
@@ -259,6 +316,13 @@ fn status_line(name: &str, pid: Option<u32>, url: &str) -> String {
 }
 
 fn status(paths: &ProjectPaths) {
+    let containers = docker::running_services(paths);
+    if !containers.is_empty() {
+        println!("[RUNNING] Docker containers: {}", containers.join(", "));
+        println!("[BCES] Backend : {BACKEND_URL}");
+        println!("[BCES] Frontend: {FRONTEND_URL}");
+        return;
+    }
     let state = load_state(&paths.state);
     println!("{}", status_line("Backend", state.backend_pid, BACKEND_URL));
     println!("{}", status_line("Frontend", state.frontend_pid, FRONTEND_URL));
@@ -291,20 +355,46 @@ mod tests {
         assert_eq!(cli.command, None);
         assert_eq!(
             parse(&["start"]).command,
-            Some(Commands::Start {
-                no_watch: false,
-                inline: false
-            })
+            Some(Commands::Start(StartOptions::default()))
         );
         assert_eq!(
             parse(&["start", "--no-watch", "--inline"]).command,
-            Some(Commands::Start {
+            Some(Commands::Start(StartOptions {
                 no_watch: true,
-                inline: true
-            })
+                inline: true,
+                ..StartOptions::default()
+            }))
         );
         assert_eq!(parse(&["stop"]).command, Some(Commands::Stop));
         assert_eq!(parse(&["status"]).command, Some(Commands::Status));
+    }
+
+    fn choices(args: &[&str]) -> (Option<bool>, Option<bool>) {
+        match parse(args).command {
+            Some(Commands::Start(options)) => {
+                (options.docker_choice(), options.local_choice())
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn options_answer_the_docker_questions() {
+        assert_eq!(choices(&["start"]), (None, None));
+        assert_eq!(choices(&["start", "--docker"]), (Some(true), None));
+        assert_eq!(choices(&["start", "--docker", "--local"]), (Some(true), Some(true)));
+        assert_eq!(
+            choices(&["start", "--docker", "--no-local"]),
+            (Some(true), Some(false))
+        );
+        assert_eq!(choices(&["start", "--no-docker"]), (Some(false), None));
+        assert_eq!(choices(&["start", "--inline"]), (Some(false), None));
+        for args in [
+            ["bces-dev", "start", "--docker", "--inline"],
+            ["bces-dev", "start", "--no-docker", "--local"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

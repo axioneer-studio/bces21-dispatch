@@ -86,6 +86,11 @@ impl ProjectPaths {
         }
     }
 
+    /// Launcher state directory of this checkout (no Compose file in it).
+    pub fn state_dir(&self) -> PathBuf {
+        self.state.parent().unwrap_or(&self.root).to_path_buf()
+    }
+
     /// Layout in the user's cache directory (created if needed).
     pub fn in_user_cache(root: PathBuf) -> Result<Self> {
         let cache = dirs::cache_dir()

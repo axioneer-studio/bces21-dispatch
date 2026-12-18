@@ -1,0 +1,124 @@
+# Développement dans Docker : backend (cargo watch), frontend (Nuxt) et Redis, avec
+# rechargement à chaud du code du dépôt. Lancé par bces-dev (launcher/), avec la
+# configuration de launcher/docker/.env.
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Base installée sur ce PC : host.docker.internal dans DATABASE_URL.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ../../backend:/app
+      # Dans des volumes : le target/ du PC (autre système) n'est pas touché.
+      - backend-target:/app/target
+      - cargo-registry:/usr/local/cargo/registry
+    # --poll : les modifications faites sous Windows n'envoient pas d'événement
+    # au conteneur. Le binaire part de /tmp pour ne pas lire backend/.env.
+    command:
+      - cargo
+      - watch
+      - --poll
+      - --why
+      - -w
+      - src
+      - -w
+      - assets
+      - -w
+      - migrations
+      - -w
+      - Cargo.toml
+      - -w
+      - Cargo.lock
+      - -x
+      - build
+      - -s
+      - cd /tmp && exec /app/target/debug/bces-dispatch-api
+    init: true
+    # Le frontend attend cette réponse. La première compilation (ou une erreur à
+    # corriger) peut durer : les échecs ne comptent pas pendant start_period.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fsS",
+          "-o",
+          "/dev/null",
+          "http://127.0.0.1:8000/health",
+        ]
+      start_period: 1h
+      start_interval: 2s
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      # Appels du navigateur, puis ceux du serveur Nuxt (réseau Docker).
+      NUXT_PUBLIC_API_BASE: http://localhost:8000
+      API_INTERNAL_BASE: http://backend:8000
+      NUXT_API_SERVER_BASE: http://backend:8000
+      NUXT_TELEMETRY_DISABLED: "1"
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "500"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../../frontend:/app
+      - frontend-node-modules:/app/node_modules
+      - frontend-nuxt:/app/.nuxt
+    # Paquets réinstallés seulement quand package-lock.json a changé.
+    command:
+      - sh
+      - -c
+      - |
+        if ! cmp -s package-lock.json node_modules/.installed-lock; then
+          npm ci && cp package-lock.json node_modules/.installed-lock || exit 1
+        fi
+        exec npm run dev -- --host 0.0.0.0 --port 3000
+    init: true
+
+  # Cache et diffusion temps réel, comme en production : rien n'est conservé.
+  redis:
+    image: redis:7-alpine
+    command:
+      [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "64mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  backend-target:
+  cargo-registry:
+  frontend-node-modules:
+  frontend-nuxt:

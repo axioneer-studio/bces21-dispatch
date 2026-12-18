@@ -18,6 +18,8 @@ cargo run -- start
 
 Au premier lancement, le launcher prépare les dépendances et crée `backend/.env` depuis [le fichier d’exemple](backend/.env.example), s’il n’existe pas. Ajoutez vos identifiants Discord dans `backend/.env`, puis relancez le launcher.
 
+Le launcher demande s’il faut lancer le projet dans Docker, puis, si oui, s’il faut aussi PostgreSQL et RustFS en local. Dans ce mode, ni Node.js ni PostgreSQL ne sont à installer et la configuration est dans `launcher/docker/.env` : voir [le mode Docker](launcher/README.md#mode-docker).
+
 Une fois les services démarrés, ouvrez :
 
 - **Interface BCES Dispatch** : [http://localhost:3000](http://localhost:3000)

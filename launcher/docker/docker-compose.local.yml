@@ -1,0 +1,90 @@
+# PostgreSQL et RustFS (S3) locaux, ajoutés à docker-compose.dev.yml quand on
+# répond « y » à la seconde question du launcher. La base et le S3 de .env sont
+# alors ignorés. Identifiants de développement, ports ouverts sur ce PC seulement.
+
+services:
+  backend:
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/bces_dispatch
+      S3_ENDPOINT: http://rustfs:9000
+      S3_PUBLIC_URL: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: bces-dispatch
+      S3_ACCESS_KEY: bcesdev
+      S3_SECRET_KEY: bcesdevsecret
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: bces_dispatch
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h : le serveur temporaire de la première initialisation n'écoute pas en TCP.
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "postgres",
+          "-d",
+          "bces_dispatch",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_ACCESS_KEY: bcesdev
+      RUSTFS_SECRET_KEY: bcesdevsecret
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fsS",
+          "-o",
+          "/dev/null",
+          "http://127.0.0.1:9000/health",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Crée le bucket, avec images/ lisible par le navigateur, puis s'arrête.
+  rustfs-init:
+    image: rustfs/rc:latest
+    environment:
+      RC_HOST_dev: http://bcesdev:bcesdevsecret@rustfs:9000
+    entrypoint: ["sh", "-c"]
+    command:
+      - rc mb --ignore-existing dev/bces-dispatch && rc anonymous set download dev/bces-dispatch/images
+    depends_on:
+      rustfs:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  rustfs-data:

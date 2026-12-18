@@ -33,10 +33,10 @@ export default defineEventHandler(async (event) => {
   if (!code || !state) return redirect(event, '/?error=missing_code')
 
   const config = useRuntimeConfig()
-  const apiBase = String(config.public.apiBase || 'http://localhost:8000').replace(
-    /\/$/,
-    '',
-  )
+  // apiServerBase : dans Docker en développement, localhost est le conteneur Nuxt.
+  const apiBase = String(
+    config.apiServerBase || config.public.apiBase || 'http://localhost:8000',
+  ).replace(/\/$/, '')
 
   // Transmet les cookies (dont le cookie d'état OAuth) au backend
   let data: ExchangeResponse | undefined

@@ -98,6 +98,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** Journal des requêtes : NUXT_REQUEST_LOG=false le coupe, =all ajoute /_nuxt. */
     requestLog: 'true',
+    /** Adresse de l'API pour le serveur Nuxt (NUXT_API_SERVER_BASE) ; vide : apiBase. */
+    apiServerBase: '',
     public: {
       appVersion: frontendPackage.version,
       apiBase: publicApiBase,

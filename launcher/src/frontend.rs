@@ -18,8 +18,10 @@ pub fn dev_command() -> CommandLine {
     CommandLine::new(npm_program(), &["run", "dev", "--", "--port", "3000"])
 }
 
+/// npm writes `node_modules/.package-lock.json`. The directory alone proves
+/// nothing: Docker mode creates it empty to mount its volume.
 pub fn needs_install(frontend: &Path, marker: &Path) -> bool {
-    !frontend.join("node_modules").is_dir()
+    !frontend.join("node_modules").join(".package-lock.json").is_file()
         || fingerprint_changed(marker, &fingerprint(&dependency_files(frontend)))
 }
 
@@ -63,6 +65,10 @@ mod tests {
         fs::write(dir.path().join("package.json"), "{}").unwrap();
         assert!(needs_install(dir.path(), &marker), "no node_modules");
         fs::create_dir(dir.path().join("node_modules")).unwrap();
+        fs::write(&marker, fingerprint(&dependency_files(dir.path()))).unwrap();
+        assert!(needs_install(dir.path(), &marker), "empty node_modules");
+        fs::write(dir.path().join("node_modules/.package-lock.json"), "{}").unwrap();
+        fs::remove_file(&marker).unwrap();
         assert!(needs_install(dir.path(), &marker), "no marker yet");
         fs::write(&marker, fingerprint(&dependency_files(dir.path()))).unwrap();
         assert!(!needs_install(dir.path(), &marker));
