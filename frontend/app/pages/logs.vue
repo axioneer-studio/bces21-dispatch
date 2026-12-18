@@ -416,6 +416,55 @@ const authorChoices = computed(() => [
     ],
   },
 ])
+
+/** Ce qui est caché : `kind:tuiles` (un type) ou `by:Noah Roos` (une personne). */
+type Exclusion = `kind:${Kind}` | `by:${string}`
+const excluded = ref<Exclusion[]>([])
+const isExcluded = (key: Exclusion) => excluded.value.includes(key)
+/** Un type ou un auteur choisi exprès est toujours montré. */
+const usesExclusion = (key: Exclusion) =>
+  key.startsWith('kind:') ? activeKind.value === 'tout' : !author.value
+const activeExclusions = computed(() => excluded.value.filter(usesExclusion))
+const exclusionGroups = computed(() =>
+  [
+    ...GROUPS.map((group) => ({
+      label: group.label,
+      options: group.kinds.map(({ key, label, icon }) => ({
+        value: `kind:${key}` as Exclusion,
+        label,
+        icon: icon as string,
+      })),
+    })),
+    {
+      label: 'Personnes',
+      options: authors.value.map((name) => ({
+        value: `by:${name}` as Exclusion,
+        label: name,
+        icon: name === AUTOMATIC ? 'lucide:clock' : 'lucide:user-round',
+      })),
+    },
+  ]
+    .map((group) => ({
+      ...group,
+      options: group.options.filter(
+        ({ value }) => usesExclusion(value) && !isExcluded(value),
+      ),
+    }))
+    .filter((group) => group.options.length),
+)
+const exclusionLabel = (key: Exclusion) =>
+  key.startsWith('kind:') ? kindOf(key.slice(5) as Kind).label : key.slice(3)
+/** Le menu ajoute à la liste ; il ne garde pas de choix. */
+const exclusionChoice = computed<Exclusion | ''>({
+  get: () => '',
+  set: (key) => {
+    if (key && !isExcluded(key)) excluded.value = [...excluded.value, key]
+  },
+})
+function include(key: Exclusion) {
+  excluded.value = excluded.value.filter((other) => other !== key)
+}
+
 const searchText = (line: LogLine) =>
   normalize(
     [
@@ -434,7 +483,8 @@ const matching = computed(() => {
   const words = normalize(search.value).split(/\s+/).filter(Boolean)
   const range = periodRange.value
   return lines.value.filter((line) => {
-    if (author.value && line.by !== author.value) return false
+    if (author.value ? line.by !== author.value : isExcluded(`by:${line.by}`))
+      return false
     const at = Date.parse(line.at)
     if (range && (at < range[0] || at >= range[1])) return false
     if (!words.length) return true
@@ -442,14 +492,18 @@ const matching = computed(() => {
     return words.every((word) => text.includes(word))
   })
 })
+/** « Toute l’activité », sans les types exclus. */
+const allKinds = computed(() =>
+  matching.value.filter((line) => !isExcluded(`kind:${line.kind}`)),
+)
 const kindCounts = computed(() => {
-  const counts: Record<string, number> = { tout: matching.value.length }
+  const counts: Record<string, number> = { tout: allKinds.value.length }
   for (const line of matching.value) counts[line.kind] = (counts[line.kind] ?? 0) + 1
   return counts
 })
 const shown = computed(() =>
   activeKind.value === 'tout'
-    ? matching.value
+    ? allKinds.value
     : matching.value.filter((line) => line.kind === activeKind.value),
 )
 /** Colonne de gauche : tout, puis chaque thème. */
@@ -459,13 +513,16 @@ const title = computed(() =>
   activeKind.value === 'tout' ? ALL.label : kindOf(activeKind.value).label,
 )
 const hasFilters = computed(() =>
-  Boolean(search.value.trim() || author.value || period.value),
+  Boolean(
+    search.value.trim() || author.value || period.value || activeExclusions.value.length,
+  ),
 )
 function resetFilters() {
   search.value = ''
   author.value = ''
   period.value = ''
   periodDay.value = ''
+  excluded.value = []
 }
 
 // --- Lignes identiques à la suite (« ×N »), puis par jour ---
@@ -499,7 +556,7 @@ const groups = computed(() => {
 const PAGE_SIZE = 100
 const limit = ref(PAGE_SIZE)
 const feed = useTemplateRef<HTMLElement>('feed')
-watch([activeKind, search, author, period, periodDay], () => {
+watch([activeKind, search, author, period, periodDay, excluded], () => {
   limit.value = PAGE_SIZE
   feed.value?.scrollTo({ top: 0 })
 })
@@ -675,6 +732,26 @@ async function confirmClear() {
           icon="lucide:user-round"
           :groups="authorChoices"
         />
+        <SelectMenu
+          v-if="exclusionGroups.length"
+          v-model="exclusionChoice"
+          label="Exclure des logs"
+          icon="lucide:eye-off"
+          placeholder="Exclure…"
+          :groups="exclusionGroups"
+        />
+        <button
+          v-for="key in activeExclusions"
+          :key="key"
+          type="button"
+          class="logs-excluded"
+          :aria-label="`Ne plus exclure : ${exclusionLabel(key)}`"
+          title="Ne plus exclure"
+          @click="include(key)"
+        >
+          <span>{{ exclusionLabel(key) }}</span>
+          <Icon name="lucide:x" size="13" />
+        </button>
         <button v-if="hasFilters" type="button" class="logs-button" @click="resetFilters">
           <Icon name="lucide:x" size="14" /> Réinitialiser
         </button>
@@ -768,14 +845,13 @@ async function confirmClear() {
             </ol>
           </section>
 
-          <button
-            v-if="groups.length > limit"
-            type="button"
-            class="logs-button logs-next"
-            @click="limit += PAGE_SIZE"
-          >
-            Afficher plus
-          </button>
+          <div v-if="groups.length > limit" class="logs-next">
+            <button type="button" @click="limit += PAGE_SIZE">
+              Afficher la suite
+              <small>{{ groups.length - limit }}</small>
+              <Icon name="lucide:chevron-down" size="14" />
+            </button>
+          </div>
 
           <div v-if="!groups.length" class="logs-empty">
             <span class="logs-empty__icon" aria-hidden="true">
@@ -1226,9 +1302,78 @@ async function confirmClear() {
   line-height: 1.6;
 }
 
+/* La suite : au milieu d'un trait qui ferme la liste. */
 .logs-next {
   display: flex;
-  margin: 16px auto 0;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 24px 0;
+}
+
+.logs-next::before,
+.logs-next::after {
+  height: 1px;
+  flex: 1;
+  background: var(--dp-line);
+  content: '';
+}
+
+.logs-next button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 16px;
+  border: 1px solid var(--dp-line);
+  border-radius: 999px;
+  background: var(--dp-panel);
+  color: var(--dp-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.logs-next button:hover {
+  border-color: var(--dp-accent-line);
+  background: var(--dp-accent-soft);
+}
+
+.logs-next small {
+  color: var(--dp-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.logs-excluded {
+  display: inline-flex;
+  min-height: 34px;
+  max-width: 220px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--dp-danger-line);
+  border-radius: 9px;
+  background: var(--dp-danger-soft);
+  color: var(--dp-text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.logs-excluded > span:not(.iconify) {
+  overflow: hidden;
+  text-decoration: line-through;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logs-excluded:hover {
+  border-color: var(--dp-danger);
 }
 
 .logs-empty {
