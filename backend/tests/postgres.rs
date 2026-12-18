@@ -516,8 +516,8 @@ async fn site_actions_are_logged_as_sentences() {
     assert_eq!(note, ["admin a modifié la prise de note centrale [Note vide>RAS]"]);
 
     let person = json!({"first_name": "Mike", "last_name": "Ross"});
-    let employee = send("POST", "/api/employees", person).await["id"].clone();
-    let path = format!("/api/employees/{employee}");
+    let id = send("POST", "/api/employees", person).await["id"].clone();
+    let path = format!("/api/employees/{id}");
     send("PATCH", &path, json!({"phone": "555-123456"})).await;
     let rh = sentences("rh").await;
     assert_eq!(rh[0], "admin a modifié l’employé Mike Ross [Téléphone •••>•••]");
@@ -525,7 +525,7 @@ async fn site_actions_are_logged_as_sentences() {
 
     let pole =
         send("POST", "/api/trainings", json!({"name": "Chirurgie", "emoji": "🔪"}));
-    let member = format!("/api/trainings/{}/employees/{employee}", pole.await["id"]);
+    let member = format!("/api/trainings/{}/employees/{id}", pole.await["id"]);
     send("PUT", &member, json!({"status": "in_progress"})).await;
     send("PUT", &member, json!({"status": "lead"})).await;
     let poles = sentences("poles").await;
