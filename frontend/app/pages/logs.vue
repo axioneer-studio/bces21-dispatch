@@ -22,6 +22,7 @@ const OFF_DUTY = 'Hors service'
 
 /** Types de logs : un onglet chacun. */
 const sections = [
+  { key: 'tout', label: 'Tout', icon: 'lucide:layers' },
   { key: 'tuiles', label: 'Tuiles du Dispatch', icon: 'lucide:move' },
   { key: 'interventions', label: 'Interventions & Centrale', icon: 'lucide:siren' },
   { key: 'tempetes', label: 'Tempêtes', icon: 'lucide:cloud-lightning' },
@@ -31,7 +32,7 @@ type LogsSection = (typeof sections)[number]['key']
 
 const { active: activeSection, select: selectSection } = useHashTab(
   sections.map((section) => section.key) as LogsSection[],
-  'tuiles',
+  'tout',
 )
 
 function moveSectionTab(step: -1 | 1) {
@@ -80,8 +81,23 @@ interface SlotLog {
   slot_id: number | null
   slot_label: string
   changes: SlotChange[]
-  /** Événement : son agenda et ses dates. */
+}
+/** Ligne affichée : intervention, événement, ou n'importe quel log dans « Tout ». */
+interface LogLine {
+  /** Unique entre tous les types de logs. */
+  key: string
+  kind: Exclude<LogsSection, 'tout'>
+  logged_at: string
+  logged_by: string
+  target: string
+  action: SlotLog['action'] | 'moved' | 'storm'
+  action_label: string
+  label: string
+  changes: SlotChange[]
+  /** Événement : son agenda et ses dates ; Tempête : ce qu'elle a retiré. */
   detail?: string
+  /** Au survol du détail, et dans la recherche. */
+  more?: string
 }
 /** Événement de l'Agenda (les anniversaires, automatiques, n'ont pas de log). */
 interface AgendaLog {
@@ -103,53 +119,156 @@ const { data: agendaData, refresh: refreshAgenda } = await useAsyncData(
   'logs-agenda',
   () => $fetch<AgendaLog[]>('/api/logs/agenda', { credentials: 'include', headers }),
 )
-const interventionLogs = computed<SlotLog[]>(() =>
-  (interventionData.value ?? []).map((log) => ({
-    ...log,
-    slot_label: slotName(log.slot_label),
-  })),
-)
-const agendaLogs = computed<SlotLog[]>(() =>
-  (agendaData.value ?? []).map((log) => ({
-    id: log.id,
-    logged_at: log.logged_at,
-    logged_by: log.logged_by,
-    target: log.calendar_name ?? '',
-    action: log.action,
-    slot_id: log.event_id,
-    slot_label: log.event_title,
-    changes: log.changes,
-    detail: [log.calendar_name, log.period].filter(Boolean).join(' · '),
-  })),
-)
+// --- Période : la même dans tous les onglets ---
+const PERIODS = [
+  { value: '', label: 'Toutes les dates' },
+  { value: 'hour', label: 'Dernière heure' },
+  { value: 'today', label: 'Aujourd’hui' },
+  { value: 'yesterday', label: 'Hier' },
+  { value: 'week', label: '7 derniers jours' },
+  { value: 'month', label: '30 derniers jours' },
+  { value: 'day', label: 'Un jour précis' },
+] as const
+const period = ref<(typeof PERIODS)[number]['value']>('')
+/** « Un jour précis » (AAAA-MM-JJ), à l'heure locale. */
+const periodDay = ref('')
+const now = useNow({ interval: 60_000 })
+const [DefinePeriod, PeriodField] = createReusableTemplate()
+/** Début et fin (exclue) de la période ; `null` : toutes les dates. */
+const periodRange = computed<[number, number] | null>(() => {
+  const at = now.value
+  const day = (offset: number) =>
+    new Date(at.getFullYear(), at.getMonth(), at.getDate() + offset).getTime()
+  switch (period.value) {
+    case 'hour':
+      return [at.getTime() - 3_600_000, Infinity]
+    case 'today':
+      return [day(0), Infinity]
+    case 'yesterday':
+      return [day(-1), day(0)]
+    case 'week':
+      return [day(-6), Infinity]
+    case 'month':
+      return [day(-29), Infinity]
+    case 'day': {
+      if (!periodDay.value) return null
+      const start = new Date(`${periodDay.value}T00:00:00`)
+      const end = new Date(start)
+      end.setDate(end.getDate() + 1)
+      return [start.getTime(), end.getTime()]
+    }
+    default:
+      return null
+  }
+})
+function inPeriod(moment: string) {
+  if (!periodRange.value) return true
+  const at = Date.parse(moment)
+  return at >= periodRange.value[0] && at < periodRange.value[1]
+}
+const shownStorms = computed(() => storms.value.filter((s) => inPeriod(s.triggered_at)))
+
 const ACTION_ICONS = {
   created: 'lucide:plus',
   updated: 'lucide:pencil',
   deleted: 'lucide:trash-2',
+  moved: 'lucide:move',
+  storm: 'lucide:cloud-lightning',
 } as const
-/** « Créée » (intervention) ou « Créé » (événement). */
-const actionLabels = (feminine: boolean) => {
-  const e = feminine ? 'e' : ''
-  return { created: `Créé${e}`, updated: `Modifié${e}`, deleted: `Supprimé${e}` }
-}
-const slotSearch = reactive({ interventions: '', agenda: '' })
-/** Filtre : case (Centrale ou interventions), ou agenda de l'événement. */
-const slotTarget = reactive({ interventions: '', agenda: '' })
-function filterSlotLogs(
-  logs: SlotLog[],
-  key: keyof typeof slotSearch,
-  labels: ReturnType<typeof actionLabels>,
-) {
+const ACTION_LABELS = {
+  created: 'Créé',
+  updated: 'Modifié',
+  deleted: 'Supprimé',
+} as const
+
+const interventionLogs = computed(() =>
+  (interventionData.value ?? []).map((log): LogLine => ({
+    key: `interventions-${log.id}`,
+    kind: 'interventions',
+    logged_at: log.logged_at,
+    logged_by: log.logged_by,
+    target: log.target,
+    action: log.action,
+    // « Créée » : une intervention.
+    action_label: `${ACTION_LABELS[log.action]}e`,
+    label: slotName(log.slot_label),
+    changes: log.changes,
+  })),
+)
+const agendaLogs = computed(() =>
+  (agendaData.value ?? []).map((log): LogLine => ({
+    key: `agenda-${log.id}`,
+    kind: 'agenda',
+    logged_at: log.logged_at,
+    logged_by: log.logged_by,
+    target: log.calendar_name ?? '',
+    action: log.action,
+    action_label: ACTION_LABELS[log.action],
+    label: log.event_title,
+    changes: log.changes,
+    detail: [log.calendar_name, log.period].filter(Boolean).join(' · '),
+  })),
+)
+const moveLines = computed(() =>
+  moves.value.map((move): LogLine => ({
+    key: `tuiles-${move.id}`,
+    kind: 'tuiles',
+    logged_at: move.moved_at,
+    logged_by: move.moved_by,
+    target: '',
+    action: 'moved',
+    action_label: 'Déplacé',
+    label: move.employee_name,
+    changes: [{ field: '', from: placeOf(move.from_label), to: placeOf(move.to_label) }],
+  })),
+)
+const stormLines = computed(() =>
+  storms.value.map((storm): LogLine => ({
+    key: `tempetes-${storm.id}`,
+    kind: 'tempetes',
+    logged_at: storm.triggered_at,
+    logged_by: storm.triggered_by ?? 'Automatique',
+    target: '',
+    action: 'storm',
+    action_label: 'Lancée',
+    label: 'Tempête',
+    changes: [],
+    detail: [
+      `${plural(storm.people.length, 'personne')} retirée${storm.people.length > 1 ? 's' : ''}`,
+      storm.with_interventions &&
+        `${plural(storm.deleted_interventions, 'intervention')} supprimée${storm.deleted_interventions > 1 ? 's' : ''}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    more: storm.people.join(', '),
+  })),
+)
+const allLogs = computed(() =>
+  [
+    ...moveLines.value,
+    ...interventionLogs.value,
+    ...stormLines.value,
+    ...agendaLogs.value,
+  ].sort((a, b) => Date.parse(b.logged_at) - Date.parse(a.logged_at)),
+)
+const sectionOf = (key: LogsSection) => sections.find((section) => section.key === key)!
+const slotSearch = reactive({ tout: '', interventions: '', agenda: '' })
+/** Filtre : type de log, case (Centrale ou interventions), ou agenda de l'événement. */
+const slotTarget = reactive({ tout: '', interventions: '', agenda: '' })
+function filterSlotLogs(logs: LogLine[], key: keyof typeof slotSearch) {
   const wanted = normalize(slotSearch[key].trim())
   return logs.filter((log) => {
-    if (slotTarget[key] && log.target !== slotTarget[key]) return false
+    const target = key === 'tout' ? log.kind : log.target
+    if (slotTarget[key] && target !== slotTarget[key]) return false
+    if (!inPeriod(log.logged_at)) return false
     if (!wanted) return true
     return normalize(
       [
-        log.slot_label,
+        log.label,
         log.logged_by,
-        labels[log.action],
+        log.action_label,
         log.detail ?? '',
+        log.more ?? '',
         ...log.changes.flatMap((c) => [c.field, c.from ?? '', c.to ?? '']),
       ].join(' '),
     ).includes(wanted)
@@ -165,19 +284,20 @@ function slotName(label: string) {
 /** Lignes identiques à la suite (même auteur, action, case et changements, à moins
  * d'une minute d'écart) : une seule ligne « ×N ». */
 interface SlotLogGroup {
-  log: SlotLog
+  log: LogLine
   count: number
   /** Heure de la plus ancienne ligne du groupe. */
   firstAt: string
 }
 const GROUP_WINDOW_MS = 60_000
-function groupSlotLogs(logs: SlotLog[]): SlotLogGroup[] {
+function groupSlotLogs(logs: LogLine[]): SlotLogGroup[] {
   const groups: SlotLogGroup[] = []
-  const signature = (log: SlotLog) =>
+  const signature = (log: LogLine) =>
     JSON.stringify([
       log.logged_by,
+      log.kind,
       log.action,
-      log.slot_label,
+      log.label,
       log.target,
       log.detail,
       log.changes,
@@ -201,11 +321,23 @@ function groupSlotLogs(logs: SlotLog[]): SlotLogGroup[] {
 const slotTabs = computed(() => {
   const tabs = [
     {
+      key: 'tout' as const,
+      title: 'Tous les logs',
+      icon: sectionOf('tout').icon,
+      all: allLogs.value,
+      targetLabel: 'Filtrer par type de log',
+      targets: sections.map(({ key, label }) =>
+        key === 'tout'
+          ? { value: '', label: 'Tous les types' }
+          : { value: key as string, label: label as string },
+      ),
+      empty: 'Tout ce qui se passe au Dispatch et dans l’Agenda apparaîtra ici.',
+    },
+    {
       key: 'interventions' as const,
       title: 'Interventions & Centrale',
       icon: 'lucide:siren',
       all: interventionLogs.value,
-      labels: actionLabels(true),
       targetLabel: 'Filtrer par case',
       targets: [
         { value: '', label: 'Toutes les cases' },
@@ -220,7 +352,6 @@ const slotTabs = computed(() => {
       title: 'Événements de l’Agenda',
       icon: 'lucide:calendar-days',
       all: agendaLogs.value,
-      labels: actionLabels(false),
       targetLabel: 'Filtrer par agenda',
       targets: [
         { value: '', label: 'Tous les agendas' },
@@ -233,12 +364,14 @@ const slotTabs = computed(() => {
     },
   ]
   return tabs.map((tab) => {
-    const shown = filterSlotLogs(tab.all, tab.key, tab.labels)
+    const shown = filterSlotLogs(tab.all, tab.key)
     return {
       ...tab,
       shown,
       groups: groupSlotLogs(shown),
-      filtered: Boolean(slotSearch[tab.key].trim() || slotTarget[tab.key]),
+      filtered: Boolean(
+        slotSearch[tab.key].trim() || slotTarget[tab.key] || periodRange.value,
+      ),
     }
   })
 })
@@ -254,8 +387,6 @@ const search = ref('')
 const personFilter = ref('')
 const authorFilter = ref('')
 const placeFilter = ref('')
-/** Jour (AAAA-MM-JJ), à l'heure locale. */
-const dayFilter = ref('')
 
 const normalize = (text: string) =>
   text
@@ -273,19 +404,13 @@ const places = computed(() =>
   sortedUnique(moves.value.flatMap((m) => [placeOf(m.from_label), placeOf(m.to_label)])),
 )
 
-function localDay(value: string) {
-  const date = new Date(value)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
 const hasFilters = computed(
   () =>
     Boolean(search.value.trim()) ||
     Boolean(personFilter.value) ||
     Boolean(authorFilter.value) ||
     Boolean(placeFilter.value) ||
-    Boolean(dayFilter.value),
+    periodRange.value !== null,
 )
 
 function resetFilters() {
@@ -293,7 +418,7 @@ function resetFilters() {
   personFilter.value = ''
   authorFilter.value = ''
   placeFilter.value = ''
-  dayFilter.value = ''
+  period.value = ''
 }
 
 const shownMoves = computed(() => {
@@ -307,7 +432,7 @@ const shownMoves = computed(() => {
       placeOf(move.to_label) !== placeFilter.value
     )
       return false
-    if (dayFilter.value && localDay(move.moved_at) !== dayFilter.value) return false
+    if (!inPeriod(move.moved_at)) return false
     if (!query) return true
     return normalize(
       [
@@ -431,6 +556,20 @@ function formatMoment(value: string) {
 
 <template>
   <main class="logs-page">
+    <DefinePeriod>
+      <label class="logs-field">
+        <Icon name="lucide:calendar" size="14" />
+        <select v-model="period" aria-label="Filtrer par période">
+          <option v-for="item in PERIODS" :key="item.value" :value="item.value">
+            {{ item.label }}
+          </option>
+        </select>
+      </label>
+      <label v-if="period === 'day'" class="logs-field">
+        <input v-model="periodDay" type="date" aria-label="Jour à afficher" />
+      </label>
+    </DefinePeriod>
+
     <nav
       class="logs-nav"
       role="tablist"
@@ -512,10 +651,7 @@ function formatMoment(value: string) {
             </option>
           </select>
         </label>
-        <label class="logs-field">
-          <Icon name="lucide:calendar" size="14" />
-          <input v-model="dayFilter" type="date" aria-label="Filtrer par jour" />
-        </label>
+        <PeriodField />
         <button v-if="hasFilters" type="button" class="logs-reset" @click="resetFilters">
           <Icon name="lucide:x" size="13" /> Effacer
         </button>
@@ -582,6 +718,7 @@ function formatMoment(value: string) {
           </span>
         </div>
         <button
+          v-if="tab.key !== 'tout'"
           type="button"
           class="logs-button logs-button--danger"
           :disabled="!tab.all.length"
@@ -613,12 +750,13 @@ function formatMoment(value: string) {
             </option>
           </select>
         </label>
+        <PeriodField />
       </div>
 
       <ol v-if="tab.shown.length" class="logs-list">
         <li
           v-for="{ log, count, firstAt } in tab.groups"
-          :key="log.id"
+          :key="log.key"
           class="logs-row logs-row--slot"
         >
           <time
@@ -633,19 +771,28 @@ function formatMoment(value: string) {
             {{ formatMoment(log.logged_at) }}
           </time>
           <span class="logs-row__slot">
+            <Icon
+              v-if="tab.key === 'tout'"
+              :name="sectionOf(log.kind).icon"
+              size="14"
+              class="logs-row__kind"
+              :title="sectionOf(log.kind).label"
+            />
             <span class="logs-action" :class="`is-${log.action}`">
               <Icon :name="ACTION_ICONS[log.action]" size="12" />
-              {{ tab.labels[log.action] }}
+              {{ log.action_label }}
             </span>
-            <strong :title="log.slot_label">{{ log.slot_label }}</strong>
+            <strong :title="log.label">{{ log.label }}</strong>
             <span v-if="count > 1" class="logs-times" :title="`${count} fois à la suite`">
               ×{{ count }}
             </span>
           </span>
           <span class="logs-changes">
-            <small v-if="log.detail" class="logs-detail">{{ log.detail }}</small>
+            <small v-if="log.detail" class="logs-detail" :title="log.more">{{
+              log.detail
+            }}</small>
             <span v-for="change in log.changes" :key="change.field" class="logs-change">
-              <small>{{ change.field }}</small>
+              <small v-if="change.field">{{ change.field }}</small>
               <span
                 class="logs-place"
                 :class="{ 'is-off': !change.from }"
@@ -706,7 +853,9 @@ function formatMoment(value: string) {
         <div class="logs-card__title">
           <Icon name="lucide:cloud-lightning" size="16" />
           <h2>Tempêtes</h2>
-          <span class="logs-count">{{ storms.length }}</span>
+          <span class="logs-count">
+            {{ periodRange ? `${shownStorms.length} / ${storms.length}` : storms.length }}
+          </span>
         </div>
         <button
           type="button"
@@ -718,8 +867,12 @@ function formatMoment(value: string) {
         </button>
       </header>
 
-      <ol v-if="storms.length" class="logs-list">
-        <li v-for="storm in storms" :key="storm.id" class="logs-storm">
+      <div class="logs-filters">
+        <PeriodField />
+      </div>
+
+      <ol v-if="shownStorms.length" class="logs-list">
+        <li v-for="storm in shownStorms" :key="storm.id" class="logs-storm">
           <div class="logs-row logs-row--storm">
             <time class="logs-row__time" :datetime="storm.triggered_at">
               {{ formatMoment(storm.triggered_at) }}
@@ -768,8 +921,12 @@ function formatMoment(value: string) {
         <span class="logs-empty__icon" aria-hidden="true">
           <Icon name="lucide:cloud-lightning" size="20" />
         </span>
-        <strong>Aucune Tempête pour l’instant</strong>
-        <p>Chaque Tempête, lancée à la main ou automatique, apparaîtra ici.</p>
+        <strong>{{
+          periodRange ? 'Aucune Tempête trouvée' : 'Aucune Tempête pour l’instant'
+        }}</strong>
+        <p v-if="!periodRange">
+          Chaque Tempête, lancée à la main ou automatique, apparaîtra ici.
+        </p>
       </div>
     </section>
 
@@ -1118,6 +1275,11 @@ function formatMoment(value: string) {
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.logs-row__kind {
+  flex: none;
+  color: var(--dp-text-dim);
 }
 
 .logs-row__slot strong {
