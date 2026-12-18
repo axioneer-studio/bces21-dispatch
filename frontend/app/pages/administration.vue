@@ -1708,9 +1708,9 @@ watch(
     siteNameDraft.value = name
   },
 )
-const siteNameDirty = computed(
-  () => (siteNameDraft.value.trim() || 'BCES') !== branding.value.name,
-)
+/** Nom affiché dans les aperçus : celui saisi, « BCES » si le champ est vide. */
+const siteNamePreview = computed(() => siteNameDraft.value.trim() || 'BCES')
+const siteNameDirty = computed(() => siteNamePreview.value !== branding.value.name)
 
 async function saveSiteName() {
   if (siteNameSaving.value || !siteNameDirty.value) return
@@ -3265,37 +3265,40 @@ useLiveRefresh(refreshAdministration, {
             <div class="admin-branding__sidebar" aria-hidden="true">
               <div class="admin-branding__sidebar-brand">
                 <img :src="branding.logo_url" alt="" width="28" height="28" />
-                <span class="admin-branding__sidebar-name">{{
-                  siteNameDraft.trim() || 'BCES'
-                }}</span>
+                <span class="admin-branding__sidebar-name">{{ siteNamePreview }}</span>
                 <span class="admin-branding__sidebar-version"> v{{ appVersion }} </span>
               </div>
               <div class="admin-branding__sidebar-nav">
                 <p class="admin-branding__sidebar-group">Opérations</p>
                 <span class="is-active">
-                  <i><Icon name="lucide:radio-tower" size="16" /></i>Dispatch
+                  <i><Icon name="lucide:radio-tower" size="18" /></i>Dispatch
                 </span>
                 <span>
-                  <i><Icon name="lucide:hospital" size="16" /></i>Hôpital
+                  <i><Icon name="lucide:hospital" size="18" /></i>Hôpital
                 </span>
               </div>
             </div>
-            <div class="admin-branding__info">
+            <div class="admin-branding__info admin-branding__name-info">
               <div class="admin-branding__meta">
-                <label for="admin-branding-name" class="admin-storm__time-label">
-                  Nom du site
-                </label>
-                <span class="admin-storm__time-help">
-                  Barre latérale, pages de connexion et titre des onglets (« Dispatch •
-                  {{ siteNameDraft.trim() || 'BCES' }} »).
+                <span class="admin-branding__title">
+                  <label for="admin-branding-name" class="admin-storm__time-label">
+                    Nom du site
+                  </label>
+                  <span
+                    class="admin-branding__badge"
+                    :class="{
+                      'admin-branding__badge--custom': siteNamePreview !== 'BCES',
+                    }"
+                  >
+                    {{ siteNamePreview === 'BCES' ? 'Par défaut' : 'Personnalisé' }}
+                  </span>
                 </span>
-                <span class="admin-storm__time-help">
+                <span id="admin-branding-name-help" class="admin-storm__time-help">
                   Laisser vide pour revenir à « BCES ».
                 </span>
               </div>
               <div class="admin-branding__name-row">
                 <div class="admin-branding__field">
-                  <Icon name="lucide:type" size="15" aria-hidden="true" />
                   <input
                     id="admin-branding-name"
                     v-model="siteNameDraft"
@@ -3304,15 +3307,27 @@ useLiveRefresh(refreshAdministration, {
                     placeholder="BCES"
                     autocomplete="off"
                     spellcheck="false"
+                    aria-describedby="admin-branding-name-help"
                     @keydown.esc="siteNameDraft = branding.name"
                   />
                   <span class="admin-branding__count">
                     {{ siteNameDraft.length }}/32
                   </span>
+                  <button
+                    v-if="siteNameDirty && !siteNameSaving"
+                    type="button"
+                    class="admin-branding__undo"
+                    title="Annuler"
+                    aria-label="Annuler la modification du nom"
+                    @click="siteNameDraft = branding.name"
+                  >
+                    <Icon name="lucide:undo-2" size="14" />
+                  </button>
                 </div>
                 <button
                   type="submit"
-                  class="admin-button admin-button--primary"
+                  class="admin-button"
+                  :class="{ 'admin-button--primary': siteNameDirty }"
                   :disabled="siteNameSaving || !siteNameDirty"
                 >
                   <Icon
@@ -3322,15 +3337,21 @@ useLiveRefresh(refreshAdministration, {
                   />
                   {{ siteNameSaving ? 'Enregistrement…' : 'Enregistrer' }}
                 </button>
-                <button
-                  v-if="siteNameDirty && !siteNameSaving"
-                  type="button"
-                  class="admin-button"
-                  @click="siteNameDraft = branding.name"
-                >
-                  <Icon name="lucide:undo-2" size="14" />
-                  Annuler
-                </button>
+              </div>
+            </div>
+            <!-- Les deux autres endroits où le nom apparaît. -->
+            <div class="admin-branding__places" aria-hidden="true">
+              <div class="admin-branding__place">
+                <small>Onglet du navigateur</small>
+                <span class="admin-branding__tab">
+                  <img :src="branding.logo_url" alt="" width="16" height="16" />
+                  <span>Dispatch • {{ siteNamePreview }}</span>
+                  <Icon name="lucide:x" size="12" />
+                </span>
+              </div>
+              <div class="admin-branding__place">
+                <small>Page de connexion</small>
+                <span class="admin-branding__login">{{ siteNamePreview }} Connexion</span>
               </div>
             </div>
           </form>
@@ -7557,8 +7578,10 @@ useLiveRefresh(refreshAdministration, {
 /* Mêmes couleurs et proportions que components/AppSidebar.vue. */
 .admin-branding__sidebar {
   flex: none;
-  width: 230px;
-  max-width: 42%;
+  box-sizing: border-box;
+  /* Même largeur intérieure que la barre latérale étendue (223 px + bords). */
+  width: 225px;
+  max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--dp-line);
   border-radius: 10px;
@@ -7574,9 +7597,9 @@ useLiveRefresh(refreshAdministration, {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 56px;
+  height: var(--dp-header-height);
   padding: 0 15px;
-  border-bottom: 1px solid var(--dp-line);
+  border-bottom: 1px solid var(--dp-header-line);
 }
 .admin-branding__sidebar-brand img {
   flex: none;
@@ -7611,7 +7634,7 @@ useLiveRefresh(refreshAdministration, {
 .admin-branding__sidebar-nav {
   display: grid;
   gap: 2px;
-  padding: 12px 8px 10px;
+  padding: 14px 8px 10px;
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
@@ -7624,7 +7647,7 @@ useLiveRefresh(refreshAdministration, {
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-.admin-branding__sidebar-nav span {
+.admin-branding__sidebar-nav > span {
   position: relative;
   display: flex;
   align-items: center;
@@ -7714,6 +7737,82 @@ useLiveRefresh(refreshAdministration, {
   color: var(--dp-text-dim);
   font-weight: 400;
 }
+.admin-branding__undo {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: -6px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dp-text-dim);
+  background: transparent;
+  cursor: pointer;
+}
+.admin-branding__undo:hover {
+  color: var(--dp-text);
+  background: var(--dp-panel-2);
+}
+/* Les textes d'aide se suivent, sans la hauteur réservée des autres réglages. */
+.admin-branding .admin-storm__time-help {
+  min-height: 0;
+}
+.admin-branding__name {
+  flex-wrap: wrap;
+}
+.admin-branding__name-info {
+  flex: 1 1 340px;
+}
+.admin-branding__places {
+  display: grid;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 380px;
+  gap: 14px;
+  margin-left: auto;
+  padding: 4px 4px 4px 22px;
+  border-left: 1px solid var(--dp-line);
+}
+.admin-branding__place {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 6px;
+}
+.admin-branding__place small {
+  color: var(--dp-text-dim);
+  font-size: 11px;
+}
+.admin-branding__tab {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  color: var(--dp-text-2);
+  background: var(--dp-panel-2);
+  font-size: 12px;
+}
+.admin-branding__tab img,
+.admin-branding__tab .iconify {
+  flex: none;
+}
+.admin-branding__tab > span:not(.iconify),
+.admin-branding__login {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-branding__login {
+  max-width: 100%;
+  color: var(--dp-text);
+  font-size: 17px;
+  font-weight: 700;
+}
 .admin-branding__count {
   flex: none;
   color: var(--dp-text-dim);
@@ -7788,7 +7887,19 @@ useLiveRefresh(refreshAdministration, {
 @media (max-width: 520px) {
   .admin-branding__card {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
+  }
+  .admin-branding__name-info,
+  .admin-branding__places {
+    flex: none;
+    max-width: none;
+  }
+  .admin-branding__places {
+    margin-left: 0;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--dp-line);
+    border-left: 0;
   }
   .admin-branding__preview {
     align-self: center;
