@@ -14,6 +14,7 @@ pub mod formation;
 pub mod hospital;
 pub mod human_resources;
 pub mod intervention_statuses;
+pub mod logs;
 pub mod me;
 pub mod on_duty;
 pub mod stock;

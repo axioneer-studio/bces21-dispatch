@@ -12,6 +12,7 @@ mod fleet;
 mod formation;
 mod hospital;
 mod human_resources;
+mod logs;
 mod stock;
 mod trainings;
 
@@ -38,6 +39,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(fleet::router())
         .merge(hospital::router())
         .merge(human_resources::router())
+        .merge(logs::router())
         .merge(administration::router())
         .merge(documents::router())
         .merge(formation::router())

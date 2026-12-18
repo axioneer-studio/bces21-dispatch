@@ -13,6 +13,7 @@ pub mod formation;
 pub mod grade;
 pub mod hospital;
 pub mod intervention_status;
+pub mod logs;
 pub mod morgue;
 pub mod role;
 pub mod session;

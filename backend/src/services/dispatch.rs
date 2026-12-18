@@ -16,6 +16,7 @@ use crate::models::dispatch::{
 use crate::models::fleet::{FleetEntry, ParkingSpot, Vehicle};
 use crate::models::hospital::RoomWithBeds;
 use crate::models::intervention_status::InterventionStatus;
+use crate::models::logs::StormLog;
 use crate::services::google_sheets::SheetsSettings;
 use crate::services::{crisis_link, dispatch_settings, hospital_places};
 use crate::state::AppState;
@@ -156,11 +157,27 @@ pub async fn push_employees_changed(state: &AppState) {
 
 /// Tempête : retire les affectations, éteint les radios, ferme l'hôpital et,
 /// sur demande, supprime les interventions.
+/// `triggered_by` : qui lance la Tempête (`None` = Tempête automatique), pour les Logs.
 pub async fn reset_dispatch(
     state: &AppState,
     delete_interventions: bool,
+    triggered_by: Option<&str>,
 ) -> AppResult<Value> {
     let mut tx = state.db.begin().await?;
+    let people = StormLog::assigned_people(&mut *tx).await?;
+    let deleted_interventions = if delete_interventions {
+        StormLog::intervention_count(&mut *tx).await?
+    } else {
+        0
+    };
+    StormLog::insert(
+        &mut *tx,
+        triggered_by,
+        &people,
+        delete_interventions,
+        i32::try_from(deleted_interventions).unwrap_or(i32::MAX),
+    )
+    .await?;
     if let Some(linked) = crisis_link::linked_slot_id(&mut tx).await? {
         crisis_link::slot_emptied(&mut tx, linked).await?;
     }

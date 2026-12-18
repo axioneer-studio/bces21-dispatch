@@ -10,10 +10,15 @@ use crate::models::dispatch::{
 };
 use crate::models::employee::Employee;
 use crate::models::intervention_status::InterventionStatus;
+use crate::models::logs::{
+    SlotChange, SlotLog, TARGET_CENTRALE, TARGET_INTERVENTION, TileMove,
+};
+use crate::services::access::CurrentUser;
 use crate::services::dispatch::{
     FIXED_SLOT_KINDS, SheetsScope, current_snapshot, push_employees_changed,
     push_snapshot, spawn_sheets_sync,
 };
+use crate::services::stock::user_name;
 use crate::services::{crisis_link, hospital_places};
 use crate::state::AppState;
 use crate::utils::patch::Patch;
@@ -47,13 +52,30 @@ pub async fn update_note(state: &AppState, content: &str) -> AppResult<Value> {
     current_snapshot(state).await
 }
 
-pub async fn create_slot(state: &AppState, kind: &str) -> AppResult<SlotWithAssignments> {
+pub async fn create_slot(
+    state: &AppState,
+    kind: &str,
+    user: &CurrentUser,
+) -> AppResult<SlotWithAssignments> {
+    let logged_by = user_name(state, user).await?;
     let order = DispatchSlot::next_order(&state.db).await?;
     let mut title = kind.to_owned();
     if let Some(first) = title.get_mut(0..1) {
         first.make_ascii_uppercase();
     }
     let slot = DispatchSlot::insert(&state.db, kind, &title, order).await?;
+    if let Some(target) = log_target(&slot) {
+        SlotLog::insert(
+            &state.db,
+            &logged_by,
+            target,
+            "created",
+            slot.id,
+            &slot_label(&slot),
+            &[],
+        )
+        .await?;
+    }
     push_snapshot(state).await;
     Ok(SlotWithAssignments {
         slot,
@@ -65,11 +87,14 @@ pub async fn update_slot(
     state: &AppState,
     slot_id: i32,
     changes: SlotChanges,
+    user: &CurrentUser,
 ) -> AppResult<SlotWithAssignments> {
+    let logged_by = user_name(state, user).await?;
     let mut tx = state.db.begin().await?;
     let mut slot = DispatchSlot::find_for_update(&mut tx, slot_id)
         .await?
         .ok_or_else(slot_not_found)?;
+    let before = slot.clone();
     if let Some(room) = changes.consultation_room.value() {
         let rooms = hospital_places::consultation_rooms(&state.db).await?;
         if !rooms.iter().any(|candidate| candidate.key == *room) {
@@ -104,13 +129,33 @@ pub async fn update_slot(
     if status_changed {
         crisis_link::sync_crisis_from_slot(&mut tx, &slot, None).await?;
     }
+    if let Some(target) = log_target(&slot) {
+        let diff = slot_changes(state, &before, &slot).await?;
+        if !diff.is_empty() {
+            SlotLog::insert(
+                &mut *tx,
+                &logged_by,
+                target,
+                "updated",
+                slot.id,
+                &slot_label(&slot),
+                &diff,
+            )
+            .await?;
+        }
+    }
     tx.commit().await?;
     push_snapshot(state).await;
     let mut conn = state.db.acquire().await?;
     SlotWithAssignments::find(&mut conn, slot_id).await?.ok_or_else(slot_not_found)
 }
 
-pub async fn delete_slot(state: &AppState, slot_id: i32) -> AppResult<()> {
+pub async fn delete_slot(
+    state: &AppState,
+    slot_id: i32,
+    user: &CurrentUser,
+) -> AppResult<()> {
+    let logged_by = user_name(state, user).await?;
     let mut tx = state.db.begin().await?;
     let slot = DispatchSlot::find_for_update(&mut tx, slot_id)
         .await?
@@ -120,16 +165,132 @@ pub async fn delete_slot(state: &AppState, slot_id: i32) -> AppResult<()> {
     }
     crisis_link::slot_emptied(&mut tx, slot.id).await?;
     DispatchSlot::delete(&mut *tx, slot.id).await?;
+    if let Some(target) = log_target(&slot) {
+        SlotLog::insert(
+            &mut *tx,
+            &logged_by,
+            target,
+            "deleted",
+            slot.id,
+            &slot_label(&slot),
+            &[],
+        )
+        .await?;
+    }
     tx.commit().await?;
     push_snapshot(state).await;
     Ok(())
+}
+
+/// Nom d'une case dans les Logs : la case fixe, ou « Intervention » et son titre
+/// (à défaut son lieu).
+fn slot_label(slot: &DispatchSlot) -> String {
+    let fixed = match slot.kind.as_str() {
+        "centrale" => Some("Centrale"),
+        "hopital" => Some("Hôpital"),
+        "astreinte" => Some("Astreinte"),
+        "conges" => Some("Congés"),
+        "ipt" => Some("IPT"),
+        "astreinte-fin" => Some("Astreinte fin de service"),
+        "pause" => Some("Pause"),
+        _ => None,
+    };
+    if let Some(label) = fixed {
+        return label.to_owned();
+    }
+    let kind = if slot.kind == "consultation" {
+        "Consultation"
+    } else {
+        "Intervention"
+    };
+    // Le titre par défaut (« Intervention ») ne répète pas le type.
+    let detail = [slot.title.as_deref(), slot.location.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|text| !text.is_empty() && !text.eq_ignore_ascii_case(kind));
+    match detail {
+        Some(detail) => format!("{kind} · {detail}"),
+        None => kind.to_owned(),
+    }
+}
+
+/// Onglet des Logs d'une case : interventions et consultations, ou Centrale.
+fn log_target(slot: &DispatchSlot) -> Option<&'static str> {
+    match slot.kind.as_str() {
+        "intervention" | "consultation" => Some(TARGET_INTERVENTION),
+        "centrale" => Some(TARGET_CENTRALE),
+        _ => None,
+    }
+}
+
+/// Champs changés d'une case, avec des libellés lisibles (statut et salle par leur nom).
+async fn slot_changes(
+    state: &AppState,
+    before: &DispatchSlot,
+    after: &DispatchSlot,
+) -> AppResult<Vec<SlotChange>> {
+    let clean = |value: &Option<String>| {
+        value.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+    };
+    let mut changes = Vec::new();
+    let mut push = |field: &str, from: Option<String>, to: Option<String>| {
+        if from != to {
+            changes.push(SlotChange {
+                field: field.to_owned(),
+                from,
+                to,
+            });
+        }
+    };
+    if clean(&before.status) != clean(&after.status) {
+        let statuses = InterventionStatus::all(&state.db).await?;
+        let label = |key: Option<String>| {
+            key.map(|key| {
+                statuses.iter().find(|status| status.key == key).map_or(
+                    key.clone(),
+                    |status| {
+                        format!("{} {}", status.emoji, status.label).trim().to_owned()
+                    },
+                )
+            })
+        };
+        push("Statut", label(clean(&before.status)), label(clean(&after.status)));
+    }
+    if clean(&before.consultation_room) != clean(&after.consultation_room) {
+        let rooms = hospital_places::consultation_rooms(&state.db).await?;
+        let label = |key: Option<String>| {
+            key.map(|key| {
+                rooms
+                    .iter()
+                    .find(|room| room.key == key)
+                    .map_or(key.clone(), |room| room.label.clone())
+            })
+        };
+        push(
+            "Salle",
+            label(clean(&before.consultation_room)),
+            label(clean(&after.consultation_room)),
+        );
+    }
+    push("Titre", clean(&before.title), clean(&after.title));
+    push("Lieu", clean(&before.location), clean(&after.location));
+    push("Code postal", clean(&before.zip_code), clean(&after.zip_code));
+    push("Type", clean(&before.type_label), clean(&after.type_label));
+    Ok(changes)
+}
+
+fn employee_name(employee: &Employee) -> String {
+    format!("{} {}", employee.first_name, employee.last_name).trim().to_owned()
 }
 
 pub async fn assign(
     state: &AppState,
     slot_id: i32,
     employee_id: i32,
+    user: &CurrentUser,
 ) -> AppResult<SlotWithAssignments> {
+    let moved_by = user_name(state, user).await?;
     let mut tx = state.db.begin().await?;
     let slot = DispatchSlot::find_for_update(&mut tx, slot_id)
         .await?
@@ -143,6 +304,12 @@ pub async fn assign(
     let assignment = DispatchAssignment::of_employee(&mut *tx, employee.id).await?;
     let from_pool = assignment.is_none();
     let joined = assignment.as_ref().is_none_or(|a| a.slot_id != slot.id);
+    let previous = match &assignment {
+        Some(existing) if existing.slot_id != slot.id => {
+            DispatchSlot::find(&mut *tx, existing.slot_id).await?
+        }
+        _ => None,
+    };
     if joined && slot.kind == "astreinte" {
         // Entrée en astreinte depuis « Hors service BCES » : à valider.
         // Déplacée depuis une autre case, la personne est déjà en service.
@@ -157,10 +324,9 @@ pub async fn assign(
     match &assignment {
         None => DispatchAssignment::insert(&mut *tx, slot.id, employee.id).await?,
         Some(existing) if existing.slot_id != slot.id => {
-            let previous = DispatchSlot::find(&mut *tx, existing.slot_id).await?;
-            let from_astreinte = previous
-                .is_some_and(|previous| previous.kind == "astreinte")
-                && slot.kind == "astreinte-fin";
+            let from_astreinte =
+                previous.as_ref().is_some_and(|previous| previous.kind == "astreinte")
+                    && slot.kind == "astreinte-fin";
             crisis_link::employee_left_slot(&mut tx, Some(existing.slot_id), employee.id)
                 .await?;
             DispatchAssignment::move_to(&mut *tx, existing.id, slot.id, from_astreinte)
@@ -170,6 +336,15 @@ pub async fn assign(
     }
     if joined {
         crisis_link::sync_crisis_from_slot(&mut tx, &slot, Some(employee.id)).await?;
+        TileMove::insert(
+            &mut *tx,
+            &moved_by,
+            employee.id,
+            &employee_name(&employee),
+            previous.as_ref().map(slot_label).as_deref(),
+            Some(&slot_label(&slot)),
+        )
+        .await?;
     }
     DispatchAssignment::renumber(&mut *tx, slot_id).await?;
     tx.commit().await?;
@@ -186,10 +361,25 @@ pub async fn unassign(
     state: &AppState,
     slot_id: i32,
     employee_id: i32,
+    user: &CurrentUser,
 ) -> AppResult<SlotWithAssignments> {
+    let moved_by = user_name(state, user).await?;
     let mut tx = state.db.begin().await?;
-    DispatchSlot::find_for_update(&mut tx, slot_id).await?.ok_or_else(slot_not_found)?;
+    let slot = DispatchSlot::find_for_update(&mut tx, slot_id)
+        .await?
+        .ok_or_else(slot_not_found)?;
     if DispatchAssignment::delete(&mut *tx, slot_id, employee_id).await? {
+        if let Some(employee) = Employee::find(&mut *tx, employee_id).await? {
+            TileMove::insert(
+                &mut *tx,
+                &moved_by,
+                employee.id,
+                &employee_name(&employee),
+                Some(&slot_label(&slot)),
+                None,
+            )
+            .await?;
+        }
         DispatchRadio::switch_off_of_employee(&mut *tx, employee_id).await?;
         crisis_link::employee_left_slot(&mut tx, Some(slot_id), employee_id).await?;
         DispatchAssignment::renumber(&mut *tx, slot_id).await?;

@@ -243,6 +243,21 @@ impl Rule for HospitalManager {
     }
 }
 
+/// Logs : « Gérer l'hôpital » (rôle) et super-admins.
+pub struct LogsAccess;
+impl Rule for LogsAccess {
+    async fn check(_state: &AppState, user: &CurrentUser) -> AppResult<()> {
+        if app_permissions::user_has_app_permission(
+            user,
+            app_permissions::MANAGE_HOSPITAL,
+        ) {
+            Ok(())
+        } else {
+            Err(AppError::forbidden("Logs réservés au droit « Gérer l’hôpital »."))
+        }
+    }
+}
+
 /// Autopsie : médecins légistes, Direction, EM et super-admins.
 pub struct AutopsyAccess;
 impl Rule for AutopsyAccess {

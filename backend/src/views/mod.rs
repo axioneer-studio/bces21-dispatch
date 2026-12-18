@@ -14,6 +14,7 @@ pub mod documents;
 pub mod employee;
 pub mod formation;
 pub mod hospital;
+pub mod logs;
 pub mod morgue;
 pub mod on_duty;
 pub mod stock;
