@@ -24,6 +24,19 @@ export default defineNuxtConfig({
     localApiEndpoint: '/_nuxt_icon',
   },
 
+  // Inter et Cascadia Code viennent de Google. Les autres services sont coupés :
+  // une panne chez l'un d'eux suffisait à faire échouer la construction.
+  fonts: {
+    providers: {
+      adobe: false,
+      bunny: false,
+      fontshare: false,
+      fontsource: false,
+      googleicons: false,
+      npm: false,
+    },
+  },
+
   css: ['~/assets/css/main.css', '~/assets/css/dispatch.css'],
 
   vite: {

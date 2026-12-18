@@ -3,6 +3,9 @@
 const COLS = 18
 const ROWS = 14
 const START_LENGTH = 3
+/** Adoucit chaque pas : le dessin rattrape une demi-case en un instant. */
+const GLIDE_CELLS = 0.5
+const GLIDE_MS = 60
 
 interface Point {
   x: number
@@ -23,6 +26,10 @@ const startSnake = () =>
 const snake = shallowRef<Point[]>(startSnake())
 const apple = shallowRef<Point | null>({ x: 12, y: 7 })
 const heading = shallowRef<Point>(RIGHT)
+/** Dessin seulement : retard sur la case atteinte, de GLIDE_CELLS à 0. */
+const lag = ref(0)
+const leftCell = shallowRef<Point | null>(null)
+let frame = 0
 /** Virages tapés plus vite que le serpent n'avance. */
 let turns: Point[] = []
 
@@ -32,6 +39,8 @@ const { state, score, best, scores, failed, play, finish, press } = useArcadeGam
     snake.value = startSnake()
     heading.value = RIGHT
     turns = []
+    cancelAnimationFrame(frame)
+    lag.value = 0
     apple.value = freeSpot()
   },
   tick: advance,
@@ -67,16 +76,38 @@ function advance() {
   const body = eaten ? snake.value : snake.value.slice(0, -1)
   const outside = head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS
   if (outside || body.some((part) => same(part, head))) return finish()
+  leftCell.value = eaten ? null : snake.value.at(-1)!
   snake.value = [head, ...body]
+  glide()
   if (!eaten) return
   score.value += 10
   apple.value = freeSpot()
   if (!apple.value) finish()
 }
 
-const path = computed(() =>
-  snake.value.map(({ x, y }) => `${x + 0.5},${y + 0.5}`).join(' '),
-)
+function glide() {
+  cancelAnimationFrame(frame)
+  const start = performance.now()
+  const draw = (now: number) => {
+    const left = Math.min(1, Math.max(0, 1 - (now - start) / GLIDE_MS))
+    lag.value = GLIDE_CELLS * left ** 2
+    if (left) frame = requestAnimationFrame(draw)
+  }
+  draw(start)
+}
+onBeforeUnmount(() => cancelAnimationFrame(frame))
+
+/** Centre de la case, un peu en retard vers la précédente. */
+const drawn = (cell: Point, from: Point | null): Point => ({
+  x: cell.x + 0.5 + (from ? (from.x - cell.x) * lag.value : 0),
+  y: cell.y + 0.5 + (from ? (from.y - cell.y) * lag.value : 0),
+})
+const head = computed(() => drawn(snake.value[0]!, snake.value[1]!))
+const path = computed(() => {
+  const body = snake.value.slice(1).map((cell) => drawn(cell, null))
+  const tail = drawn(snake.value.at(-1)!, leftCell.value)
+  return [head.value, ...body, tail].map(({ x, y }) => `${x},${y}`).join(' ')
+})
 const angle = computed(
   () => (Math.atan2(heading.value.y, heading.value.x) * 180) / Math.PI,
 )
@@ -130,9 +161,7 @@ const angle = computed(
         <path class="snake-leaf" d="M0 -0.26 Q0.04 -0.5 0.28 -0.46 Q0.24 -0.24 0 -0.26" />
       </g>
       <polyline class="snake-body" :points="path" />
-      <g
-        :transform="`translate(${snake[0]!.x + 0.5} ${snake[0]!.y + 0.5}) rotate(${angle})`"
-      >
+      <g :transform="`translate(${head.x} ${head.y}) rotate(${angle})`">
         <circle class="snake-head" r="0.44" />
         <circle class="snake-eye" cx="0.14" cy="-0.19" r="0.09" />
         <circle class="snake-eye" cx="0.14" cy="0.19" r="0.09" />
