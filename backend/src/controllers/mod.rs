@@ -8,6 +8,7 @@ pub mod branding;
 pub mod crisis;
 pub mod direction;
 pub mod dispatch;
+pub mod dispatch_links;
 pub mod documents;
 pub mod fleet;
 pub mod formation;

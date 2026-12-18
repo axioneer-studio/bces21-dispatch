@@ -60,8 +60,10 @@ base64 = "0.23"
 hex = "0.4"
 
 # Fichiers
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "ico"] }
 webp = "0.3"
+# Logos SVG des liens du Dispatch (même version que Typst).
+resvg = { version = "0.47", default-features = false }
 pdf-extract = "0.12"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 mime_guess = "2"

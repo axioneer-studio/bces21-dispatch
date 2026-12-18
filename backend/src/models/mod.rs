@@ -6,6 +6,7 @@ pub mod autopsy;
 pub mod avatar;
 pub mod crisis;
 pub mod dispatch;
+pub mod dispatch_link;
 pub mod document;
 pub mod employee;
 pub mod fleet;

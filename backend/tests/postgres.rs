@@ -388,3 +388,57 @@ async fn game_scores_keep_the_best_and_rank_players() {
     assert_eq!(zero.status, StatusCode::UNPROCESSABLE_ENTITY);
     db.drop_database().await;
 }
+
+#[tokio::test]
+async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let send = async |method: &str, path: &str, body: Value| {
+        call(&router, send_json(method, path, Some(&token), &body)).await
+    };
+    const PATH: &str = "/api/admin/dispatch-links";
+    // Adresses locales : jamais contactées, donc sans logo.
+    let local = "http://127.0.0.1:1/";
+    let first =
+        send("POST", PATH, json!({"title": " Doc ", "url": "127.0.0.1:1/a"})).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.json);
+    assert_eq!(
+        first.json,
+        json!({"id": 1, "title": "Doc", "url": "https://127.0.0.1:1/a", "logo_url": null})
+    );
+    send("POST", PATH, json!({"title": "Carte", "url": local})).await;
+    let bad =
+        send("POST", PATH, json!({"title": "X", "url": "javascript:alert(1)"})).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let moved = send("POST", &format!("{PATH}/2/move?direction=-1"), Value::Null).await;
+    assert_eq!(moved.status, StatusCode::OK, "{:?}", moved.json);
+    let one = format!("{PATH}/1");
+    let renamed = send("PATCH", &one, json!({"title": "Wiki", "url": local})).await;
+    assert_eq!(renamed.json["title"], "Wiki");
+
+    sqlx::query("UPDATE dispatch_links SET logo = 'png' WHERE id = 1")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let lost = send("POST", &format!("{one}/logo"), Value::Null).await;
+    assert_eq!(lost.status, StatusCode::BAD_GATEWAY, "l'ancien logo reste");
+    send("PATCH", &format!("{PATH}/2"), json!({"title": "Plan", "url": local})).await;
+
+    let snapshot = call(&router, get("/api/dispatch/snapshot", Some(&token))).await;
+    let links = snapshot.json["links"].as_array().expect("liens");
+    assert_eq!(
+        (&links[0]["title"], &links[1]["title"]),
+        (&json!("Plan"), &json!("Wiki"))
+    );
+    let logo = links[1]["logo_url"].as_str().expect("logo");
+    let image = call(&router, get(logo, Some(&token))).await;
+    assert_eq!(&image.bytes[..], b"png");
+    assert_eq!(call(&router, get(logo, None)).await.status, StatusCode::UNAUTHORIZED);
+
+    assert_eq!(send("DELETE", &one, Value::Null).await.status, StatusCode::OK);
+    assert_eq!(send("DELETE", &one, Value::Null).await.status, StatusCode::NOT_FOUND);
+    db.drop_database().await;
+}

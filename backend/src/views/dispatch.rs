@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 use crate::models::dispatch::{
     DispatchAssignment, DispatchRadio, DispatchState, SlotWithAssignments, mask_serial,
 };
+use crate::models::dispatch_link::DispatchLink;
 use crate::models::fleet::{FleetEntry, FleetRepair, ParkingSpot, Vehicle};
 use crate::models::intervention_status::InterventionStatus;
 use crate::utils::time;
@@ -290,6 +291,8 @@ pub struct DispatchSnapshot {
     pub fleet: Vec<FleetEntryOut>,
     pub vehicles: Vec<VehicleOut>,
     pub parking_spots: Vec<ParkingSpotOut>,
+    /// Liens importants, gérés dans Administration.
+    pub links: Vec<DispatchLinkOut>,
     /// Statuts d'intervention (Administration), puis chambres et lits « Lieu d'intervention ».
     pub statuses: Vec<InterventionStatusOut>,
     pub card_order: Vec<String>,
@@ -301,4 +304,27 @@ pub struct DispatchSnapshot {
     pub astreinte_fin_alert_enabled: bool,
     pub astreinte_to_fin_alert_enabled: bool,
     pub astreinte_alert_enabled: bool,
+}
+
+/// Lien important du Dispatch.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct DispatchLinkOut {
+    pub id: i32,
+    pub title: String,
+    pub url: String,
+    /// `null` : aucun logo trouvé sur le site.
+    pub logo_url: Option<String>,
+}
+
+impl From<&DispatchLink> for DispatchLinkOut {
+    fn from(l: &DispatchLink) -> Self {
+        Self {
+            id: l.id,
+            title: l.title.clone(),
+            url: l.url.clone(),
+            logo_url: l.has_logo.then(|| {
+                format!("/api/dispatch/links/{}/logo?v={}", l.id, l.logo_version)
+            }),
+        }
+    }
 }

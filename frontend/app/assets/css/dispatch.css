@@ -45,6 +45,7 @@
   --dp-lift: #ffffff;
   --dp-sink: #000000;
   --dp-on-accent: #000000;
+  --dp-on-info: #ffffff;
 
   /* Teintes transparentes calculées depuis les couleurs de base : un preset
      d'apparence (utils/appearance) n'a que les bases à redéfinir. */
