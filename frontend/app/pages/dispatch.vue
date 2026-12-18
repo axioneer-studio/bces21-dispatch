@@ -282,6 +282,24 @@ async function addIntervention() {
   }
 }
 
+/** Tuile lâchée sur « Créer » : nouvelle intervention avec cette personne dedans. */
+async function addInterventionWith(employeeId: number) {
+  if (adding.value || movingEmployees.has(employeeId)) return
+  adding.value = true
+  try {
+    const slot = await createSlot('intervention')
+    // Le direct peut arriver après la réponse : la carte doit déjà exister.
+    if (!slots.value.some((item) => item.id === slot.id)) {
+      applySnapshot({ ...snapshot.value, slots: [...snapshot.value.slots, slot] })
+    }
+    await onEmployeeDrop(employeeId, slot.id)
+  } catch {
+    toast.error('Création impossible.')
+  } finally {
+    adding.value = false
+  }
+}
+
 async function clearCentraleInfo() {
   if (!centrale.value || clearingCentrale.value || !hasCentraleInfo.value) return
   clearingCentrale.value = true
@@ -496,17 +514,14 @@ async function finishNoteEdit() {
               @employee-drop="onEmployeeDrop"
               @employee-remove="onEmployeeDrop"
             />
-            <button
+            <InterventionCreateCard
               v-if="canManageSlots"
-              type="button"
               class="z__addcard"
               :disabled="adding"
-              title="Créer une intervention"
-              @click="addIntervention"
-            >
-              <Icon name="lucide:plus" size="16" />
-              <span>Créer</span>
-            </button>
+              :droppable="canManageAssignments"
+              @create="addIntervention"
+              @employee-drop="addInterventionWith"
+            />
           </div>
         </section>
       </div>
@@ -1427,7 +1442,8 @@ async function finishNoteEdit() {
     background 0.12s ease;
 }
 
-.z__addcard:hover:not(:disabled) {
+.z__addcard:hover:not(:disabled),
+.z__addcard[data-drop-over='1'] {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
   background: var(--dp-accent-soft);

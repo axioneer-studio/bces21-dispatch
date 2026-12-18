@@ -248,6 +248,29 @@ export function useTouchDragSource(
   })
 }
 
+/** Employé de la tuile lâchée à la souris (glisser natif), ou `null`. */
+export function droppedEmployeeId(event: DragEvent): number | null {
+  const transfer = event.dataTransfer
+  if (!transfer) return null
+  try {
+    const raw = transfer.getData('application/json')
+    if (raw) {
+      const payload = JSON.parse(raw) as { employeeId?: number }
+      if (typeof payload.employeeId === 'number') return payload.employeeId
+    }
+  } catch {
+    // Contenu illisible : on tente le texte simple.
+  }
+  const id = Number(transfer.getData('text/plain'))
+  return Number.isInteger(id) && id > 0 ? id : null
+}
+
+/** Vrai si la souris sort de la zone, pas si elle passe sur un élément dedans. */
+export function leftDropZone(event: DragEvent) {
+  const zone = event.currentTarget as HTMLElement
+  return !zone.contains(event.relatedTarget as Node | null)
+}
+
 /** Zone où l'on peut lâcher une tuile au doigt. */
 export function useTouchDropZone(element: Ref<HTMLElement | null>, zone: DropZone) {
   onMounted(() => {
