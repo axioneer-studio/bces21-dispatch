@@ -251,7 +251,17 @@ export const STOCK_TUTORIALS: Tutorial[] = [
         title: 'Le statut',
         text: [
           '**En attente**, **Livré** ou **Inconnu** : avec le droit **Stock**, changez-le quand la commande arrive.',
-          'Le statut **ne touche pas au stock** : à la réception, mettez à jour le **stock actuel** de l’emplacement.',
+          'Le statut **ne touche pas au stock** : une fois la commande **Livrée**, mettez le stock à jour avec le bouton suivant.',
+        ],
+        missing: 'Aucune commande pour l’instant.',
+      },
+      {
+        route: '/stock#commandes',
+        target: 'stock-order-apply',
+        title: 'Mettre à jour le stock',
+        text: [
+          'Sur une commande **Livrée**, ce bouton ouvre le détail de ce qui change : les articles reçus s’ajoutent au **stock actuel**, les poches périmées détruites sont retirées.',
+          'Il ne sert **qu’une fois** par commande : l’icône cochée indique ensuite qui l’a fait. Le bouton est grisé tant que la commande n’est pas livrée, ou sans le droit **Stock**.',
         ],
         missing: 'Aucune commande pour l’instant.',
       },

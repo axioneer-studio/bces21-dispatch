@@ -31,6 +31,10 @@
 
 * {
   box-sizing: border-box;
+  /* Barres de défilement fines aux couleurs de l'appli, partout (sans flèches
+     ni fond). Une règle de composant peut toujours les changer ou les masquer. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--dp-line-strong, #39424f) transparent;
 }
 
 /* Sélecteur de couleur commun : un swatch compact et lisible dans toutes les pages. */

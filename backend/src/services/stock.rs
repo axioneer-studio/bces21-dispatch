@@ -766,15 +766,14 @@ pub async fn set_blood_donation(
     Ok(settings_out(state, &settings))
 }
 
-/// Sort du stock les poches périmées les plus anciennes et note la
-/// destruction « En attente » (sans valider la transaction).
-async fn destroy_expired(
+/// Vérifie qu'une destruction est possible : entreprise choisie (et la même
+/// que `company_id`), assez de poches périmées. Rend les lots périmés.
+async fn check_destruction(
     state: &AppState,
     db: &mut PgConnection,
-    user: &CurrentUser,
     quantity: i64,
     company_id: Option<i32>,
-) -> AppResult<BloodBagDestruction> {
+) -> AppResult<(BloodBagSettings, StockCompany, Vec<BloodBagBatch>)> {
     let settings = BloodBagSettings::get(&mut *db).await?;
     let company = match settings.destroyer_company_id {
         Some(id) => StockCompany::find(&mut *db, id).await?,
@@ -799,6 +798,20 @@ async fn destroy_expired(
             s = plural(available)
         )));
     }
+    Ok((settings, company, expired))
+}
+
+/// Sort du stock les poches périmées les plus anciennes et note la
+/// destruction « En attente » (sans valider la transaction).
+async fn destroy_expired(
+    state: &AppState,
+    db: &mut PgConnection,
+    user: &CurrentUser,
+    quantity: i64,
+    company_id: Option<i32>,
+) -> AppResult<BloodBagDestruction> {
+    let (settings, company, expired) =
+        check_destruction(state, db, quantity, company_id).await?;
     let mut remaining = quantity;
     for batch in expired {
         if remaining <= 0 {
@@ -879,16 +892,16 @@ pub async fn create_order(
         return Err(AppError::bad_request("Sélectionnez au moins un article."));
     }
     if destroy_blood > 0 {
-        // Même transaction : la destruction n'existe que si la commande passe.
-        let entry =
-            destroy_expired(state, &mut tx, user, destroy_blood, Some(company.id))
-                .await?;
+        // Le stock ne bouge pas encore : les poches ne sortent qu'à la mise à
+        // jour du stock, une fois la commande livrée.
+        let (settings, ..) =
+            check_destruction(state, &mut tx, destroy_blood, Some(company.id)).await?;
         lines.push(StockOrderLine {
             item_id: None,
             name: BLOOD_DESTRUCTION_LINE.into(),
             image_url: BLOOD_ITEM_IMAGE.into(),
-            quantity: i64::from(entry.quantity),
-            unit_price: entry.unit_price,
+            quantity: destroy_blood,
+            unit_price: settings.price_per_bag,
             unit_weight: 0.0,
         });
     }
@@ -918,6 +931,84 @@ pub async fn set_order_status(
     let order = StockOrder::set_status(&state.db, id, status)
         .await?
         .ok_or_else(|| AppError::not_found("Commande introuvable."))?;
+    Ok(StockOrderOut::from(&order))
+}
+
+/// Met le stock à jour avec une commande livrée, une seule fois : les
+/// articles reçus sont ajoutés, les poches de sang reçues forment un lot qui
+/// périme le `blood_expires_on`, les poches périmées confiées sont détruites.
+pub async fn apply_order(
+    state: &AppState,
+    id: i32,
+    blood_expires_on: Option<NaiveDate>,
+    user: &CurrentUser,
+) -> AppResult<StockOrderOut> {
+    let mut tx = state.db.begin().await?;
+    let order = StockOrder::find(&mut *tx, id)
+        .await?
+        .ok_or_else(|| AppError::not_found("Commande introuvable."))?;
+    if order.applied_at.is_some() {
+        return Err(AppError::bad_request(
+            "Le stock a déjà été mis à jour avec cette commande.",
+        ));
+    }
+    if order.status != "delivered" {
+        return Err(AppError::bad_request("Marquez d’abord la commande comme livrée."));
+    }
+    let lines = StockOrderOut::from(&order).lines;
+    let mut touched: Vec<String> = Vec::new();
+    for line in &lines {
+        if line.quantity <= 0 {
+            continue;
+        }
+        if line.item_id.is_none() && line.name == BLOOD_DESTRUCTION_LINE {
+            destroy_expired(state, &mut tx, user, line.quantity, order.company_id)
+                .await?;
+            continue;
+        }
+        let Some(item_id) = line.item_id else {
+            continue;
+        };
+        // Article retiré du catalogue depuis la commande : rien à ajouter.
+        let Some(mut item) = StockItem::find(&mut *tx, item_id).await? else {
+            continue;
+        };
+        let quantity = i32::try_from(line.quantity).unwrap_or(i32::MAX);
+        if item.is_blood {
+            let Some(expires_on) = blood_expires_on else {
+                return Err(AppError::bad_request(
+                    "Indiquez la date de péremption des poches de sang reçues.",
+                ));
+            };
+            match BloodBagBatch::on_date(&mut *tx, expires_on, None).await? {
+                Some(batch) => {
+                    BloodBagBatch::update(
+                        &mut *tx,
+                        batch.id,
+                        expires_on,
+                        batch.quantity.saturating_add(quantity),
+                    )
+                    .await?;
+                }
+                None => {
+                    BloodBagBatch::insert(&mut *tx, expires_on, quantity).await?;
+                }
+            }
+            touched.push("sang".into());
+        } else {
+            item.current_stock = item.current_stock.saturating_add(quantity);
+            item.save(&mut *tx).await?;
+            touched.push(item.location.clone());
+        }
+    }
+    touched.sort();
+    touched.dedup();
+    for key in &touched {
+        touch_location(state, &mut tx, user, key).await?;
+    }
+    let by = user_name(state, user).await?;
+    let order = StockOrder::mark_applied(&mut *tx, id, &by).await?;
+    tx.commit().await?;
     Ok(StockOrderOut::from(&order))
 }
 

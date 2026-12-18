@@ -306,6 +306,19 @@ pub struct StockOrderStatusRequest {
     pub status: String,
 }
 
+/// Mise à jour du stock avec une commande livrée.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StockOrderApplyRequest {
+    /// Péremption des poches de sang reçues (obligatoire s'il y en a).
+    #[serde(default)]
+    pub blood_expires_on: Option<NaiveDate>,
+}
+
+impl Input for StockOrderApplyRequest {
+    fn prepare(&mut self, _: &mut Checks) {}
+}
+
 impl Input for StockOrderStatusRequest {
     fn prepare(&mut self, checks: &mut Checks) {
         checks.one_of(&["status"], &self.status, &ORDER_STATUSES);

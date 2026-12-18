@@ -1097,6 +1097,9 @@ async function resetCrisis() {
 .crisis-table th {
   position: sticky;
   top: 0;
+  /* Au-dessus des cases grisées (leur opacité les fait passer devant) et des
+     menus des lignes quand on fait défiler. */
+  z-index: 3;
   padding: 9px 6px;
   border-bottom: 1px solid var(--dp-line-strong);
   color: var(--dp-text-2);
