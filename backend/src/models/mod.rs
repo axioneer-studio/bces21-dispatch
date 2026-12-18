@@ -10,6 +10,7 @@ pub mod document;
 pub mod employee;
 pub mod fleet;
 pub mod formation;
+pub mod game;
 pub mod grade;
 pub mod hospital;
 pub mod intervention_status;

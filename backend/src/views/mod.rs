@@ -13,6 +13,7 @@ pub mod dispatch;
 pub mod documents;
 pub mod employee;
 pub mod formation;
+pub mod games;
 pub mod hospital;
 pub mod logs;
 pub mod morgue;

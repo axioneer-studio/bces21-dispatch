@@ -337,3 +337,54 @@ async fn autopsy_report_draft_preview_and_rights() {
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     db.drop_database().await;
 }
+
+#[tokio::test]
+async fn game_scores_keep_the_best_and_rank_players() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let other = User::insert_from_discord(
+        &db.pool,
+        "2000",
+        "rival",
+        None,
+        None,
+        true,
+        Utc::now(),
+    )
+    .await
+    .expect("compte");
+    let config = bces_dispatch::config::Config::for_tests();
+    let (rival, _) = session::issue_token(&config, &other).expect("jeton");
+    let router = app::build(state_with(db.pool.clone()));
+    let play = async |game: &str, token: &str, score: i64| {
+        let path = format!("/api/games/{game}/scores");
+        call(&router, send_json("PUT", &path, Some(token), &json!({"score": score})))
+            .await
+    };
+    let line = |rank: i64, name: &str, score: i64, is_me: bool| json!({"rank": rank, "name": name, "score": score, "is_me": is_me});
+
+    // Aux points : le plus grand gagne, un moins bon score ne remplace rien.
+    play("cargo", &token, 300).await;
+    play("cargo", &rival, 500).await;
+    let worse = play("cargo", &token, 200).await;
+    assert_eq!(worse.status, StatusCode::OK, "{:?}", worse.json);
+    let expected = json!([line(1, "rival", 500, false), line(2, "admin", 300, true)]);
+    assert_eq!(worse.json, expected);
+    let better = play("cargo", &token, 900).await;
+    assert_eq!(better.json[0], line(1, "admin", 900, true));
+
+    // Au temps : le plus petit gagne.
+    play("mines-small", &token, 40).await;
+    play("mines-small", &rival, 25).await;
+    let slower = play("mines-small", &rival, 60).await;
+    let expected = json!([line(1, "rival", 25, true), line(2, "admin", 40, false)]);
+    assert_eq!(slower.json, expected);
+
+    let snake = call(&router, get("/api/games/snake/scores", Some(&token))).await;
+    assert_eq!(snake.json, json!([]), "un classement par jeu");
+    assert_eq!(play("poker", &token, 5).await.status, StatusCode::NOT_FOUND);
+    let zero = play("cargo", &token, 0).await;
+    assert_eq!(zero.status, StatusCode::UNPROCESSABLE_ENTITY);
+    db.drop_database().await;
+}

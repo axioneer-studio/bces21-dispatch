@@ -11,6 +11,7 @@ pub mod dispatch;
 pub mod documents;
 pub mod fleet;
 pub mod formation;
+pub mod games;
 pub mod hospital;
 pub mod human_resources;
 pub mod intervention_statuses;

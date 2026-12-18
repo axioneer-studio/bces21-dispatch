@@ -289,6 +289,20 @@ const { logout, loggingOut } = useLogout()
 
 const config = useRuntimeConfig()
 const appVersion = config.public.appVersion
+
+// Jeux cachés : dix clics d'affilée sur le logo.
+const GAMES_CLICKS = 10
+const gamesOpen = ref(false)
+let logoClicks = 0
+let lastLogoClick = 0
+function onLogoClick() {
+  const now = Date.now()
+  logoClicks = now - lastLogoClick < 1000 ? logoClicks + 1 : 1
+  lastLogoClick = now
+  if (logoClicks < GAMES_CLICKS) return
+  logoClicks = 0
+  gamesOpen.value = true
+}
 </script>
 
 <template>
@@ -299,7 +313,16 @@ const appVersion = config.public.appVersion
     @mouseleave="onMouseLeave"
   >
     <div class="sidebar__brand">
-      <img :src="logoUrl" :alt="siteName" class="sidebar__logo" width="28" height="28" />
+      <img
+        :src="logoUrl"
+        :alt="siteName"
+        class="sidebar__logo"
+        width="28"
+        height="28"
+        draggable="false"
+        @click="onLogoClick"
+      />
+      <LazyGamesDialog v-if="gamesOpen" @close="gamesOpen = false" />
       <span v-if="expanded" class="sidebar__brand-name" :title="siteName">{{
         siteName
       }}</span>

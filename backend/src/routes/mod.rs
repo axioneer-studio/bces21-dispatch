@@ -10,6 +10,7 @@ mod dispatch;
 mod documents;
 mod fleet;
 mod formation;
+mod games;
 mod hospital;
 mod human_resources;
 mod logs;
@@ -37,6 +38,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(crisis::router())
         .merge(direction::router())
         .merge(fleet::router())
+        .merge(games::router())
         .merge(hospital::router())
         .merge(human_resources::router())
         .merge(logs::router())
