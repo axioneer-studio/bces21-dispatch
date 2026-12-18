@@ -2,6 +2,7 @@
 
 pub mod affiliation_group;
 pub mod agenda;
+pub mod api_key;
 pub mod autopsy;
 pub mod avatar;
 pub mod crisis;

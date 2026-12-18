@@ -585,6 +585,109 @@ async fn site_actions_are_logged_as_sentences() {
 }
 
 #[tokio::test]
+async fn api_keys_read_only_their_parts() {
+    use bces_dispatch::services::access::api_keys::SCOPES;
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let with_key = |method: &str, path: &str, key: &str| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {key}"))
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from("{}"))
+            .expect("requête")
+    };
+    let path = "/api/admin/api-keys";
+    let create = async |name: &str, scopes: Value| {
+        let body = json!({"name": name, "scopes": scopes});
+        call(&router, send_json("POST", path, Some(&token), &body)).await
+    };
+    for scopes in [json!([]), json!(["inconnu"])] {
+        assert_eq!(create("X", scopes).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let stock = create("Bot", json!(["stock"])).await;
+    assert_eq!(stock.status, StatusCode::CREATED, "{:?}", stock.json);
+    let key = stock.json["token"].as_str().expect("clé").to_owned();
+    let status = async |method: &str, path: &str, key: &str| {
+        call(&router, with_key(method, path, key)).await.status
+    };
+    assert_eq!(status("GET", "/api/stock", &key).await, StatusCode::OK);
+    assert_eq!(status("GET", "/api/employees", &key).await, StatusCode::FORBIDDEN);
+    assert_eq!(status("POST", "/api/stock/items", &key).await, StatusCode::FORBIDDEN);
+    assert_eq!(status("GET", "/api/stock", "bces_faux").await, StatusCode::UNAUTHORIZED);
+
+    // « Tout » : chaque lecture sans paramètre répond, rien ne s'écrit.
+    let all: Vec<&str> = SCOPES.iter().map(|scope| scope.key).collect();
+    let full = create("Tout", json!(all)).await.json;
+    assert_eq!(full["scopes"], json!(["*"]));
+    let full = full["token"].as_str().expect("clé").to_owned();
+    let reads = SCOPES.iter().flat_map(|scope| scope.parts).flat_map(|part| part.reads);
+    for route in reads.map(|read| read.route) {
+        // Ces deux-là demandent une recherche ou une sélection.
+        if route.contains('{')
+            || route.ends_with("/search")
+            || route.ends_with("/archive")
+        {
+            continue;
+        }
+        let reply = call(&router, with_key("GET", route, &full)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{route} : {:?}", reply.json);
+    }
+    let search = "/api/documents/search?q=test";
+    assert_eq!(status("GET", search, &full).await, StatusCode::OK);
+    for closed in [path, "/api/me", "/api/auth/ws-ticket"] {
+        assert_eq!(status("GET", closed, &full).await, StatusCode::FORBIDDEN, "{closed}");
+    }
+    assert_eq!(status("POST", path, &full).await, StatusCode::FORBIDDEN);
+
+    // La liste ne montre jamais la clé complète.
+    let list = call(&router, get(path, Some(&token))).await;
+    assert_eq!(list.json["keys"].as_array().map(Vec::len), Some(2));
+    assert!(!String::from_utf8_lossy(&list.bytes).contains(&key));
+    assert!(list.json["keys"][1]["last_used_at"].is_string());
+
+    // Sous-catégories : seule leur part de la réponse sort.
+    let fields = async |key: &str, path: &str| -> Vec<String> {
+        let reply = call(&router, with_key("GET", path, key)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path} : {:?}", reply.json);
+        reply.json.as_object().expect("objet").keys().cloned().collect()
+    };
+    assert!(fields(&key, "/api/stock").await.len() > 5);
+    let parts = create("Parties", json!(["stock.commandes", "crise.zip"])).await.json;
+    assert_eq!(parts["scopes"], json!(["crise.zip", "stock.commandes"]));
+    let parts = parts["token"].as_str().expect("clé").to_owned();
+    assert_eq!(fields(&parts, "/api/stock").await, ["orders"]);
+    assert_eq!(fields(&parts, "/api/crisis").await, ["zip_code"]);
+    assert_eq!(status("GET", "/api/stock/stale", &parts).await, StatusCode::FORBIDDEN);
+    let snapshot = "/api/dispatch/snapshot";
+    assert_eq!(status("GET", snapshot, &parts).await, StatusCode::FORBIDDEN);
+
+    // Changer les accès ou supprimer la clé compte aussitôt.
+    let one = format!("{path}/{}", stock.json["id"]);
+    let body = json!({"name": "Bot", "scopes": ["rh"]});
+    let changed = call(&router, send_json("PATCH", &one, Some(&token), &body)).await;
+    assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.json);
+    assert_eq!(status("GET", "/api/stock", &key).await, StatusCode::FORBIDDEN);
+    assert_eq!(status("GET", "/api/employees", &key).await, StatusCode::OK);
+    let gone = call(&router, send_json("DELETE", &one, Some(&token), &Value::Null)).await;
+    assert_eq!(gone.status, StatusCode::OK);
+    assert_eq!(status("GET", "/api/employees", &key).await, StatusCode::UNAUTHORIZED);
+
+    // Un compte sans droits super-admin ne gère pas les clés.
+    sqlx::query("UPDATE users SET super_admin_enabled = false")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let refused = call(&router, get(path, Some(&token))).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    db.drop_database().await;
+}
+
+#[tokio::test]
 async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
     let Some((db, token)) = prepared().await else {
         return;

@@ -373,6 +373,13 @@ pub static LINK: Entity = entity(
     ["a ajouté le lien", "a modifié le lien", "a supprimé le lien"],
     "SELECT id::text, title, json_build_object('Titre', title, 'Adresse', url) FROM dispatch_links",
 );
+pub static API_KEY: Entity = entity(
+    ["a créé la clé API", "a modifié la clé API", "a supprimé la clé API"],
+    "SELECT id::text, name, json_build_object('Nom', name, 'Accès', \
+       CASE WHEN scopes ? '*' THEN 'Tout' ELSE \
+       (SELECT string_agg(s, ', ') FROM jsonb_array_elements_text(scopes) AS s) END) \
+     FROM api_keys",
+);
 pub static SETTING: Entity = entity(
     ["a modifié le réglage"; 3],
     "SELECT k.key, k.label, json_build_object('Valeur', CASE s.value WHEN 'true' THEN 'Oui' \

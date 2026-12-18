@@ -145,6 +145,7 @@ async fn unknown_routes_answer_404_json() {
 }
 
 /// Routes accessibles sans session : santé, connexion Discord, déconnexion,
+/// documentation des clés API (sans donnée du site),
 /// image de marque de la page de connexion et WebSocket (qui vérifie son ticket).
 const PUBLIC_ROUTES: &[&str] = &[
     "GET /",
@@ -154,6 +155,7 @@ const PUBLIC_ROUTES: &[&str] = &[
     "GET /api/auth/discord/callback",
     "POST /api/auth/discord/exchange",
     "POST /api/auth/logout",
+    "GET /api/api-docs",
     "GET /api/branding",
     "GET /api/branding/icon/{}.png",
     "GET /ws/dispatch",

@@ -233,6 +233,9 @@ rules! {
         DELETE "/api/admin/dispatch-links/{link_id}" => On(&[One(&e::LINK, "{link_id}")]);
         POST "/api/admin/dispatch-links/{link_id}/move" => Event("a réorganisé", "les liens du Dispatch");
         POST "/api/admin/dispatch-links/{link_id}/logo" => EventOn("a actualisé le logo du lien", &e::LINK, "{link_id}");
+        POST "/api/admin/api-keys" => On(&[New(&e::API_KEY)]);
+        PATCH "/api/admin/api-keys/{key_id}" => On(&[One(&e::API_KEY, "{key_id}")]);
+        DELETE "/api/admin/api-keys/{key_id}" => On(&[One(&e::API_KEY, "{key_id}")]);
         PUT "/api/admin/settings" => On(&[All(&e::SETTING)]);
         PUT "/api/admin/settings/storm" => On(&[All(&e::SETTING)]);
         PUT "/api/admin/settings/google-sheets" => Event("a modifié", "les réglages Google Sheets");

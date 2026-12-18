@@ -3,6 +3,7 @@
 pub mod administration;
 pub mod affiliation_groups;
 pub mod agenda;
+pub mod api_keys;
 pub mod auth;
 pub mod branding;
 pub mod crisis;
