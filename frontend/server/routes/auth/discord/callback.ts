@@ -78,7 +78,11 @@ export default defineEventHandler(async (event) => {
   const isHttps = getHeader(event, 'x-forwarded-proto') === 'https'
   const sameSite = isHttps ? 'None' : 'Lax'
   const secure = isHttps ? '; Secure' : ''
-  const domainAttr = isLocalhost ? '; Domain=localhost' : '; Domain=.axioneer.com'
+  const domainAttr = isLocalhost
+    ? '; Domain=localhost'
+    : isHttps
+      ? '; Domain=.axioneer.com'
+      : '; Domain=.bces-tools.com'
   // Réponse propre à ce navigateur : jamais mise en cache par un proxy.
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
   if (data?.token) {
