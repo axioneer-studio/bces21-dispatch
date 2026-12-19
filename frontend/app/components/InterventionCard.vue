@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { useTouchDropZone } from '~/composables/useTouchDrag'
+import {
+  droppedEmployeeId,
+  leftDropZone,
+  useTouchDropZone,
+} from '~/composables/useTouchDrag'
 import type { DispatchSlot } from '~/composables/useDispatchStore'
 import type { Agent } from '~/utils/agent'
 import { sortAgentsByGradeAndArrival } from '~/utils/agent'
@@ -127,8 +131,8 @@ function onDragOver(e: DragEvent) {
   dropOver.value = true
 }
 
-function onDragLeave() {
-  dropOver.value = false
+function onDragLeave(e: DragEvent) {
+  if (leftDropZone(e)) dropOver.value = false
 }
 
 /* Au doigt : même dépôt que le glisser natif, voir useTouchDrag. */
@@ -143,22 +147,7 @@ function onDrop(e: DragEvent) {
   e.preventDefault()
   e.stopPropagation()
   dropOver.value = false
-  const transfer = e.dataTransfer
-  if (!transfer) return
-  let employeeId: number | null = null
-  try {
-    const raw = transfer.getData('application/json')
-    if (raw) {
-      const payload = JSON.parse(raw) as { employeeId?: number }
-      if (typeof payload.employeeId === 'number') employeeId = payload.employeeId
-    }
-  } catch {
-    employeeId = null
-  }
-  if (employeeId === null) {
-    const plainTextId = Number(transfer.getData('text/plain'))
-    if (Number.isInteger(plainTextId) && plainTextId > 0) employeeId = plainTextId
-  }
+  const employeeId = droppedEmployeeId(e)
   if (employeeId !== null) emitDrop(employeeId)
 }
 
