@@ -17,6 +17,20 @@ interface ExchangeResponse {
 /** Réponse « trop de requêtes » : Discord limite les connexions. */
 const HTTP_TOO_MANY_REQUESTS = 429
 
+/** Domaines du site : le cookie de session est partagé avec leurs sous-domaines. */
+const COOKIE_DOMAINS = ['axioneer.com', 'bces-tools.com']
+
+/**
+ * Attribut Domain du cookie selon l'hôte demandé : un navigateur refuse un
+ * cookie posé pour un autre domaine que le sien. Hôte inconnu : pas d'attribut,
+ * le cookie reste limité à cet hôte.
+ */
+function cookieDomainAttr(host: string) {
+  const hostname = host.toLowerCase().replace(/:\d+$/, '')
+  const domain = COOKIE_DOMAINS.find((d) => hostname === d || hostname.endsWith(`.${d}`))
+  return domain ? `; Domain=.${domain}` : ''
+}
+
 /** Redirection 302, avec les cookies à poser ou à effacer. */
 function redirect(event: H3Event, location: string, cookies: string[] = []) {
   for (const cookie of cookies) appendResponseHeader(event, 'Set-Cookie', cookie)
@@ -67,9 +81,10 @@ export default defineEventHandler(async (event) => {
   // Pose le cookie de session et redirige dans une seule réponse HTTP.
   // Sur localhost (dev), Domain=localhost permet au cookie d'être envoyé
   // aussi au backend (localhost:8000) depuis le frontend (localhost:3000).
-  // En production, Domain=.axioneer.com permet au cookie d'être envoyé
-  // aussi au backend API (api.bces.axioneer.com) depuis le frontend
-  // (bces.axioneer.com), notamment pour le WebSocket.
+  // En production, le domaine du site (.axioneer.com ou .bces-tools.com, selon
+  // l'hôte) permet au cookie d'être envoyé aussi au backend API
+  // (api.bces.axioneer.com) depuis le frontend (bces.axioneer.com), notamment
+  // pour le WebSocket.
   // SameSite=None + Secure est requis en HTTPS pour que le cookie soit
   // envoyé sur les connexions cross-site (WebSocket vers api.bces.axioneer.com).
   const host = getHeader(event, 'host') ?? ''
@@ -78,11 +93,7 @@ export default defineEventHandler(async (event) => {
   const isHttps = getHeader(event, 'x-forwarded-proto') === 'https'
   const sameSite = isHttps ? 'None' : 'Lax'
   const secure = isHttps ? '; Secure' : ''
-  const domainAttr = isLocalhost
-    ? '; Domain=localhost'
-    : isHttps
-      ? '; Domain=.axioneer.com'
-      : '; Domain=.bces-tools.com'
+  const domainAttr = isLocalhost ? '; Domain=localhost' : cookieDomainAttr(host)
   // Réponse propre à ce navigateur : jamais mise en cache par un proxy.
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
   if (data?.token) {
