@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BCES a déménagé</title>
+    <link rel="canonical" href="https://bces-tools.com/" />
+    <script>
+      // Conserve le chemin, les paramètres et l'ancre
+      const target = "https://bces-tools.com" + location.pathname + location.search + location.hash;
+    </script>
+    <noscript><meta http-equiv="refresh" content="5; url=https://bces-tools.com/" /></noscript>
+    <link rel="icon" href="https://s3.axioneer.com/maintenance/BCES/logo.png" />
+    <meta name="theme-color" content="#0a0f0d" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bces-bg: #0a0f0d;
+        --bces-bg-card: rgb(17 24 26 / 82%);
+        --bces-border: rgb(70 153 109 / 28%);
+        --bces-accent: #46996d;
+        --bces-text: #e6efea;
+        --bces-muted: #8ea39a;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        color: var(--bces-text);
+        background: var(--bces-bg);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      * { box-sizing: border-box; }
+      body {
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-image:
+          radial-gradient(circle at 20% 10%, rgb(70 153 109 / 10%), transparent 55%),
+          radial-gradient(circle at 80% 90%, rgb(70 153 109 / 7%), transparent 50%),
+          url("https://s3.axioneer.com/maintenance/BCES/background.png");
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        background-attachment: fixed;
+      }
+      .card {
+        width: 100%;
+        max-width: 500px;
+        padding: 40px 36px 30px;
+        border: 1px solid var(--bces-border);
+        border-radius: 22px;
+        background: var(--bces-bg-card);
+        box-shadow: 0 18px 40px rgb(0 0 0 / 45%);
+        -webkit-backdrop-filter: blur(14px);
+        backdrop-filter: blur(14px);
+      }
+      .brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        margin-bottom: 22px;
+      }
+      .brand img {
+        width: 72px;
+        height: 72px;
+        object-fit: contain;
+        filter: drop-shadow(0 4px 12px rgb(70 153 109 / 45%));
+      }
+      .brand-name {
+        color: var(--bces-accent);
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: .1em;
+        text-align: center;
+        text-transform: uppercase;
+      }
+      .divider {
+        width: 100%;
+        height: 1px;
+        margin: 0 0 24px;
+        background: linear-gradient(90deg, transparent, rgb(255 255 255 / 10%) 20%, rgb(70 153 109 / 55%) 50%, rgb(255 255 255 / 10%) 80%, transparent);
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 12px;
+        color: #a6cbb4;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .1em;
+        text-transform: uppercase;
+      }
+      .status::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--bces-accent);
+        box-shadow: 0 0 10px rgb(70 153 109 / 65%);
+        content: "";
+      }
+      h1 { margin: 0 0 7px; color: var(--bces-text); font-size: 26px; font-weight: 600; letter-spacing: -.02em; text-align: center; }
+      .description { margin: 0; color: var(--bces-muted); font-size: 14px; line-height: 1.65; text-align: center; }
+      .destination {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        margin-top: 25px;
+        padding: 12px 13px;
+        border: 1px solid rgb(142 163 154 / 13%);
+        border-radius: 12px;
+        background: rgb(5 10 8 / 38%);
+        color: inherit;
+        text-decoration: none;
+        transition: border-color .15s, background-color .15s;
+      }
+      .destination:hover { border-color: rgb(70 153 109 / 55%); background: rgb(70 153 109 / 12%); }
+      .destination:focus-visible { outline: 2px solid #82bd96; outline-offset: 3px; }
+      .destination-icon {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        flex: 0 0 34px;
+        place-items: center;
+        border: 1px solid rgb(70 153 109 / 28%);
+        border-radius: 10px;
+        background: rgb(70 153 109 / 10%);
+        color: #8ab99c;
+      }
+      .destination-icon svg { width: 16px; height: 16px; }
+      .destination-copy { flex: 1; min-width: 0; }
+      .destination-label { display: block; color: #aab8b1; font-size: 11px; font-weight: 600; }
+      .destination-url { display: block; margin-top: 2px; color: #82bd96; font-size: 14px; font-weight: 600; }
+      .destination-time { min-width: 35px; color: #8ea39a; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 650; text-align: right; }
+      @media (max-width: 480px) { .card { padding: 34px 24px 25px; } }
+      @media (prefers-reduced-motion: reduce) { .destination { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <img src="https://s3.axioneer.com/maintenance/BCES/logo.png" alt="Logo BCES" />
+        <div class="brand-name">BCES Dispatch</div>
+      </div>
+      <div class="divider" aria-hidden="true"></div>
+      <div class="status">Redirection en cours</div>
+      <h1>BCES a déménagé</h1>
+      <p class="description">Vous allez être redirigé automatiquement vers notre nouvelle adresse dans 5 secondes.</p>
+      <a class="destination" id="link" href="https://bces-tools.com/">
+        <span class="destination-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </span>
+        <span class="destination-copy">
+          <span class="destination-label">Nouvelle adresse</span>
+          <span class="destination-url">bces-tools.com</span>
+        </span>
+        <span class="destination-time" id="countdown" aria-hidden="true">00:05</span>
+      </a>
+    </main>
+    <script>
+      document.getElementById("link").href = target;
+
+      let remaining = 5;
+      const countdown = document.getElementById("countdown");
+      const timer = setInterval(() => {
+        remaining -= 1;
+        countdown.textContent = `00:0${remaining}`;
+        if (remaining > 0) return;
+        clearInterval(timer);
+        location.replace(target);
+      }, 1000);
+    </script>
+  </body>
+</html>
