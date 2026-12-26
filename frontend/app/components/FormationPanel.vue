@@ -2551,6 +2551,11 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
 }
+/* Le champ prend toute la hauteur restante du bloc, étiré par son voisin. */
+.fiche-notes {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+}
 .fiche-notes textarea {
   min-height: 160px;
   height: 100%;
