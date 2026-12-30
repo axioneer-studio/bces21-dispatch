@@ -12,30 +12,18 @@ const props = withDefaults(
     label: string
     disabled?: boolean
     maxlength?: number
-    /** Couleur « #rrggbb » qui teinte le menu (ex. celle du groupe choisi). */
-    color?: string | null
+    /** Couleur de chaque choix (ex. celle du groupe) : la liste passe en tuiles teintées. */
+    colorOf?: (choice: string) => string | null
   }>(),
   {
     placeholder: '—',
     disabled: false,
     maxlength: 120,
-    color: null,
+    colorOf: undefined,
   },
 )
 
 const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
-
-/**
- * Teinte en style direct : elle passe devant les styles de menu de la page.
- * Couleur de fond seulement, pour garder la flèche dessinée par la page.
- */
-const colorStyle = computed(() =>
-  props.color
-    ? {
-        backgroundColor: `color-mix(in srgb, ${props.color} 30%, var(--dp-bg))`,
-      }
-    : undefined,
-)
 
 const OTHER = '__other__'
 const typing = ref(false)
@@ -49,13 +37,24 @@ const choices = computed(() => {
   return list
 })
 
-function onSelect(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
+const groups = computed(() => {
+  const none = { value: '', label: props.placeholder }
+  const other = { value: OTHER, label: 'Autre…', icon: 'lucide:pencil' }
+  const list = choices.value.map((choice) => ({
+    value: choice,
+    label: choice,
+    color: props.colorOf?.(choice) ?? undefined,
+  }))
+  return props.colorOf
+    ? [{ options: list }, { options: [none, other] }]
+    : [{ options: [none, ...list, other] }]
+})
+
+function onSelect(value: string) {
   if (value === OTHER) {
     draft.value = ''
     typing.value = true
     nextTick(() => input.value?.focus())
-    ;(event.target as HTMLSelectElement).value = props.modelValue
     return
   }
   if (value !== props.modelValue) emit('update:modelValue', value)
@@ -87,21 +86,15 @@ function cancel() {
     @keydown.enter.prevent="commit"
     @keydown.esc.prevent="cancel"
   />
-  <select
+  <SelectMenu
     v-else
-    class="choice-field"
-    :style="colorStyle"
-    :value="modelValue"
-    :aria-label="label"
+    :model-value="modelValue"
+    :label="label"
     :disabled="disabled"
-    @change="onSelect"
-  >
-    <option value="">{{ placeholder }}</option>
-    <option v-for="choice in choices" :key="choice" :value="choice">
-      {{ choice }}
-    </option>
-    <option :value="OTHER">Autre…</option>
-  </select>
+    :groups="groups"
+    :tiles="Boolean(colorOf)"
+    @update:model-value="onSelect"
+  />
 </template>
 
 <style scoped>

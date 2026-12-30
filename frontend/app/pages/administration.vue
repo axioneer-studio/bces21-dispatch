@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import type { Ref } from 'vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { demoRegistration, useTutorialDemo } from '~/utils/tutorials/demo'
@@ -859,23 +859,28 @@ async function deleteRole(role: AppRole) {
   }
 }
 
-function closeRoleMenus(event: MouseEvent) {
-  for (const menu of document.querySelectorAll<HTMLDetailsElement>(
-    'details.admin-role[open]',
-  )) {
-    if (!menu.contains(event.target as Node)) menu.open = false
-  }
+/** Rôles proposés pour un compte ; un rôle verrouillé ne se montre que s'il l'a. */
+function roleOptions(user: AppUser) {
+  return roles.value
+    .filter((role) => !roleAssignmentLocked(role) || user.role_ids.includes(role.id))
+    .map((role) => ({
+      value: String(role.id),
+      label: role.name,
+      disabled: roleAssignmentLocked(role),
+      title: roleAssignmentLocked(role)
+        ? 'Vous avez « Gérer l’hôpital » : vous ne pouvez ni donner ni retirer un rôle qui donne la page Direction.'
+        : undefined,
+    }))
 }
 
-onMounted(() => document.addEventListener('click', closeRoleMenus))
-onBeforeUnmount(() => document.removeEventListener('click', closeRoleMenus))
-
-async function toggleUserRole(user: AppUser, roleId: number, event: Event) {
+async function toggleUserRole(user: AppUser, roleId: number) {
   if (workingUserIds.value.includes(user.id)) return
-  const checked = (event.target as HTMLInputElement).checked
-  const roleIds = checked
-    ? [...user.role_ids, roleId]
-    : user.role_ids.filter((id) => id !== roleId)
+  const previous = user.role_ids
+  const roleIds = previous.includes(roleId)
+    ? previous.filter((id) => id !== roleId)
+    : [...previous, roleId]
+  // La case change tout de suite ; elle revient si le serveur refuse.
+  user.role_ids = roleIds
   adminError.value = ''
   workingUserIds.value.push(user.id)
   try {
@@ -890,6 +895,7 @@ async function toggleUserRole(user: AppUser, roleId: number, event: Event) {
     user.role_names = updated.role_names
     await refreshRoleLocks()
   } catch (cause) {
+    user.role_ids = previous
     adminError.value = messageFromError(cause, 'Attribution du rôle impossible.')
     await refreshUsers()
   } finally {
@@ -1211,6 +1217,11 @@ async function deleteLink(link: DispatchLink) {
 
 // --- Statuts d'intervention du Dispatch ---
 const interventionStatuses = ref<AdminInterventionStatus[]>(initialStatuses.value ?? [])
+const STATUS_KIND_GROUPS = [
+  {
+    options: STATUS_KINDS.map((kind) => ({ value: kind.value, label: kind.singular })),
+  },
+]
 const statusForm = reactive({
   label: '',
   emoji: '',
@@ -1332,9 +1343,12 @@ async function saveStatus(status: AdminInterventionStatus) {
 }
 
 /** Change le type d'un statut (statut, lieu, consultation) : enregistré tout de suite, il arrive en fin de liste. */
-async function changeStatusKind(status: AdminInterventionStatus, event: Event) {
+async function changeStatusKind(
+  status: AdminInterventionStatus,
+  kind: InterventionStatusKind,
+) {
   const previous = status.kind
-  status.kind = (event.target as HTMLSelectElement).value as InterventionStatusKind
+  status.kind = kind
   adminError.value = ''
   await saveStatus(status)
   if (adminError.value) {
@@ -2494,40 +2508,17 @@ useLiveRefresh(refreshAdministration, {
             user.role_names.length ? user.role_names.join(', ') : 'Aucun rôle'
           }}</span>
         </div>
-        <details v-else class="admin-role" data-tour="admin-user-roles">
-          <summary
-            :aria-label="`Rôles applicatifs de ${user.discord_username}`"
-            :title="user.role_names.join(', ') || undefined"
-          >
-            <span class="admin-role__label">{{
-              user.role_names[0] ?? 'Aucun rôle'
-            }}</span>
-            <span v-if="user.role_names.length > 1" class="admin-role__more"
-              >+{{ user.role_names.length - 1 }}</span
-            >
-            <Icon class="admin-role__chevron" name="lucide:chevron-down" size="14" />
-          </summary>
-          <div class="admin-role__menu">
-            <template v-for="role in roles" :key="role.id">
-              <label v-if="!roleAssignmentLocked(role)">
-                <input
-                  type="checkbox"
-                  :checked="user.role_ids.includes(role.id)"
-                  :disabled="workingUserIds.includes(user.id)"
-                  @change="toggleUserRole(user, role.id, $event)"
-                />
-                {{ role.name }}
-              </label>
-              <span
-                v-else-if="user.role_ids.includes(role.id)"
-                class="admin-role__locked"
-                title="Vous avez « Gérer l’hôpital » : vous ne pouvez ni donner ni retirer un rôle qui donne la page Direction."
-                ><Icon name="lucide:check" size="12" />{{ role.name }}</span
-              >
-            </template>
-            <p v-if="!roles.length" class="admin-muted">Aucun rôle créé.</p>
-          </div>
-        </details>
+        <SelectMenu
+          v-else
+          class="admin-role"
+          data-tour="admin-user-roles"
+          :selected="user.role_ids.map(String)"
+          :label="`Rôles applicatifs de ${user.discord_username}`"
+          :title="user.role_names.length > 1 ? user.role_names.join(', ') : undefined"
+          placeholder="Aucun rôle"
+          :groups="[{ options: roleOptions(user) }]"
+          @toggle="toggleUserRole(user, Number($event))"
+        />
         <button
           v-if="user.status !== 'pending'"
           type="button"
@@ -3252,16 +3243,16 @@ useLiveRefresh(refreshAdministration, {
         </p>
         <label
           ><span>Type</span>
-          <select v-model="statusForm.kind">
-            <option v-for="kind in STATUS_KINDS" :key="kind.value" :value="kind.value">
-              {{ kind.singular }}
-            </option>
-          </select>
+          <SelectMenu
+            v-model="statusForm.kind"
+            label="Type"
+            :groups="STATUS_KIND_GROUPS"
+          />
         </label>
         <label class="admin-status-row__emoji"
-          ><span>Emoji</span
-          ><input v-model="statusForm.emoji" maxlength="16" placeholder="🚑"
-        /></label>
+          ><span>Emoji</span>
+          <EmojiPicker v-model="statusForm.emoji" clearable />
+        </label>
         <label
           ><span>Libellé</span
           ><input
@@ -3359,14 +3350,12 @@ useLiveRefresh(refreshAdministration, {
               @change="moveStatusTo(status, index, $event)"
             />
           </label>
-          <label class="admin-status-item__emoji"
-            ><span class="sr-only">Emoji</span
-            ><input
-              v-model="status.emoji"
-              class="admin-ghost"
-              maxlength="16"
-              placeholder="—"
-          /></label>
+          <EmojiPicker
+            v-model="status.emoji"
+            class="admin-status-item__emoji"
+            :label="`Emoji de ${status.label}`"
+            clearable
+          />
           <label
             ><span class="sr-only">Libellé</span
             ><input v-model="status.label" class="admin-ghost" required maxlength="64"
@@ -3375,15 +3364,15 @@ useLiveRefresh(refreshAdministration, {
             class="admin-status-item__kind"
             title="Changer le type l’enregistre tout de suite"
             ><span class="sr-only">Type</span>
-            <select
-              :value="status.kind"
+            <SelectMenu
+              :model-value="status.kind"
+              label="Type"
               :disabled="workingStatusIds.includes(status.id)"
-              @change="changeStatusKind(status, $event)"
-            >
-              <option v-for="kind in STATUS_KINDS" :key="kind.value" :value="kind.value">
-                {{ kind.singular }}
-              </option>
-            </select>
+              :groups="STATUS_KIND_GROUPS"
+              @update:model-value="
+                changeStatusKind(status, $event as InterventionStatusKind)
+              "
+            />
           </label>
           <AdminColorSwatch
             v-model="status.color"
@@ -3966,7 +3955,13 @@ useLiveRefresh(refreshAdministration, {
             <label class="admin-storm__schedule-time">
               <span class="admin-storm__time-label">Heure d’exécution</span>
               <span class="admin-storm__time-control">
-                <input v-model="storm.time" type="time" required />
+                <DateField
+                  v-model="storm.time"
+                  class="admin-storm__time-field"
+                  type="time"
+                  label="Heure d’exécution"
+                  required
+                />
                 <span>{{ storm.timezone }}</span>
               </span>
             </label>
@@ -5456,99 +5451,10 @@ useLiveRefresh(refreshAdministration, {
   font-size: 10px;
 }
 .admin-role {
-  position: relative;
   flex: none;
   width: 220px;
   /* La colonne ne s'élargit pas au texte : plusieurs rôles restent dans la case. */
   grid-template-columns: minmax(0, 1fr);
-}
-.admin-role > summary {
-  display: flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px;
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font-size: 11px;
-  cursor: pointer;
-  list-style: none;
-}
-.admin-role__label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.admin-role__more {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  color: var(--dp-accent);
-  background: color-mix(in srgb, var(--dp-accent) 14%, transparent);
-  font-size: 10px;
-  font-weight: 700;
-}
-.admin-role > summary::-webkit-details-marker {
-  display: none;
-}
-.admin-role > summary > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.admin-role > summary:focus-visible {
-  outline: 2px solid var(--dp-accent);
-  outline-offset: 1px;
-}
-.admin-role__chevron {
-  flex: 0 0 auto;
-  color: var(--dp-text-dim);
-  transition: transform 0.15s ease;
-}
-.admin-role[open] .admin-role__chevron {
-  transform: rotate(180deg);
-}
-.admin-role__menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 20;
-  display: grid;
-  width: 100%;
-  max-height: 260px;
-  gap: 2px;
-  overflow-y: auto;
-  padding: 6px;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 10px;
-  background: var(--dp-panel-2);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
-}
-.admin-role__menu label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 8px;
-  border-radius: 7px;
-  color: var(--dp-text-2);
-  font-size: 11px;
-  cursor: pointer;
-}
-.admin-role__menu label:hover {
-  background: var(--dp-panel-3);
-}
-.admin-role__locked {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 8px;
-  color: var(--dp-text-2);
-  font-size: 11px;
 }
 .admin-role--fixed {
   display: flex;
@@ -5565,10 +5471,6 @@ useLiveRefresh(refreshAdministration, {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.admin-role__menu .admin-muted {
-  margin: 0;
-  padding: 7px 8px;
 }
 .admin-role-create input:not([type='checkbox']),
 .admin-role-card input:not([type='checkbox']) {
@@ -5872,8 +5774,7 @@ useLiveRefresh(refreshAdministration, {
   color: var(--dp-text-2);
   font-size: 10px;
 }
-.admin-role-card__locked .iconify,
-.admin-role__locked .iconify {
+.admin-role-card__locked .iconify {
   color: var(--dp-accent);
 }
 .admin-role-card {
@@ -6064,17 +5965,6 @@ useLiveRefresh(refreshAdministration, {
   grid-template-columns: 90px 70px minmax(150px, 1fr) auto auto auto;
   align-items: center;
   gap: 12px;
-}
-.admin-status-row select {
-  width: 100%;
-  min-height: 36px;
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  padding: 0 8px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 11px;
 }
 .admin-status-group {
   display: flex;
@@ -6330,7 +6220,7 @@ useLiveRefresh(refreshAdministration, {
   color: var(--dp-text-2);
   font-size: 10px;
 }
-.admin-status-row input:not([type='checkbox']):not([type='color']) {
+.admin-status-row input:not([type='checkbox']) {
   width: 100%;
   min-height: 36px;
   border: 1px solid var(--dp-line);
@@ -6340,54 +6230,6 @@ useLiveRefresh(refreshAdministration, {
   background: var(--dp-bg);
   font: inherit;
   font-size: 11px;
-}
-.admin-status-row__emoji input {
-  text-align: center;
-}
-.admin-status-row__color {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 8px;
-  border: 1px solid
-    color-mix(in srgb, var(--row-color, var(--dp-accent)) 28%, var(--dp-line));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--row-color, var(--dp-accent)) 7%, transparent);
-  min-height: 36px;
-}
-.admin-status-row__color input[type='color'] {
-  width: 32px !important;
-  height: 32px !important;
-  min-width: 32px !important;
-  max-width: 32px !important;
-  min-height: 32px !important;
-  max-height: 32px !important;
-  inline-size: 32px !important;
-  block-size: 32px !important;
-  aspect-ratio: 1 / 1;
-  padding: 0 !important;
-  border: 2px solid
-    color-mix(in srgb, var(--row-color, var(--dp-accent)) 55%, var(--dp-line));
-  border-radius: 10px;
-  background: transparent;
-  box-sizing: border-box;
-  appearance: none;
-  cursor: pointer;
-  transition:
-    transform 0.16s ease,
-    box-shadow 0.16s ease;
-}
-.admin-status-row__color input[type='color']:hover {
-  transform: scale(1.08);
-  box-shadow: 0 0 0 4px
-    color-mix(in srgb, var(--row-color, var(--dp-accent)) 16%, transparent);
-}
-.admin-status-row__color input[type='color']::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.admin-status-row__color input[type='color']::-webkit-color-swatch {
-  border: 0;
-  border-radius: 8px;
 }
 .admin-status-row__check {
   display: inline-flex;
@@ -6755,22 +6597,6 @@ useLiveRefresh(refreshAdministration, {
   width: 100%;
   min-height: 30px;
   text-align: center;
-}
-.admin-status-item__emoji .admin-ghost {
-  font-size: 16px;
-  text-align: center;
-}
-.admin-status-item__kind select {
-  width: 100%;
-  min-height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--dp-line);
-  border-radius: 999px;
-  color: var(--dp-text-2);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
 }
 .admin-status-item.is-dragging {
   opacity: 0.4;
@@ -7884,6 +7710,12 @@ useLiveRefresh(refreshAdministration, {
   font-size: 16px;
   font-weight: 700;
 }
+.admin-storm__time-field {
+  --field-height: 42px;
+  --field-radius: 10px;
+  --field-font: 16px;
+  width: 112px;
+}
 .admin-storm__schedule-card {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) 1px minmax(190px, 0.8fr);
@@ -8320,5 +8152,30 @@ useLiveRefresh(refreshAdministration, {
   .admin-storm__time-help {
     min-height: 0;
   }
+}
+
+.admin-status-row {
+  --select-height: 36px;
+  --select-bg: var(--dp-bg);
+  --select-font: 11px;
+}
+.admin-status-item__kind {
+  --select-height: 30px;
+  --select-radius: 999px;
+  --select-bg: var(--dp-bg);
+  --select-color: var(--dp-text-2);
+  --select-font: 10px;
+}
+
+.admin-role {
+  --select-height: 40px;
+  --select-bg: var(--dp-bg);
+  --select-font: 11px;
+}
+
+.admin-status-item__emoji {
+  --emoji-size: 34px;
+  --emoji-border: transparent;
+  --emoji-bg: transparent;
 }
 </style>

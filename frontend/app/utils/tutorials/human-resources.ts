@@ -159,16 +159,16 @@ export const HUMAN_RESOURCES_TUTORIALS: Tutorial[] = [
         title: 'Ce que le lien donne',
         text: [
           'La fiche affiche **Compte : …**. Le compte reçoit alors les droits des **formations** de sa tuile, et ceux de la **Direction** si son grade en fait partie.',
-          'La personne peut aussi personnaliser sa tuile dans le **menu du compte**, **Ma tuile** (surnom, photo, description).',
+          'La personne peut aussi personnaliser sa tuile dans le **menu du compte**, **Ma tuile** (surnom, emojis, photo, description).',
         ],
         missing: NO_EMPLOYEE,
       },
       {
         route: '/ressources-humaines',
         target: 'hr-employee-edit',
-        title: 'Retirer un surnom ou une photo',
+        title: 'Changer un surnom ou retirer une photo',
         text: [
-          'Dans la fiche d’un employé, la partie **Personnalisation de la tuile** permet de retirer son surnom, sa photo ou sa description.',
+          'Dans la fiche d’un employé, la partie **Personnalisation de la tuile** permet de changer son surnom et ses emojis, et de retirer sa photo ou sa description.',
           'Elle est réservée à la **Direction** et aux super-admins, pas à tout le droit « **Ressources humaines** ».',
         ],
         missing:

@@ -42,14 +42,12 @@ function vehicleOptions(entry: FleetEntry): Vehicle[] {
   )
 }
 
-async function setVehicle(entry: FleetEntry, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const vehicleId = select.value ? Number(select.value) : null
+async function setVehicle(entry: FleetEntry, value: string) {
+  const vehicleId = value ? Number(value) : null
   if (vehicleId === entry.vehicle_id) return
   try {
     await updateFleetEntry(entry.id, { vehicle_id: vehicleId })
   } catch (error) {
-    select.value = entry.vehicle_id === null ? '' : String(entry.vehicle_id)
     toast.error(apiError(error, 'Mise à jour du véhicule impossible.'))
   }
 }
@@ -154,33 +152,25 @@ async function deleteEntry(entry: FleetEntry) {
 
       <div v-for="entry in entries" :key="entry.id" class="fl__row">
         <div class="fl__vehicle">
-          <!-- Donne à la colonne la largeur du nom affiché (un <select> prendrait celle de sa plus longue option). -->
+          <!-- Donne à la colonne la largeur du nom affiché (le menu, posé dessus, prend cette place). -->
           <span class="fl__sizer" aria-hidden="true">{{ vehicleName(entry) }}</span>
           <span v-if="spectator" class="fl__field fl__readonly">{{
             vehicleName(entry)
           }}</span>
-          <select
+          <SelectMenu
             v-else
-            class="fl__field fl__select"
-            :value="entry.vehicle_id ?? ''"
-            aria-label="Véhicule"
-            @change="setVehicle(entry, $event)"
-          >
-            <option value="">—</option>
-            <option
-              v-for="vehicle in vehicleOptions(entry)"
-              :key="vehicle.id"
-              :value="vehicle.id"
-            >
-              {{ vehicle.name }}
-            </option>
-          </select>
-          <Icon
-            v-if="!spectator"
-            name="lucide:chevron-down"
-            size="12"
-            class="fl__chevron"
-            aria-hidden="true"
+            class="fl__menu"
+            :model-value="entry.vehicle_id === null ? '' : String(entry.vehicle_id)"
+            label="Véhicule"
+            :groups="[
+              {
+                options: [
+                  { value: '', label: '—' },
+                  ...namedOptions(vehicleOptions(entry)),
+                ],
+              },
+            ]"
+            @update:model-value="setVehicle(entry, $event)"
           />
         </div>
 
@@ -380,11 +370,6 @@ async function deleteEntry(entry: FleetEntry) {
   visibility: hidden;
 }
 
-.fl__vehicle .fl__select {
-  position: absolute;
-  inset: 0;
-}
-
 .fl__row:hover {
   border-color: var(--dp-line-strong);
 }
@@ -438,32 +423,6 @@ async function deleteEntry(entry: FleetEntry) {
 .fl__vehicle .fl__readonly {
   position: absolute;
   inset: 0;
-}
-
-/* Flèche dessinée par l'icône, de largeur fixe (la flèche native varie selon le navigateur). */
-.fl__select {
-  appearance: none;
-  padding-right: 18px;
-  cursor: pointer;
-}
-
-.fl__chevron {
-  position: absolute;
-  top: 50%;
-  right: 5px;
-  color: var(--dp-text-dim);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.fl__vehicle:hover .fl__chevron,
-.fl__select:focus + .fl__chevron {
-  color: var(--dp-text);
-}
-
-.fl__select option {
-  background: var(--dp-panel-3);
-  color: var(--dp-text);
 }
 
 .fl__delete {
@@ -545,8 +504,8 @@ async function deleteEntry(entry: FleetEntry) {
 
 .fl__sizer {
   height: 26px;
-  /* 4 px de plus que le champ : marge interne du menu déroulant de Chrome. */
-  padding: 0 27px 0 7px;
+  /* Marges, espace et flèche du menu posé dessus, plus 1 px d'arrondi. */
+  padding: 0 26px 0 7px;
   font-size: 10.5px;
   font-weight: 650;
 }
@@ -594,19 +553,6 @@ async function deleteEntry(entry: FleetEntry) {
   line-height: 24px;
 }
 
-.fl__select {
-  padding-right: 22px;
-}
-
-.fl__chevron {
-  right: 7px;
-}
-
-.fl__vehicle:hover .fl__chevron,
-.fl__select:focus + .fl__chevron {
-  color: var(--dp-accent);
-}
-
 .fl__delete {
   width: 22px;
   height: 22px;
@@ -624,5 +570,23 @@ async function deleteEntry(entry: FleetEntry) {
 .fl__empty {
   padding: 18px 12px;
   font-size: 11px;
+}
+
+/* Menu du véhicule : plat au repos, comme les champs de la ligne. */
+.fl__menu {
+  --select-height: 26px;
+  --select-pad: 6px;
+  --select-gap: 4px;
+  --select-radius: 7px;
+  --select-border: transparent;
+  --select-bg: transparent;
+  --select-font: 10.5px;
+  --select-weight: 650;
+  position: absolute;
+  inset: 0;
+}
+.fl__menu:hover {
+  --select-border: var(--dp-line);
+  --select-bg: color-mix(in srgb, var(--dp-lift) 4%, transparent);
 }
 </style>

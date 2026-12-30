@@ -10,6 +10,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(d::list_grade_permissions))
         .routes(routes!(d::list_grades, d::create_grade))
+        .routes(routes!(d::list_grade_colors))
         .routes(routes!(d::update_grade, d::delete_grade))
         .routes(routes!(d::list_radios, d::create_radio))
         .routes(routes!(d::update_radio, d::delete_radio))

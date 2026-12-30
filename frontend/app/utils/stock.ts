@@ -69,69 +69,6 @@ export function hasDayPrice(item: StockItem, today = isoWeekday()): boolean {
   return item.day_price > 0 && (item.day_price_days ?? []).includes(today)
 }
 
-/**
- * Emojis proposés dans la fiche article : ceux de l'onglet « Param - Emoji »
- * du tableur, puis quelques-uns pour les articles qui n'en avaient pas.
- */
-export const STOCK_EMOJIS: readonly string[] = [
-  '🍔',
-  '🥗',
-  '🥩',
-  '🥤',
-  '🧉',
-  '🍦',
-  '🍩',
-  '🍟',
-  '🐟',
-  '🍫',
-  '🍣',
-  '🦐',
-  '🍵',
-  '🍲',
-  '🍪',
-  '🍕',
-  '🧀',
-  '🌮',
-  '🥣',
-  '🧃',
-  '🍗',
-  '🦪',
-  '🍰',
-  '🍢',
-  '🍤',
-  '🥪',
-  '🥛',
-  '🍋',
-  '🍞',
-  '🍖',
-  '🍷',
-  '🍺',
-  '💊',
-  '💉',
-  '🩸',
-  '🩹',
-  '🦯',
-  '🦽',
-  '🛏️',
-  '🧰',
-  '🧯',
-  '🧽',
-  '🤤',
-  '📟',
-  '🎇',
-  '🦺',
-  '🎗️',
-  '📄',
-  '✂️',
-  '📱',
-  '📷',
-  '🚧',
-  '🔧',
-  '🤿',
-  '🎫',
-  '🛡️',
-]
-
 export interface StockPriceGroup {
   id: number
   name: string

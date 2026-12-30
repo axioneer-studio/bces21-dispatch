@@ -492,7 +492,7 @@ scopes! {
     }
     "direction" "Direction" "Les réglages de la Direction." {
         "grades" "Grades" "Chaque grade et ses réglages : Direction, période d’essai, formation." => [
-            read("/api/direction/grades", &["color", "is_direction", "google_sheets_info_enabled", "is_trial", "is_training", "is_service_chief"]),
+            read("/api/direction/grades", &["color", "color_deuteranopia", "color_tritanopia", "color_protanopia", "is_direction", "google_sheets_info_enabled", "is_trial", "is_training", "is_service_chief"]),
         ];
         "droits" "Droits des grades" "Ce que chaque grade permet de faire sur le site." => [
             read("/api/direction/grades", &["permissions"]),
@@ -880,6 +880,7 @@ mod tests {
         ("/api/auth/discord/url", "connexion"),
         ("/api/auth/ws-ticket", "connexion"),
         ("/ws/dispatch", "connexion"),
+        ("/api/grade-colors", "affichage du site ; couleurs déjà dans Direction"),
         ("/api/me", "son propre compte"),
         ("/api/me/tile", "son propre compte"),
         ("/api/games/{game}/scores", "jeux cachés, sans intérêt"),

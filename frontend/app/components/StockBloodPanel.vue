@@ -602,7 +602,11 @@ onBeforeUnmount(() => emit('editing', false))
           <label class="is-wide">
             <span>Nouvelle date de départ</span>
             <span class="stk-recal-date">
-              <input v-model="recalDate" type="date" @keydown.enter.prevent="recaler" />
+              <DateField
+                v-model="recalDate"
+                label="Nouvelle date de départ"
+                @keydown.enter.prevent="recaler"
+              />
               <button
                 type="button"
                 class="stk-button"
@@ -689,16 +693,21 @@ onBeforeUnmount(() => emit('editing', false))
         <div class="stk-form">
           <label>
             <span>Entreprise qui détruit les poches</span>
-            <select v-model="destroyerForm.company_id">
-              <option value="">Aucune</option>
-              <option
-                v-for="company in props.companies"
-                :key="company.id"
-                :value="company.id"
-              >
-                {{ company.name }}
-              </option>
-            </select>
+            <SelectMenu
+              :model-value="String(destroyerForm.company_id)"
+              label="Entreprise qui détruit les poches"
+              :groups="[
+                {
+                  options: [
+                    { value: '', label: 'Aucune' },
+                    ...namedOptions(props.companies),
+                  ],
+                },
+              ]"
+              @update:model-value="
+                destroyerForm.company_id = $event ? Number($event) : ''
+              "
+            />
           </label>
           <label>
             <span>Prix par poche ($)</span>
@@ -975,7 +984,8 @@ onBeforeUnmount(() => emit('editing', false))
   display: flex;
   gap: 8px;
 }
-.stk-recal-date input {
+.stk-recal-date .date-field {
+  --field-height: 39px;
   flex: 1;
   min-width: 0;
 }

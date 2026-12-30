@@ -195,7 +195,7 @@ export const DISPATCH_TUTORIALS: Tutorial[] = [
         target: 'account-menu',
         title: 'Votre propre tuile',
         text: [
-          'Votre **photo**, votre **surnom** et votre **description** se changent dans le menu du compte, **Ma tuile** (si une tuile est liée à votre compte).',
+          'Votre **photo**, votre **surnom**, vos **emojis** et votre **description** se changent dans le menu du compte, **Ma tuile** (si une tuile est liée à votre compte).',
         ],
       },
       {

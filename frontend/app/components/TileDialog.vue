@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import AgentTile from '~/components/AgentTile.vue'
-import EmojiField from '~/components/EmojiField.vue'
-import { agentDisplayName, type Agent } from '~/utils/agent'
+import {
+  TILE_NICKNAME_MAX_LENGTH,
+  agentDisplayName,
+  joinTileName,
+  splitTileName,
+  tileNicknameLength,
+  type Agent,
+} from '~/utils/agent'
 
 /** Même limite que le back (MyTileUpdateRequest), en caractères réels. */
-const MAX_LENGTH = 24
+const MAX_TOTAL_LENGTH = 2000
 /** L'image est recadrée au centre en carré de 256 px avant l'envoi (512 Ko au plus côté serveur). */
 const AVATAR_SIZE = 256
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024
@@ -29,20 +35,23 @@ const messageLength = computed(() => [...messageDraft.value.trim()].length)
 
 const toast = useAppToast()
 const panel = ref<HTMLElement | null>(null)
-const input = ref<HTMLInputElement | null>(null)
+const nameFields = useTemplateRef<{ focus: () => void }>('nameFields')
 
 const tile = ref<Agent | null>(null)
 const loading = ref(false)
 const saving = ref(false)
+/** Surnom puis emojis ; vide : le prénom seul. */
 const draft = ref('')
 const error = ref('')
 
-/** Les emojis composés comptent plusieurs caractères, comme côté serveur. */
-const length = computed(() => [...draft.value.trim()].length)
-const cleaned = computed(() => draft.value.split(/\s+/).filter(Boolean).join(' '))
+/** Écrit comme TileNameFields, pour savoir si le nom a vraiment changé. */
+const savedDraft = computed(() => {
+  const saved = splitTileName(tile.value?.display_name)
+  return joinTileName(saved.nickname, saved.emojis)
+})
 
 const previewAgent = computed<Agent | null>(() =>
-  tile.value ? { ...tile.value, display_name: cleaned.value || null } : null,
+  tile.value ? { ...tile.value, display_name: draft.value || null } : null,
 )
 
 // --- Image de profil : gardée en attente jusqu'à « Enregistrer » ---
@@ -129,29 +138,13 @@ async function load() {
     tile.value = await $fetch<Agent | null>('/api/me/tile', {
       credentials: 'include',
     })
-    draft.value = tile.value?.display_name ?? ''
+    draft.value = savedDraft.value
   } catch {
     tile.value = null
     error.value = 'Impossible de charger votre tuile.'
   } finally {
     loading.value = false
   }
-}
-
-function insertEmoji(emoji: string) {
-  if (!emoji) return
-  const field = input.value
-  const start = field?.selectionStart ?? draft.value.length
-  const end = field?.selectionEnd ?? draft.value.length
-  const before = draft.value.slice(0, start)
-  const after = draft.value.slice(end)
-  const spacer = before && !before.endsWith(' ') ? ' ' : ''
-  draft.value = `${before}${spacer}${emoji}${after}`
-  const caret = before.length + spacer.length + emoji.length
-  void nextTick(() => {
-    input.value?.focus()
-    input.value?.setSelectionRange(caret, caret)
-  })
 }
 
 /** Message de l'API : `detail` en texte (409, 404) ou liste de validation (422). */
@@ -168,17 +161,22 @@ function messageFromError(cause: unknown): string {
 }
 
 /** Enregistre l'image, le nom puis le message, chacun seulement s'il a changé. */
-async function save(name: string | null) {
+async function save() {
   if (saving.value || preparing.value) return
-  const nameChanged = name !== (tile.value?.display_name ?? null)
+  const name = draft.value || null
+  const nameChanged = draft.value !== savedDraft.value
   const message = messageDraft.value.trim() || null
   const messageChanged = message !== (props.profileMessage ?? null)
   if (!nameChanged && !imageChanged.value && !messageChanged) {
     close()
     return
   }
-  if (nameChanged && name && [...name].length > MAX_LENGTH) {
-    error.value = `${MAX_LENGTH} caractères au plus.`
+  if (nameChanged && tileNicknameLength(draft.value) > TILE_NICKNAME_MAX_LENGTH) {
+    error.value = `Surnom : ${TILE_NICKNAME_MAX_LENGTH} caractères au plus.`
+    return
+  }
+  if (nameChanged && [...draft.value].length > MAX_TOTAL_LENGTH) {
+    error.value = 'Trop d’emojis : retirez-en quelques-uns.'
     return
   }
   if (messageLength.value > MESSAGE_MAX_LENGTH) {
@@ -214,7 +212,7 @@ async function save(name: string | null) {
         body: { display_name: name },
         credentials: 'include',
       })
-      draft.value = tile.value.display_name ?? ''
+      draft.value = savedDraft.value
       done.push(
         tile.value.display_name
           ? `Votre tuile affiche maintenant « ${agentDisplayName(tile.value)} ».`
@@ -256,7 +254,7 @@ watch(visible, async (isVisible) => {
   messageDraft.value = props.profileMessage ?? ''
   await load()
   await nextTick()
-  ;(input.value ?? panel.value)?.focus()
+  ;(nameFields.value ?? panel.value)?.focus()
 })
 </script>
 
@@ -285,12 +283,7 @@ watch(visible, async (isVisible) => {
           </button>
         </header>
 
-        <form
-          id="tile-form"
-          class="tile-body"
-          novalidate
-          @submit.prevent="save(cleaned || null)"
-        >
+        <form id="tile-form" class="tile-body" novalidate @submit.prevent="save">
           <p v-if="loading" class="tile-note">Chargement…</p>
           <p v-else-if="!tile" class="tile-note">
             Aucune tuile n'est liée à votre compte.
@@ -342,29 +335,11 @@ watch(visible, async (isVisible) => {
               <small>Aperçu</small>
             </div>
 
-            <div class="tile-fields">
-              <label class="tile-field">
-                <span class="tile-field__label">
-                  Nom affiché
-                  <small :class="{ 'is-over': length > MAX_LENGTH }"
-                    >{{ length }}/{{ MAX_LENGTH }}</small
-                  >
-                </span>
-                <input
-                  ref="input"
-                  v-model="draft"
-                  type="text"
-                  autocomplete="off"
-                  :placeholder="tile.first_name"
-                  :aria-invalid="length > MAX_LENGTH"
-                />
-              </label>
-              <EmojiField
-                model-value=""
-                label="Emoji"
-                @update:model-value="insertEmoji"
-              />
-            </div>
+            <TileNameFields
+              ref="nameFields"
+              v-model="draft"
+              :first-name="tile.first_name"
+            />
             <label class="tile-field">
               <span class="tile-field__label">
                 Description
@@ -385,11 +360,11 @@ watch(visible, async (isVisible) => {
 
         <footer class="tile-footer">
           <button
-            v-if="tile?.display_name"
+            v-if="tile && draft"
             type="button"
             class="tile-button tile-button--ghost tile-button--start"
             :disabled="saving"
-            @click="save(null)"
+            @click="draft = ''"
           >
             <Icon name="lucide:rotate-ccw" size="14" /> Revenir à mon prénom
           </button>
@@ -593,13 +568,6 @@ watch(visible, async (isVisible) => {
   font-size: 10px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-
-.tile-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px;
-  align-items: end;
-  gap: 8px 10px;
 }
 
 .tile-field {

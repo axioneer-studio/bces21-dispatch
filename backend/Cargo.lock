@@ -627,7 +627,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bces-dispatch-api"
-version = "2.3.4"
+version = "2.4.0"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
@@ -673,7 +673,6 @@ dependencies = [
  "typst",
  "typst-layout",
  "typst-pdf",
- "unicode-general-category",
  "unicode-normalization",
  "url",
  "utoipa",
@@ -5783,12 +5782,6 @@ name = "unicode-ccc"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce61d488bcdc9bc8b5d1772c404828b17fc481c0a582b5581e95fb233aef503e"
-
-[[package]]
-name = "unicode-general-category"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
 
 [[package]]
 name = "unicode-ident"

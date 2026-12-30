@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Agent } from '~/utils/agent'
+import { emojisIn, type Agent } from '~/utils/agent'
 
 /**
  * Tuile temporaire (renfort LSES…) : créée et modifiée depuis le Dispatch,
@@ -15,7 +15,6 @@ const form = reactive({
   phone: '',
   emojis: [] as string[],
 })
-const customEmoji = ref('')
 const saving = ref(false)
 const error = ref('')
 const deleteVisible = ref(false)
@@ -67,33 +66,21 @@ function removeFromPalette(emoji: string) {
   void savePalette(palette.value.filter((item) => item !== emoji))
 }
 
-/** Les emojis saisis à la main rejoignent la liste proposée. */
-function addTypedToPalette() {
-  const typed = splitEmojis(customEmoji.value)
-  if (!typed.length) return
-  void savePalette([...palette.value, ...typed.filter((e) => !palette.value.includes(e))])
-  customEmoji.value = ''
+/** Emoji du sélecteur : dans la liste proposée si on la modifie, sinon sur la tuile. */
+function addEmojis(text: string) {
+  const list = editingPalette.value ? palette.value : form.emojis
+  const added = emojisIn(text).filter((emoji) => !list.includes(emoji))
+  if (!added.length) return
+  if (editingPalette.value) void savePalette([...palette.value, ...added])
+  else form.emojis.push(...added)
 }
 
 // --- Emojis de la tuile ---
-
-/** Découpe « 🚑🩺 ⭐ » en emojis (graphèmes), espaces ignorés. */
-function splitEmojis(value: string): string[] {
-  const segmenter = new Intl.Segmenter('fr', { granularity: 'grapheme' })
-  return [...segmenter.segment(value)].map((part) => part.segment.trim()).filter(Boolean)
-}
 
 function toggleEmoji(emoji: string) {
   const index = form.emojis.indexOf(emoji)
   if (index >= 0) form.emojis.splice(index, 1)
   else form.emojis.push(emoji)
-}
-
-function addCustom() {
-  for (const emoji of splitEmojis(customEmoji.value)) {
-    if (!form.emojis.includes(emoji)) form.emojis.push(emoji)
-  }
-  customEmoji.value = ''
 }
 
 function removeEmoji(index: number) {
@@ -107,7 +94,6 @@ function fill(target: Agent | null) {
   form.last_name = target?.last_name ?? ''
   form.phone = target?.phone ?? ''
   form.emojis = [...(target?.competencies ?? [])]
-  customEmoji.value = ''
   error.value = ''
   editingPalette.value = false
 }
@@ -131,7 +117,6 @@ async function save() {
     error.value = 'Le prénom est obligatoire.'
     return
   }
-  if (customEmoji.value.trim()) addCustom()
   saving.value = true
   error.value = ''
   const body = {
@@ -290,25 +275,15 @@ async function remove() {
             <span v-if="!palette.length" class="tt__empty">Aucun emoji proposé.</span>
           </div>
 
-          <div class="tt__custom">
-            <input
-              v-model="customEmoji"
-              maxlength="32"
-              :placeholder="
-                editingPalette ? 'Emoji à ajouter à la liste…' : 'Autre emoji…'
-              "
-              @keydown.enter.prevent="editingPalette ? addTypedToPalette() : addCustom()"
-            />
-            <button
-              type="button"
-              class="tt__add"
-              :disabled="!customEmoji.trim() || savingPalette"
-              @click="editingPalette ? addTypedToPalette() : addCustom()"
-            >
-              <Icon name="lucide:plus" size="13" />
-              {{ editingPalette ? 'À la liste' : 'Ajouter' }}
-            </button>
-          </div>
+          <EmojiPicker
+            class="tt__custom"
+            :label="editingPalette ? 'Ajouter un emoji à la liste' : 'Ajouter un emoji'"
+            multiple
+            :disabled="savingPalette"
+            @update:model-value="addEmojis"
+          >
+            {{ editingPalette ? 'Ajouter à la liste' : 'Autre emoji' }}
+          </EmojiPicker>
         </section>
 
         <button
@@ -498,28 +473,6 @@ async function remove() {
   font-size: 11px;
   font-style: italic;
 }
-.tt__custom {
-  display: flex;
-  gap: 6px;
-}
-.tt__add {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  padding: 0 12px;
-  border: 1px solid var(--dp-accent-line);
-  border-radius: 8px;
-  color: var(--dp-accent);
-  background: var(--dp-accent-soft);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.tt__add:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 .tt__delete {
   display: inline-flex;
   justify-self: start;
@@ -533,5 +486,12 @@ async function remove() {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.tt__custom {
+  --emoji-width: auto;
+}
+.tt__custom :deep(.emoji-picker__trigger) {
+  padding: 0 14px;
 }
 </style>

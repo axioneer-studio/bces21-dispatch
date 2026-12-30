@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Agent } from '~/utils/agent'
-import { agentDisplayName } from '~/utils/agent'
+import { agentTileParts } from '~/utils/agent'
 import { computed } from 'vue'
 import { useTileDetail } from '~/composables/useTileDetail'
 import { useTouchDragSource } from '~/composables/useTouchDrag'
@@ -90,8 +90,13 @@ const emit = defineEmits<{
   dragstart: []
 }>()
 
+const { gradeColor } = useGradeColors()
+const shownGradeColor = computed(() =>
+  gradeColor(props.agent.grade_name, props.agent.grade_color),
+)
+
 const gradeTextColor = computed(() => {
-  const hex = props.agent.grade_color
+  const hex = shownGradeColor.value
   if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return '#ffffff'
 
   const linearize = (index: number) => {
@@ -101,6 +106,15 @@ const gradeTextColor = computed(() => {
   const luminance = linearize(1) * 0.2126 + linearize(3) * 0.7152 + linearize(5) * 0.0722
 
   return luminance > 0.179 ? '#111111' : '#ffffff'
+})
+
+/** Emojis du titulaire : au-delà, « +4 » sur la tuile, tous dans son détail. */
+const MAX_VISIBLE_EMOJIS = 12
+const shownName = computed(() => {
+  const { name, emojis } = agentTileParts(props.agent, props.agents)
+  const shown =
+    emojis.length > MAX_VISIBLE_EMOJIS ? emojis.slice(0, MAX_VISIBLE_EMOJIS - 1) : emojis
+  return { name, emojis: shown.join(''), more: emojis.length - shown.length }
 })
 
 const MAX_VISIBLE_COMPETENCIES = 11
@@ -174,9 +188,9 @@ function onDragStart(e: DragEvent) {
       },
     ]"
     :style="
-      agent.grade_color
+      shownGradeColor
         ? {
-            '--at-grade-color': agent.grade_color,
+            '--at-grade-color': shownGradeColor,
             '--at-grade-text': gradeTextColor,
           }
         : undefined
@@ -196,7 +210,12 @@ function onDragStart(e: DragEvent) {
     <span v-if="agent.is_temporary" class="at__temp" aria-label="Tuile temporaire"
       >LSES</span
     >
-    <span class="at__name">{{ agentDisplayName(agent, agents) }}</span>
+    <span class="at__name"
+      >{{ shownName.name }} {{ shownName.emojis
+      }}<small v-if="shownName.more" class="at__name-more"
+        >+{{ shownName.more }}</small
+      ></span
+    >
     <span
       v-if="alertPending"
       class="at__badge"
@@ -327,6 +346,11 @@ function onDragStart(e: DragEvent) {
   min-width: 0;
   overflow-wrap: anywhere;
   text-align: center;
+}
+
+.at__name-more {
+  color: var(--dp-text-2);
+  font-size: 9px;
 }
 
 .at__skills {

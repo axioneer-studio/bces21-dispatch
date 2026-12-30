@@ -12,6 +12,12 @@ pub struct Grade {
     pub name: String,
     pub level: i32,
     pub color: String,
+    /// Deutéranopie ; `None` : calculée par le site.
+    pub color_deuteranopia: Option<String>,
+    /// Tritanopie ; `None` : calculée par le site.
+    pub color_tritanopia: Option<String>,
+    /// Protanopie ; `None` : calculée par le site.
+    pub color_protanopia: Option<String>,
     pub permissions: Option<String>,
     pub is_direction: bool,
     pub google_sheets_info_enabled: bool,
@@ -21,11 +27,13 @@ pub struct Grade {
     pub updated_at: DateTime<Utc>,
 }
 
-pub const GRADE_COLUMNS: &str = "id, name, level, color, permissions, is_direction, google_sheets_info_enabled, \
-     is_trial, is_training, created_at, updated_at";
+pub const GRADE_COLUMNS: &str = "id, name, level, color, color_deuteranopia, color_tritanopia, color_protanopia, permissions, \
+     is_direction, google_sheets_info_enabled, is_trial, is_training, created_at, updated_at";
 
 /// Colonnes d'un grade joint (préfixe `g_`), pour [`Grade::from_prefixed`].
 pub const JOINED_GRADE_COLUMNS: &str = "g.id AS g_id, g.name AS g_name, g.level AS g_level, g.color AS g_color, \
+     g.color_deuteranopia AS g_color_deuteranopia, g.color_tritanopia AS g_color_tritanopia, \
+     g.color_protanopia AS g_color_protanopia, \
      g.permissions AS g_permissions, g.is_direction AS g_is_direction, \
      g.google_sheets_info_enabled AS g_google_sheets_info_enabled, g.is_trial AS g_is_trial, \
      g.is_training AS g_is_training, g.created_at AS g_created_at, g.updated_at AS g_updated_at";
@@ -45,6 +53,9 @@ impl Grade {
             name: row.try_get("g_name")?,
             level: row.try_get("g_level")?,
             color: row.try_get("g_color")?,
+            color_deuteranopia: row.try_get("g_color_deuteranopia")?,
+            color_tritanopia: row.try_get("g_color_tritanopia")?,
+            color_protanopia: row.try_get("g_color_protanopia")?,
             permissions: row.try_get("g_permissions")?,
             is_direction: row.try_get("g_is_direction")?,
             google_sheets_info_enabled: row.try_get("g_google_sheets_info_enabled")?,
@@ -129,7 +140,8 @@ impl Grade {
     ) -> sqlx::Result<Option<Self>> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "INSERT INTO grades (name, level, color, permissions, is_direction, google_sheets_info_enabled, is_trial, \
-             is_training, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) \
+             is_training, color_deuteranopia, color_tritanopia, color_protanopia, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now()) \
              ON CONFLICT (name) DO NOTHING RETURNING {GRADE_COLUMNS}"
         )))
         .bind(&grade.name)
@@ -140,6 +152,9 @@ impl Grade {
         .bind(grade.google_sheets_info_enabled)
         .bind(grade.is_trial)
         .bind(grade.is_training)
+        .bind(&grade.color_deuteranopia)
+        .bind(&grade.color_tritanopia)
+        .bind(&grade.color_protanopia)
         .fetch_optional(db)
         .await
     }
@@ -147,7 +162,8 @@ impl Grade {
     pub async fn save(&self, db: impl PgExecutor<'_>) -> sqlx::Result<Self> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "UPDATE grades SET name = $2, level = $3, color = $4, permissions = $5, is_direction = $6, \
-             google_sheets_info_enabled = $7, is_trial = $8, is_training = $9, updated_at = now() \
+             google_sheets_info_enabled = $7, is_trial = $8, is_training = $9, \
+             color_deuteranopia = $10, color_tritanopia = $11, color_protanopia = $12, updated_at = now() \
              WHERE id = $1 RETURNING {GRADE_COLUMNS}"
         )))
         .bind(self.id)
@@ -159,6 +175,9 @@ impl Grade {
         .bind(self.google_sheets_info_enabled)
         .bind(self.is_trial)
         .bind(self.is_training)
+        .bind(&self.color_deuteranopia)
+        .bind(&self.color_tritanopia)
+        .bind(&self.color_protanopia)
         .fetch_one(db)
         .await
     }

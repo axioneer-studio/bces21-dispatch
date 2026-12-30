@@ -8,7 +8,6 @@ const STORAGE_KEY = 'bces:sidebar-mode'
 const mode = ref<SidebarMode>('hover')
 const hovering = ref(false)
 const settingsOpen = ref(false)
-const modeWrap = ref<HTMLElement | null>(null)
 let hoverTimer: ReturnType<typeof setTimeout> | null = null
 const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
@@ -98,14 +97,11 @@ const modeOptions: ReadonlyArray<{
   { value: 'expanded', label: 'Étendue', icon: 'lucide:panel-left-open' },
   { value: 'hover', label: 'Au survol', icon: 'lucide:mouse-pointer-2' },
 ]
-const fallbackMode: { value: SidebarMode; label: string; icon: string } = {
-  value: 'hover',
-  label: 'Au survol',
-  icon: 'lucide:mouse-pointer-2',
-}
-
 const expanded = computed(
-  () => mode.value === 'expanded' || (mode.value === 'hover' && hovering.value),
+  () =>
+    mode.value === 'expanded' ||
+    // Le menu d'affichage ouvert garde la barre dépliée sous la souris.
+    (mode.value === 'hover' && (hovering.value || settingsOpen.value)),
 )
 
 const visibleItems = computed<NavItem[]>(() =>
@@ -126,7 +122,6 @@ const navGroups = computed(() => {
 function setMode(next: SidebarMode) {
   mode.value = next
   hovering.value = false
-  settingsOpen.value = false
   if (import.meta.client) localStorage.setItem(STORAGE_KEY, next)
 }
 
@@ -141,7 +136,6 @@ function onMouseLeave() {
   if (hoverTimer) clearTimeout(hoverTimer)
   hoverTimer = null
   hovering.value = false
-  settingsOpen.value = false
 }
 
 onMounted(() => {
@@ -152,29 +146,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (hoverTimer) clearTimeout(hoverTimer)
-  if (import.meta.client)
-    document.removeEventListener('pointerdown', onDocumentPointerDown)
-})
-
-const currentMode = computed(
-  () => modeOptions.find((option) => option.value === mode.value) ?? fallbackMode,
-)
-
-function toggleSettings() {
-  settingsOpen.value = !settingsOpen.value
-}
-
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!settingsOpen.value) return
-  if (modeWrap.value && !modeWrap.value.contains(event.target as Node))
-    settingsOpen.value = false
-}
-
-watch(settingsOpen, (open) => {
-  if (import.meta.client) {
-    if (open) document.addEventListener('pointerdown', onDocumentPointerDown)
-    else document.removeEventListener('pointerdown', onDocumentPointerDown)
-  }
 })
 
 // --- Bouton « Superadmin » : le super-admin coupe ou rétablit ses propres droits ---
@@ -425,62 +396,16 @@ function onLogoClick() {
         </template>
       </button>
       <div class="sidebar__footer">
-        <div
-          ref="modeWrap"
-          class="sidebar__mode-wrap"
-          @keydown.esc="settingsOpen = false"
-        >
-          <button
-            type="button"
-            class="sidebar__mode"
-            :class="{ 'sidebar__mode--open': settingsOpen }"
-            :title="currentMode.label"
-            aria-haspopup="listbox"
-            :aria-expanded="settingsOpen"
-            :aria-label="`Affichage de la navigation : ${currentMode.label}`"
-            @click="toggleSettings"
-          >
-            <Icon :name="currentMode.icon" size="15" />
-            <span v-if="expanded" class="sidebar__mode-label">{{
-              currentMode.label
-            }}</span>
-            <Icon
-              v-if="expanded"
-              name="lucide:chevron-up"
-              size="13"
-              class="sidebar__mode-chevron"
-              :class="{ 'sidebar__mode-chevron--open': settingsOpen }"
-            />
-          </button>
-          <ul
-            v-if="settingsOpen"
-            class="sidebar__mode-menu"
-            role="listbox"
-            aria-label="Affichage de la navigation"
-          >
-            <li
-              v-for="option in modeOptions"
-              :key="option.value"
-              role="option"
-              :aria-selected="mode === option.value"
-              class="sidebar__mode-option"
-              :class="{ 'sidebar__mode-option--active': mode === option.value }"
-              tabindex="0"
-              @click="setMode(option.value)"
-              @keydown.enter.prevent="setMode(option.value)"
-              @keydown.space.prevent="setMode(option.value)"
-            >
-              <Icon :name="option.icon" size="14" />
-              <span>{{ option.label }}</span>
-              <Icon
-                v-if="mode === option.value"
-                name="lucide:check"
-                size="13"
-                class="sidebar__mode-check"
-              />
-            </li>
-          </ul>
-        </div>
+        <SelectMenu
+          class="sidebar__mode"
+          :model-value="mode"
+          label="Affichage de la navigation"
+          title="Affichage de la navigation"
+          :menu-width="190"
+          :groups="[{ options: modeOptions }]"
+          @update:model-value="$event && setMode($event)"
+          @open-change="settingsOpen = $event"
+        />
         <button
           type="button"
           class="sidebar__logout"
@@ -827,13 +752,6 @@ function onLogoClick() {
   flex-direction: column;
 }
 
-.sidebar__mode-wrap {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-
-.sidebar__mode,
 .sidebar__logout {
   display: inline-flex;
   align-items: center;
@@ -850,52 +768,9 @@ function onLogoClick() {
     box-shadow 0.15s ease;
 }
 
-.sidebar__mode {
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 0 10px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.sidebar:not(.sidebar--expanded) .sidebar__mode {
-  justify-content: center;
-  padding: 0;
-}
-
-.sidebar__mode:hover,
-.sidebar__mode--open {
-  border-color: var(--dp-accent-line);
-  color: var(--dp-accent);
-  background: var(--dp-accent-soft);
-}
-
-.sidebar__mode--open {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
-}
-
-.sidebar__mode:focus-visible,
 .sidebar__logout:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 15%, transparent);
-}
-
-.sidebar__mode-label {
-  flex: 1;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-}
-
-.sidebar__mode-chevron {
-  flex-shrink: 0;
-  transition: transform 0.2s ease;
-}
-
-.sidebar__mode-chevron--open {
-  transform: rotate(180deg);
 }
 
 .sidebar__logout {
@@ -918,69 +793,6 @@ function onLogoClick() {
 .sidebar__logout:disabled {
   opacity: 0.55;
   cursor: wait;
-}
-
-.sidebar__mode-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 50;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 10px;
-  background: var(--dp-panel-2);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-
-.sidebar--expanded .sidebar__mode-menu {
-  right: -40px;
-}
-
-.sidebar:not(.sidebar--expanded) .sidebar__mode-menu {
-  right: auto;
-  bottom: 0;
-  left: calc(100% + 8px);
-  width: 170px;
-}
-
-.sidebar__mode-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 7px;
-  color: var(--dp-text-2);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease;
-}
-
-.sidebar__mode-option span {
-  flex: 1;
-}
-
-.sidebar__mode-option:hover,
-.sidebar__mode-option:focus-visible {
-  outline: none;
-  color: var(--dp-text);
-  background: var(--dp-panel-3);
-}
-
-.sidebar__mode-option--active,
-.sidebar__mode-option--active:hover {
-  color: var(--dp-accent);
-  background: var(--dp-accent-soft);
-}
-
-.sidebar__mode-check {
-  flex-shrink: 0;
 }
 
 /* Bouton Superadmin : même cadre que le bouton « Affichage ». Désactivé, il
@@ -1100,5 +912,37 @@ function onLogoClick() {
   .sidebar * {
     transition: none !important;
   }
+}
+
+.sidebar__mode {
+  --select-height: 34px;
+  --select-radius: 8px;
+  --select-color: inherit;
+  --select-font: 11px;
+  --select-weight: 600;
+  flex: 1;
+}
+.sidebar__mode :deep(.select-menu__trigger) {
+  color: var(--dp-text-dim);
+}
+.sidebar__mode :deep(.select-menu__trigger:hover),
+.sidebar__mode :deep(.select-menu__trigger.is-open) {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+/* Barre réduite : l'icône seule. */
+.sidebar:not(.sidebar--expanded) .sidebar__mode {
+  --select-pad: 0;
+  --select-chevron: none;
+  flex: none;
+}
+.sidebar:not(.sidebar--expanded) .sidebar__mode :deep(.select-menu__trigger) {
+  justify-content: center;
+}
+.sidebar:not(.sidebar--expanded)
+  .sidebar__mode
+  :deep(.select-menu__trigger > span:not(.iconify)) {
+  display: none;
 }
 </style>

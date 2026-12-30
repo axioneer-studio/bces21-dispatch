@@ -15,7 +15,7 @@ export interface AppearanceColors {
   line: string
 }
 
-/** Couleurs d'état : seuls les presets fournis les changent (daltonisme). */
+/** Couleurs d'état : changées par certains presets fournis et par le mode daltonien. */
 export interface AppearanceStates {
   danger: string
   warn: string
@@ -84,34 +84,6 @@ export const BUILT_IN_PRESETS: readonly BuiltInPreset[] = [
     states: { danger: '#b8352d', warn: '#9a5b00', info: '#2b5fb0' },
   },
   {
-    id: 'rouge-vert',
-    name: 'Rouge-vert',
-    description:
-      'Deutéranopie et protanopie : bleu pour ce qui est actif ou ouvert, orange pour ce qui est fermé ou en erreur.',
-    colors: {
-      accent: '#4b9fe1',
-      background: '#0f1216',
-      panel: '#171b21',
-      text: '#e2e8f0',
-      line: '#2a313b',
-    },
-    states: { danger: '#e8793a', warn: '#e6c84a', info: '#c27ba0' },
-  },
-  {
-    id: 'bleu-jaune',
-    name: 'Bleu-jaune',
-    description:
-      'Tritanopie : cyan pour ce qui est actif ou ouvert, rouge pour ce qui est fermé, ambre clair pour les alertes.',
-    colors: {
-      accent: '#26b5c2',
-      background: '#0f1216',
-      panel: '#171b21',
-      text: '#e2e8f0',
-      line: '#2a313b',
-    },
-    states: { danger: '#e0505f', warn: '#f2b25c', info: '#a3b4c8' },
-  },
-  {
     id: 'contraste-eleve',
     name: 'Contraste élevé',
     description:
@@ -126,6 +98,89 @@ export const BUILT_IN_PRESETS: readonly BuiltInPreset[] = [
     states: { danger: '#ff6b6b', warn: '#ffd35c', info: '#6cb6ff' },
   },
 ]
+
+/** Mode daltonien : se combine avec n'importe quel preset. */
+export type ColorVision = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia'
+
+export const COLOR_VISIONS: ReadonlyArray<{
+  value: ColorVision
+  label: string
+  /** Pour qui ne connaît pas le nom : quelques mots, puis une phrase. */
+  hint: string
+  explanation: string
+  /** Ce que le mode change sur le site. */
+  description: string
+}> = [
+  {
+    value: 'none',
+    label: 'Aucun',
+    hint: 'Couleurs normales',
+    explanation: 'Toutes les couleurs sont bien perçues.',
+    description: "Les couleurs de l'apparence choisie, sans adaptation.",
+  },
+  {
+    value: 'protanopia',
+    label: 'Protanopie',
+    hint: 'Rouge mal perçu',
+    explanation: 'Voit mal le rouge : il paraît sombre et se confond avec le vert.',
+    description:
+      'Sur le site : bleu pour ce qui est actif ou ouvert, orange clair pour ce qui est fermé ou en erreur. Les couleurs des grades sont adaptées.',
+  },
+  {
+    value: 'deuteranopia',
+    label: 'Deutéranopie',
+    hint: 'Vert mal perçu',
+    explanation:
+      'Voit mal le vert : il se confond avec le rouge. La forme la plus fréquente.',
+    description:
+      'Sur le site : bleu pour ce qui est actif ou ouvert, orange pour ce qui est fermé ou en erreur. Les couleurs des grades sont adaptées.',
+  },
+  {
+    value: 'tritanopia',
+    label: 'Tritanopie',
+    hint: 'Bleu mal perçu',
+    explanation:
+      'Voit mal le bleu : il se confond avec le vert, et le jaune avec le rose. Très rare.',
+    description:
+      'Sur le site : cyan pour ce qui est actif ou ouvert, rouge pour ce qui est fermé, ambre pour les alertes. Les couleurs des grades sont adaptées.',
+  },
+]
+
+type VisionColors = AppearanceStates & { accent: string }
+
+/** Accent et couleurs d'état de chaque mode, sur panneaux sombres ou clairs. */
+const VISION_COLORS: Record<
+  Exclude<ColorVision, 'none'>,
+  Record<'dark' | 'light', VisionColors>
+> = {
+  protanopia: {
+    dark: { accent: '#4b9fe1', danger: '#e8793a', warn: '#f5dc50', info: '#d45fc0' },
+    light: { accent: '#1c64a8', danger: '#8f2d05', warn: '#806a10', info: '#6d1f7a' },
+  },
+  deuteranopia: {
+    dark: { accent: '#4b9fe1', danger: '#e8793a', warn: '#e6c84a', info: '#c27ba0' },
+    light: { accent: '#1c64a8', danger: '#c2410c', warn: '#5c4a08', info: '#6b1f66' },
+  },
+  tritanopia: {
+    dark: { accent: '#26b5c2', danger: '#e0505f', warn: '#f2b25c', info: '#a3b4c8' },
+    light: { accent: '#0b7480', danger: '#a3123a', warn: '#9c5f00', info: '#35446b' },
+  },
+}
+
+/** Le preset tel qu'il s'affiche avec ce mode daltonien. */
+export function withVision<T extends AppearancePreset>(
+  preset: T,
+  vision: ColorVision,
+): T {
+  if (vision === 'none') return preset
+  const { accent, ...states } = VISION_COLORS[vision][presetColorScheme(preset)]
+  return {
+    ...preset,
+    id: `${preset.id}+${vision}`,
+    colors: { ...preset.colors, accent },
+    states,
+  }
+}
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -236,6 +291,7 @@ export const APPLIED_STORAGE_KEY = `${STORAGE_PREFIX}applied`
 
 export interface StoredAppearance {
   activeId: string
+  vision: ColorVision
   presets: AppearancePreset[]
 }
 
@@ -284,9 +340,33 @@ function parsePreset(value: unknown): AppearancePreset | null {
   return preset
 }
 
+/**
+ * Mode enregistré. Avant ce réglage, le daltonisme était un preset fourni
+ * (« rouge-vert », « bleu-jaune ») ou une copie de celui-ci : on le
+ * retrouve. « Rouge-vert » couvrait deux daltonismes : la deutéranopie, la plus
+ * fréquente, le remplace.
+ */
+function parseVision(
+  raw: Record<string, unknown>,
+  active: AppearancePreset | undefined,
+): ColorVision {
+  const known = COLOR_VISIONS.find(({ value }) => value === raw.vision)
+  if (known) return known.value
+  const danger = active?.states?.danger
+  if (raw.activeId === 'rouge-vert' || danger === VISION_COLORS.deuteranopia.dark.danger)
+    return 'deuteranopia'
+  if (raw.activeId === 'bleu-jaune' || danger === VISION_COLORS.tritanopia.dark.danger)
+    return 'tritanopia'
+  return 'none'
+}
+
 /** Le stockage peut manquer (navigation privée, données bloquées) : jamais d'erreur. */
 export function readStoredAppearance(userId: number): StoredAppearance {
-  const fallback = { activeId: DEFAULT_PRESET_ID, presets: [] }
+  const fallback: StoredAppearance = {
+    activeId: DEFAULT_PRESET_ID,
+    vision: 'none',
+    presets: [],
+  }
   try {
     const raw = JSON.parse(localStorage.getItem(accountKey(userId)) ?? 'null')
     if (!raw || typeof raw !== 'object') return fallback
@@ -304,7 +384,8 @@ export function readStoredAppearance(userId: number): StoredAppearance {
         presets.some((preset: AppearancePreset) => preset.id === raw.activeId))
         ? raw.activeId
         : DEFAULT_PRESET_ID
-    return { activeId, presets }
+    const active = presets.find((preset: AppearancePreset) => preset.id === activeId)
+    return { activeId, vision: parseVision(raw, active), presets }
   } catch {
     return fallback
   }

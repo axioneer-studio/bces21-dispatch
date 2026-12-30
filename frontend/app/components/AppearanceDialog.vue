@@ -3,14 +3,17 @@ import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import {
   BUILT_IN_PRESETS,
   COLOR_FIELDS,
+  COLOR_VISIONS,
   DEFAULT_STATES,
   MAX_CUSTOM_PRESETS,
   MAX_PRESET_NAME_LENGTH,
   contrastRatio,
   isHexColor,
+  withVision,
   type AppearanceColors,
   type AppearancePreset,
   type AppearanceStates,
+  type ColorVision,
 } from '~/utils/appearance'
 
 const visible = defineModel<boolean>('visible', { default: false })
@@ -27,7 +30,7 @@ interface Draft {
   name: string
   colors: AppearanceColors
   states?: AppearanceStates
-  /** Preset dont les couleurs d'état sont reprises (copie d'un preset daltonien). */
+  /** Preset dont les couleurs d'état sont reprises (copie d'un preset fourni). */
   statesFrom?: string
 }
 
@@ -48,6 +51,21 @@ const builtInIds = new Set(BUILT_IN_PRESETS.map((preset) => preset.id))
 const isBuiltIn = (preset: AppearancePreset) => builtInIds.has(preset.id)
 const statesOf = (preset: { states?: AppearanceStates }) =>
   preset.states ?? DEFAULT_STATES
+
+/** Les presets avec le mode daltonien appliqué : les vignettes montrent le vrai rendu. */
+const cards = computed(() =>
+  appearance.presets.value.map((preset) => ({
+    preset,
+    shown: withVision(preset, appearance.vision.value),
+  })),
+)
+const activeVision = computed(() =>
+  COLOR_VISIONS.find(({ value }) => value === appearance.vision.value)!,
+)
+
+function setVision(value: ColorVision) {
+  if (!appearance.setVision(value)) warnNotStored()
+}
 
 const title = computed(() => {
   if (mode.value === 'list') return 'Apparence'
@@ -274,9 +292,38 @@ onBeforeUnmount(() => {
         </header>
 
         <div v-if="mode === 'list'" class="appearance-body">
+          <fieldset class="appearance-vision">
+            <legend>Mode daltonien</legend>
+            <div class="appearance-vision__options">
+              <label
+                v-for="option in COLOR_VISIONS"
+                :key="option.value"
+                class="appearance-vision__option"
+              >
+                <input
+                  type="radio"
+                  name="appearance-vision"
+                  :value="option.value"
+                  :checked="option.value === appearance.vision.value"
+                  aria-describedby="appearance-vision-hint"
+                  @change="setVision(option.value)"
+                />
+                {{ option.label }}
+                <small>{{ option.hint }}</small>
+              </label>
+            </div>
+            <p id="appearance-vision-hint">
+              <template v-if="activeVision.value !== 'none'">
+                {{ activeVision.explanation }}<br />
+              </template>
+              {{ activeVision.description }}
+            </p>
+          </fieldset>
+
+          <h3 class="appearance-subtitle">Apparence</h3>
           <ul class="appearance-list">
             <li
-              v-for="preset in appearance.presets.value"
+              v-for="{ preset, shown } in cards"
               :key="preset.id"
               class="appearance-card"
               :class="{
@@ -286,32 +333,32 @@ onBeforeUnmount(() => {
               <div
                 class="appearance-preview"
                 :style="{
-                  background: preset.colors.background,
-                  borderColor: preset.colors.line,
+                  background: shown.colors.background,
+                  borderColor: shown.colors.line,
                 }"
                 aria-hidden="true"
               >
                 <span
                   class="appearance-preview__panel"
                   :style="{
-                    background: preset.colors.panel,
-                    borderColor: preset.colors.line,
+                    background: shown.colors.panel,
+                    borderColor: shown.colors.line,
                   }"
                 >
                   <span
                     class="appearance-preview__text"
-                    :style="{ background: preset.colors.text }"
+                    :style="{ background: shown.colors.text }"
                   />
                   <span
                     class="appearance-preview__accent"
-                    :style="{ background: preset.colors.accent }"
+                    :style="{ background: shown.colors.accent }"
                   />
                 </span>
                 <span class="appearance-preview__states">
-                  <span :style="{ background: preset.colors.accent }" />
-                  <span :style="{ background: statesOf(preset).danger }" />
-                  <span :style="{ background: statesOf(preset).warn }" />
-                  <span :style="{ background: statesOf(preset).info }" />
+                  <span :style="{ background: shown.colors.accent }" />
+                  <span :style="{ background: statesOf(shown).danger }" />
+                  <span :style="{ background: statesOf(shown).warn }" />
+                  <span :style="{ background: statesOf(shown).info }" />
                 </span>
               </div>
 
@@ -402,14 +449,10 @@ onBeforeUnmount(() => {
                 {{ field.label }}
                 <small>{{ field.hint }}</small>
               </span>
-              <input
-                type="color"
-                class="appearance-field__picker"
-                :value="draft.colors[field.key]"
-                :aria-label="`${field.label} : choisir la couleur`"
-                @input="
-                  onColorInput(field.key, ($event.target as HTMLInputElement).value)
-                "
+              <ColorField
+                :model-value="draft.colors[field.key]"
+                :label="field.label"
+                @update:model-value="$event && onColorInput(field.key, $event)"
               />
               <input
                 type="text"
@@ -424,7 +467,11 @@ onBeforeUnmount(() => {
             </label>
           </div>
 
-          <p v-if="draft.states" class="appearance-note">
+          <p v-if="appearance.vision.value !== 'none'" class="appearance-note">
+            Mode daltonien {{ activeVision.label }} actif : il remplace l'accent et les
+            couleurs d'état de ce preset.
+          </p>
+          <p v-else-if="draft.states" class="appearance-note">
             <span class="appearance-note__dots" aria-hidden="true">
               <span :style="{ background: draft.states.danger }" />
               <span :style="{ background: draft.states.warn }" />
@@ -609,6 +656,83 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   padding: 16px 22px;
+}
+
+.appearance-vision {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+
+.appearance-vision legend,
+.appearance-subtitle {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--dp-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.appearance-vision__options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  background: var(--dp-bg);
+}
+
+.appearance-vision__option {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-height: 46px;
+  text-align: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--dp-text-2);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.appearance-vision__option small {
+  color: var(--dp-text-2);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.appearance-vision__option:hover {
+  color: var(--dp-text);
+}
+
+.appearance-vision__option:has(input:checked) {
+  border-color: var(--dp-accent-line);
+  color: var(--dp-text);
+  background: var(--dp-accent-soft);
+}
+
+.appearance-vision__option:has(input:focus-visible) {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
+}
+
+.appearance-vision__option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.appearance-vision p {
+  margin: 8px 0 0;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .appearance-list {
@@ -854,16 +978,6 @@ onBeforeUnmount(() => {
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.appearance-field__picker {
-  width: 36px;
-  height: 36px;
-  padding: 2px;
-  border: 1px solid var(--dp-line);
-  border-radius: 8px;
-  background: var(--dp-bg);
-  cursor: pointer;
 }
 
 .appearance-field__hex {

@@ -8,6 +8,8 @@ import { useAppToast } from '~/composables/useAppToast'
 definePageMeta({ layout: 'dispatch' })
 useHead({ title: 'Ressources humaines' })
 
+const { gradeColor } = useGradeColors()
+
 interface AccountOption {
   id: number
   name: string
@@ -35,7 +37,7 @@ interface TileCustomization {
   avatar_url: string | null
   profile_message: string | null
 }
-type CustomizationKind = 'display_name' | 'avatar' | 'profile_message'
+type CustomizationKind = 'avatar' | 'profile_message'
 
 const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
@@ -188,7 +190,8 @@ const gradeDistribution = computed(() => {
         level: employee.grade_level,
         count: 1,
         color:
-          employee.grade_color ?? (employee.grade_id === null ? '#68737e' : '#46996d'),
+          gradeColor(employee.grade_name, employee.grade_color) ??
+          (employee.grade_id === null ? '#68737e' : '#46996d'),
       })
     }
   }
@@ -250,9 +253,24 @@ function resetEmployeeForm() {
   employeeForm.display_name = ''
 }
 
-// --- Surnom, photo et description de la tuile : la Direction et les super-admins peuvent les retirer ---
+// --- Surnom, emojis, photo et description de la tuile : pour la Direction et les super-admins ---
 
 const tileCustomization = ref<TileCustomization | null>(null)
+let savedTileName = ''
+/** La tuile telle qu'elle sera une fois la fiche enregistrée. */
+const previewAgent = computed<Agent | null>(() => {
+  const employee = employees.value.find((item) => item.id === editingEmployeeId.value)
+  if (!employee) return null
+  const grade = grades.value.find((item) => String(item.id) === employeeForm.grade_id)
+  return {
+    ...employee,
+    first_name: employeeForm.first_name.trim() || employee.first_name,
+    phone: employeeForm.phone.trim() || null,
+    grade_name: grade?.name ?? null,
+    grade_color: grade?.color ?? null,
+    display_name: employeeForm.display_name || null,
+  }
+})
 const revokingCustomization = ref(false)
 /** Gardé à part : ConfirmDialog signale sa fermeture avant la confirmation. */
 const pendingRevoke = ref<CustomizationKind | null>(null)
@@ -272,7 +290,9 @@ async function loadTileCustomization(employeeId: number) {
         avatar_url: profile.avatar_url,
         profile_message: profile.profile_message,
       }
-      employeeForm.display_name = profile.display_name ?? ''
+      const saved = splitTileName(profile.display_name)
+      savedTileName = joinTileName(saved.nickname, saved.emojis)
+      employeeForm.display_name = savedTileName
     }
   } catch {
     // Profil indisponible : le bloc reste masqué.
@@ -293,18 +313,7 @@ async function confirmRevoke() {
   employeeDialogError.value = ''
   const toast = useAppToast()
   try {
-    if (kind === 'display_name') {
-      const saved = await $fetch<Agent>(`/api/employees/${employeeId}/display-name`, {
-        method: 'DELETE',
-        credentials: 'include',
-      })
-      employees.value = employees.value.map((item) =>
-        item.id === employeeId ? { ...item, ...saved } : item,
-      )
-      if (tileCustomization.value) tileCustomization.value.display_name = null
-      employeeForm.display_name = ''
-      toast.success('Surnom retiré : la tuile affiche de nouveau le prénom.')
-    } else if (kind === 'profile_message') {
+    if (kind === 'profile_message') {
       await $fetch(`/api/employees/${employeeId}/profile-message`, {
         method: 'DELETE',
         credentials: 'include',
@@ -370,6 +379,15 @@ function onEmployeeDialogVisibleChange(visible: boolean) {
 async function saveEmployee() {
   if (savingEmployee.value) return
   employeeDialogError.value = ''
+  const tileNameChanged =
+    tileCustomization.value !== null && employeeForm.display_name !== savedTileName
+  if (
+    tileNameChanged &&
+    tileNicknameLength(employeeForm.display_name) > TILE_NICKNAME_MAX_LENGTH
+  ) {
+    employeeDialogError.value = `Surnom : ${TILE_NICKNAME_MAX_LENGTH} caractères au plus.`
+    return
+  }
   savingEmployee.value = true
   const payload = {
     first_name: employeeForm.first_name.trim(),
@@ -392,9 +410,8 @@ async function saveEmployee() {
         : null,
     grade_id: employeeForm.grade_id ? Number(employeeForm.grade_id) : null,
     account_user_id: employeeForm.account_id ? Number(employeeForm.account_id) : null,
-    ...(editingEmployeeId.value
-      ? { display_name: employeeForm.display_name.trim() || null }
-      : {}),
+    // Seulement s'il a changé : sans ce bloc à l'écran, le surnom ne doit pas s'effacer.
+    ...(tileNameChanged ? { display_name: employeeForm.display_name || null } : {}),
   }
   try {
     const saved = editingEmployeeId.value
@@ -772,18 +789,26 @@ useLiveRefresh(refreshHumanResources, {
                 </label>
                 <label>
                   <span>Sexe</span>
-                  <select v-model="employeeForm.gender">
-                    <option value="">Non renseigné</option>
-                    <option value="homme">Homme</option>
-                    <option value="femme">Femme</option>
-                    <option value="autre">Autre</option>
-                  </select>
+                  <SelectMenu
+                    v-model="employeeForm.gender"
+                    label="Sexe"
+                    :groups="[
+                      {
+                        options: [
+                          { value: '', label: 'Non renseigné' },
+                          { value: 'homme', label: 'Homme' },
+                          { value: 'femme', label: 'Femme' },
+                          { value: 'autre', label: 'Autre' },
+                        ],
+                      },
+                    ]"
+                  />
                 </label>
                 <label>
                   <span>Date de naissance</span>
-                  <input
+                  <DateField
                     v-model="employeeForm.birth_date"
-                    type="date"
+                    label="Date de naissance"
                     :max="todayDateInput()"
                   />
                   <small
@@ -859,7 +884,10 @@ useLiveRefresh(refreshHumanResources, {
                   </header>
                   <label v-if="employeeForm.boat_license" class="hr-license__date">
                     <span>Date d’obtention</span>
-                    <input v-model="employeeForm.boat_license_date" type="date" />
+                    <DateField
+                      v-model="employeeForm.boat_license_date"
+                      label="Date d’obtention de la licence bateau"
+                    />
                   </label>
                   <p v-else class="hr-license__hint">
                     Active la licence pour ajouter sa date.
@@ -893,7 +921,10 @@ useLiveRefresh(refreshHumanResources, {
                   </header>
                   <label v-if="employeeForm.helicopter_license" class="hr-license__date">
                     <span>Date d’obtention</span>
-                    <input v-model="employeeForm.helicopter_license_date" type="date" />
+                    <DateField
+                      v-model="employeeForm.helicopter_license_date"
+                      label="Date d’obtention de la licence hélicoptère"
+                    />
                   </label>
                   <p v-else class="hr-license__hint">
                     Active la licence pour ajouter sa date.
@@ -915,36 +946,47 @@ useLiveRefresh(refreshHumanResources, {
               <div class="hr-form-grid">
                 <label>
                   <span>Date d’arrivée</span>
-                  <input v-model="employeeForm.arrival_date" type="date" />
+                  <DateField v-model="employeeForm.arrival_date" label="Date d’arrivée" />
                 </label>
                 <label>
                   <span>Grade</span>
-                  <select v-model="employeeForm.grade_id">
-                    <option value="">Aucun grade</option>
-                    <option
-                      v-for="grade in grades"
-                      :key="grade.id"
-                      :value="String(grade.id)"
-                    >
-                      {{ grade.name }} · niveau {{ grade.level }}
-                    </option>
-                  </select>
+                  <SelectMenu
+                    v-model="employeeForm.grade_id"
+                    label="Grade"
+                    :groups="[
+                      {
+                        options: [
+                          { value: '', label: 'Aucun grade' },
+                          ...grades.map((grade) => ({
+                            value: String(grade.id),
+                            label: `${grade.name} · niveau ${grade.level}`,
+                            color: gradeColor(grade.name, grade.color) ?? undefined,
+                          })),
+                        ],
+                      },
+                    ]"
+                  />
                 </label>
                 <label
                   v-if="canLinkAccounts && editingEmployeeId"
                   class="hr-form-grid__wide"
                 >
                   <span>Compte associé</span>
-                  <select v-model="employeeForm.account_id">
-                    <option value="">Aucun compte lié</option>
-                    <option
-                      v-for="account in accountOptions"
-                      :key="account.id"
-                      :value="String(account.id)"
-                    >
-                      {{ account.name }} · {{ account.discord_username }}
-                    </option>
-                  </select>
+                  <SelectMenu
+                    v-model="employeeForm.account_id"
+                    label="Compte associé"
+                    :groups="[
+                      {
+                        options: [
+                          { value: '', label: 'Aucun compte lié' },
+                          ...accountOptions.map((account) => ({
+                            value: String(account.id),
+                            label: `${account.name} · ${account.discord_username}`,
+                          })),
+                        ],
+                      },
+                    ]"
+                  />
                 </label>
               </div>
             </section>
@@ -959,67 +1001,53 @@ useLiveRefresh(refreshHumanResources, {
                 /></span>
                 <div>
                   <h3>Personnalisation de la tuile</h3>
-                  <p>
-                    Choisie par l’employé dans Ma tuile. La retirer ne l’empêche pas d’en
-                    choisir une autre.
-                  </p>
+                  <p>Choisie dans Ma tuile, où elle reste modifiable à tout moment.</p>
                 </div>
               </header>
               <div class="hr-customization">
-                <div class="hr-customization__row">
-                  <span class="hr-customization__label">Surnom</span>
-                  <input
-                    v-model="employeeForm.display_name"
-                    class="hr-customization__value"
-                    maxlength="64"
-                    placeholder="Surnom…"
-                  />
-                  <button
-                    v-if="employeeForm.display_name"
-                    type="button"
-                    class="hr-customization__revoke"
-                    :disabled="revokingCustomization"
-                    @click="askRevoke('display_name')"
-                  >
-                    <Icon name="lucide:eraser" size="14" /> Retirer
-                  </button>
+                <div v-if="previewAgent" class="hr-customization__preview">
+                  <AgentTile :agent="previewAgent" :detail="false" />
+                  <small>Aperçu</small>
                 </div>
-                <div class="hr-customization__row">
-                  <span class="hr-customization__label">Photo de profil</span>
-                  <img
-                    v-if="tileCustomization.avatar_url"
-                    class="hr-customization__avatar"
-                    :src="tileCustomization.avatar_url"
-                    alt=""
-                  />
-                  <span v-else class="hr-customization__empty">Aucune</span>
-                  <button
-                    v-if="tileCustomization.avatar_url"
-                    type="button"
-                    class="hr-customization__revoke"
-                    :disabled="revokingCustomization"
-                    @click="askRevoke('avatar')"
-                  >
-                    <Icon name="lucide:trash-2" size="14" /> Retirer
-                  </button>
+                <TileNameFields
+                  v-model="employeeForm.display_name"
+                  :first-name="employeeForm.first_name"
+                />
+                <div class="hr-customization__field">
+                  <span>Photo de profil</span>
+                  <div class="hr-customization__box">
+                    <img
+                      v-if="tileCustomization.avatar_url"
+                      :src="tileCustomization.avatar_url"
+                      alt=""
+                    />
+                    <em v-else>Aucune photo</em>
+                    <button
+                      v-if="tileCustomization.avatar_url"
+                      type="button"
+                      :disabled="revokingCustomization"
+                      @click="askRevoke('avatar')"
+                    >
+                      <Icon name="lucide:trash-2" size="13" /> Retirer
+                    </button>
+                  </div>
                 </div>
-                <div class="hr-customization__row">
-                  <span class="hr-customization__label">Description</span>
-                  <span
-                    v-if="tileCustomization.profile_message"
-                    class="hr-customization__text"
-                    >{{ tileCustomization.profile_message }}</span
-                  >
-                  <span v-else class="hr-customization__empty">Aucune</span>
-                  <button
-                    v-if="tileCustomization.profile_message"
-                    type="button"
-                    class="hr-customization__revoke"
-                    :disabled="revokingCustomization"
-                    @click="askRevoke('profile_message')"
-                  >
-                    <Icon name="lucide:eraser" size="14" /> Retirer
-                  </button>
+                <div class="hr-customization__field">
+                  <span>Description</span>
+                  <div class="hr-customization__box">
+                    <p v-if="tileCustomization.profile_message">
+                      {{ tileCustomization.profile_message }}
+                    </p>
+                    <em v-else>Aucune description</em>
+                    <button
+                      v-if="tileCustomization.profile_message"
+                      type="button"
+                      :disabled="revokingCustomization"
+                      @click="askRevoke('profile_message')"
+                    >
+                      <Icon name="lucide:trash-2" size="13" /> Retirer
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1047,7 +1075,12 @@ useLiveRefresh(refreshHumanResources, {
           :class="{ 'is-inactive': !employee.is_active }"
           :style="
             employee.grade_color
-              ? { '--hr-grade-color': employee.grade_color }
+              ? {
+                  '--hr-grade-color': gradeColor(
+                    employee.grade_name,
+                    employee.grade_color,
+                  ),
+                }
               : undefined
           "
         >
@@ -1228,16 +1261,12 @@ useLiveRefresh(refreshHumanResources, {
       :title="
         pendingRevoke === 'avatar'
           ? 'Retirer la photo de profil ?'
-          : pendingRevoke === 'profile_message'
-            ? 'Retirer la description ?'
-            : 'Retirer le surnom ?'
+          : 'Retirer la description ?'
       "
       :message="
         pendingRevoke === 'avatar'
-          ? 'La photo est supprimée ; le menu du compte et le détail de la tuile afficheront les initiales.'
-          : pendingRevoke === 'profile_message'
-            ? 'Elle n’apparaîtra plus dans le détail de la tuile.'
-            : 'La tuile affichera de nouveau le prénom.'
+          ? 'La photo est supprimée tout de suite ; le menu du compte et le détail de la tuile afficheront les initiales.'
+          : 'Elle est supprimée tout de suite et n’apparaîtra plus dans le détail de la tuile.'
       "
       confirm-label="Retirer"
       cancel-label="Annuler"
@@ -1608,10 +1637,8 @@ useLiveRefresh(refreshHumanResources, {
 }
 .hr-filter input,
 .hr-fields input,
-.hr-fields select,
 .hr-role-create input:not([type='checkbox']),
-.hr-role input,
-.hr-user select {
+.hr-role input {
   width: 100%;
   min-width: 0;
   min-height: 40px;
@@ -1630,10 +1657,8 @@ useLiveRefresh(refreshHumanResources, {
   padding: 0;
 }
 .hr-fields input:focus,
-.hr-fields select:focus,
 .hr-filter:focus-within,
-.hr-role input:focus,
-.hr-user select:focus {
+.hr-role input:focus {
   border-color: var(--dp-accent);
 }
 .hr-form {
@@ -1671,82 +1696,6 @@ useLiveRefresh(refreshHumanResources, {
 .hr-employee-form {
   display: grid;
   gap: 14px;
-}
-.hr-customization {
-  display: grid;
-  gap: 8px;
-}
-.hr-customization__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 1px solid var(--dp-line);
-  border-radius: 10px;
-  background: var(--dp-bg);
-}
-.hr-customization__label {
-  flex: 0 0 110px;
-  color: var(--dp-text-2);
-  font-size: 12px;
-  font-weight: 600;
-}
-.hr-customization__value {
-  flex: 1;
-  min-width: 0;
-  color: var(--dp-text);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.hr-customization__text {
-  flex: 1;
-  min-width: 0;
-  color: var(--dp-text);
-  font-size: 13px;
-  line-height: 1.45;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.hr-customization__empty {
-  flex: 1;
-  color: var(--dp-text-dim);
-  font-size: 12px;
-  font-style: italic;
-}
-.hr-customization__avatar {
-  width: 32px;
-  height: 32px;
-  margin-right: auto;
-  border-radius: 50%;
-  object-fit: cover;
-}
-.hr-customization__revoke {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--dp-danger-line);
-  border-radius: 8px;
-  color: var(--dp-danger);
-  background: var(--dp-danger-soft);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.hr-customization__revoke:hover:not(:disabled) {
-  filter: brightness(1.1);
-}
-.hr-customization__revoke:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-.hr-customization__revoke:focus-visible {
-  outline: 2px solid var(--dp-accent);
-  outline-offset: 2px;
 }
 .hr-form-block {
   min-width: 0;
@@ -1810,8 +1759,7 @@ useLiveRefresh(refreshHumanResources, {
   color: var(--dp-danger);
   font-style: normal;
 }
-.hr-form-grid input:not([type='checkbox']),
-.hr-form-grid select {
+.hr-form-grid input:not([type='checkbox']) {
   width: 100%;
   min-width: 0;
   min-height: 39px;
@@ -1824,13 +1772,15 @@ useLiveRefresh(refreshHumanResources, {
   font: inherit;
   font-size: 11px;
 }
-.hr-form-grid input:focus,
-.hr-form-grid select:focus {
+.hr-form-grid input:focus {
   border-color: var(--dp-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 12%, transparent);
 }
 .hr-form-grid__wide {
   grid-column: 1 / -1;
+}
+.hr-form-grid .date-field {
+  --field-height: 39px;
 }
 .hr-field-note {
   margin-top: -2px;
@@ -1934,23 +1884,8 @@ useLiveRefresh(refreshHumanResources, {
   font-size: 9px;
   font-weight: 650;
 }
-.hr-license__date input {
-  width: 100%;
-  min-width: 0;
-  min-height: 36px;
-  padding: 0 9px;
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  outline: none;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 10px;
-}
-.hr-license__date input:focus-visible {
-  border-color: var(--dp-accent);
-  outline: 2px solid color-mix(in srgb, var(--dp-accent) 18%, transparent);
-  outline-offset: 1px;
+.hr-license__date .date-field {
+  --field-height: 36px;
 }
 .hr-license__hint {
   margin: 0 0 0 48px;
@@ -2374,10 +2309,7 @@ useLiveRefresh(refreshHumanResources, {
   border-left-color: var(--hr-grade-color, transparent);
 }
 .hr-fields input:focus-visible,
-.hr-fields select:focus-visible,
-.hr-account-link select:focus-visible,
 .hr-role input:focus-visible,
-.hr-user select:focus-visible,
 .hr-filter:focus-within {
   outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
@@ -2521,6 +2453,120 @@ useLiveRefresh(refreshHumanResources, {
   .hr-user__role {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+}
+
+.hr-form-grid {
+  --select-height: 39px;
+  --select-bg: var(--dp-bg);
+  --select-font: 11px;
+}
+
+/* Personnalisation : aperçu à gauche, champs à droite. */
+.hr-customization {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 16px;
+}
+.hr-customization__preview {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px 10px;
+  border: 1px dashed var(--dp-line-strong);
+  border-radius: 12px;
+  background: var(--dp-bg);
+}
+.hr-customization__preview small {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+}
+.hr-customization > .tile-name {
+  grid-column: 2 / -1;
+}
+.hr-customization__field {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 5px;
+}
+.hr-customization__field:nth-last-child(2) {
+  grid-column: 1 / 2;
+}
+.hr-customization__field:last-child {
+  grid-column: 2 / -1;
+}
+.hr-customization__field > span {
+  color: var(--dp-text-2);
+  font-size: 10px;
+}
+.hr-customization__box {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 7px 6px 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 9px;
+  background: var(--dp-bg);
+}
+.hr-customization__box img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hr-customization__box p {
+  max-height: 96px;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--dp-text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.hr-customization__box em {
+  color: var(--dp-text-dim);
+  font-size: 12px;
+  font-style: normal;
+}
+.hr-customization__box button {
+  display: inline-flex;
+  min-height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--dp-text-2);
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hr-customization__box button:hover:not(:disabled),
+.hr-customization__box button:focus-visible {
+  border-color: var(--dp-danger-line);
+  outline: 0;
+  color: var(--dp-danger);
+  background: var(--dp-danger-soft);
+}
+.hr-customization__box button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+@media (max-width: 640px) {
+  .hr-customization {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hr-customization > *,
+  .hr-customization__field:nth-child(n) {
+    grid-column: 1;
   }
 }
 </style>
