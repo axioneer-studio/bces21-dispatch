@@ -5,13 +5,19 @@ name: Release images
 on:
   release:
     types: [published]
+  # Relance à la main pour une release existante, avec le workflow de main.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release à construire (ex. 2.4.0)
+        required: true
 
 permissions:
   contents: read
   packages: write
 
 env:
-  TAG: ${{ github.event.release.tag_name }}
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
   IMAGE: ghcr.io/axioneer-studio/bces21-dispatch
 
 jobs:
@@ -19,12 +25,15 @@ jobs:
     name: Image ${{ matrix.part }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         part: [backend, frontend]
     env:
       PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
       - name: La release porte la version du code
         run: |
           backend=$(sed -n 's/^version = "\(.*\)"/\1/p' backend/Cargo.toml | head -n 1)
@@ -38,10 +47,12 @@ jobs:
           TOKEN: ${{ github.token }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Construction et envoi
+        # Sans attestation : GHCR peut refuser (« denied ») le premier envoi d'une
+        # image qui en contient une.
         run: |
-          docker build \
+          docker build --provenance=false \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=$TAG" \
             -t "$IMAGE-$PART:$TAG" "$PART"
           docker push "$IMAGE-$PART:$TAG"
@@ -65,5 +76,5 @@ jobs:
           fi
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for part in backend frontend; do
-            docker buildx imagetools create -t "$IMAGE-$part:latest" "$IMAGE-$part:$TAG"
+            docker buildx imagetools create --prefer-index=false -t "$IMAGE-$part:latest" "$IMAGE-$part:$TAG"
           done
