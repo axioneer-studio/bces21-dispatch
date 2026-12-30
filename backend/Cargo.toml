@@ -1,6 +1,6 @@
 [package]
 name = "bces-dispatch-api"
-version = "2.3.4"
+version = "2.4.0"
 edition = "2024"
 rust-version = "1.95"
 description = "API de BCES Dispatch : dispatch, hôpital, crise, formation, stock et documents."
@@ -107,7 +107,6 @@ pdf-extract = "0.12"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 mime_guess = "2"
 unicode-normalization = "0.1"
-unicode-general-category = "1"
 quick-xml = "0.42"
 html-escape = "0.3"
 # Rapport d'autopsie : Typst en bibliothèque (modèle, polices et images

@@ -139,35 +139,28 @@ const BARS: Record<Stage, { key: Bar; label: string; total?: boolean }[]> = {
 const REQUIRED_BY_DEFAULT: Category[] = ['basics', 'mandatory']
 
 /** Niveaux et leur couleur : 0 rouge, puis jusqu'au vert au plus haut. */
-/**
- * Libellé complet (légende, info-bulle) et court (liste du niveau, pour laisser
- * la place au nom du module).
- */
 const LEVELS: Record<
   Stage,
-  { value: number; icon: string; label: string; short: string; tone: string }[]
+  { value: number; icon: string; label: string; tone: string }[]
 > = {
   trial: [
     {
       value: 0,
       icon: '❌',
       label: 'Non observé',
-      short: 'Non observé',
       tone: 'none',
     },
-    { value: 1, icon: '👁️', label: 'Observé', short: 'Observé', tone: 'seen' },
+    { value: 1, icon: '👁️', label: 'Observé', tone: 'seen' },
     {
       value: 2,
       icon: '🧾',
       label: 'Pratiqué avec aide',
-      short: 'Avec aide',
       tone: 'practiced',
     },
     {
       value: 3,
       icon: '✅',
       label: 'Pratiqué en autonomie',
-      short: 'Autonomie',
       tone: 'done',
     },
   ],
@@ -176,25 +169,44 @@ const LEVELS: Record<
       value: 0,
       icon: '❌',
       label: 'Non observé',
-      short: 'Non observé',
       tone: 'none',
     },
     {
       value: 1,
       icon: '🧾',
       label: 'Pratiqué',
-      short: 'Pratiqué',
       tone: 'practiced',
     },
-    { value: 2, icon: '✅', label: 'Validé', short: 'Validé', tone: 'done' },
+    { value: 2, icon: '✅', label: 'Validé', tone: 'done' },
   ],
 }
+
+/** Niveaux de l'étape affichée, pour le menu de chaque module. */
+const levelGroups = computed(() => [
+  {
+    options: LEVELS[viewStage.value].map((level) => ({
+      value: String(level.value),
+      label: level.label,
+      emoji: level.icon,
+    })),
+  },
+])
+/** Notes de la simulation, sur 5. */
+const SCORE_GROUPS = [
+  {
+    options: ['0', '1', '2', '3', '4', '5'].map((value) => ({
+      value,
+      label: value === '0' ? '—' : value,
+    })),
+  },
+]
 
 function levelLabel(level: number) {
   return LEVELS[viewStage.value].find((item) => item.value === level)?.label ?? ''
 }
 
 const toast = useAppToast()
+const { gradeColor } = useGradeColors()
 
 const page = ref<FormationPage | null>(null)
 const loaded = ref(false)
@@ -490,8 +502,7 @@ async function send(
   }
 }
 
-function setArrival(event: Event) {
-  const value = (event.target as HTMLInputElement).value
+function setArrival(value: string) {
   void send(
     '',
     'PATCH',
@@ -504,10 +515,8 @@ function setMentors(ids: number[]) {
   void send('', 'PATCH', { mentor_ids: ids }, 'Mentors impossibles à enregistrer.')
 }
 
-function addMentor(event: Event) {
-  const field = event.target as HTMLSelectElement
-  const id = Number(field.value)
-  field.value = ''
+function addMentor(value: string) {
+  const id = Number(value)
   if (id && current.value)
     setMentors([...current.value.mentors.map((mentor) => mentor.id), id])
 }
@@ -521,8 +530,8 @@ function removeMentor(id: number) {
     )
 }
 
-function setLevel(module: FormationModule, event: Event) {
-  const level = Number((event.target as HTMLSelectElement).value)
+function setLevel(module: FormationModule, value: string) {
+  const level = Number(value)
   void send(`/modules/${module.id}`, 'PUT', { level }, 'Niveau impossible à enregistrer.')
 }
 
@@ -582,10 +591,10 @@ const ficheTabs = computed(() => {
       ]
 })
 
-function setSimulation(key: string, event: Event) {
+function setSimulation(key: string, choice: string) {
   const fiche = current.value
   if (!fiche) return
-  const value = Number((event.target as HTMLSelectElement).value)
+  const value = Number(choice)
   const scores = { ...fiche[simulationField.value] }
   if (value) scores[key] = value
   else delete scores[key]
@@ -1160,7 +1169,8 @@ onBeforeUnmount(() => {
             <span
               class="fiche-grade"
               :style="{
-                '--grade-color': current.grade_color ?? 'var(--dp-line)',
+                '--grade-color':
+                  gradeColor(current.grade_name, current.grade_color) ?? 'var(--dp-line)',
               }"
               >{{ current.grade_name }}</span
             >
@@ -1251,12 +1261,12 @@ onBeforeUnmount(() => {
             <dl class="fiche-info">
               <dt>Arrivée au BCES</dt>
               <dd>
-                <input
-                  type="date"
-                  :value="current.arrival_date ?? ''"
+                <DateField
+                  class="fiche-arrival"
+                  :model-value="current.arrival_date ?? ''"
                   :disabled="busy"
-                  aria-label="Date d’arrivée au BCES"
-                  @change="setArrival"
+                  label="Date d’arrivée au BCES"
+                  @update:model-value="setArrival"
                 />
               </dd>
               <dt>Jours depuis l’arrivée</dt>
@@ -1304,22 +1314,24 @@ onBeforeUnmount(() => {
                     <Icon name="lucide:x" size="11" />
                   </button>
                 </span>
-                <select
+                <SelectMenu
                   v-if="mentorOptions.length"
-                  value=""
+                  class="fiche-mentor-add"
+                  model-value=""
+                  icon="lucide:user-plus"
+                  placeholder="Mentor…"
+                  label="Ajouter un mentor"
                   :disabled="busy"
-                  aria-label="Ajouter un mentor"
-                  @change="addMentor"
-                >
-                  <option value="">+ Mentor…</option>
-                  <option
-                    v-for="trainer in mentorOptions"
-                    :key="trainer.id"
-                    :value="trainer.id"
-                  >
-                    {{ trainer.name }}
-                  </option>
-                </select>
+                  :groups="[
+                    {
+                      options: mentorOptions.map((trainer) => ({
+                        value: String(trainer.id),
+                        label: trainer.name,
+                      })),
+                    },
+                  ]"
+                  @update:model-value="addMentor"
+                />
                 <span v-else class="formation-muted">
                   {{
                     current.mentors.length
@@ -1531,44 +1543,17 @@ onBeforeUnmount(() => {
                       </button>
                     </span>
                   </span>
-                  <span
-                    class="fiche-level-control"
+                  <SelectMenu
+                    class="fiche-level"
                     data-tour="trainer-module-level"
-                    :class="
-                      current ? `is-${toneOf(levelOf(current!, module))}` : 'is-none'
-                    "
-                    :data-icon="
-                      current
-                        ? (LEVELS[viewStage].find(
-                            (level) => level.value === levelOf(current!, module),
-                          )?.icon ?? '—')
-                        : '—'
-                    "
-                  >
-                    <Icon
-                      class="fiche-level-chevron"
-                      name="lucide:chevron-down"
-                      size="11"
-                      aria-hidden="true"
-                    />
-                    <select
-                      class="fiche-level"
-                      :value="levelOf(current, module)"
-                      :disabled="busy || archived"
-                      :title="levelLabel(levelOf(current, module))"
-                      :aria-label="`Niveau de ${current.name} sur ${module.name}`"
-                      @change="setLevel(module, $event)"
-                    >
-                      <option
-                        v-for="level in LEVELS[viewStage]"
-                        :key="level.value"
-                        :value="level.value"
-                        :title="level.label"
-                      >
-                        {{ level.icon }} {{ level.short }}
-                      </option>
-                    </select>
-                  </span>
+                    :class="`is-${toneOf(levelOf(current, module))}`"
+                    :model-value="String(levelOf(current, module))"
+                    :disabled="busy || archived"
+                    :title="levelLabel(levelOf(current, module))"
+                    :label="`Niveau de ${current.name} sur ${module.name}`"
+                    :groups="levelGroups"
+                    @update:model-value="setLevel(module, $event)"
+                  />
                 </li>
               </ul>
             </article>
@@ -1617,18 +1602,15 @@ onBeforeUnmount(() => {
                         <Icon name="lucide:trash-2" size="11" />
                       </button> </span
                   ></span>
-                  <select
+                  <SelectMenu
                     class="fiche-score"
-                    :value="current[simulationField][criterion.key] ?? 0"
+                    :model-value="String(current[simulationField][criterion.key] ?? 0)"
                     :disabled="busy || archived"
-                    :aria-label="criterion.label"
-                    @change="setSimulation(criterion.key, $event)"
-                  >
-                    <option :value="0">—</option>
-                    <option v-for="value in 5" :key="value" :value="value">
-                      {{ value }}
-                    </option>
-                  </select>
+                    :label="criterion.label"
+                    :groups="SCORE_GROUPS"
+                    :menu-width="96"
+                    @update:model-value="setSimulation(criterion.key, $event)"
+                  />
                 </li>
               </ul>
             </article>
@@ -1772,12 +1754,7 @@ onBeforeUnmount(() => {
           </button>
         </header>
         <div class="formation-form">
-          <EmojiField
-            v-model="moduleForm.emoji"
-            label="Emoji (facultatif)"
-            :maxlength="16"
-            clearable
-          />
+          <EmojiField v-model="moduleForm.emoji" label="Emoji (facultatif)" clearable />
           <label>
             <span>Nom</span>
             <input
@@ -2375,11 +2352,6 @@ onBeforeUnmount(() => {
   font-size: 11px;
 }
 /* Archive : les valeurs restent lisibles, sans l'aspect grisé d'un champ désactivé. */
-.fiche-modules.is-archived select:disabled {
-  opacity: 1;
-  color: var(--dp-text);
-  cursor: default;
-}
 .fiche-questions.is-archived label {
   cursor: default;
 }
@@ -2488,18 +2460,11 @@ onBeforeUnmount(() => {
   border-color: var(--dp-accent-line);
   outline: none;
 }
-.fiche-info input[type='date'],
-.fiche-mentors select,
-.fiche-level,
-.fiche-score {
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--dp-line);
-  border-radius: 7px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 11px;
+.fiche-arrival {
+  --field-height: 30px;
+  --field-bg: var(--dp-panel-2);
+  --field-font: 11px;
+  width: 132px;
 }
 .fiche-mentors {
   display: flex;
@@ -2656,70 +2621,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   color: var(--dp-danger);
   font-weight: 700;
-}
-.fiche-level-control {
-  position: relative;
-  display: inline-flex;
-  width: 42px;
-  height: 28px;
-  flex: 0 0 42px;
-}
-.fiche-level-control::before {
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  left: 5px;
-  content: attr(data-icon);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-.fiche-level-chevron {
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  right: 4px;
-  color: var(--dp-text-2);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-.fiche-level {
-  width: 100%;
-  padding: 0 15px 0 3px;
-  color: transparent;
-  appearance: none;
-  font-weight: 600;
-}
-.fiche-level-control.is-none .fiche-level {
-  border: 1px solid oklch(from var(--dp-danger) 0.753 0.149 h);
-  background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
-}
-.fiche-level-control.is-seen .fiche-level {
-  border: 1px solid oklch(from var(--dp-info) 0.806 0.105 h);
-  background: color-mix(in srgb, var(--dp-info) 20%, transparent);
-}
-.fiche-level-control.is-practiced .fiche-level {
-  border: 1px solid oklch(from var(--dp-warn) 0.88 0.135 h);
-  background: color-mix(in srgb, var(--dp-warn) 20%, transparent);
-}
-.fiche-level-control.is-done .fiche-level {
-  border: 1px solid oklch(from var(--dp-accent) 0.836 0.133 h);
-  background: color-mix(in srgb, var(--dp-accent) 20%, transparent);
-}
-.fiche-level:focus-visible {
-  outline: 2px solid var(--dp-text);
-  outline-offset: 2px;
-}
-.fiche-modules.is-archived .fiche-level-control .fiche-level:disabled {
-  color: transparent;
-}
-.fiche-level option,
-.fiche-score option {
-  color: var(--dp-text);
-  background: var(--dp-bg);
-}
-.fiche-score {
-  width: 64px;
-  text-align: center;
 }
 /* Modifier / supprimer un module, une ligne de simulation ou une question : au
  * survol de la ligne. */
@@ -3216,9 +3117,6 @@ onBeforeUnmount(() => {
 }
 
 /* Champs : mêmes que les formulaires de l'Hôpital. */
-.fiche-info input[type='date'],
-.fiche-mentors select,
-.fiche-score,
 .fiche-days__alert input,
 .fiche-notes textarea {
   border: 1px solid var(--dp-line);
@@ -3228,32 +3126,15 @@ onBeforeUnmount(() => {
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 }
-.fiche-info input[type='date'],
-.fiche-mentors select,
-.fiche-score {
-  min-height: 30px;
-}
-.fiche-info input[type='date']:hover,
-.fiche-mentors select:hover,
-.fiche-score:hover,
 .fiche-days__alert input:hover,
 .fiche-notes textarea:hover {
   border-color: var(--dp-line-strong);
 }
-.fiche-info input[type='date']:focus-visible,
-.fiche-mentors select:focus-visible,
-.fiche-score:focus-visible,
 .fiche-days__alert input:focus,
 .fiche-notes textarea:focus-visible {
   border-color: var(--dp-accent-line);
   outline: 0;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
-}
-.fiche-mentors select {
-  border-style: dashed;
-  border-radius: 999px;
-  color: var(--dp-text-2);
-  cursor: pointer;
 }
 .fiche-chip {
   padding: 3px 5px 3px 10px;
@@ -3500,5 +3381,71 @@ onBeforeUnmount(() => {
 }
 .fiche-quiz .fiche-actions {
   padding-top: 10px;
+}
+
+/* Menus de la fiche : mentor, niveau de chaque module, notes de la simulation. */
+.fiche-mentor-add {
+  width: 130px;
+}
+.fiche-mentor-add :deep(.select-menu__trigger) {
+  min-height: 30px;
+  border-style: dashed;
+  border-radius: 999px;
+  background: var(--dp-panel-2);
+  font-size: 11px;
+}
+.fiche-level,
+.fiche-score {
+  flex: none;
+}
+.fiche-level {
+  width: 46px;
+}
+.fiche-score {
+  width: 58px;
+}
+.fiche-level :deep(.select-menu__trigger),
+.fiche-score :deep(.select-menu__trigger) {
+  min-height: 28px;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+.fiche-score :deep(.select-menu__trigger) {
+  padding-left: 10px;
+  background: var(--dp-panel-2);
+}
+/* Le niveau tient dans son emoji et sa couleur ; son nom est dans la liste. */
+.fiche-level :deep(.select-menu__trigger) {
+  justify-content: space-between;
+}
+.fiche-level :deep(.select-menu__trigger > span:not(.iconify)) {
+  display: none;
+}
+.fiche-level.is-none :deep(.select-menu__trigger) {
+  border-color: oklch(from var(--dp-danger) 0.753 0.149 h);
+  background: color-mix(in srgb, var(--dp-danger) 18%, transparent);
+}
+.fiche-level.is-seen :deep(.select-menu__trigger) {
+  border-color: oklch(from var(--dp-info) 0.806 0.105 h);
+  background: color-mix(in srgb, var(--dp-info) 20%, transparent);
+}
+.fiche-level.is-practiced :deep(.select-menu__trigger) {
+  border-color: oklch(from var(--dp-warn) 0.88 0.135 h);
+  background: color-mix(in srgb, var(--dp-warn) 20%, transparent);
+}
+.fiche-level.is-done :deep(.select-menu__trigger) {
+  border-color: oklch(from var(--dp-accent) 0.836 0.133 h);
+  background: color-mix(in srgb, var(--dp-accent) 20%, transparent);
+}
+/* Archive : les valeurs restent lisibles, sans l'aspect grisé d'un champ désactivé. */
+.fiche-modules.is-archived :deep(.select-menu__trigger:disabled) {
+  opacity: 1;
+  cursor: default;
+}
+.fiche-level :deep(.select-menu__trigger:focus-visible) {
+  outline: 2px solid var(--dp-text);
+  outline-offset: 2px;
 }
 </style>

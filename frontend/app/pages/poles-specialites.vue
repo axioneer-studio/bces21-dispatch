@@ -76,11 +76,11 @@ const PERMISSION_HINTS: Record<string, string> = {
 }
 
 /** Rôles d'une formation, dans leur ordre d'affichage. Seul « En cours » n'a pas l'emoji, ni la validation. */
-const STATUSES: { value: MemberStatus; label: string }[] = [
-  { value: 'lead', label: 'Responsable' },
-  { value: 'second', label: 'Second' },
-  { value: 'validated', label: 'Validé' },
-  { value: 'in_progress', label: 'En cours' },
+const STATUSES: { value: MemberStatus; label: string; icon: string }[] = [
+  { value: 'lead', label: 'Responsable', icon: 'lucide:crown' },
+  { value: 'second', label: 'Second', icon: 'lucide:shield' },
+  { value: 'validated', label: 'Validé', icon: 'lucide:check' },
+  { value: 'in_progress', label: 'En cours', icon: 'lucide:hourglass' },
 ]
 const STATUS_RANK = Object.fromEntries(
   STATUSES.map((status, index) => [status.value, index]),
@@ -303,8 +303,31 @@ function candidatesFor(training: Training) {
     .sort(compareEmployees)
 }
 
-/** Rôle donné à un employé ajouté à une formation. */
+const { gradeColor } = useGradeColors()
+
+/** Employés à ajouter, rangés par grade dans le menu. */
+function candidateGroups(training: Training) {
+  const groups: {
+    label: string
+    options: { value: string; label: string; color: string }[]
+  }[] = []
+  for (const employee of candidatesFor(training)) {
+    const label = employee.grade_name ?? 'Sans grade'
+    let group = groups.find((item) => item.label === label)
+    if (!group) groups.push((group = { label, options: [] }))
+    group.options.push({
+      value: String(employee.id),
+      label: employee.name,
+      color:
+        gradeColor(employee.grade_name, employee.grade_color) || 'var(--dp-text-dim)',
+    })
+  }
+  return groups
+}
+
+/** Rôle choisi pour le prochain employé ajouté à chaque formation : « En cours » par défaut. */
 const addStatus = reactive<Record<number, MemberStatus>>({})
+const addStatusFor = (training: Training) => addStatus[training.id] ?? 'in_progress'
 
 async function load() {
   try {
@@ -367,11 +390,9 @@ async function setStatus(
   }
 }
 
-function onAddSelect(training: Training, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const employee = employees.value.find((item) => item.id === Number(select.value))
-  select.value = ''
-  if (employee) void setStatus(training, employee, addStatus[training.id] ?? 'validated')
+function addEmployee(training: Training, id: string) {
+  const employee = employees.value.find((item) => item.id === Number(id))
+  if (employee) void setStatus(training, employee, addStatusFor(training))
 }
 
 // --- Ajout, modification et suppression d'une formation ---
@@ -684,30 +705,19 @@ onBeforeUnmount(() => {
                   class="training-roster__row"
                   :class="`is-${row.status}`"
                 >
-                  <select
+                  <SelectMenu
                     v-if="canEditRow(training, row.status)"
-                    class="training-status"
+                    class="training-status-menu"
                     data-tour="training-member-status"
                     :class="`is-${row.status}`"
-                    :value="row.status"
+                    :model-value="row.status"
                     :disabled="busy.includes(`${training.id}:${row.employee.id}`)"
-                    :aria-label="`Rôle de ${row.employee.name}`"
-                    @change="
-                      setStatus(
-                        training,
-                        row.employee,
-                        ($event.target as HTMLSelectElement).value as MemberStatus,
-                      )
+                    :label="`Rôle de ${row.employee.name}`"
+                    :groups="[{ options: assignableStatuses(training) }]"
+                    @update:model-value="
+                      setStatus(training, row.employee, $event as MemberStatus)
                     "
-                  >
-                    <option
-                      v-for="status in assignableStatuses(training)"
-                      :key="status.value"
-                      :value="status.value"
-                    >
-                      {{ status.label }}
-                    </option>
-                  </select>
+                  />
                   <span v-else class="training-status" :class="`is-${row.status}`">{{
                     STATUSES[STATUS_RANK[row.status]]?.label
                   }}</span>
@@ -735,37 +745,22 @@ onBeforeUnmount(() => {
                 class="training-add"
                 data-tour="training-add-member"
               >
-                <select
-                  :value="addStatus[training.id] ?? 'validated'"
-                  :aria-label="`Rôle à donner dans ${training.name}`"
-                  @change="
-                    addStatus[training.id] = ($event.target as HTMLSelectElement)
-                      .value as MemberStatus
-                  "
-                >
-                  <option
-                    v-for="status in assignableStatuses(training)"
-                    :key="status.value"
-                    :value="status.value"
-                  >
-                    {{ status.label }}
-                  </option>
-                </select>
-                <select
-                  value=""
-                  :aria-label="`Ajouter un employé à ${training.name}`"
-                  @change="onAddSelect(training, $event)"
-                >
-                  <option value="">+ Ajouter un employé…</option>
-                  <option
-                    v-for="employee in candidatesFor(training)"
-                    :key="employee.id"
-                    :value="employee.id"
-                  >
-                    {{ employee.name
-                    }}{{ employee.grade_name ? ` · ${employee.grade_name}` : '' }}
-                  </option>
-                </select>
+                <SelectMenu
+                  class="training-add__status"
+                  :model-value="addStatusFor(training)"
+                  :label="`Rôle à donner dans ${training.name}`"
+                  :groups="[{ options: assignableStatuses(training) }]"
+                  @update:model-value="addStatus[training.id] = $event as MemberStatus"
+                />
+                <SelectMenu
+                  class="training-add__employee"
+                  model-value=""
+                  icon="lucide:user-plus"
+                  placeholder="Ajouter un employé…"
+                  :label="`Ajouter un employé à ${training.name}`"
+                  :groups="candidateGroups(training)"
+                  @update:model-value="addEmployee(training, $event)"
+                />
               </div>
             </article>
           </div>
@@ -813,12 +808,7 @@ onBeforeUnmount(() => {
                 />
               </label>
             </fieldset>
-            <EmojiField
-              v-model="form.emoji"
-              label="Emoji (facultatif)"
-              :maxlength="16"
-              clearable
-            />
+            <EmojiField v-model="form.emoji" label="Emoji (facultatif)" clearable />
             <label>
               <span>Nom de la formation</span>
               <input
@@ -1249,12 +1239,6 @@ span.training-status {
   color: var(--dp-warn);
   background: var(--dp-warn-soft);
 }
-/* La liste déroulante garde le style des autres listes : texte clair sur fond sombre. */
-.training-status option {
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font-weight: 500;
-}
 .training-status.is-validated {
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
@@ -1266,17 +1250,6 @@ span.training-status {
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--dp-line);
-}
-.training-add select {
-  min-height: 32px;
-  min-width: 0;
-  padding: 0 9px;
-  border: 1px solid var(--dp-line);
-  border-radius: 8px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 11px;
 }
 
 /* « dense » : le nom reste à côté de l'emoji quand le menu des emojis s'ouvre en dessous. */
@@ -1559,18 +1532,6 @@ span.training-status {
 .training-add {
   padding: 10px 0 0;
   border-top: 1px dashed var(--dp-line-strong);
-}
-.training-add select {
-  min-height: 34px;
-  border-radius: 9px;
-  cursor: pointer;
-}
-.training-add select:last-child {
-  border-style: dashed;
-  color: var(--dp-text-2);
-}
-.training-add select:hover {
-  border-color: var(--dp-accent-line);
 }
 
 /* Fenêtre : Pôle ou Spécialité, en deux cartes */
@@ -1865,26 +1826,57 @@ span.training-status {
 .training-status.is-validated {
   border-color: transparent;
 }
-select.training-status {
-  cursor: pointer;
-}
-select.training-status:hover {
-  border-color: var(--dp-line-strong);
-}
 .training-add {
   padding-top: 10px;
 }
-.training-add select {
-  min-height: 32px;
+
+/* Menus de rôle et d'ajout : en pastille, comme les rôles qu'on ne peut pas changer. */
+.training-status-menu :deep(.select-menu__trigger),
+.training-add :deep(.select-menu__trigger) {
+  gap: 5px;
   border-radius: 999px;
   background: var(--dp-panel-2);
-  cursor: pointer;
-  transition: border-color 0.15s ease;
 }
-.training-add select:last-child {
+.training-status-menu,
+.training-add > * {
+  min-width: 0;
+}
+.training-status-menu :deep(.select-menu__trigger) {
+  min-height: 24px;
+  padding: 0 7px 0 10px;
+  border-color: transparent;
+  font-size: 10px;
+  font-weight: 650;
+}
+.training-add :deep(.select-menu__trigger) {
+  min-height: 32px;
+  font-size: 11px;
+}
+/* Pastilles étroites : l'icône du rôle ne se montre que dans la liste. */
+.training-status-menu :deep(.select-menu__trigger > .iconify:first-child),
+.training-add__status :deep(.select-menu__trigger > .iconify:first-child) {
+  display: none;
+}
+.training-add__employee :deep(.select-menu__trigger) {
   border-style: dashed;
 }
-.training-add select:hover {
+.training-status-menu :deep(.select-menu__trigger > span:not(.iconify)) {
+  color: inherit;
+}
+.training-status-menu.is-lead :deep(.select-menu__trigger),
+.training-status-menu.is-second :deep(.select-menu__trigger) {
+  color: var(--dp-warn);
+  background: var(--dp-warn-soft);
+}
+.training-status-menu.is-validated :deep(.select-menu__trigger) {
+  color: var(--dp-accent);
+  background: var(--dp-accent-soft);
+}
+.training-status-menu :deep(.select-menu__trigger:hover:not(:disabled)) {
   border-color: var(--dp-line-strong);
+}
+.training-status-menu :deep(.select-menu__trigger:focus-visible),
+.training-status-menu :deep(.select-menu__trigger.is-open) {
+  border-color: var(--dp-accent);
 }
 </style>

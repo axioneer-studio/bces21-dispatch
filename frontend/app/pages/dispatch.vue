@@ -332,6 +332,9 @@ async function addFleetEntry() {
   }
 }
 
+/** Fuseau du site : sans lui, le serveur écrirait l'heure de la répa en UTC. */
+const siteTimeZone = String(useRuntimeConfig().public.timezone || 'Europe/Paris')
+
 /** Date de la dernière répa flotte, affichée dans l'en-tête de la flotte. */
 const fleetRepairedLabel = computed(() => {
   const value = snapshot.value.state?.fleet_repaired_at
@@ -340,10 +343,12 @@ const fleetRepairedLabel = computed(() => {
   const day = date.toLocaleDateString('fr-FR', {
     day: '2-digit',
     month: '2-digit',
+    timeZone: siteTimeZone,
   })
   const time = date.toLocaleTimeString('fr-FR', {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: siteTimeZone,
   })
   return `${day} à ${time}`
 })

@@ -12,6 +12,10 @@ interface Grade {
   name: string
   level: number
   color: string
+  /** Couleurs pour les daltoniens ; null : automatiques. */
+  color_protanopia: string | null
+  color_deuteranopia: string | null
+  color_tritanopia: string | null
   permissions: string[]
   is_direction: boolean
   google_sheets_info_enabled: boolean
@@ -176,6 +180,9 @@ const form = reactive({
   name: '',
   level: 1,
   color: '#46996d',
+  color_protanopia: null as string | null,
+  color_deuteranopia: null as string | null,
+  color_tritanopia: null as string | null,
   permissions: [] as string[],
   is_direction: false,
   google_sheets_info_enabled: false,
@@ -330,11 +337,58 @@ async function setSuperAdmin(account: SuperAdminAccount, event: Event) {
   }
 }
 
+const { gradeColor } = useGradeColors()
+
+/** Un champ par mode daltonien, avec le nom et l'explication d'Apparence. */
+const VISION_FIELDS = COLOR_VISIONS.flatMap(({ value, label, explanation }) =>
+  value === 'none'
+    ? []
+    : [{ key: `color_${value}` as const, vision: value, label, explanation }],
+)
+/** Tous les grades avec celui du formulaire, tel quel ou sans réglage à la main. */
+function gradesWithForm(manual: boolean) {
+  const edited = {
+    id: editingId.value,
+    name: form.name.trim(),
+    level: Number(form.level) || 1,
+    color: form.color,
+    color_protanopia: manual ? form.color_protanopia : null,
+    color_deuteranopia: manual ? form.color_deuteranopia : null,
+    color_tritanopia: manual ? form.color_tritanopia : null,
+  }
+  // Même ordre que le serveur : du plus haut au plus bas.
+  const list = [...grades.value.filter((grade) => grade.id !== edited.id), edited].sort(
+    (a, b) => a.level - b.level || a.name.localeCompare(b.name, 'fr'),
+  )
+  return { list, index: list.indexOf(edited) }
+}
+/** Couleurs que le site donnerait au grade du formulaire, sans réglage à la main. */
+const automaticColors = computed(() => {
+  const { list, index } = gradesWithForm(false)
+  return {
+    protanopia: gradeColorsFor(list, 'protanopia')[index]!,
+    deuteranopia: gradeColorsFor(list, 'deuteranopia')[index]!,
+    tritanopia: gradeColorsFor(list, 'tritanopia')[index]!,
+  }
+})
+/** Par mode, le nom du grade avec lequel celui-ci serait confondu. */
+const confusedWith = computed(() => {
+  const { list, index } = gradesWithForm(true)
+  return {
+    protanopia: confusedGrade(list, 'protanopia', index)?.name,
+    deuteranopia: confusedGrade(list, 'deuteranopia', index)?.name,
+    tritanopia: confusedGrade(list, 'tritanopia', index)?.name,
+  }
+})
+
 function resetForm() {
   editingId.value = null
   form.name = ''
   form.level = 1
   form.color = '#46996d'
+  form.color_protanopia = null
+  form.color_deuteranopia = null
+  form.color_tritanopia = null
   form.permissions = []
   form.is_direction = false
   form.google_sheets_info_enabled = false
@@ -350,6 +404,9 @@ async function openGradeDialog(grade?: Grade) {
     form.name = grade.name
     form.level = grade.level
     form.color = grade.color
+    form.color_protanopia = grade.color_protanopia ?? null
+    form.color_deuteranopia = grade.color_deuteranopia ?? null
+    form.color_tritanopia = grade.color_tritanopia ?? null
     form.permissions = [...grade.permissions]
     form.is_direction = grade.is_direction
     form.google_sheets_info_enabled = grade.google_sheets_info_enabled
@@ -381,6 +438,9 @@ async function saveGrade() {
       name: form.name.trim(),
       level: Math.floor(form.level),
       color: form.color,
+      color_protanopia: form.color_protanopia,
+      color_deuteranopia: form.color_deuteranopia,
+      color_tritanopia: form.color_tritanopia,
       permissions: [...new Set(form.permissions)],
       is_direction: form.is_direction,
       google_sheets_info_enabled: form.google_sheets_info_enabled,
@@ -947,10 +1007,59 @@ const permissionGroups = computed(() => {
             <label class="direction-color-field">
               <span>Couleur du grade</span>
               <span class="direction-color-control">
-                <input v-model="form.color" type="color" aria-label="Couleur du grade" />
+                <ColorField v-model="form.color" label="Couleur du grade" />
                 <code>{{ form.color.toUpperCase() }}</code>
               </span>
             </label>
+            <fieldset class="direction-rights direction-vision">
+              <legend>Couleurs pour les daltoniens</legend>
+              <p class="direction-rights__hint">
+                Une personne daltonienne distingue mal certaines couleurs. Celles-ci sont
+                vues par ceux qui activent un mode daltonien dans Apparence. En
+                automatique, la couleur ne change que si elle se confond avec celle d'un
+                autre grade.
+              </p>
+              <div class="direction-vision__grid">
+                <div
+                  v-for="mode in VISION_FIELDS"
+                  :key="mode.key"
+                  class="direction-vision__item"
+                >
+                  <ColorField
+                    :model-value="form[mode.key] ?? automaticColors[mode.vision]"
+                    :label="`Couleur du grade, ${mode.label.toLowerCase()}`"
+                    @update:model-value="form[mode.key] = $event"
+                  />
+                  <span class="direction-vision__text">
+                    <strong>{{ mode.label }}</strong>
+                    <code>{{
+                      (form[mode.key] ?? automaticColors[mode.vision]).toUpperCase()
+                    }}</code>
+                  </span>
+                  <small class="direction-vision__explanation">{{
+                    mode.explanation
+                  }}</small>
+                  <button
+                    v-if="form[mode.key]"
+                    type="button"
+                    class="direction-vision__reset"
+                    :aria-label="`${mode.label} : revenir à la couleur automatique`"
+                    @click="form[mode.key] = null"
+                  >
+                    <Icon name="lucide:rotate-ccw" size="12" /> Automatique
+                  </button>
+                  <span v-else class="direction-vision__auto">Automatique</span>
+                  <small
+                    v-if="confusedWith[mode.vision]"
+                    class="direction-vision__warning"
+                    role="status"
+                  >
+                    <Icon name="lucide:triangle-alert" size="12" />
+                    <span>Trop proche de « {{ confusedWith[mode.vision] }} ».</span>
+                  </small>
+                </div>
+              </div>
+            </fieldset>
             <fieldset class="direction-rights direction-options">
               <legend>Particularités du grade</legend>
               <div class="direction-rights__grid">
@@ -1131,14 +1240,17 @@ const permissionGroups = computed(() => {
         class="direction-grade"
         data-tour="direction-grade"
       >
-        <div class="direction-grade__level" :style="{ '--grade-color': grade.color }">
+        <div
+          class="direction-grade__level"
+          :style="{ '--grade-color': gradeColor(grade.name, grade.color) }"
+        >
           <span>Niveau</span><strong>{{ grade.level }}</strong>
         </div>
         <div class="direction-grade__main">
           <div class="direction-grade__title">
             <span
               class="direction-grade__swatch"
-              :style="{ backgroundColor: grade.color }"
+              :style="{ backgroundColor: gradeColor(grade.name, grade.color) }"
             />
             <h3>{{ grade.name }}</h3>
             <code>{{ grade.color.toUpperCase() }}</code><span
@@ -1529,7 +1641,9 @@ const permissionGroups = computed(() => {
           <span
             class="direction-account__avatar"
             :style="{
-              '--grade-color': account.grade_color ?? 'var(--dp-line-strong)',
+              '--grade-color':
+                gradeColor(account.grade_name, account.grade_color) ??
+                'var(--dp-line-strong)',
             }"
             aria-hidden="true"
             >{{ initials(account.name)
@@ -1557,7 +1671,8 @@ const permissionGroups = computed(() => {
             v-if="account.grade_name"
             class="direction-account__grade"
             :style="{
-              '--grade-color': account.grade_color ?? 'var(--dp-line)',
+              '--grade-color':
+                gradeColor(account.grade_name, account.grade_color) ?? 'var(--dp-line)',
             }"
             >{{ account.grade_name }}</span
           >
@@ -1762,12 +1877,6 @@ const permissionGroups = computed(() => {
   min-height: 36px;
   align-items: center;
   gap: 8px;
-}
-.direction-color-control input[type='color'] {
-  width: 48px;
-  min-height: 32px;
-  padding: 3px;
-  cursor: pointer;
 }
 .direction-color-control code,
 .direction-grade__title code {
@@ -2090,6 +2199,80 @@ const permissionGroups = computed(() => {
   color: var(--dp-text);
   font-size: 12px;
   font-weight: 700;
+}
+.direction-vision__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px;
+}
+.direction-vision__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  grid-template-rows: auto 1fr auto auto;
+  align-items: start;
+  gap: 8px 10px;
+  padding: 10px;
+  border: 1px solid var(--dp-line);
+  border-radius: 10px;
+  background: var(--dp-panel-2);
+}
+.direction-vision__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.direction-vision__text strong {
+  color: var(--dp-text);
+  font-size: 12px;
+}
+.direction-vision__text code,
+.direction-vision__auto {
+  color: var(--dp-text-dim);
+  font-size: 10px;
+}
+.direction-vision__warning {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: start;
+  gap: 6px;
+  color: var(--dp-warn);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.direction-vision__explanation {
+  grid-column: 1 / -1;
+  color: var(--dp-text-2);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.direction-vision__auto,
+.direction-vision__reset {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.direction-vision__reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--dp-line);
+  border-radius: 8px;
+  color: var(--dp-text-2);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.direction-vision__reset:hover {
+  border-color: var(--dp-line-strong);
+  color: var(--dp-text);
+}
+.direction-vision__reset:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: 2px;
 }
 .direction-rights__hint {
   margin: -4px 0 0;

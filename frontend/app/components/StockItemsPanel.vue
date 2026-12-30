@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { onClickOutside } from '@vueuse/core'
 import ShareDialog from '~/components/ShareDialog.vue'
 import ConfirmDialog from '~/components/ConfirmDialog.vue'
 import { useAppToast } from '~/composables/useAppToast'
 import { useTouchSort } from '~/composables/useTouchSort'
 import {
-  STOCK_EMOJIS,
   STOCK_LOCATIONS,
   apiError,
   formatCount,
@@ -440,14 +438,6 @@ function openItemDialog(item?: StockItem) {
   itemForm.company_ids = [...(item?.company_ids ?? [])]
   itemDialogVisible.value = true
 }
-const emojiOpen = ref(false)
-const emojiZone = ref<HTMLElement | null>(null)
-onClickOutside(emojiZone, () => (emojiOpen.value = false))
-watch(itemDialogVisible, () => (emojiOpen.value = false))
-function pickEmoji(emoji: string) {
-  itemForm.emoji = emoji
-  emojiOpen.value = false
-}
 function toggleDay(day: number) {
   itemForm.day_price_days = itemForm.day_price_days.includes(day)
     ? itemForm.day_price_days.filter((entry) => entry !== day)
@@ -631,19 +621,22 @@ function markBroken(id: number) {
           aria-label="Rechercher un article"
         />
       </label>
-      <label v-if="locationCompanies.length" class="stk-select">
-        <Icon name="lucide:building-2" size="15" />
-        <select v-model="companyFilter" aria-label="Filtrer par entreprise">
-          <option value="">Toutes les entreprises</option>
-          <option
-            v-for="company in locationCompanies"
-            :key="company.id"
-            :value="company.id"
-          >
-            {{ company.name }}
-          </option>
-        </select>
-      </label>
+      <SelectMenu
+        v-if="locationCompanies.length"
+        class="stk-menu"
+        :model-value="String(companyFilter)"
+        icon="lucide:building-2"
+        label="Filtrer par entreprise"
+        :groups="[
+          {
+            options: [
+              { value: '', label: 'Toutes les entreprises' },
+              ...namedOptions(locationCompanies),
+            ],
+          },
+        ]"
+        @update:model-value="companyFilter = $event ? Number($event) : ''"
+      />
       <button
         type="button"
         class="stk-button"
@@ -1006,65 +999,36 @@ function markBroken(id: number) {
           </p>
           <div class="stk-field">
             <span>Nom de l’article <i>*</i></span>
-            <div ref="emojiZone" class="stk-name-field">
-              <button
-                type="button"
-                class="stk-emoji-button"
-                :class="{ 'is-empty': !itemForm.emoji, 'is-open': emojiOpen }"
-                :aria-expanded="emojiOpen"
-                aria-label="Choisir l’emoji de l’article"
-                title="Emoji affiché devant le nom dans le récapitulatif de commande"
-                @click="emojiOpen = !emojiOpen"
-              >
-                <span v-if="itemForm.emoji">{{ itemForm.emoji }}</span>
-                <Icon v-else name="lucide:smile-plus" size="17" />
-              </button>
+            <div class="stk-name-field">
+              <EmojiPicker
+                v-model="itemForm.emoji"
+                label="Emoji de l’article"
+                clearable
+                title="Affiché devant le nom dans le récapitulatif Discord"
+              />
               <input
                 v-model="itemForm.name"
                 maxlength="120"
                 aria-label="Nom de l’article"
                 :disabled="editingBlood"
               />
-              <div v-if="emojiOpen" class="stk-emoji-popover">
-                <div class="stk-emoji-popover__head">
-                  <input
-                    v-model="itemForm.emoji"
-                    maxlength="16"
-                    placeholder="Coller un emoji…"
-                    aria-label="Emoji de l’article"
-                    @keydown.enter.prevent="emojiOpen = false"
-                  />
-                  <button
-                    v-if="itemForm.emoji"
-                    type="button"
-                    class="stk-button"
-                    @click="itemForm.emoji = ''"
-                  >
-                    Retirer
-                  </button>
-                </div>
-                <div class="stk-emoji-grid">
-                  <button
-                    v-for="emoji in STOCK_EMOJIS"
-                    :key="emoji"
-                    type="button"
-                    :class="{ 'is-active': itemForm.emoji === emoji }"
-                    @click="pickEmoji(emoji)"
-                  >
-                    {{ emoji }}
-                  </button>
-                </div>
-                <p>Affiché devant le nom dans le récapitulatif Discord.</p>
-              </div>
             </div>
           </div>
           <label>
             <span>Emplacement</span>
-            <select v-model="itemForm.location" :disabled="editingBlood">
-              <option v-for="entry in itemLocations" :key="entry.key" :value="entry.key">
-                {{ entry.label }}
-              </option>
-            </select>
+            <SelectMenu
+              v-model="itemForm.location"
+              label="Emplacement"
+              :disabled="editingBlood"
+              :groups="[
+                {
+                  options: itemLocations.map((entry) => ({
+                    value: entry.key,
+                    label: entry.label,
+                  })),
+                },
+              ]"
+            />
           </label>
           <label class="is-wide">
             <span>Image (lien)</span>
@@ -1121,16 +1085,24 @@ function markBroken(id: number) {
                   gérer
                 </button>
               </span>
-              <select v-model="itemForm.price_group_id">
-                <option value="">Aucun (prix normal)</option>
-                <option
-                  v-for="group in props.priceGroups"
-                  :key="group.id"
-                  :value="group.id"
-                >
-                  {{ group.name }} (au-delà de {{ group.threshold }})
-                </option>
-              </select>
+              <SelectMenu
+                :model-value="String(itemForm.price_group_id)"
+                label="Groupe de prix de gros"
+                :groups="[
+                  {
+                    options: [
+                      { value: '', label: 'Aucun (prix normal)' },
+                      ...props.priceGroups.map((group) => ({
+                        value: String(group.id),
+                        label: `${group.name} (au-delà de ${group.threshold})`,
+                      })),
+                    ],
+                  },
+                ]"
+                @update:model-value="
+                  itemForm.price_group_id = $event ? Number($event) : ''
+                "
+              />
             </label>
             <label>
               <span>Prix de gros ($)</span>

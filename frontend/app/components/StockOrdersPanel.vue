@@ -283,6 +283,11 @@ async function submitOrder() {
 /* ---------- Historique ---------- */
 const companyFilter = ref<number | ''>('')
 const statusFilter = ref<StockOrderStatus | ''>('')
+const statusOptions = ORDER_STATUSES.map((status) => ({
+  value: status.key,
+  label: status.label,
+  emoji: status.emoji,
+}))
 /** Visite guidée : une commande d'exemple s'il n'y en a aucune (ce navigateur seulement). */
 const tutorialDemo = useTutorialDemo()
 const visibleOrders = computed(() =>
@@ -576,28 +581,30 @@ onBeforeUnmount(() => emit('editing', false))
     <div class="stk-toolbar stk-orders__history-bar">
       <span class="stk-orders__title">Historique des commandes</span>
       <span class="stk-toolbar__spacer" />
-      <label class="stk-select">
-        <Icon name="lucide:building-2" size="15" />
-        <select v-model="companyFilter" aria-label="Filtrer par entreprise">
-          <option value="">Toutes les entreprises</option>
-          <option
-            v-for="company in props.companies"
-            :key="company.id"
-            :value="company.id"
-          >
-            {{ company.name }}
-          </option>
-        </select>
-      </label>
-      <label class="stk-select">
-        <Icon name="lucide:filter" size="15" />
-        <select v-model="statusFilter" aria-label="Filtrer par statut">
-          <option value="">Tous les statuts</option>
-          <option v-for="status in ORDER_STATUSES" :key="status.key" :value="status.key">
-            {{ status.emoji }} {{ status.label }}
-          </option>
-        </select>
-      </label>
+      <SelectMenu
+        class="stk-menu"
+        :model-value="String(companyFilter)"
+        icon="lucide:building-2"
+        label="Filtrer par entreprise"
+        :groups="[
+          {
+            options: [
+              { value: '', label: 'Toutes les entreprises' },
+              ...namedOptions(props.companies),
+            ],
+          },
+        ]"
+        @update:model-value="companyFilter = $event ? Number($event) : ''"
+      />
+      <SelectMenu
+        v-model="statusFilter"
+        class="stk-menu"
+        icon="lucide:filter"
+        label="Filtrer par statut"
+        :groups="[
+          { options: [{ value: '', label: 'Tous les statuts' }, ...statusOptions] },
+        ]"
+      />
     </div>
 
     <div v-if="!visibleOrders.length" class="stk-empty">
@@ -641,30 +648,15 @@ onBeforeUnmount(() => emit('editing', false))
           <span class="stk-order-row__figure">
             <small>Poids</small>{{ formatWeight(order.total_weight) }}
           </span>
-          <label
+          <SelectMenu
             v-if="props.canOrder"
-            class="stk-select stk-order-row__status"
+            class="stk-menu stk-order-row__status"
             data-tour="stock-order-status"
-          >
-            <select
-              :value="order.status"
-              aria-label="Statut de la commande"
-              @change="
-                setStatus(
-                  order,
-                  ($event.target as HTMLSelectElement).value as StockOrderStatus,
-                )
-              "
-            >
-              <option
-                v-for="status in ORDER_STATUSES"
-                :key="status.key"
-                :value="status.key"
-              >
-                {{ status.emoji }} {{ status.label }}
-              </option>
-            </select>
-          </label>
+            :model-value="order.status"
+            label="Statut de la commande"
+            :groups="[{ options: statusOptions }]"
+            @update:model-value="setStatus(order, $event as StockOrderStatus)"
+          />
           <span v-else class="stk-chip" data-tour="stock-order-status"
             >{{ statusOf(order.status).emoji }} {{ statusOf(order.status).label }}</span
           >
@@ -760,16 +752,19 @@ onBeforeUnmount(() => emit('editing', false))
         <div class="stk-order-form">
           <label class="stk-field">
             <span>Entreprise</span>
-            <select v-model="orderCompanyId" class="stk-input">
-              <option value="" disabled>Sélectionner une entreprise</option>
-              <option
-                v-for="summary in companySummaries"
-                :key="summary.company.id"
-                :value="summary.company.id"
-              >
-                {{ summary.company.name }}
-              </option>
-            </select>
+            <SelectMenu
+              :model-value="String(orderCompanyId)"
+              label="Entreprise"
+              placeholder="Sélectionner une entreprise"
+              :groups="[
+                {
+                  options: namedOptions(
+                    companySummaries.map((summary) => summary.company),
+                  ),
+                },
+              ]"
+              @update:model-value="orderCompanyId = $event ? Number($event) : ''"
+            />
           </label>
 
           <p v-if="orderCompanyId === ''" class="stk-note">
@@ -955,7 +950,7 @@ onBeforeUnmount(() => emit('editing', false))
           <p v-else class="stk-apply-empty">Aucune ligne ne change le stock.</p>
           <label v-if="applyNeedsExpiry" class="stk-field stk-apply-expiry">
             <span>Péremption des poches reçues <i>*</i></span>
-            <input v-model="applyExpiry" type="date" />
+            <DateField v-model="applyExpiry" label="Péremption des poches reçues" />
           </label>
         </div>
       </template>
@@ -1329,9 +1324,6 @@ onBeforeUnmount(() => emit('editing', false))
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.stk-order-row__status {
-  min-height: 32px;
-}
 .stk-order-lines {
   min-width: 0;
   border-top: 1px solid var(--dp-line);
@@ -1383,5 +1375,9 @@ onBeforeUnmount(() => emit('editing', false))
 .stk-order-form__total small {
   color: var(--dp-text-dim);
   font-weight: 500;
+}
+
+.stk-order-row__status {
+  --select-height: 32px;
 }
 </style>

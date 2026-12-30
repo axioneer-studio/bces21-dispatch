@@ -7,6 +7,8 @@
 definePageMeta({ layout: 'dispatch', title: 'En service' })
 useHead({ title: 'En service' })
 
+const { gradeColor } = useGradeColors()
+
 interface OnDutyPerson {
   name: string
   grade: string | null
@@ -296,7 +298,7 @@ onBeforeUnmount(() => {
                   :style="{
                     '--grade': person.is_temporary
                       ? 'var(--dp-info)'
-                      : person.grade_color || '#64748b',
+                      : gradeColor(person.grade, person.grade_color) || '#64748b',
                   }"
                   aria-hidden="true"
                   >{{ initials(person.name) }}</span
@@ -309,7 +311,9 @@ onBeforeUnmount(() => {
                 <span
                   v-else-if="person.grade"
                   class="es__grade"
-                  :style="{ '--grade': person.grade_color || '#64748b' }"
+                  :style="{
+                    '--grade': gradeColor(person.grade, person.grade_color) || '#64748b',
+                  }"
                   >{{ person.grade }}</span
                 >
               </li>

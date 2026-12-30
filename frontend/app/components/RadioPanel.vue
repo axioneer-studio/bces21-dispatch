@@ -158,7 +158,9 @@ const agendaEventCount = computed(() =>
 
 type MenuKind = 'holder' | 'status'
 const MENU_MIN_WIDTH = 220
-const MENU_MAX_HEIGHT = 260
+const MENU_MAX_HEIGHT: Record<MenuKind, number> = { holder: 320, status: 170 }
+/** Au-delà, la liste des employés a un champ de recherche. */
+const SEARCH_FROM = 8
 const VIEWPORT_MARGIN = 8
 
 const openMenu = ref<{
@@ -176,7 +178,7 @@ const menuRadio = computed(() =>
 const isMenuOpen = (radio: DispatchRadio, kind: MenuKind) =>
   openMenu.value?.radioId === radio.id && openMenu.value.kind === kind
 
-function menuStyle(row: HTMLElement): Record<string, string> {
+function menuStyle(row: HTMLElement, kind: MenuKind): Record<string, string> {
   const rect = row.getBoundingClientRect()
   const width = Math.min(
     Math.max(rect.width, MENU_MIN_WIDTH),
@@ -188,8 +190,8 @@ function menuStyle(row: HTMLElement): Record<string, string> {
   )
   const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_MARGIN
   const spaceAbove = rect.top - VIEWPORT_MARGIN
-  const above = spaceBelow < MENU_MAX_HEIGHT && spaceAbove > spaceBelow
-  const maxHeight = Math.min(MENU_MAX_HEIGHT, above ? spaceAbove : spaceBelow)
+  const above = spaceBelow < MENU_MAX_HEIGHT[kind] && spaceAbove > spaceBelow
+  const maxHeight = Math.min(MENU_MAX_HEIGHT[kind], above ? spaceAbove : spaceBelow)
   return {
     left: `${left}px`,
     width: `${width}px`,
@@ -203,13 +205,64 @@ function menuStyle(row: HTMLElement): Record<string, string> {
 function toggleMenu(radio: DispatchRadio, kind: MenuKind, event: MouseEvent) {
   if (!canManageRadios.value) return
   if (isMenuOpen(radio, kind)) return closeMenu()
-  const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('.rp__row')
+  const trigger = event.currentTarget as HTMLElement
+  const row = trigger.closest<HTMLElement>('.rp__row')
   if (!row) return
-  openMenu.value = { radioId: radio.id, kind, style: menuStyle(row) }
+  menuTrigger = trigger
+  search.value = ''
+  openMenu.value = { radioId: radio.id, kind, style: menuStyle(row, kind) }
+  void nextTick(() => {
+    // Jamais « Retirer » d'office : un second appui sur Entrée retirerait la radio.
+    const first = menuEl.value?.querySelector<HTMLElement>(
+      'input, [aria-checked="true"], [data-choice]',
+    )
+    ;(first ?? menuEl.value)?.focus({ preventScroll: true })
+  })
 }
+
+const search = ref('')
+/** Bouton qui a ouvert le menu : il reprend le focus à la fermeture au clavier. */
+let menuTrigger: HTMLElement | null = null
 
 const closeMenu = () => {
   openMenu.value = null
+}
+
+function closeAndRefocus() {
+  closeMenu()
+  menuTrigger?.focus({ preventScroll: true })
+}
+
+const menuItems = () => [
+  ...(menuEl.value?.querySelectorAll<HTMLElement>('.rp__menu-item:not(:disabled)') ?? []),
+]
+
+/** Flèches, Début et Fin parcourent les choix ; Échap ferme, Tab aussi. */
+function onMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    event.preventDefault()
+    event.stopPropagation()
+    return closeAndRefocus()
+  }
+  const items = menuItems()
+  if (!items.length) return
+  const inSearch = event.target instanceof HTMLInputElement
+  if (inSearch && event.key === 'Enter') {
+    event.preventDefault()
+    // Entrée ne choisit que s'il n'y a plus de doute.
+    const choices = items.filter((item) => item.dataset.choice !== undefined)
+    if (choices.length === 1) choices[0]!.click()
+    return
+  }
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  let next: number
+  if (event.key === 'ArrowDown') next = (current + 1) % items.length
+  else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
+  else if (event.key === 'Home' && !inSearch) next = 0
+  else if (event.key === 'End' && !inSearch) next = items.length - 1
+  else return
+  event.preventDefault()
+  items[next]!.focus()
 }
 
 /** Le menu est positionné une fois : on le ferme si la page ou la liste défile. */
@@ -280,6 +333,23 @@ const candidatesFor = (radio: DispatchRadio) =>
     ? agentsWithoutRadio.value.filter((agent) => agent.grade_is_direction)
     : agentsWithoutRadio.value
 
+const { gradeColor } = useGradeColors()
+const agentColor = (agent: Agent) =>
+  gradeColor(agent.grade_name, agent.grade_color) || 'var(--dp-text-dim)'
+
+const menuCandidates = computed(() =>
+  menuRadio.value ? candidatesFor(menuRadio.value) : [],
+)
+/** Sans accents ni majuscules, pour la recherche. */
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const shownCandidates = computed(() => {
+  const words = plain(search.value).split(/\s+/).filter(Boolean)
+  return menuCandidates.value.filter((agent) => {
+    const text = plain(`${agentRealName(agent, props.agents)} ${agent.grade_name ?? ''}`)
+    return words.every((word) => text.includes(word))
+  })
+})
+
 function noCandidateMessage(radio: DispatchRadio): string {
   if (!inDirection(radio)) return 'Tous les employés actifs ont une radio.'
   return hasDirectionMembers.value
@@ -296,10 +366,20 @@ const employeeInPool = (radio: DispatchRadio) =>
 const holderOnDuty = (radio: DispatchRadio) =>
   radio.employee_id !== null && !poolIds.value.has(radio.employee_id)
 
-const STATUS_OPTIONS: { value: RadioStatus; label: string }[] = [
-  { value: 'on', label: 'ON' },
-  { value: 'standby', label: 'Indisponible' },
-  { value: 'off', label: 'OFF' },
+const STATUS_OPTIONS: {
+  value: RadioStatus
+  label: string
+  icon: string
+  hint: string
+}[] = [
+  { value: 'on', label: 'ON', icon: 'lucide:check', hint: 'Radio allumée' },
+  {
+    value: 'standby',
+    label: 'Indisponible',
+    icon: 'lucide:hourglass',
+    hint: 'En service, mais injoignable',
+  },
+  { value: 'off', label: 'OFF', icon: 'lucide:x', hint: 'Radio éteinte' },
 ]
 const statusLabel = (r: DispatchRadio) =>
   STATUS_OPTIONS.find((option) => option.value === radioStatus(r))!.label
@@ -311,7 +391,7 @@ function apiError(error: unknown, fallback: string): string {
 }
 
 async function setStatus(radio: DispatchRadio, status: RadioStatus) {
-  closeMenu()
+  if (openMenu.value) closeAndRefocus()
   if (!canManageRadios.value) return
   if (status === radioStatus(radio)) return
   if (employeeInPool(radio)) {
@@ -341,7 +421,7 @@ const doctorName = (radio: DispatchRadio) => {
 }
 
 async function setDoctor(radio: DispatchRadio, agentId: number | null) {
-  closeMenu()
+  if (openMenu.value) closeAndRefocus()
   if (!canManageRadios.value) return
   if (agentId === radio.employee_id) return
   try {
@@ -370,7 +450,10 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
           v-for="r in section.radios"
           :key="r.id"
           class="rp__row"
-          :class="{ 'is-free': !isAssigned(r) }"
+          :class="{
+            'is-free': !isAssigned(r),
+            'is-menu-open': openMenu?.radioId === r.id,
+          }"
           :data-status="radioStatus(r)"
         >
           <span class="rp__serial">{{ r.serial || '—' }}</span>
@@ -382,10 +465,12 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
               v-else
               type="button"
               class="rp__doctor-btn"
+              aria-haspopup="dialog"
               :aria-expanded="isMenuOpen(r, 'holder')"
               @click="toggleMenu(r, 'holder', $event)"
             >
               <span class="rp__doctor-name">{{ doctorName(r) }}</span>
+              <Icon name="lucide:chevron-down" size="11" class="rp__doctor-chevron" />
             </button>
           </div>
           <div class="rp__status" @click.stop>
@@ -413,6 +498,7 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
                     : `État : ${statusLabel(r)} (double-clic pour l’allumer)`
               "
               :aria-label="`État de la radio : ${statusLabel(r)}`"
+              aria-haspopup="menu"
               :aria-expanded="isMenuOpen(r, 'status')"
               :disabled="employeeInPool(r) || !isAssigned(r)"
               @click="toggleMenu(r, 'status', $event)"
@@ -534,37 +620,69 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
       <div
         v-if="openMenu && menuRadio && canManageRadios"
         ref="menuEl"
-        class="rp__doctor-menu"
+        class="rp__menu"
+        tabindex="-1"
+        :role="openMenu.kind === 'status' ? 'menu' : 'dialog'"
+        :aria-label="
+          openMenu.kind === 'status' ? 'État de la radio' : 'Porteur de la radio'
+        "
         :style="openMenu.style"
         @click.stop
+        @keydown="onMenuKeydown"
       >
         <template v-if="openMenu.kind === 'holder'">
-          <template v-if="doctorOf(menuRadio)">
-            <div class="rp__doctor-current">
-              <span>{{ agentRealName(doctorOf(menuRadio)!, agents) }}</span>
-            </div>
+          <div v-if="doctorOf(menuRadio)" class="rp__menu-current">
+            <span
+              class="rp__menu-dot"
+              :style="{ background: agentColor(doctorOf(menuRadio)!) }"
+            />
+            <span class="rp__menu-name">
+              {{ agentRealName(doctorOf(menuRadio)!, agents) }}
+            </span>
             <button
               type="button"
-              class="rp__doctor-item"
+              class="rp__menu-item rp__menu-remove"
               @click="setDoctor(menuRadio, null)"
             >
-              <Icon name="lucide:x" size="10" /> Retirer l’affectation
+              <Icon name="lucide:user-minus" size="12" /> Retirer
             </button>
-          </template>
-          <p class="rp__doctor-label">
-            {{ inDirection(menuRadio) ? 'Direction sans radio' : 'Sans radio' }}
+          </div>
+          <label v-if="menuCandidates.length >= SEARCH_FROM" class="rp__menu-search">
+            <Icon name="lucide:search" size="12" />
+            <input
+              v-model="search"
+              type="text"
+              placeholder="Rechercher"
+              aria-label="Rechercher un employé"
+              autocomplete="off"
+            />
+          </label>
+          <p v-if="menuCandidates.length" class="rp__menu-label">
+            <span>{{
+              inDirection(menuRadio) ? 'Direction sans radio' : 'Sans radio'
+            }}</span>
+            <span>{{ shownCandidates.length }}</span>
           </p>
-          <button
-            v-for="a in candidatesFor(menuRadio)"
-            :key="a.id"
-            type="button"
-            class="rp__doctor-item"
-            @click="setDoctor(menuRadio, a.id)"
-          >
-            <span>{{ agentRealName(a, agents) }}</span>
-          </button>
-          <p v-if="!candidatesFor(menuRadio).length" class="rp__doctor-none">
-            {{ noCandidateMessage(menuRadio) }}
+          <div v-if="shownCandidates.length" class="rp__menu-list">
+            <button
+              v-for="a in shownCandidates"
+              :key="a.id"
+              type="button"
+              class="rp__menu-item"
+              data-choice
+              @click="setDoctor(menuRadio, a.id)"
+            >
+              <span class="rp__menu-dot" :style="{ background: agentColor(a) }" />
+              <span class="rp__menu-name">{{ agentRealName(a, agents) }}</span>
+              <span v-if="a.grade_name" class="rp__menu-hint">{{ a.grade_name }}</span>
+            </button>
+          </div>
+          <p v-else class="rp__menu-none">
+            {{
+              menuCandidates.length
+                ? 'Aucun employé trouvé.'
+                : noCandidateMessage(menuRadio)
+            }}
           </p>
         </template>
         <template v-else>
@@ -572,10 +690,9 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             v-for="option in STATUS_OPTIONS"
             :key="option.value"
             type="button"
-            class="rp__doctor-item rp__status-item"
-            :class="{
-              'rp__doctor-item--active': radioStatus(menuRadio) === option.value,
-            }"
+            class="rp__menu-item rp__menu-status"
+            role="menuitemradio"
+            :aria-checked="radioStatus(menuRadio) === option.value"
             :data-status="option.value"
             :disabled="
               option.value !== 'off' &&
@@ -583,12 +700,19 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
             "
             @click="setStatus(menuRadio, option.value)"
           >
-            <Icon v-if="option.value === 'on'" name="lucide:check" size="10" />
-            <Icon v-else-if="option.value === 'off'" name="lucide:x" size="10" />
-            <Icon v-else name="lucide:hourglass" size="10" />
-            <strong>{{ option.label }}</strong>
+            <span class="rp__menu-badge"><Icon :name="option.icon" size="12" /></span>
+            <span class="rp__menu-text">
+              <strong>{{ option.label }}</strong>
+              <small>{{ option.hint }}</small>
+            </span>
+            <Icon
+              v-if="radioStatus(menuRadio) === option.value"
+              name="lucide:check"
+              size="13"
+              class="rp__menu-check"
+            />
           </button>
-          <p v-if="!isAssigned(menuRadio)" class="rp__doctor-none">
+          <p v-if="!isAssigned(menuRadio)" class="rp__menu-none">
             Affectez la radio avant de l’allumer.
           </p>
         </template>
@@ -992,33 +1116,13 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   justify-content: flex-end;
 }
 
-.rp__status-item {
-  justify-content: flex-start;
-}
-
-.rp__status-item[data-status='on'] {
-  color: var(--dp-accent);
-}
-.rp__status-item[data-status='standby'] {
-  color: var(--dp-warn);
-}
-
-.rp__status-item:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.rp__status-item:disabled:hover {
-  background: transparent;
-}
-
 .rp__doctor {
   min-width: 0;
 }
 
 .rp__doctor-btn {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 4px;
   width: 100%;
@@ -1055,83 +1159,220 @@ async function setDoctor(radio: DispatchRadio, agentId: number | null) {
   white-space: nowrap;
 }
 
+/* La flèche ne sort qu'au survol ou au clavier : la liste reste lisible. */
+.rp__doctor-chevron {
+  flex: none;
+  color: var(--dp-text-dim);
+  opacity: 0;
+}
+.rp__doctor-btn:hover .rp__doctor-chevron,
+.rp__doctor-btn:focus-visible .rp__doctor-chevron,
+.rp__doctor-btn[aria-expanded='true'] .rp__doctor-chevron {
+  opacity: 1;
+}
+
+/* Radio dont le menu est ouvert : on voit laquelle on modifie. */
+.rp__row.is-menu-open {
+  outline: 1px solid var(--dp-accent);
+  outline-offset: -1px;
+}
+
 /* Rendu dans <body> : position et taille calculées depuis la ligne (menuStyle). */
-.rp__doctor-menu {
+.rp__menu {
   position: fixed;
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  padding: 3px;
+  gap: 2px;
+  padding: 4px;
   background: var(--dp-panel-3);
   border: 1px solid var(--dp-line-strong);
-  border-radius: 3px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  overflow-x: hidden;
-  overflow-y: auto;
+  border-radius: 6px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  color: var(--dp-text);
+  font-size: 12px;
+  outline: none;
+  overflow: hidden auto;
 }
 
-.rp__doctor-item {
+.rp__menu-list {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 60px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.rp__menu-item {
+  display: flex;
+  flex: none;
+  align-items: center;
   gap: 8px;
-  padding: 4px 6px;
+  min-height: 30px;
+  padding: 4px 8px;
   background: transparent;
   border: none;
-  border-radius: 2px;
-  color: var(--dp-text-2);
-  font-size: 10px;
+  border-radius: 4px;
+  color: var(--dp-text);
+  font-size: 12px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  white-space: nowrap;
 }
 
-.rp__doctor-item:hover,
-.rp__doctor-item--active {
-  background: var(--dp-accent-soft);
-  color: var(--dp-accent);
+.rp__menu-item:hover:not(:disabled),
+.rp__menu-item:focus-visible {
+  background: color-mix(in srgb, var(--dp-text) 9%, transparent);
 }
 
-.rp__doctor-current {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 6px;
-  border-radius: 2px;
-  background: var(--dp-accent-soft);
-  color: var(--dp-accent);
-  font-size: 10px;
-  font-weight: 600;
-  white-space: nowrap;
+.rp__menu-item:focus-visible {
+  outline: 2px solid var(--dp-accent);
+  outline-offset: -2px;
 }
 
-.rp__doctor-item > span,
-.rp__doctor-current > span {
+.rp__menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rp__menu-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.rp__menu-name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.rp__doctor-label {
-  margin: 4px 0 2px;
-  padding: 2px 6px 3px;
-  border-top: 1px solid var(--dp-line);
+.rp__menu-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
   color: var(--dp-text-dim);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 10.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.rp__doctor-none {
+.rp__menu-current {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 3px 3px 8px;
+  background: var(--dp-panel-2);
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.rp__menu-remove {
+  gap: 5px;
+  min-height: 26px;
+  color: var(--dp-text-2);
+  font-size: 11px;
+}
+
+.rp__menu-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--dp-panel-2);
+  border: 1px solid var(--dp-line);
+  border-radius: 4px;
+  color: var(--dp-text-dim);
+}
+
+.rp__menu-search:focus-within {
+  border-color: var(--dp-accent);
+}
+
+.rp__menu-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--dp-text);
+  font-size: 12px;
+}
+
+.rp__menu-label {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
   margin: 0;
-  padding: 4px 6px;
+  padding: 6px 8px 3px;
   color: var(--dp-text-dim);
-  font-size: 10px;
-  font-style: italic;
-  white-space: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.rp__menu-none {
+  margin: 0;
+  padding: 7px 8px;
+  color: var(--dp-text-dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* États : pastille, nom et explication à gauche, coche sur l'état actuel. */
+.rp__menu-status {
+  --status: var(--dp-text-2);
+  gap: 10px;
+  min-height: 42px;
+}
+.rp__menu-status[data-status='on'] {
+  --status: var(--dp-accent);
+}
+.rp__menu-status[data-status='standby'] {
+  --status: var(--dp-warn);
+}
+
+.rp__menu-status[aria-checked='true'] {
+  background: color-mix(in srgb, var(--status) 14%, transparent);
+}
+
+.rp__menu-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: color-mix(in srgb, var(--status) 18%, transparent);
+  border-radius: 4px;
+  color: var(--status);
+}
+
+.rp__menu-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.rp__menu-text small {
+  color: var(--dp-text-dim);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.rp__menu-check {
+  flex: none;
+  color: var(--status);
 }
 
 .rp__empty {

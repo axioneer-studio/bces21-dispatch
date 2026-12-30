@@ -3,21 +3,53 @@
  * Menu de choix à la place d'un `<select>` : icônes, groupes, coche, et une
  * recherche quand la liste est longue. La liste s'ouvre au-dessus de tout
  * (API popover), même dans une fenêtre, et du côté où il y a de la place.
+ * Le bouton se règle depuis la page avec les variables --select-* (hauteur,
+ * marge, arrondi, bordure, fond, texte).
+ *
+ * Choix multiple : avec `selected`, chaque clic émet `toggle` et le menu reste
+ * ouvert ; `v-model` ne sert alors pas. Avec `chips`, le bouton montre tous
+ * les choix cochés et s'agrandit.
  */
 interface Option {
   value: T
   label: string
   icon?: string
+  /** À la place de l'icône. */
+  emoji?: string
+  /** Pastille devant le nom (couleur d'un grade). */
+  color?: string
+  /** Précision à droite du nom (grade d'un médecin). */
+  note?: string
+  /** Nom court, dans les pastilles du bouton. */
+  short?: string
+  /** Visible mais pas modifiable ; `title` dit pourquoi. */
+  disabled?: boolean
+  title?: string
 }
-const props = defineProps<{
-  label: string
-  groups: readonly { label?: string; options: readonly Option[] }[]
-  icon?: string
-  placeholder?: string
-}>()
-const model = defineModel<T | ''>({ required: true })
+const props = withDefaults(
+  defineProps<{
+    label: string
+    groups: readonly { label?: string; options: readonly Option[] }[]
+    icon?: string
+    placeholder?: string
+    disabled?: boolean
+    /** Largeur minimum de la liste, en pixels. */
+    menuWidth?: number
+    /** Valeurs cochées : passe le menu en choix multiple. */
+    selected?: readonly string[]
+    /** Choix multiple : une pastille par choix sur le bouton. */
+    chips?: boolean
+    /** Choix unique et colorés : une tuile teintée par ligne, bouton teinté. */
+    tiles?: boolean
+  }>(),
+  { icon: undefined, placeholder: undefined, menuWidth: 220, selected: undefined },
+)
+const model = defineModel<T | ''>({ default: '' })
+const emit = defineEmits<{ toggle: [value: T]; openChange: [open: boolean] }>()
 
 const SEARCH_FROM = 9
+/** Les couleurs suffisent à se repérer un peu plus longtemps. */
+const SEARCH_FROM_TILES = 13
 const MARGIN = 8
 
 const id = useId()
@@ -26,13 +58,21 @@ const menu = useTemplateRef<HTMLElement>('menu')
 const input = useTemplateRef<HTMLInputElement>('input')
 const list = useTemplateRef<HTMLElement>('list')
 const open = ref(false)
+/** La liste n'est créée qu'à la première ouverture : une page peut avoir cent menus. */
+const opened = ref(false)
 const search = ref('')
 const activeIndex = ref(0)
 const position = ref<Record<string, string>>({})
 
 const all = computed(() => props.groups.flatMap((group) => group.options))
-const current = computed(() => all.value.find((option) => option.value === model.value))
-const searchable = computed(() => all.value.length >= SEARCH_FROM)
+const multiple = computed(() => props.selected !== undefined)
+const isSelected = (option: Option) =>
+  props.selected?.includes(option.value) ?? option.value === model.value
+const chosen = computed(() => all.value.filter(isSelected))
+const current = computed(() => chosen.value[0])
+const searchable = computed(
+  () => all.value.length >= (props.tiles ? SEARCH_FROM_TILES : SEARCH_FROM),
+)
 
 const normalize = (text: string) =>
   text
@@ -48,7 +88,9 @@ const shownGroups = computed(() => {
     .map((group) => ({
       label: group.label,
       options: group.options
-        .filter((option) => normalize(option.label).includes(wanted))
+        .filter((option) =>
+          normalize(`${option.label} ${option.note ?? ''}`).includes(wanted),
+        )
         .map((option) => ({ ...option, index: index++ })),
     }))
     .filter((group) => group.options.length)
@@ -71,10 +113,13 @@ function place() {
   const below = innerHeight - box.bottom - MARGIN * 2
   const above = box.top - MARGIN * 2
   const upward = below < 240 && above > below
+  const minWidth = Math.max(box.width, props.menuWidth)
+  // Une fois affichée, la liste peut être plus large que son minimum.
+  const width = Math.max(minWidth, menu.value?.offsetWidth ?? 0)
   position.value = {
-    left: `${Math.max(MARGIN, Math.min(box.left, innerWidth - Math.max(box.width, 220) - MARGIN))}px`,
-    minWidth: `${Math.max(box.width, 220)}px`,
-    maxHeight: `${Math.min(360, upward ? above : below)}px`,
+    left: `${Math.max(MARGIN, Math.min(box.left, innerWidth - width - MARGIN))}px`,
+    minWidth: `${minWidth}px`,
+    maxHeight: `${Math.min(props.tiles ? 520 : 360, upward ? above : below)}px`,
     ...(upward
       ? { bottom: `${innerHeight - box.top + 6}px` }
       : { top: `${box.bottom + 6}px` }),
@@ -83,27 +128,39 @@ function place() {
 
 function onBeforeToggle(event: Event) {
   if ((event as ToggleEvent).newState !== 'open') return
+  opened.value = true
   search.value = ''
   place()
 }
 
 function onToggle(event: Event) {
   open.value = (event as ToggleEvent).newState === 'open'
+  emit('openChange', open.value)
   if (!open.value) return
-  activeIndex.value = Math.max(
-    0,
-    shown.value.findIndex((option) => option.value === model.value),
-  )
+  place()
+  activeIndex.value = Math.max(0, shown.value.findIndex(isSelected))
   ;(input.value ?? list.value)?.focus()
   showActive()
 }
+
+// Les pastilles peuvent agrandir le bouton : la liste ouverte se replace.
+watch(
+  () => props.selected?.length,
+  () => open.value && nextTick(place),
+)
 
 function close() {
   menu.value?.hidePopover()
 }
 
+/** Dans un `<label>` : un clic dans la liste ne doit pas rouvrir le menu. */
+function onPanelClick(event: MouseEvent) {
+  if (!(event.target as Element).closest('input')) event.preventDefault()
+}
+
 function choose(option?: Option) {
-  if (!option) return
+  if (!option || option.disabled) return
+  if (multiple.value) return emit('toggle', option.value)
   model.value = option.value
   close()
   trigger.value?.focus()
@@ -156,23 +213,43 @@ useEventListener(
 </script>
 
 <template>
-  <div class="select-menu">
+  <div class="select-menu" :class="{ 'is-empty': !current?.value }">
     <button
       ref="trigger"
       type="button"
       class="select-menu__trigger"
-      :class="{ 'is-open': open }"
+      :class="{ 'is-open': open, 'is-tinted': tiles && current?.color }"
+      :style="tiles && current?.color ? { '--tint': current.color } : undefined"
+      :disabled="disabled"
       :popovertarget="`${id}-menu`"
       aria-haspopup="listbox"
       :aria-expanded="open"
-      :aria-label="`${label} : ${current?.label ?? placeholder ?? ''}`"
+      :aria-label="`${label} : ${chosen.map((option) => option.label).join(', ') || placeholder || ''}`"
       @keydown.down.prevent="openWithArrow"
       @keydown.up.prevent="openWithArrow"
     >
-      <Icon v-if="current?.icon ?? icon" :name="(current?.icon ?? icon)!" size="14" />
-      <span :class="{ 'is-placeholder': !current }">
-        {{ current?.label ?? placeholder }}
+      <span v-if="chips && chosen.length" class="select-menu__chips">
+        <i
+          v-for="option in chosen"
+          :key="option.value"
+          class="select-menu__chip"
+          :style="option.color ? { '--chip': option.color } : undefined"
+        >
+          {{ option.emoji }} {{ option.short ?? option.label }}
+        </i>
       </span>
+      <template v-else>
+        <i v-if="current?.emoji" class="select-menu__emoji">{{ current.emoji }}</i>
+        <Icon
+          v-else-if="current?.icon ?? icon"
+          :name="(current?.icon ?? icon)!"
+          size="14"
+        />
+        <span :class="{ 'is-placeholder': !current }">
+          {{ current?.label ?? placeholder }}
+        </span>
+        <b v-if="chosen.length > 1" class="select-menu__more">+{{ chosen.length - 1 }}</b>
+      </template>
       <Icon name="lucide:chevron-down" size="14" class="select-menu__chevron" />
     </button>
 
@@ -184,9 +261,10 @@ useEventListener(
       :style="position"
       @beforetoggle="onBeforeToggle"
       @toggle="onToggle"
+      @click="onPanelClick"
       @keydown="onKeydown"
     >
-      <label v-if="searchable" class="select-menu__search">
+      <label v-if="opened && searchable" class="select-menu__search">
         <Icon name="lucide:search" size="14" />
         <input
           ref="input"
@@ -202,11 +280,14 @@ useEventListener(
         />
       </label>
       <div
+        v-if="opened"
         :id="`${id}-list`"
         ref="list"
         class="select-menu__list"
+        :class="{ 'is-tiles': tiles }"
         role="listbox"
         :aria-label="label"
+        :aria-multiselectable="multiple || undefined"
         tabindex="-1"
         :aria-activedescendant="shown.length ? `${id}-${activeIndex}` : undefined"
       >
@@ -222,47 +303,76 @@ useEventListener(
             :id="`${id}-${option.index}`"
             :key="option.value"
             class="select-menu__option"
-            :class="{ 'is-active': option.index === activeIndex }"
+            :class="{
+              'is-active': option.index === activeIndex,
+              'is-disabled': option.disabled,
+            }"
+            :style="tiles && option.color ? { '--tint': option.color } : undefined"
             role="option"
-            :aria-selected="option.value === model"
+            :aria-selected="isSelected(option)"
+            :aria-disabled="option.disabled || undefined"
+            :title="option.title"
             @pointermove="activeIndex = option.index"
             @click="choose(option)"
           >
-            <Icon v-if="option.icon" :name="option.icon" size="15" />
+            <span v-if="multiple" class="select-menu__box" aria-hidden="true">
+              <Icon v-if="isSelected(option)" name="lucide:check" size="12" />
+            </span>
+            <i v-if="option.emoji" class="select-menu__emoji">{{ option.emoji }}</i>
+            <Icon v-else-if="option.icon" :name="option.icon" size="15" />
+            <i
+              v-if="option.color && !tiles"
+              class="select-menu__dot"
+              :style="{ background: option.color }"
+            />
             <span>{{ option.label }}</span>
+            <small v-if="option.note" class="select-menu__note">{{ option.note }}</small>
             <Icon
-              v-if="option.value === model"
+              v-if="!multiple && isSelected(option)"
               name="lucide:check"
               size="14"
               class="select-menu__check"
             />
           </div>
         </div>
-        <p v-if="!shown.length">Aucun résultat</p>
+        <p v-if="!shown.length">{{ all.length ? 'Aucun résultat' : 'Aucun choix' }}</p>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.select-menu {
+  min-width: 0;
+}
+
 .select-menu__trigger {
   display: flex;
   width: 100%;
-  min-height: 34px;
+  min-width: 0;
+  min-height: var(--select-height, 34px);
   align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 11px;
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  background: var(--dp-panel);
+  gap: var(--select-gap, 8px);
+  padding: 0 var(--select-pad, 10px);
+  border: 1px var(--select-border-style, solid) var(--select-border, var(--dp-line));
+  border-radius: var(--select-radius, 9px);
+  background: var(--select-bg, var(--dp-panel));
   color: var(--dp-text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--select-font, 12.5px);
+  font-weight: var(--select-weight, inherit);
+  letter-spacing: normal;
+  text-transform: none;
   cursor: pointer;
   transition: border-color 0.12s ease;
 }
 
-.select-menu__trigger:hover {
+.select-menu__trigger:disabled {
+  opacity: var(--select-disabled-opacity, 0.5);
+  cursor: not-allowed;
+}
+
+.select-menu__trigger:hover:not(:disabled) {
   border-color: var(--dp-line-strong);
 }
 
@@ -275,7 +385,7 @@ useEventListener(
 .select-menu__trigger > span:not(.iconify) {
   flex: 1;
   overflow: hidden;
-  color: var(--dp-text);
+  color: var(--select-color, var(--dp-text));
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -286,6 +396,8 @@ useEventListener(
 }
 
 .select-menu__chevron {
+  display: var(--select-chevron, inline-block);
+  flex: none;
   transition: transform 0.15s ease;
 }
 
@@ -305,6 +417,9 @@ useEventListener(
   background: var(--dp-panel);
   box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
   color: var(--dp-text);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
   inset: auto;
 }
 
@@ -371,7 +486,7 @@ useEventListener(
   cursor: pointer;
 }
 
-.select-menu__option > span:not(.iconify) {
+.select-menu__option > span:not(.iconify, .select-menu__box) {
   flex: 1;
   overflow: hidden;
   color: var(--dp-text);
@@ -382,8 +497,139 @@ useEventListener(
   background: var(--dp-panel-3);
 }
 
-.select-menu__option[aria-selected='true'] > span:not(.iconify) {
+.select-menu__option[aria-selected='true'] > span:not(.iconify, .select-menu__box) {
   font-weight: 600;
+}
+
+/* Choix multiple : une case devant chaque nom, « +2 » sur le bouton. */
+.select-menu__box {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 1.5px solid var(--dp-line-strong);
+  border-radius: 5px;
+  color: var(--dp-on-accent);
+}
+
+.select-menu__option[aria-selected='true'] .select-menu__box {
+  border-color: var(--dp-accent);
+  background: var(--dp-accent);
+}
+
+.select-menu__option.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.select-menu__trigger > .select-menu__chips:not(.iconify) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 0;
+  white-space: normal;
+}
+
+.select-menu__chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--chip, var(--dp-text-2)) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chip, var(--dp-text-2)) 18%, transparent);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Une tuile teintée par choix, bouton de la couleur du choix actuel. */
+.select-menu__list.is-tiles {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+
+.is-tiles > [role='group'] {
+  display: grid;
+  gap: 4px;
+}
+
+.is-tiles > [role='group'] + [role='group'] {
+  padding-top: 8px;
+  border-top: 1px solid var(--dp-line);
+}
+
+.is-tiles .select-menu__option {
+  --tile: var(--tint, var(--dp-text-2));
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--tile) 32%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tile) 13%, transparent);
+  font-weight: 600;
+  white-space: normal;
+}
+
+.is-tiles .select-menu__option:not([style*='--tint']) {
+  background: transparent;
+}
+
+.is-tiles .select-menu__option.is-active {
+  border-color: var(--tile);
+  background: color-mix(in srgb, var(--tile) 26%, transparent);
+}
+
+.is-tiles .select-menu__option[aria-selected='true'] {
+  border-color: var(--tile);
+  box-shadow: inset 0 0 0 1px var(--tile);
+}
+
+.is-tiles .select-menu__option > span:not(.iconify, .select-menu__box),
+.select-menu__trigger.is-tinted > span:not(.iconify) {
+  color: color-mix(in srgb, var(--tint, var(--dp-text)) 60%, var(--dp-text));
+}
+
+.is-tiles .select-menu__check {
+  color: var(--tint, var(--dp-accent));
+}
+
+.select-menu__trigger.is-tinted {
+  border-color: color-mix(in srgb, var(--tint) 55%, transparent);
+  background: color-mix(in srgb, var(--tint) 20%, var(--dp-bg));
+}
+
+.select-menu__trigger.is-tinted:is(:hover, :focus-visible, .is-open) {
+  border-color: var(--tint);
+}
+
+.select-menu__note {
+  flex: none;
+  color: var(--dp-text-2);
+  font-size: 11px;
+}
+
+.select-menu__more {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--dp-accent-soft);
+  color: var(--dp-accent);
+  font-size: 10px;
+}
+
+.select-menu__emoji {
+  flex: none;
+  font-style: normal;
+}
+
+.select-menu__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 
 .select-menu__check {
@@ -391,7 +637,9 @@ useEventListener(
 }
 
 @media (pointer: coarse) {
-  .select-menu__trigger,
+  .select-menu__trigger {
+    min-height: var(--select-height, 42px);
+  }
   .select-menu__option {
     min-height: 42px;
   }

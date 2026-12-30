@@ -22,8 +22,8 @@ use crate::state::AppState;
 use crate::utils::fields::casefold;
 use crate::utils::json::py_dumps;
 use crate::views::direction::{
-    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeOut,
-    SuperAdminAccountOut,
+    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeColorsOut,
+    GradeOut, SuperAdminAccountOut,
 };
 
 const GRADE_EXISTS: &str = "Ce grade existe déjà.";
@@ -34,6 +34,10 @@ pub struct GradeChanges {
     pub name: Option<String>,
     pub level: Option<i32>,
     pub color: Option<String>,
+    /// `Some(None)` : retour à la couleur automatique.
+    pub color_deuteranopia: Option<Option<String>>,
+    pub color_tritanopia: Option<Option<String>>,
+    pub color_protanopia: Option<Option<String>>,
     pub permissions: Option<Vec<String>>,
     pub is_direction: Option<bool>,
     pub google_sheets_info_enabled: Option<bool>,
@@ -87,6 +91,11 @@ pub async fn list_grades(state: &AppState) -> AppResult<Vec<GradeOut>> {
         .collect())
 }
 
+/// Couleurs de tous les grades, du plus haut au plus bas.
+pub async fn grade_colors(state: &AppState) -> AppResult<Vec<GradeColorsOut>> {
+    Ok(Grade::all(&state.db).await?.into_iter().map(GradeColorsOut::from).collect())
+}
+
 pub async fn create_grade(
     state: &AppState,
     changes: GradeChanges,
@@ -101,6 +110,9 @@ pub async fn create_grade(
         name,
         level: changes.level.unwrap_or(1),
         color: changes.color.unwrap_or_else(|| "#46996d".into()),
+        color_deuteranopia: changes.color_deuteranopia.flatten(),
+        color_tritanopia: changes.color_tritanopia.flatten(),
+        color_protanopia: changes.color_protanopia.flatten(),
         permissions: Some(py_dumps(&permissions)),
         is_direction: changes.is_direction.unwrap_or(false),
         google_sheets_info_enabled: changes.google_sheets_info_enabled.unwrap_or(false),
@@ -146,6 +158,15 @@ pub async fn update_grade(
     }
     if let Some(color) = changes.color {
         grade.color = color;
+    }
+    if let Some(color) = changes.color_deuteranopia {
+        grade.color_deuteranopia = color;
+    }
+    if let Some(color) = changes.color_tritanopia {
+        grade.color_tritanopia = color;
+    }
+    if let Some(color) = changes.color_protanopia {
+        grade.color_protanopia = color;
     }
     if let Some(permissions) = permissions {
         grade.permissions = Some(py_dumps(&permissions));

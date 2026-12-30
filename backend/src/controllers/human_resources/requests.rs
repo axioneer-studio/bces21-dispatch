@@ -6,6 +6,7 @@ use regex::Regex;
 use serde::Deserialize;
 use utoipa::ToSchema;
 
+use crate::services::employees::split_tile_name;
 use crate::utils::checks::{Checks, Input};
 use crate::utils::patch::Patch;
 use crate::utils::time::InputDate;
@@ -27,7 +28,10 @@ static PROFILE_MESSAGE_FORBIDDEN: LazyLock<Regex> = LazyLock::new(|| {
 static BLANK_LINES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").unwrap());
 
 pub const GENDERS: [&str; 3] = ["homme", "femme", "autre"];
+/// Surnom de la tuile, sans ses emojis.
 pub const TILE_NAME_MAX_LENGTH: usize = 24;
+/// Surnom et emojis ensemble : une simple limite de sécurité (des centaines d'emojis).
+pub const TILE_TEXT_MAX_LENGTH: usize = 2000;
 pub const PROFILE_MESSAGE_MAX_LENGTH: usize = 255;
 
 /// Téléphone : espaces retirés, vide = aucun.
@@ -215,7 +219,7 @@ impl Input for EmployeeUpdateRequest {
             *name = name.trim().to_owned();
         }
         if let Patch::Value(name) = &self.display_name
-            && checks.max_len(&["display_name"], name, 64)
+            && checks.max_len(&["display_name"], name, TILE_TEXT_MAX_LENGTH)
         {
             let trimmed = name.trim().to_owned();
             self.display_name = if trimmed.is_empty() {
@@ -252,7 +256,7 @@ pub struct EmployeeAccountLinkRequest {
 
 impl Input for EmployeeAccountLinkRequest {}
 
-/// Nom affiché sur la tuile du compte connecté ; vide ou absent : le prénom.
+/// Surnom puis emojis de la tuile du compte connecté ; sans surnom : le prénom.
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MyTileUpdateRequest {
@@ -265,7 +269,7 @@ impl Input for MyTileUpdateRequest {
         let Some(raw) = self.display_name.clone() else {
             return;
         };
-        if !checks.max_len(&["display_name"], &raw, 64) {
+        if !checks.max_len(&["display_name"], &raw, TILE_TEXT_MAX_LENGTH) {
             return;
         }
         if TILE_NAME_FORBIDDEN.is_match(&raw) {
@@ -277,10 +281,10 @@ impl Input for MyTileUpdateRequest {
             return;
         }
         let value = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-        if value.chars().count() > TILE_NAME_MAX_LENGTH {
+        if split_tile_name(&value).0.chars().count() > TILE_NAME_MAX_LENGTH {
             checks.error(
                 &["display_name"],
-                &format!("{TILE_NAME_MAX_LENGTH} caractères au plus (un emoji en compte parfois plusieurs)."),
+                &format!("Surnom : {TILE_NAME_MAX_LENGTH} caractères au plus."),
                 raw.as_str(),
             );
             return;
@@ -354,6 +358,11 @@ mod tests {
             display_name: Some("x".repeat(25)),
         });
         assert!(!ok);
+        // Les emojis ne comptent pas dans la longueur du surnom.
+        let (_, ok) = prepare(MyTileUpdateRequest {
+            display_name: Some(format!("{} {}", "x".repeat(24), "👩‍⚕️".repeat(100))),
+        });
+        assert!(ok);
     }
 
     #[test]

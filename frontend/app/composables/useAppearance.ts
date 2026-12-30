@@ -6,17 +6,21 @@ import {
   presetColorScheme,
   presetVariables,
   readStoredAppearance,
+  withVision,
   writeAppliedAppearance,
   writeStoredAppearance,
   type AppearanceColors,
   type AppearancePreset,
   type AppearanceStates,
+  type ColorVision,
 } from '~/utils/appearance'
 
 interface AppearanceState {
   /** Compte dont les presets sont chargés ; null tant que la session n'est pas connue. */
   userId: number | null
   activeId: string
+  /** Mode daltonien, appliqué par-dessus le preset actif. */
+  vision: ColorVision
   presets: AppearancePreset[]
 }
 
@@ -61,6 +65,7 @@ export function useAppearance() {
   const state = useState<AppearanceState>('appearance', () => ({
     userId: null,
     activeId: DEFAULT_PRESET_ID,
+    vision: 'none',
     presets: [],
   }))
 
@@ -73,11 +78,12 @@ export function useAppearance() {
       presets.value.find((preset) => preset.id === state.value.activeId) ??
       BUILT_IN_PRESETS[0]!,
   )
+  const vision = computed(() => state.value.vision)
   const customPresets = computed(() => state.value.presets)
   const canCreate = computed(() => state.value.presets.length < MAX_CUSTOM_PRESETS)
 
   function applyActive() {
-    const preset = activePreset.value
+    const preset = withVision(activePreset.value, state.value.vision)
     paint(preset)
     const userId = state.value.userId
     writeAppliedAppearance(
@@ -99,6 +105,7 @@ export function useAppearance() {
     if (userId === null) return false
     return writeStoredAppearance(userId, {
       activeId: state.value.activeId,
+      vision: state.value.vision,
       presets: state.value.presets,
     })
   }
@@ -110,7 +117,12 @@ export function useAppearance() {
 
   /** Déconnexion ou session absente : apparence d'origine, plus rien de relu au prochain chargement. */
   function clear() {
-    state.value = { userId: null, activeId: DEFAULT_PRESET_ID, presets: [] }
+    state.value = {
+      userId: null,
+      activeId: DEFAULT_PRESET_ID,
+      vision: 'none',
+      presets: [],
+    }
     paint(null)
     writeAppliedAppearance(null)
   }
@@ -118,6 +130,11 @@ export function useAppearance() {
   function activate(id: string): boolean {
     if (!presets.value.some((preset) => preset.id === id)) return false
     state.value = { ...state.value, activeId: id }
+    return persist()
+  }
+
+  function setVision(value: ColorVision): boolean {
+    state.value = { ...state.value, vision: value }
     return persist()
   }
 
@@ -166,21 +183,23 @@ export function useAppearance() {
 
   /** Aperçu en direct pendant l'édition, sans rien enregistrer. */
   function preview(preset: AppearancePreset) {
-    paint(preset)
+    paint(withVision(preset, state.value.vision))
   }
 
   function endPreview() {
-    paint(activePreset.value)
+    paint(withVision(activePreset.value, state.value.vision))
   }
 
   return {
     presets,
     customPresets,
     activePreset,
+    vision,
     canCreate,
     loadForUser,
     clear,
     activate,
+    setVision,
     savePreset,
     removePreset,
     preview,

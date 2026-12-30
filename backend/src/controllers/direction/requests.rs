@@ -29,8 +29,8 @@ fn check_grade_name(checks: &mut Checks, name: &mut String) {
     }
 }
 
-fn check_color(checks: &mut Checks, color: &str) {
-    checks.pattern(&["color"], color, COLOR_PATTERN, is_hex_color(color));
+fn check_color(checks: &mut Checks, field: &str, color: &str) {
+    checks.pattern(&[field], color, COLOR_PATTERN, is_hex_color(color));
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -40,6 +40,13 @@ pub struct GradeCreateRequest {
     pub level: i32,
     #[serde(default = "default_color")]
     pub color: String,
+    /// Couleurs pour les daltoniens ; absentes ou `null` : automatiques.
+    #[serde(default)]
+    pub color_deuteranopia: Option<String>,
+    #[serde(default)]
+    pub color_tritanopia: Option<String>,
+    #[serde(default)]
+    pub color_protanopia: Option<String>,
     #[serde(default)]
     pub permissions: Vec<String>,
     #[serde(default)]
@@ -56,7 +63,16 @@ impl Input for GradeCreateRequest {
     fn prepare(&mut self, checks: &mut Checks) {
         check_grade_name(checks, &mut self.name);
         checks.ge(&["level"], self.level, 1);
-        check_color(checks, &self.color);
+        check_color(checks, "color", &self.color);
+        if let Some(color) = &self.color_deuteranopia {
+            check_color(checks, "color_deuteranopia", color);
+        }
+        if let Some(color) = &self.color_tritanopia {
+            check_color(checks, "color_tritanopia", color);
+        }
+        if let Some(color) = &self.color_protanopia {
+            check_color(checks, "color_protanopia", color);
+        }
         checks.max_items(&["permissions"], &self.permissions, 32);
     }
 }
@@ -72,6 +88,16 @@ pub struct GradeUpdateRequest {
     pub level: Patch<i32>,
     #[serde(default, deserialize_with = "crate::utils::patch::non_null")]
     pub color: Option<String>,
+    /// `null` : retour à la couleur automatique.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub color_deuteranopia: Patch<String>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub color_tritanopia: Patch<String>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub color_protanopia: Patch<String>,
     #[serde(default)]
     #[schema(value_type = Option<Vec<String>>)]
     pub permissions: Patch<Vec<String>>,
@@ -110,7 +136,16 @@ impl Input for GradeUpdateRequest {
             checks.ge(&["level"], level, 1);
         }
         if let Some(color) = &self.color {
-            check_color(checks, color);
+            check_color(checks, "color", color);
+        }
+        if let Patch::Value(color) = &self.color_deuteranopia {
+            check_color(checks, "color_deuteranopia", color);
+        }
+        if let Patch::Value(color) = &self.color_tritanopia {
+            check_color(checks, "color_tritanopia", color);
+        }
+        if let Patch::Value(color) = &self.color_protanopia {
+            check_color(checks, "color_protanopia", color);
         }
         if let Patch::Value(permissions) = &self.permissions {
             checks.max_items(&["permissions"], permissions, 32);

@@ -21,10 +21,14 @@ const currentLabel = computed(() => {
   )
 })
 
-function onChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  emit('update:modelValue', value || null)
-}
+const groups = computed(() => [
+  {
+    options: [
+      { value: '', label: rooms.value.length ? '—' : 'Aucune salle' },
+      ...rooms.value.map((room) => ({ value: room.key, label: room.label })),
+    ],
+  },
+])
 </script>
 
 <template>
@@ -34,22 +38,19 @@ function onChange(event: Event) {
     <span v-if="locked" class="crp__select crp__select--readonly">{{
       currentLabel
     }}</span>
-    <select
+    <SelectMenu
       v-else
-      class="crp__select"
-      :value="props.modelValue ?? ''"
+      class="crp__menu"
+      :model-value="props.modelValue ?? ''"
+      label="Salle"
       :title="
         rooms.length
           ? 'Salle de la consultation'
           : 'Aucune chambre ni aucun lit coché « Lieu de consultation » dans la page Hôpital'
       "
-      @change="onChange"
-    >
-      <option value="">{{ rooms.length ? '—' : 'Aucune salle' }}</option>
-      <option v-for="room in rooms" :key="room.key" :value="room.key">
-        {{ room.label }}
-      </option>
-    </select>
+      :groups="groups"
+      @update:model-value="emit('update:modelValue', $event || null)"
+    />
   </label>
 </template>
 
@@ -100,12 +101,17 @@ function onChange(event: Event) {
   cursor: default;
 }
 
-.crp__select:focus {
-  border-color: var(--bces-accent);
-}
-
-.crp__select option {
-  color: var(--dp-text);
-  background: var(--dp-panel);
+.crp__menu {
+  --select-height: 26px;
+  --select-pad: 5px;
+  --select-gap: 4px;
+  --select-radius: 0;
+  --select-border: var(--bces-border);
+  --select-bg: color-mix(in srgb, var(--dp-sink) 30%, transparent);
+  --select-color: var(--bces-text);
+  --select-font: 11px;
+  --select-weight: 600;
+  flex: 1;
+  min-width: 0;
 }
 </style>

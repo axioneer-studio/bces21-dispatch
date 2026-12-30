@@ -2,9 +2,10 @@
 //! « Détail », astreinte, modération des profils.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use chrono::{Datelike, Utc};
-use unicode_general_category::{GeneralCategory, get_general_category};
+use regex::Regex;
 
 use crate::errors::{AppError, AppResult};
 use crate::models::avatar::UserAvatar;
@@ -26,36 +27,34 @@ pub fn employee_not_found() -> AppError {
     AppError::not_found("Employé introuvable.")
 }
 
-/// Rien que des emojis (et des espaces) : ils s'ajoutent après le prénom au
-/// lieu de le remplacer (même règle que `isEmojiOnly` côté navigateur).
-pub fn is_emoji_only(text: &str) -> bool {
-    let mut has_symbol = false;
-    for ch in text.chars() {
-        if ch.is_whitespace() {
-            continue;
-        }
-        match get_general_category(ch) {
-            GeneralCategory::OtherSymbol => has_symbol = true,
-            GeneralCategory::ModifierSymbol
-            | GeneralCategory::NonspacingMark
-            | GeneralCategory::EnclosingMark => {}
-            _ if ch == '\u{200d}' || ('\u{e0020}'..='\u{e007f}').contains(&ch) => {}
-            _ => return false,
-        }
-    }
-    has_symbol
+/// Emojis à la fin d'un nom de tuile : symboles, drapeaux, touches (1️⃣) et ce
+/// qui les compose (teinte de peau, liant). Même règle que `splitTileName`
+/// côté navigateur.
+static TRAILING_EMOJIS: LazyLock<Regex> = LazyLock::new(|| {
+    const START: &str = r"[\p{So}\p{Extended_Pictographic}]|[0-9#*]\x{FE0F}?\x{20E3}";
+    const PART: &str = r"[\p{Sk}\p{Mn}\p{Me}\x{200D}\x{E0020}-\x{E007F}\s]";
+    Regex::new(&format!(r"(?:{START})(?:{START}|{PART})*$")).unwrap()
+});
+
+/// Surnom et emojis d'un nom de tuile : « Doc 🚑🩺 » → (« Doc », « 🚑🩺 »).
+pub fn split_tile_name(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    let start = TRAILING_EMOJIS.find(text).map_or(text.len(), |found| found.start());
+    (text[..start].trim_end(), &text[start..])
 }
 
-/// Nom affiché sur la tuile : le nom choisi, ou le prénom suivi des emojis choisis.
+/// Nom affiché sur la tuile : le surnom, ou à défaut le prénom, puis les emojis.
 pub fn shown_name(first_name: &str, display_name: Option<&str>) -> String {
-    let first = first_name.trim();
-    let chosen = display_name.unwrap_or("").trim();
-    if chosen.is_empty() {
-        first.to_owned()
-    } else if is_emoji_only(chosen) {
-        format!("{first} {chosen}")
+    let (nickname, emojis) = split_tile_name(display_name.unwrap_or(""));
+    let name = if nickname.is_empty() {
+        first_name.trim()
     } else {
-        chosen.to_owned()
+        nickname
+    };
+    if emojis.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {emojis}")
     }
 }
 
@@ -437,14 +436,13 @@ pub async fn update_employee(
     }
     if let Patch::Value(name) = &c.display_name
         && fold(name) != fold(employee.first_name.trim())
+        && employee.display_name.as_ref() != Some(name)
     {
+        let shown = shown_name(&employee.first_name, Some(name));
         let others = Employee::other_active(&state.db, employee.id).await?;
-        let taken = others.iter().any(|other| {
-            fold(other.display_name.as_deref().unwrap_or(&other.first_name)) == fold(name)
-        });
-        if taken {
+        if others.iter().any(|other| fold(&tile_name(other)) == fold(&shown)) {
             return Err(AppError::conflict(format!(
-                "« {name} » est déjà affiché sur une autre tuile. Choisissez un autre nom."
+                "« {shown} » est déjà affiché sur une autre tuile. Choisissez un autre nom."
             )));
         }
     }
@@ -553,19 +551,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emoji_only_detection() {
-        assert!(is_emoji_only("🚑"));
-        assert!(is_emoji_only("🚑 ❤️"));
-        assert!(is_emoji_only("👩‍⚕️"));
-        assert!(!is_emoji_only("Doc"));
-        assert!(!is_emoji_only(""));
-        assert!(!is_emoji_only("Doc 🚑"));
+    fn tile_name_splits_nickname_and_emojis() {
+        assert_eq!(split_tile_name("🚑"), ("", "🚑"));
+        assert_eq!(split_tile_name("🚑 ❤️"), ("", "🚑 ❤️"));
+        assert_eq!(split_tile_name("👩‍⚕️👍🏽"), ("", "👩‍⚕️👍🏽"));
+        assert_eq!(split_tile_name("1️⃣🇫🇷"), ("", "1️⃣🇫🇷"));
+        assert_eq!(split_tile_name("Doc"), ("Doc", ""));
+        assert_eq!(split_tile_name(""), ("", ""));
+        assert_eq!(split_tile_name("Doc 🚑🩺"), ("Doc", "🚑🩺"));
+        assert_eq!(split_tile_name("Agent 47"), ("Agent 47", ""));
+        assert_eq!(split_tile_name("🚑 Doc"), ("🚑 Doc", ""));
+        assert_eq!(split_tile_name("Rene\u{301} 🚑"), ("Rene\u{301}", "🚑"));
     }
 
     #[test]
     fn shown_name_appends_emojis() {
         assert_eq!(shown_name("Sam", Some("🚑")), "Sam 🚑");
         assert_eq!(shown_name("Sam", Some("Doc")), "Doc");
+        assert_eq!(shown_name("Sam", Some("Doc🚑🩺")), "Doc 🚑🩺");
         assert_eq!(shown_name(" Sam ", None), "Sam");
     }
 }

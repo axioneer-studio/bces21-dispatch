@@ -337,18 +337,16 @@ async function saveZip() {
   }
 }
 
-function onPrimoChange(event: Event) {
-  const id = Number((event.target as HTMLSelectElement).value)
+function onPrimoChange(value: string) {
+  const id = Number(value)
   void saveTeam(
     employees.value.find((employee) => employee.id === id) ?? null,
     helpers.value,
   )
 }
 
-function onHelperAdd(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const employee = employees.value.find((item) => item.id === Number(select.value))
-  select.value = ''
+function onHelperAdd(value: string) {
+  const employee = employees.value.find((item) => item.id === Number(value))
   if (employee) void saveTeam(primo.value, [...helpers.value, employee])
 }
 
@@ -412,9 +410,8 @@ function toggleArrived(victim: CrisisVictim) {
   void patchVictim(victim, { arrived: !victim.arrived_at })
 }
 
-function onBed(victim: CrisisVictim, event: Event) {
-  const raw = (event.target as HTMLSelectElement).value
-  const bedId = raw ? Number(raw) : null
+function onBed(victim: CrisisVictim, value: string) {
+  const bedId = value ? Number(value) : null
   victim.bed_id = bedId
   void patchVictim(victim, { bed_id: bedId })
 }
@@ -548,16 +545,14 @@ async function resetCrisis() {
           </label>
           <label class="crisis-team__primo" data-tour="crisis-primo">
             <span>Primo Intervenant</span>
-            <select :value="primo?.id ?? ''" @change="onPrimoChange">
-              <option value="">Aucun</option>
-              <option
-                v-for="employee in employees"
-                :key="employee.id"
-                :value="employee.id"
-              >
-                {{ employee.name }}
-              </option>
-            </select>
+            <SelectMenu
+              :model-value="String(primo?.id ?? '')"
+              label="Primo Intervenant"
+              :groups="[
+                { options: [{ value: '', label: 'Aucun' }, ...namedOptions(employees)] },
+              ]"
+              @update:model-value="onPrimoChange"
+            />
           </label>
           <div class="crisis-team__helpers" data-tour="crisis-helpers">
             <span>Agents en assistance</span>
@@ -576,22 +571,16 @@ async function resetCrisis() {
               <span v-if="spectator && !helpers.length" class="crisis-team__none"
                 >Aucun</span
               >
-              <select
+              <SelectMenu
                 v-if="!spectator && availableHelpers.length"
                 class="crisis-team__add"
-                aria-label="Ajouter un agent en assistance"
-                value=""
-                @change="onHelperAdd"
-              >
-                <option value="">+ Ajouter un agent</option>
-                <option
-                  v-for="employee in availableHelpers"
-                  :key="employee.id"
-                  :value="employee.id"
-                >
-                  {{ employee.name }}
-                </option>
-              </select>
+                model-value=""
+                icon="lucide:user-plus"
+                label="Ajouter un agent en assistance"
+                placeholder="Ajouter un agent"
+                :groups="[{ options: namedOptions(availableHelpers) }]"
+                @update:model-value="onHelperAdd"
+              />
             </div>
           </div>
         </div>
@@ -687,26 +676,28 @@ async function resetCrisis() {
                   />
                 </td>
                 <td class="is-bed" data-tour="crisis-victim-bed">
-                  <select
-                    :value="victim.bed_id ?? ''"
-                    aria-label="Chambre"
+                  <SelectMenu
+                    :model-value="String(victim.bed_id ?? '')"
+                    label="Chambre"
                     :disabled="!canAdmit || victim.care_done"
                     :title="
                       victim.care_done
                         ? 'Blessé soigné : il a quitté son lit'
                         : 'Lit où installer le blessé (onglet Chambres)'
                     "
-                    @change="onBed(victim, $event)"
-                  >
-                    <option value="">—</option>
-                    <option
-                      v-for="bed in bedChoices(victim)"
-                      :key="bed.id"
-                      :value="bed.id"
-                    >
-                      {{ bed.label }}
-                    </option>
-                  </select>
+                    :groups="[
+                      {
+                        options: [
+                          { value: '', label: '—' },
+                          ...bedChoices(victim).map((bed) => ({
+                            value: String(bed.id),
+                            label: bed.label,
+                          })),
+                        ],
+                      },
+                    ]"
+                    @update:model-value="onBed(victim, $event)"
+                  />
                 </td>
                 <td class="is-name">
                   <input
@@ -725,7 +716,7 @@ async function resetCrisis() {
                   <ChoiceField
                     :model-value="victim.affiliation"
                     :options="groupNames"
-                    :color="groupColor(groups, victim.affiliation)"
+                    :color-of="(name) => groupColor(groups, name)"
                     :maxlength="64"
                     placeholder="Inconnue"
                     label="Appartenance"
@@ -866,9 +857,7 @@ async function resetCrisis() {
 /* Spectateur : les champs se lisent comme du texte (sans cadre, sans flèche),
    pour qu'on ne cherche pas à les modifier. */
 .crisis-page.is-readonly .crisis-team input:disabled,
-.crisis-page.is-readonly .crisis-team select:disabled,
-.crisis-page.is-readonly .crisis-table :deep(input:not([type='checkbox']):disabled),
-.crisis-page.is-readonly .crisis-table :deep(select:disabled) {
+.crisis-page.is-readonly .crisis-table :deep(input:not([type='checkbox']):disabled) {
   border-color: transparent;
   background: transparent;
   background-image: none;
@@ -1002,20 +991,6 @@ async function resetCrisis() {
   gap: 5px;
   color: var(--dp-text-2);
   font-size: 10px;
-}
-.crisis-team__primo select,
-.crisis-team__add {
-  min-height: 34px;
-  padding: 0 9px;
-  border: 1px solid var(--dp-line);
-  border-radius: 8px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 11px;
-}
-.crisis-team__primo select {
-  min-width: 190px;
 }
 .crisis-team__chips {
   display: flex;
@@ -1179,10 +1154,6 @@ async function resetCrisis() {
   width: 1%;
   white-space: nowrap;
 }
-.crisis-table .is-bed select {
-  width: auto;
-  min-width: 150px;
-}
 .crisis-table .is-name {
   width: 170px;
 }
@@ -1194,8 +1165,7 @@ async function resetCrisis() {
   color: var(--dp-text-2);
   font-variant-numeric: tabular-nums;
 }
-.crisis-table input[type='text'],
-.crisis-table select {
+.crisis-table input[type='text'] {
   width: 100%;
   min-width: 0;
   min-height: 32px;
@@ -1207,8 +1177,7 @@ async function resetCrisis() {
   font: inherit;
   font-size: 11px;
 }
-.crisis-table input[type='text']:focus-visible,
-.crisis-table select:focus-visible {
+.crisis-table input[type='text']:focus-visible {
   border-color: var(--dp-accent-line);
   outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
   outline-offset: 1px;
@@ -1384,9 +1353,7 @@ async function resetCrisis() {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-.crisis-team__zip input,
-.crisis-team__primo select,
-.crisis-team__add {
+.crisis-team__zip input {
   min-height: 34px;
   border-color: var(--dp-line);
   border-radius: 9px;
@@ -1394,15 +1361,8 @@ async function resetCrisis() {
   letter-spacing: normal;
   text-transform: none;
 }
-.crisis-team__zip input:hover,
-.crisis-team__primo select:hover:not(:disabled),
-.crisis-team__add:hover {
+.crisis-team__zip input:hover {
   border-color: var(--dp-line-strong);
-}
-.crisis-team__add {
-  border-style: dashed;
-  color: var(--dp-text-2);
-  cursor: pointer;
 }
 .crisis-chip {
   min-height: 30px;
@@ -1460,51 +1420,6 @@ async function resetCrisis() {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-/* Menus déroulants : flèche fine dessinée (couleurs du thème), sans la flèche
-   du navigateur ; plats au repos, bordure au survol, vert au focus. */
-.crisis-team__primo select,
-.crisis-team__add,
-.crisis-table select {
-  --chevron: var(--dp-text-dim);
-  padding-right: 28px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--chevron) 50%),
-    linear-gradient(135deg, var(--chevron) 50%, transparent 50%);
-  background-position:
-    calc(100% - 15px) 52%,
-    calc(100% - 10px) 52%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-.crisis-team__primo select:hover:not(:disabled),
-.crisis-team__add:hover,
-.crisis-table select:hover:not(:disabled),
-.crisis-team__primo select:focus,
-.crisis-team__add:focus,
-.crisis-table select:focus {
-  --chevron: var(--dp-accent);
-}
-.crisis-table select:disabled {
-  --chevron: transparent;
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-/* Valeur vide (« — ») : plus discrète qu'un nom choisi. */
-.crisis-table select:has(option[value='']:checked) {
-  color: var(--dp-text-dim);
-}
-.crisis-team__primo select option,
-.crisis-team__add option,
-.crisis-table select option {
-  color: var(--dp-text);
-  background: var(--dp-panel-2);
-}
 
 /* Nom Prénom : largeur actuelle au minimum ; la colonne s'élargit avec le
    nom le plus long (jusqu'à 360 px) et toutes les cases prennent sa largeur. */
@@ -1538,8 +1453,7 @@ async function resetCrisis() {
 .crisis-table tbody tr:not(.crisis-table__empty):hover td {
   background: color-mix(in srgb, var(--dp-lift) 2.5%, transparent);
 }
-.crisis-table input[type='text'],
-.crisis-table select {
+.crisis-table input[type='text'] {
   border-color: transparent;
   border-radius: 8px;
   background: color-mix(in srgb, var(--dp-lift) 3.5%, transparent);
@@ -1547,12 +1461,10 @@ async function resetCrisis() {
     background 0.12s ease,
     border-color 0.12s ease;
 }
-.crisis-table input[type='text']:hover:not(:disabled),
-.crisis-table select:hover:not(:disabled) {
+.crisis-table input[type='text']:hover:not(:disabled) {
   border-color: var(--dp-line);
 }
-.crisis-table input[type='text']:focus,
-.crisis-table select:focus {
+.crisis-table input[type='text']:focus {
   border-color: var(--dp-accent-line);
   background: var(--dp-bg);
 }
@@ -1608,10 +1520,6 @@ async function resetCrisis() {
   .crisis-team {
     padding-left: 0;
     border-left: 0;
-  }
-  .crisis-team__primo select {
-    min-width: 0;
-    width: 100%;
   }
 }
 /* ==========================================================================
@@ -1749,6 +1657,49 @@ async function resetCrisis() {
 @media (max-width: 1100px) {
   .crisis-bar {
     flex-wrap: wrap;
+  }
+}
+
+/* Menus de choix (SelectMenu) : équipe, puis cases du tableau, plates au repos. */
+.crisis-team {
+  --select-height: 34px;
+  --select-bg: var(--dp-panel-2);
+  --select-font: 11px;
+}
+.crisis-team__primo .select-menu {
+  min-width: 190px;
+}
+.crisis-team__add {
+  --select-border-style: dashed;
+}
+.crisis-table {
+  --select-height: 32px;
+  --select-pad: 8px;
+  --select-gap: 4px;
+  --select-radius: 8px;
+  --select-border: transparent;
+  --select-bg: color-mix(in srgb, var(--dp-lift) 3.5%, transparent);
+  --select-font: 11px;
+}
+/* Valeur vide (« — ») : plus discrète qu'un nom choisi. */
+.crisis-table .select-menu.is-empty {
+  --select-color: var(--dp-text-dim);
+}
+.crisis-table .is-bed .select-menu {
+  min-width: 150px;
+}
+.crisis-page.is-readonly .crisis-team,
+.crisis-page.is-readonly .crisis-table {
+  --select-pad: 0;
+  --select-border: transparent;
+  --select-bg: transparent;
+  --select-chevron: none;
+  --select-disabled-opacity: 1;
+}
+@media (max-width: 720px) {
+  .crisis-team__primo .select-menu {
+    width: 100%;
+    min-width: 0;
   }
 }
 </style>
