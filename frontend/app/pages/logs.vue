@@ -723,9 +723,12 @@ async function confirmClear() {
           icon="lucide:calendar"
           :groups="[{ options: PERIODS }]"
         />
-        <label v-if="period === 'day'" class="logs-field">
-          <input v-model="periodDay" type="date" aria-label="Jour à afficher" />
-        </label>
+        <DateField
+          v-if="period === 'day'"
+          v-model="periodDay"
+          class="logs-day-field"
+          label="Jour à afficher"
+        />
         <SelectMenu
           v-model="author"
           label="Auteur"
@@ -922,19 +925,14 @@ async function confirmClear() {
                 <strong>Effacer avant un jour</strong>
                 <small>Tout ce qui précède ce jour, à 0 h.</small>
               </span>
-              <span
+              <DateField
+                v-model="clearBefore"
                 class="logs-option__date"
                 :class="{ 'is-off': clearMode !== 'before' }"
-              >
-                <Icon name="lucide:calendar" size="14" />
-                <input
-                  v-model="clearBefore"
-                  type="date"
-                  aria-label="Effacer les logs d’avant ce jour"
-                  @focus="clearMode = 'before'"
-                  @click="clearMode = 'before'"
-                />
-              </span>
+                label="Effacer les logs d’avant ce jour"
+                @focusin="clearMode = 'before'"
+                @click="clearMode = 'before'"
+              />
             </label>
           </div>
         </div>
@@ -1101,11 +1099,17 @@ async function confirmClear() {
   color: var(--dp-text);
   font: inherit;
   font-size: 12.5px;
-  color-scheme: dark;
 }
 
 .logs-field--search {
   width: min(360px, 40vw);
+}
+
+.logs-day-field {
+  --field-height: 34px;
+  --field-bg: var(--dp-panel);
+  --field-font: 12.5px;
+  width: 140px;
 }
 
 .logs-feed {
@@ -1603,43 +1607,12 @@ async function confirmClear() {
 }
 
 .logs-option__date {
-  display: inline-flex;
+  --field-height: 34px;
   flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--dp-line);
-  border-radius: 9px;
-  background: var(--dp-bg);
-  color: var(--dp-text-dim);
-  transition:
-    border-color 0.15s ease,
-    opacity 0.15s ease;
-}
-
-.logs-option__date:focus-within {
-  border-color: var(--dp-danger-line);
+  width: 142px;
 }
 
 .logs-option__date.is-off {
   opacity: 0.5;
-}
-
-.logs-option__date input {
-  width: 118px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--dp-text);
-  font: inherit;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color-scheme: dark;
-}
-
-.logs-option__date input::-webkit-calendar-picker-indicator {
-  opacity: 0.55;
-  cursor: pointer;
 }
 </style>

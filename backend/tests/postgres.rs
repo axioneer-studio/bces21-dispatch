@@ -811,3 +811,51 @@ async fn dispatch_links_are_managed_and_sent_with_the_snapshot() {
     assert_eq!(send("DELETE", &one, Value::Null).await.status, StatusCode::NOT_FOUND);
     db.drop_database().await;
 }
+
+#[tokio::test]
+async fn grade_vision_colors_are_optional_and_can_return_to_automatic() {
+    let Some((db, token)) = prepared().await else {
+        return;
+    };
+    let router = app::build(state_with(db.pool.clone()));
+    let send = |method: &'static str, path: String, body: serde_json::Value| {
+        let request = send_json(method, &path, Some(&token), &body);
+        let router = router.clone();
+        async move { call(&router, request).await }
+    };
+    const PATH: &str = "/api/direction/grades";
+    let created = send(
+        "POST",
+        PATH.into(),
+        json!({"name": "Test couleurs", "level": 1, "color": "#ff0000", "color_deuteranopia": "#0055ff"}),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.json);
+    assert_eq!(created.json["color_deuteranopia"], "#0055ff");
+    assert!(created.json["color_tritanopia"].is_null());
+    let one = format!("{PATH}/{}", created.json["id"]);
+
+    // Champ absent : rien ne change ; `null` : retour à l'automatique.
+    let changed =
+        send("PATCH", one.clone(), json!({"color_tritanopia": "#00aa88"})).await;
+    assert_eq!(changed.json["color_deuteranopia"], "#0055ff");
+    assert_eq!(changed.json["color_tritanopia"], "#00aa88");
+    let reset = send("PATCH", one.clone(), json!({"color_deuteranopia": null})).await;
+    assert_eq!(reset.status, StatusCode::OK, "{:?}", reset.json);
+    assert!(reset.json["color_deuteranopia"].is_null());
+    let invalid = send("PATCH", one, json!({"color_tritanopia": "bleu"})).await;
+    assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let colors = call(&router, get("/api/grade-colors", Some(&token))).await;
+    assert_eq!(colors.status, StatusCode::OK);
+    assert!(colors.json.as_array().unwrap().contains(&json!({
+        "name": "Test couleurs",
+        "color": "#ff0000",
+        "color_deuteranopia": null,
+        "color_tritanopia": "#00aa88",
+        "color_protanopia": null,
+    })));
+    let anonymous = call(&router, get("/api/grade-colors", None)).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    db.drop_database().await;
+}

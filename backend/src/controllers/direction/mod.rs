@@ -13,14 +13,14 @@ use self::requests::{
 };
 use crate::errors::{AppError, AppResult, ErrorBody, ValidationIssue};
 use crate::extractors::{Path, ValidJson};
-use crate::middleware::auth::{DirectionPage, Require, SuperAdminManager};
+use crate::middleware::auth::{Auth, DirectionPage, Require, SuperAdminManager};
 use crate::services::direction::{self, GradeChanges};
 use crate::services::dispatch_settings::FREQUENCY_KINDS;
 use crate::state::AppState;
 use crate::views::common::MessageResponse;
 use crate::views::direction::{
-    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeOut,
-    PermissionOption,
+    DirectionRadioOut, DirectionSuperAdminsOut, FrequencySettingOut, GradeColorsOut,
+    GradeOut, PermissionOption,
 };
 
 /// Permissions de grade proposées.
@@ -49,6 +49,16 @@ pub async fn list_grades(
     Ok(Json(direction::list_grades(&state).await?))
 }
 
+/// Couleurs des grades, pour les afficher aux daltoniens (tout compte connecté).
+#[utoipa::path(get, path = "/api/grade-colors", tag = "direction", security(("session" = [])),
+    responses((status = 200, body = Vec<GradeColorsOut>), (status = 401, body = ErrorBody)))]
+pub async fn list_grade_colors(
+    State(state): State<AppState>,
+    _: Auth,
+) -> AppResult<Json<Vec<GradeColorsOut>>> {
+    Ok(Json(direction::grade_colors(&state).await?))
+}
+
 #[utoipa::path(post, path = "/api/direction/grades", tag = "direction", security(("session" = [])),
     request_body = GradeCreateRequest,
     responses((status = 201, body = GradeOut), (status = 409, body = ErrorBody), (status = 422)))]
@@ -61,6 +71,9 @@ pub async fn create_grade(
         name: Some(p.name),
         level: Some(p.level),
         color: Some(p.color),
+        color_deuteranopia: Some(p.color_deuteranopia),
+        color_tritanopia: Some(p.color_tritanopia),
+        color_protanopia: Some(p.color_protanopia),
         permissions: Some(p.permissions),
         is_direction: Some(p.is_direction),
         google_sheets_info_enabled: Some(p.google_sheets_info_enabled),
@@ -92,6 +105,9 @@ pub async fn update_grade(
         name: p.name.into_value(),
         level: p.level.into_value(),
         color: p.color,
+        color_deuteranopia: p.color_deuteranopia.into_option(),
+        color_tritanopia: p.color_tritanopia.into_option(),
+        color_protanopia: p.color_protanopia.into_option(),
         permissions,
         is_direction: p.is_direction.into_value(),
         google_sheets_info_enabled: p.google_sheets_info_enabled.into_value(),

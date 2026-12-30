@@ -342,8 +342,8 @@ function examinerOptions(entry: MorgueEntry) {
   ]
 }
 
-async function setExaminer(entry: MorgueEntry, select: HTMLSelectElement) {
-  const examinerId = select.value ? Number(select.value) : null
+async function setExaminer(entry: MorgueEntry, value: string) {
+  const examinerId = value ? Number(value) : null
   if (busyId.value !== null || examinerId === entry.examiner_id) return
   busyId.value = entry.id
   try {
@@ -355,8 +355,6 @@ async function setExaminer(entry: MorgueEntry, select: HTMLSelectElement) {
     entries.value = entries.value.map((item) => (item.id === entry.id ? saved : item))
   } catch (cause) {
     toast.error(messageFromError(cause, 'Impossible de changer le légiste.'))
-    // Le menu revient sur le légiste enregistré.
-    select.value = String(entry.examiner_id ?? '')
   } finally {
     busyId.value = null
   }
@@ -588,23 +586,22 @@ async function remove(entry: MorgueEntry) {
 
           <dt><Icon name="lucide:stethoscope" size="12" /> Légiste</dt>
           <dd data-tour="hospital-morgue-examiner">
-            <select
+            <SelectMenu
               v-if="canManageAutopsy && !spectator && entryState(entry) === 'body'"
-              class="morgue-case__select"
-              :value="entry.examiner_id ?? ''"
+              class="morgue-case__menu"
+              :model-value="String(entry.examiner_id ?? '')"
               :disabled="busyId !== null"
-              aria-label="Médecin légiste"
-              @change="setExaminer(entry, $event.target as HTMLSelectElement)"
-            >
-              <option value="">Aucun</option>
-              <option
-                v-for="examiner in examinerOptions(entry)"
-                :key="examiner.id"
-                :value="examiner.id"
-              >
-                {{ examiner.name }}
-              </option>
-            </select>
+              label="Médecin légiste"
+              :groups="[
+                {
+                  options: [
+                    { value: '', label: 'Aucun' },
+                    ...namedOptions(examinerOptions(entry)),
+                  ],
+                },
+              ]"
+              @update:model-value="setExaminer(entry, $event)"
+            />
             <template v-else>{{ entry.examiner_name || '—' }}</template>
           </dd>
 
@@ -772,14 +769,14 @@ async function remove(entry: MorgueEntry) {
             <span class="morgue-form__label"
               >Date du décès <i aria-hidden="true">*</i></span
             >
-            <input v-model="form.death_date" type="date" required />
+            <DateField v-model="form.death_date" label="Date du décès" required />
           </label>
           <label class="morgue-form__wide">
             <span class="morgue-form__label">Appartenance</span>
             <ChoiceField
               v-model="form.affiliation"
               :options="groupNames"
-              :color="groupColor(groups, form.affiliation)"
+              :color-of="(name) => groupColor(groups, name)"
               :maxlength="64"
               placeholder="Inconnue"
               label="Appartenance connue"
@@ -1097,28 +1094,6 @@ async function remove(entry: MorgueEntry) {
 .morgue-case__badge.is-muted {
   color: var(--dp-text-dim);
 }
-.morgue-case__select {
-  width: 100%;
-  min-width: 0;
-  min-height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--dp-line);
-  border-radius: 6px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.morgue-case__select:focus-visible {
-  border-color: var(--dp-accent-line);
-  outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
-  outline-offset: 1px;
-}
-.morgue-case__select:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
 .morgue-case__toggle,
 .morgue-case__recovery {
   cursor: pointer;
@@ -1334,7 +1309,6 @@ async function remove(entry: MorgueEntry) {
   font-weight: 650;
 }
 .morgue-form input:not([type='checkbox']),
-.morgue-form select,
 .morgue-form textarea {
   width: 100%;
   min-height: 40px;
@@ -1608,12 +1582,16 @@ async function remove(entry: MorgueEntry) {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.morgue-form .date-field {
+  --field-height: 38px;
+  --field-radius: 10px;
+  --field-bg: var(--dp-panel-2);
+}
 .morgue-form__label i {
   color: var(--dp-danger);
   font-style: normal;
 }
 .morgue-form input:not([type='checkbox']),
-.morgue-form select,
 .morgue-form textarea {
   min-height: 38px;
   border-radius: 10px;
@@ -1623,34 +1601,14 @@ async function remove(entry: MorgueEntry) {
     box-shadow 0.15s ease;
 }
 .morgue-form input:not([type='checkbox']):hover,
-.morgue-form select:hover,
 .morgue-form textarea:hover {
   border-color: var(--dp-line-strong);
 }
 .morgue-form input:focus-visible,
-.morgue-form select:focus-visible,
 .morgue-form textarea:focus-visible {
   border-color: var(--dp-accent-line);
   outline: 0;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
-}
-.morgue-form select {
-  --chevron: var(--dp-text-dim);
-  padding-right: 30px;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--chevron) 50%),
-    linear-gradient(135deg, var(--chevron) 50%, transparent 50%);
-  background-position:
-    calc(100% - 16px) 52%,
-    calc(100% - 11px) 52%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-.morgue-form select:hover {
-  --chevron: var(--dp-accent);
 }
 .morgue-form textarea {
   min-height: 64px;
@@ -1758,5 +1716,20 @@ async function remove(entry: MorgueEntry) {
   width: 12px;
   height: 12px;
   margin-right: 0;
+}
+
+.morgue-case__menu {
+  --select-height: 26px;
+  --select-pad: 7px;
+  --select-gap: 4px;
+  --select-radius: 6px;
+  --select-bg: var(--dp-bg);
+  --select-font: 11px;
+}
+.morgue-form {
+  --select-height: 38px;
+  --select-radius: 10px;
+  --select-bg: var(--dp-panel-2);
+  --select-font: 12px;
 }
 </style>

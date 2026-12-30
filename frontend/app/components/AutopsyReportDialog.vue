@@ -1037,7 +1037,7 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                 <div class="autopsy-grid">
                   <label
                     >Date d’édition
-                    <input v-model="data.report_date" type="date" />
+                    <DateField v-model="data.report_date" label="Date d’édition" />
                   </label>
                   <label
                     >Émetteur (médecin qui pratique l’autopsie)
@@ -1087,7 +1087,11 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                   </label>
                   <label
                     >Date et heure de l’autopsie
-                    <input v-model="data.autopsy_at" type="datetime-local" />
+                    <DateField
+                      v-model="data.autopsy_at"
+                      type="datetime"
+                      label="Date et heure de l’autopsie"
+                    />
                   </label>
                 </div>
 
@@ -1174,7 +1178,11 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                   </label>
                   <label
                     >Date et heure de la balise
-                    <input v-model="data.beacon_at" type="datetime-local" />
+                    <DateField
+                      v-model="data.beacon_at"
+                      type="datetime"
+                      label="Date et heure de la balise"
+                    />
                   </label>
                 </div>
 
@@ -1435,7 +1443,11 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
                 <div class="autopsy-grid">
                   <label
                     >Date et heure du décès
-                    <input v-model="data.death_at" type="datetime-local" />
+                    <DateField
+                      v-model="data.death_at"
+                      type="datetime"
+                      label="Date et heure du décès"
+                    />
                     <button
                       v-if="
                         entry.death_date && !data.death_at.startsWith(entry.death_date)
@@ -1964,9 +1976,9 @@ onBeforeUnmount(() => sectionObserver?.disconnect())
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 18%, transparent);
 }
-.autopsy-form input[type='date'],
-.autopsy-form input[type='datetime-local'] {
-  color-scheme: dark;
+.autopsy-form .date-field {
+  --field-radius: 10px;
+  --field-font: 13px;
 }
 .autopsy-subhead {
   display: flex;

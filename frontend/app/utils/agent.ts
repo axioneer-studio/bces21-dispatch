@@ -2,7 +2,7 @@ export interface Agent {
   id: number
   first_name: string
   last_name: string
-  /** Nom choisi par le titulaire pour sa tuile (menu du compte) ; vide : le prénom. */
+  /** Surnom puis emojis choisis dans Ma tuile (« Doc 🚑🩺 ») ; sans surnom : le prénom. */
   display_name?: string | null
   phone: string | null
   email: string | null
@@ -57,15 +57,44 @@ export function agentFirstName(a: Agent): string {
   return a.first_name || a.account_username || 'Employé'
 }
 
-const EMOJI_ONLY = /^(?:[\p{So}\p{Sk}\p{Mn}\p{Me}‍\u{E0020}-\u{E007F}]|\s)+$/u
-const SYMBOL = /\p{So}/u
+const EMOJI_START = String.raw`[\p{So}\p{Extended_Pictographic}]|[0-9#*]\u{FE0F}?\u{20E3}`
+const EMOJI_PART = String.raw`[\p{Sk}\p{Mn}\p{Me}\u{200D}\u{E0020}-\u{E007F}\s]`
+const TRAILING_EMOJIS = new RegExp(
+  `(?:${EMOJI_START})(?:${EMOJI_START}|${EMOJI_PART})*$`,
+  'u',
+)
+const STARTS_WITH_EMOJI = new RegExp(`^(?:${EMOJI_START})`, 'u')
+const segmenter = new Intl.Segmenter('fr', { granularity: 'grapheme' })
+
+/** Les emojis d'un texte, un par un ; le reste (lettres, espaces) est ignoré. */
+export function emojisIn(text: string): string[] {
+  return Array.from(segmenter.segment(text), (part) => part.segment).filter((part) =>
+    STARTS_WITH_EMOJI.test(part),
+  )
+}
 
 /**
- * Rien que des emojis (et des espaces) : ils s'ajoutent après le prénom au lieu
- * de le remplacer. Même règle que `is_emoji_only` (backend, controllers/human_resources).
+ * Surnom et emojis d'un nom de tuile : « Doc 🚑🩺 » → « Doc » et [🚑, 🩺].
+ * Même règle que `split_tile_name` (backend, services/employees).
  */
-export function isEmojiOnly(text: string): boolean {
-  return EMOJI_ONLY.test(text) && SYMBOL.test(text)
+export function splitTileName(text: string | null | undefined) {
+  const full = text?.trim() ?? ''
+  const start = full.search(TRAILING_EMOJIS)
+  return start < 0
+    ? { nickname: full, emojis: [] }
+    : { nickname: full.slice(0, start).trim(), emojis: emojisIn(full.slice(start)) }
+}
+
+/** Même limite que le back, en caractères réels ; les emojis de la fin ne comptent pas. */
+export const TILE_NICKNAME_MAX_LENGTH = 24
+export const tileNicknameLength = (text: string) =>
+  [...splitTileName(text).nickname].length
+
+/** L'inverse : le texte enregistré ; vide : rien de choisi. */
+export function joinTileName(nickname: string, emojis: readonly string[]): string {
+  return [nickname.split(/\s+/).filter(Boolean).join(' '), emojis.join('')]
+    .filter(Boolean)
+    .join(' ')
 }
 
 /**
@@ -83,30 +112,29 @@ export function agentRealName(a: Agent, allAgents?: Agent[]): string {
   return homonyms.length > 1 ? `${first} ${last.charAt(0).toUpperCase()}.` : first
 }
 
-/** Nom choisi par le titulaire qui remplace son prénom (pas des emojis seuls). */
-function chosenName(a: Agent): string {
-  const chosen = a.display_name?.trim() ?? ''
-  return chosen && !isEmojiOnly(chosen) ? chosen : ''
-}
-
 /**
- * Nom choisi par le titulaire s'il en a un. Sinon le prénom, suivi de l'initiale
- * du nom si une autre tuile affiche le même prénom, puis des emojis choisis
- * (« FranFran 🚑 »).
+ * Nom et emojis de la tuile. Le nom est le surnom s'il y en a un ; sinon le
+ * prénom, suivi de l'initiale du nom si une autre tuile affiche le même.
  */
-export function agentDisplayName(a: Agent, allAgents?: Agent[]): string {
-  const chosen = chosenName(a)
-  if (chosen) return chosen
-  const emojis = a.display_name?.trim() ?? ''
+export function agentTileParts(a: Agent, allAgents?: Agent[]) {
+  const { nickname, emojis } = splitTileName(a.display_name)
+  if (nickname) return { name: nickname, emojis }
   const first = agentFirstName(a)
   const last = a.last_name || ''
   const homonym =
     Boolean(last && allAgents) &&
     allAgents!.filter(
-      (x) => (chosenName(x) || agentFirstName(x)).toLowerCase() === first.toLowerCase(),
+      (x) =>
+        (splitTileName(x.display_name).nickname || agentFirstName(x)).toLowerCase() ===
+        first.toLowerCase(),
     ).length > 1
-  const base = homonym ? `${first} ${last.charAt(0).toUpperCase()}.` : first
-  return emojis ? `${base} ${emojis}` : base
+  return { name: homonym ? `${first} ${last.charAt(0).toUpperCase()}.` : first, emojis }
+}
+
+/** Nom de la tuile suivi de tous ses emojis (« FranFran 🚑 »). */
+export function agentDisplayName(a: Agent, allAgents?: Agent[]): string {
+  const { name, emojis } = agentTileParts(a, allAgents)
+  return joinTileName(name, emojis)
 }
 
 /**

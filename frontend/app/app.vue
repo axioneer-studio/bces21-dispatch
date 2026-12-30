@@ -11,6 +11,7 @@ const ANY_SCREEN_PAGES = ['/', '/en-service', '/doc-api']
 const anyScreen = computed(() => ANY_SCREEN_PAGES.includes(route.path))
 const toast = useAppToast()
 const appearance = useAppearance()
+const { load: loadGradeColors } = useGradeColors()
 
 const { branding, load: loadBranding } = useBranding()
 await callOnce('branding', loadBranding)
@@ -18,6 +19,12 @@ await callOnce('branding', loadBranding)
 useLiveRefresh(loadBranding, {
   onFocus: false,
   paths: ['/api/admin/settings/branding'],
+})
+// Couleurs de grade changées dans Direction (affichage daltonien).
+useLiveRefresh(loadGradeColors, {
+  onFocus: false,
+  whileTyping: true,
+  paths: ['/api/direction/grades'],
 })
 // Changement de jour à minuit : les pages se mettent à jour (cf. useToday).
 useToday()
@@ -94,6 +101,7 @@ async function loadAppearance() {
       credentials: 'include',
     })
     appearance.loadForUser(me.id)
+    await loadGradeColors()
   } catch {
     // Pas de session : l'écran de connexion n'utilise pas les couleurs du Dispatch.
   }

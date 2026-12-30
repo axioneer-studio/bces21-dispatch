@@ -456,7 +456,12 @@ async function saveEvent() {
   if (!canManageEvents.value) return
   actionError.value = ''
   const leaveEmployee = isLeaveForm.value ? form.employee_id : null
-  if (isLeaveForm.value && leaveEmployee === null && !form.title.trim()) {
+  // Sans la liste des employés, un titre saisi à la main suffit.
+  if (
+    isLeaveForm.value &&
+    leaveEmployee === null &&
+    (leaveEmployees.value.length || !form.title.trim())
+  ) {
     actionError.value = 'Choisissez l’employé en congé.'
     return
   }
@@ -1834,26 +1839,13 @@ watch([cursor, view], closeDayPopover)
           </fieldset>
           <label v-if="isLeaveForm" class="agenda-field">
             <span>Employé en congé <i>*</i></span>
-            <select
-              :value="form.employee_id ?? ''"
-              required
-              @change="
-                pickLeaveEmployee(
-                  ($event.target as HTMLSelectElement).value
-                    ? Number(($event.target as HTMLSelectElement).value)
-                    : null,
-                )
-              "
-            >
-              <option value="" disabled>Choisir un employé…</option>
-              <option
-                v-for="employee in leaveEmployees"
-                :key="employee.id"
-                :value="employee.id"
-              >
-                {{ employee.name }}
-              </option>
-            </select>
+            <SelectMenu
+              :model-value="String(form.employee_id ?? '')"
+              label="Employé en congé"
+              placeholder="Choisir un employé…"
+              :groups="[{ options: namedOptions(leaveEmployees) }]"
+              @update:model-value="pickLeaveEmployee($event ? Number($event) : null)"
+            />
           </label>
           <label class="agenda-field">
             <span>Titre <i v-if="!isLeaveForm">*</i></span>
@@ -1898,17 +1890,19 @@ watch([cursor, view], closeDayPopover)
           <div class="agenda-dialog__dates">
             <label class="agenda-field">
               <span>Début <i>*</i></span>
-              <input
+              <DateField
                 v-model="form.starts_at"
-                :type="form.all_day ? 'date' : 'datetime-local'"
+                :type="form.all_day ? 'date' : 'datetime'"
+                label="Début"
                 required
               />
             </label>
             <label class="agenda-field">
               <span>Fin</span>
-              <input
+              <DateField
                 v-model="form.ends_at"
-                :type="form.all_day ? 'date' : 'datetime-local'"
+                :type="form.all_day ? 'date' : 'datetime'"
+                label="Fin"
               />
             </label>
           </div>
@@ -1930,11 +1924,7 @@ watch([cursor, view], closeDayPopover)
           </label>
           <label class="agenda-field agenda-field--color">
             <span>Couleur de l’événement</span>
-            <input
-              v-model="form.color"
-              type="color"
-              aria-label="Couleur de l’événement"
-            />
+            <ColorField v-model="form.color" label="Couleur de l’événement" />
           </label>
           <p v-if="actionError" class="agenda-dialog__error" role="alert">
             {{ actionError }}
@@ -3526,8 +3516,7 @@ watch([cursor, view], closeDayPopover)
   color: color-mix(in srgb, var(--dp-danger) 65%, var(--dp-lift));
   font-style: normal;
 }
-.agenda-field input:not([type='color']),
-.agenda-field select,
+.agenda-field input,
 .agenda-field textarea {
   width: 100%;
   min-width: 0;
@@ -3540,7 +3529,6 @@ watch([cursor, view], closeDayPopover)
   font-size: 12px;
 }
 .agenda-field input:focus,
-.agenda-field select:focus,
 .agenda-field textarea:focus {
   border-color: var(--agenda-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--agenda-accent) 12%, transparent);
@@ -3686,14 +3674,6 @@ watch([cursor, view], closeDayPopover)
 .agenda-field--color {
   grid-template-columns: 1fr auto;
   align-items: center;
-}
-.agenda-field--color input {
-  width: 37px;
-  height: 29px;
-  padding: 2px;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 5px;
-  background: var(--dp-bg);
 }
 .agenda-dialog__error {
   margin: 10px 0 0;
@@ -4741,5 +4721,15 @@ watch([cursor, view], closeDayPopover)
   border-color: var(--dp-accent-line);
   color: var(--dp-accent);
   background: var(--dp-accent-soft);
+}
+
+.agenda-field {
+  --select-height: 38px;
+  --select-pad: 11px;
+  --select-radius: 6px;
+  --select-border: var(--dp-line-strong);
+  --select-bg: var(--dp-bg);
+  --select-color: var(--agenda-text);
+  --select-font: 12px;
 }
 </style>

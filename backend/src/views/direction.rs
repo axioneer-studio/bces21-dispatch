@@ -18,6 +18,12 @@ pub struct GradeOut {
     pub name: String,
     pub level: i32,
     pub color: String,
+    /// Couleur pour la deutéranopie ; `null` : automatique.
+    pub color_deuteranopia: Option<String>,
+    /// Couleur pour la tritanopie ; `null` : automatique.
+    pub color_tritanopia: Option<String>,
+    /// Couleur pour la protanopie ; `null` : automatique.
+    pub color_protanopia: Option<String>,
     pub permissions: Vec<String>,
     pub is_direction: bool,
     pub google_sheets_info_enabled: bool,
@@ -35,6 +41,9 @@ impl GradeOut {
             name: grade.name.clone(),
             level: grade.level,
             color: grade.color.clone(),
+            color_deuteranopia: grade.color_deuteranopia.clone(),
+            color_tritanopia: grade.color_tritanopia.clone(),
+            color_protanopia: grade.color_protanopia.clone(),
             permissions: parse_grade_permissions(grade.permissions.as_deref()),
             is_direction: grade.is_direction,
             google_sheets_info_enabled: grade.google_sheets_info_enabled,
@@ -42,6 +51,32 @@ impl GradeOut {
             is_training: grade.is_training,
             employees_count,
             is_service_chief: grade.is_direction,
+        }
+    }
+}
+
+/// Couleurs d'un grade, pour les apparences daltoniens.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct GradeColorsOut {
+    /// Unique : les autres réponses donnent le nom du grade, pas toujours son id.
+    pub name: String,
+    pub color: String,
+    /// `null` : automatique.
+    pub color_deuteranopia: Option<String>,
+    /// `null` : automatique.
+    pub color_tritanopia: Option<String>,
+    /// `null` : automatique.
+    pub color_protanopia: Option<String>,
+}
+
+impl From<Grade> for GradeColorsOut {
+    fn from(grade: Grade) -> Self {
+        Self {
+            name: grade.name,
+            color: grade.color,
+            color_deuteranopia: grade.color_deuteranopia,
+            color_tritanopia: grade.color_tritanopia,
+            color_protanopia: grade.color_protanopia,
         }
     }
 }

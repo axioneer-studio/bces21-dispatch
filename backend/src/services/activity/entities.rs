@@ -339,6 +339,8 @@ pub static EMPLOYEE: Entity = entity(
 pub static GRADE: Entity = entity(
     ["a ajouté le grade", "a modifié le grade", "a supprimé le grade"],
     "SELECT id::text, name, json_build_object('Nom', name, 'Niveau', level, 'Couleur', color, \
+       'Couleur deutéranopie', color_deuteranopia, 'Couleur tritanopie', color_tritanopia, \
+       'Couleur protanopie', color_protanopia, \
        'Direction', is_direction, 'Essai', is_trial, 'Formation', is_training, \
        'Info Google Sheets', google_sheets_info_enabled, '~Droits', permissions) FROM grades",
 );

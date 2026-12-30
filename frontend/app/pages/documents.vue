@@ -1218,6 +1218,7 @@ const savingAccess = ref(false)
 /** Ceux qui voient le dossier peuvent en modifier le contenu. */
 const accessMembersCanEdit = ref(false)
 
+const { gradeColor } = useGradeColors()
 const accessSections = computed<AccessSection[]>(() => [
   {
     kind: 'grades',
@@ -1227,7 +1228,7 @@ const accessSections = computed<AccessSection[]>(() => [
     options: grades.value.map((grade) => ({
       id: grade.id,
       name: grade.name,
-      color: grade.color,
+      color: gradeColor(grade.name, grade.color),
     })),
   },
   {
@@ -1316,43 +1317,6 @@ const accessSummary = computed(() => {
 })
 const accessEmpty = computed(() => ACCESS_KINDS.every((kind) => !accessIds[kind].length))
 
-const accessSelects: Partial<Record<AccessKind, HTMLElement | null>> = {}
-let accessSearchInput: HTMLInputElement | null = null
-const openAccessSelect = ref<AccessKind | null>(null)
-const accessSearch = ref('')
-
-function selectedOptions(section: AccessSection) {
-  return section.options.filter((option) => accessIds[section.kind].includes(option.id))
-}
-
-function filteredOptions(section: AccessSection) {
-  const query = accessSearch.value.trim().toLocaleLowerCase('fr')
-  return query
-    ? section.options.filter((option) =>
-        option.name.toLocaleLowerCase('fr').includes(query),
-      )
-    : section.options
-}
-
-function openSelect(kind: AccessKind) {
-  openAccessSelect.value = kind
-  accessSearch.value = ''
-  nextTick(() => accessSearchInput?.focus())
-}
-
-function setAccessSearchInput(el: unknown) {
-  accessSearchInput = el as HTMLInputElement | null
-}
-
-function setAccessSelect(kind: AccessKind, el: unknown) {
-  accessSelects[kind] = el as HTMLElement | null
-}
-
-function toggleSelect(kind: AccessKind) {
-  if (openAccessSelect.value === kind) openAccessSelect.value = null
-  else openSelect(kind)
-}
-
 function toggleAccess(kind: AccessKind, id: number) {
   accessIds[kind] = accessIds[kind].includes(id)
     ? accessIds[kind].filter((item) => item !== id)
@@ -1363,30 +1327,16 @@ function clearAccess() {
   for (const kind of ACCESS_KINDS) accessIds[kind] = []
 }
 
-/** Clic hors de la liste ouverte : elle se referme. */
-function onAccessSelectOutside(event: PointerEvent) {
-  const kind = openAccessSelect.value
-  if (kind && !accessSelects[kind]?.contains(event.target as Node)) {
-    openAccessSelect.value = null
-  }
-}
-onMounted(() => document.addEventListener('pointerdown', onAccessSelectOutside, true))
-onBeforeUnmount(() =>
-  document.removeEventListener('pointerdown', onAccessSelectOutside, true),
-)
-
 function openAccess(folder: DocFolder) {
   accessFolder.value = folder
   for (const kind of ACCESS_KINDS) accessIds[kind] = [...folderAccessIds(folder, kind)]
   accessMembersCanEdit.value = folder.members_can_edit
   accessError.value = ''
-  openAccessSelect.value = null
   accessVisible.value = true
 }
 
 function closeAccessDialog() {
   if (savingAccess.value) return
-  openAccessSelect.value = null
   accessVisible.value = false
 }
 
@@ -3208,105 +3158,26 @@ onBeforeUnmount(onLassoUp)
                 <NuxtLink to="/poles-specialites">Pôles et spécialités</NuxtLink>.
               </template>
             </p>
-            <div
-              v-else
-              :ref="(el) => setAccessSelect(section.kind, el)"
-              class="documents-multiselect"
-              :class="{ 'is-open': openAccessSelect === section.kind }"
-            >
+            <label v-else class="documents-access__field">
               <span class="documents-field__label">{{ section.label }}</span>
-              <div
-                class="documents-multiselect__control"
-                role="combobox"
-                tabindex="0"
-                aria-haspopup="listbox"
-                :aria-label="section.label"
-                :aria-expanded="openAccessSelect === section.kind"
-                @click="toggleSelect(section.kind)"
-                @keydown.enter.prevent="toggleSelect(section.kind)"
-                @keydown.space.prevent="toggleSelect(section.kind)"
-                @keydown.down.prevent="openSelect(section.kind)"
-              >
-                <span
-                  v-if="!accessIds[section.kind].length"
-                  class="documents-multiselect__placeholder"
-                >
-                  Aucun {{ section.singular }} coché
-                </span>
-                <span
-                  v-for="option in selectedOptions(section)"
-                  :key="option.id"
-                  class="documents-multiselect__chip"
-                  :style="option.color ? { '--chip': option.color } : undefined"
-                >
-                  {{ optionLabel(option) }}
-                  <button
-                    type="button"
-                    :aria-label="`Retirer ${option.name}`"
-                    @click.stop="toggleAccess(section.kind, option.id)"
-                  >
-                    <Icon name="lucide:x" size="11" />
-                  </button>
-                </span>
-                <Icon
-                  name="lucide:chevron-down"
-                  size="15"
-                  class="documents-multiselect__chevron"
-                />
-              </div>
-              <div
-                v-if="openAccessSelect === section.kind"
-                class="documents-multiselect__panel"
-              >
-                <input
-                  :ref="setAccessSearchInput"
-                  v-model="accessSearch"
-                  type="search"
-                  class="documents-multiselect__search"
-                  :placeholder="`Rechercher un ${section.singular}…`"
-                  :aria-label="`Rechercher un ${section.singular}`"
-                  @keydown.escape.stop.prevent="openAccessSelect = null"
-                />
-                <ul role="listbox" aria-multiselectable="true">
-                  <li
-                    v-for="option in filteredOptions(section)"
-                    :key="option.id"
-                    role="option"
-                    :aria-selected="accessIds[section.kind].includes(option.id)"
-                    :class="{
-                      'is-selected': accessIds[section.kind].includes(option.id),
-                    }"
-                    @click="toggleAccess(section.kind, option.id)"
-                  >
-                    <span
-                      v-if="option.color"
-                      class="documents-access__dot"
-                      :style="{ background: option.color }"
-                    />
-                    <span
-                      v-else-if="option.emoji"
-                      class="documents-access__emoji"
-                      aria-hidden="true"
-                    >
-                      {{ option.emoji }}
-                    </span>
-                    <span>{{ option.name }}</span>
-                    <Icon
-                      v-if="accessIds[section.kind].includes(option.id)"
-                      name="lucide:check"
-                      size="14"
-                      class="documents-multiselect__check"
-                    />
-                  </li>
-                  <li
-                    v-if="!filteredOptions(section).length"
-                    class="documents-multiselect__empty"
-                  >
-                    Aucun {{ section.singular }} trouvé.
-                  </li>
-                </ul>
-              </div>
-            </div>
+              <SelectMenu
+                chips
+                :selected="accessIds[section.kind].map(String)"
+                :label="section.label"
+                :placeholder="`Aucun ${section.singular} coché`"
+                :groups="[
+                  {
+                    options: section.options.map((option) => ({
+                      value: String(option.id),
+                      label: option.name,
+                      color: option.color ?? undefined,
+                      emoji: option.emoji ?? undefined,
+                    })),
+                  },
+                ]"
+                @toggle="toggleAccess(section.kind, Number($event))"
+              />
+            </label>
           </template>
           <label class="documents-access__editors">
             <span>
@@ -4318,156 +4189,13 @@ onBeforeUnmount(onLassoUp)
   color: var(--dp-warn);
   vertical-align: -1px;
 }
-.documents-multiselect {
-  position: relative;
-  display: grid;
-  gap: 6px;
-}
 .documents-field__label {
   color: var(--dp-text-2);
   font-size: 11px;
   font-weight: 600;
 }
-.documents-multiselect__control {
-  display: flex;
-  min-height: 38px;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 34px 5px 8px;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 8px;
-  background: var(--dp-bg);
-  cursor: pointer;
-  position: relative;
-}
-.documents-multiselect__control:focus-visible,
-.documents-multiselect.is-open .documents-multiselect__control {
-  border-color: var(--dp-accent);
-  outline: none;
-}
-.documents-multiselect__placeholder {
-  padding-left: 2px;
-  color: var(--dp-text-dim);
-  font-size: 12px;
-}
-.documents-multiselect__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--chip, var(--dp-text-2)) 55%, transparent);
-  border-radius: 999px;
-  color: var(--dp-text);
-  background: color-mix(in srgb, var(--chip, var(--dp-text-2)) 18%, transparent);
-  font-size: 11px;
-  font-weight: 600;
-}
-.documents-multiselect__chip button {
-  display: grid;
-  width: 16px;
-  height: 16px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-.documents-multiselect__chip button:hover {
-  background: color-mix(in srgb, var(--chip) 35%, transparent);
-}
-.documents-multiselect__chevron {
-  position: absolute;
-  top: 50%;
-  right: 10px;
-  color: var(--dp-text-dim);
-  transform: translateY(-50%);
-  transition: transform 0.15s ease;
-}
-.documents-multiselect.is-open .documents-multiselect__chevron {
-  transform: translateY(-50%) rotate(180deg);
-}
 /* Dans le flux de la fenêtre (qui défile) : la liste n'est jamais coupée. */
-/* La fenêtre des accès laisse déborder la liste des grades (sinon elle serait
-   coupée et ferait défiler la fenêtre). */
-.documents-dialog:has(.documents-multiselect),
-.documents-dialog:has(.documents-multiselect) .documents-dialog__body {
-  overflow: visible;
-}
-/* Par-dessus les champs suivants le temps de choisir, au lieu de les pousser. */
-.documents-multiselect__panel {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  display: grid;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 10px;
-  background: var(--dp-panel);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 0.35);
-}
-.documents-multiselect__search {
-  height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--dp-line);
-  border-radius: 7px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 12px;
-}
-.documents-multiselect__search:focus {
-  border-color: var(--dp-accent);
-  outline: none;
-}
-.documents-multiselect__panel ul {
-  display: grid;
-  gap: 2px;
-  max-height: 220px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.documents-multiselect__panel li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: 6px;
-  color: var(--dp-text);
-  font-size: 12px;
-  cursor: pointer;
-}
-.documents-multiselect__panel li:hover {
-  background: var(--dp-bg);
-}
-.documents-multiselect__panel li.is-selected {
-  background: var(--dp-accent-soft);
-}
-.documents-multiselect__check {
-  margin-left: auto;
-  color: var(--dp-accent);
-}
-.documents-multiselect__panel li.documents-multiselect__empty {
-  color: var(--dp-text-dim);
-  cursor: default;
-}
-.documents-access__dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 8px;
-  border-radius: 50%;
-}
-.documents-access__emoji {
-  flex: 0 0 auto;
-  line-height: 1;
-}
+
 .documents-access__summary,
 .documents-access__inherited {
   display: flex;
@@ -5188,31 +4916,12 @@ onBeforeUnmount(onLassoUp)
   font-size: 11.5px;
   line-height: 1.5;
 }
-.documents-access-form .documents-multiselect {
-  gap: 7px;
-}
 .documents-access-form .documents-field__label {
   color: var(--dp-text-dim);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-.documents-access-form .documents-multiselect__control {
-  border-color: var(--dp-line);
-  border-radius: 10px;
-  background: var(--dp-panel-2);
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.documents-access-form .documents-multiselect__control:hover {
-  border-color: var(--dp-line-strong);
-}
-.documents-access-form .documents-multiselect__control:focus-visible,
-.documents-access-form .documents-multiselect.is-open .documents-multiselect__control {
-  border-color: var(--dp-accent-line);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
 }
 .documents-access-form .documents-access__editors {
   align-items: center;
@@ -6049,5 +5758,16 @@ onBeforeUnmount(onLassoUp)
 }
 .confirm-panel:has(.documents-access-form) > .confirm-footer {
   border-radius: 0 0 16px 16px;
+}
+
+.documents-access-form {
+  --select-height: 38px;
+  --select-radius: 10px;
+  --select-bg: var(--dp-panel-2);
+  --select-font: 12px;
+}
+.documents-access__field {
+  display: grid;
+  gap: 7px;
 }
 </style>

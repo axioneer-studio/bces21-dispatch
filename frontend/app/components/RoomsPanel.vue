@@ -273,47 +273,33 @@ const sortedEmployees = computed(() =>
     }),
 )
 
-// --- Liste à choix multiple des médecins (même modèle que les accès des dossiers) ---
+// --- Médecins ayant affecté le patient ---
 
 const LSES = 'LSES'
-const doctorSelect = ref<HTMLElement | null>(null)
-const doctorSearchInput = ref<HTMLInputElement | null>(null)
-const doctorSelectOpen = ref(false)
-const doctorSearch = ref('')
-
-/** Médecins puis le LSES, toujours proposé en dernier. */
-const doctorOptions = computed(() => [
-  ...sortedEmployees.value.map((employee) => ({
+const { gradeColor } = useGradeColors()
+/** Médecins, puis le LSES et les noms déjà saisis qui ne sont plus dans la liste. */
+const doctorGroups = computed(() => {
+  const doctors = sortedEmployees.value.map((employee) => ({
     value: employeeLabel(employee),
     label: employeeLabel(employee),
-    grade: employee.grade_name,
-    color: employee.grade_color,
-  })),
-  { value: LSES, label: LSES, grade: null, color: null },
-])
-const filteredDoctors = computed(() => {
-  const query = doctorSearch.value.trim().toLocaleLowerCase('fr')
-  if (!query) return doctorOptions.value
-  return doctorOptions.value.filter((option) =>
-    `${option.label} ${option.grade ?? ''}`.toLocaleLowerCase('fr').includes(query),
-  )
+    short: employeeFirstName(employee),
+    note: employee.grade_name ?? undefined,
+    color: gradeColor(employee.grade_name, employee.grade_color) ?? undefined,
+  }))
+  const known = new Set([LSES, ...doctors.map((doctor) => doctor.value)])
+  return [
+    { label: 'Médecins', options: doctors },
+    {
+      label: 'Autres',
+      options: [
+        { value: LSES, label: LSES, color: 'var(--dp-info)' },
+        ...selectedDoctors.value
+          .filter((value) => !known.has(value))
+          .map((value) => ({ value, label: value })),
+      ],
+    },
+  ]
 })
-
-function doctorChipLabel(value: string) {
-  const employee = employees.value.find((candidate) => employeeLabel(candidate) === value)
-  return employee ? employeeFirstName(employee) : value.split(/\s+/)[0]
-}
-
-function openDoctorSelect() {
-  doctorSelectOpen.value = true
-  doctorSearch.value = ''
-  nextTick(() => doctorSearchInput.value?.focus())
-}
-
-function toggleDoctorSelect() {
-  if (doctorSelectOpen.value) doctorSelectOpen.value = false
-  else openDoctorSelect()
-}
 
 function toggleDoctor(value: string) {
   selectedDoctors.value = selectedDoctors.value.includes(value)
@@ -321,21 +307,14 @@ function toggleDoctor(value: string) {
     : [...selectedDoctors.value, value]
 }
 
-/** Clic hors de la liste : elle se referme. */
-function onDoctorSelectOutside(event: PointerEvent) {
-  if (doctorSelectOpen.value && !doctorSelect.value?.contains(event.target as Node)) {
-    doctorSelectOpen.value = false
-  }
-}
-onMounted(() => document.addEventListener('pointerdown', onDoctorSelectOutside, true))
-onBeforeUnmount(() =>
-  document.removeEventListener('pointerdown', onDoctorSelectOutside, true),
-)
-
 function reasonColor(name: string) {
   const reason = reasons.value.find((candidate) => candidate.name === name)
   return reason?.color ?? reasonColors.value[name] ?? `hsl(${reasonHue(name)} 70% 58%)`
 }
+
+/** Sans les espaces ni les caractères invisibles du début, qui décalaient le nom. */
+const reasonLabel = (name: string) =>
+  name.replace(/^[\s\u200b-\u200f\ufeff]+/, '') || name
 
 async function setReasonColor(reason: BedReason, color: string) {
   const previous = reason.color
@@ -1019,94 +998,19 @@ function deleteReason(reason: BedReason) {
             <span class="rooms-form__label"
               >Date d’arrivée <i aria-hidden="true">*</i></span
             >
-            <input v-model="form.arrival_date" type="date" required />
+            <DateField v-model="form.arrival_date" label="Date d’arrivée" required />
           </label>
-          <div
-            ref="doctorSelect"
-            class="rooms-form__wide doctor-select"
-            :class="{ 'is-open': doctorSelectOpen }"
-          >
-            <span class="doctor-select__label">Médecin(s) ayant affecté le patient</span>
-            <div
-              class="doctor-select__control"
-              role="combobox"
-              tabindex="0"
-              aria-haspopup="listbox"
-              :aria-expanded="doctorSelectOpen"
-              @click="toggleDoctorSelect"
-              @keydown.enter.prevent="toggleDoctorSelect"
-              @keydown.space.prevent="toggleDoctorSelect"
-              @keydown.down.prevent="openDoctorSelect"
-            >
-              <span v-if="!selectedDoctors.length" class="doctor-select__placeholder">
-                Sélectionner un ou plusieurs médecins
-              </span>
-              <span
-                v-for="value in selectedDoctors"
-                :key="value"
-                class="doctor-select__chip"
-                :class="{ 'is-lses': value === LSES }"
-                :style="{
-                  '--chip':
-                    doctorOptions.find((option) => option.value === value)?.color ??
-                    undefined,
-                }"
-              >
-                {{ doctorChipLabel(value) }}
-                <button
-                  type="button"
-                  :aria-label="`Retirer ${value}`"
-                  @click.stop="toggleDoctor(value)"
-                >
-                  <Icon name="lucide:x" size="11" />
-                </button>
-              </span>
-              <Icon name="lucide:chevron-down" size="15" class="doctor-select__chevron" />
-            </div>
-            <div v-if="doctorSelectOpen" class="doctor-select__panel">
-              <input
-                ref="doctorSearchInput"
-                v-model="doctorSearch"
-                type="search"
-                class="doctor-select__search"
-                placeholder="Rechercher un médecin…"
-                aria-label="Rechercher un médecin"
-                @keydown.escape.stop.prevent="doctorSelectOpen = false"
-              />
-              <ul role="listbox" aria-multiselectable="true">
-                <li
-                  v-for="option in filteredDoctors"
-                  :key="option.value"
-                  role="option"
-                  :aria-selected="selectedDoctors.includes(option.value)"
-                  :class="{
-                    'is-selected': selectedDoctors.includes(option.value),
-                    'is-extra': option.value === LSES,
-                  }"
-                  @click="toggleDoctor(option.value)"
-                >
-                  <span
-                    class="doctor-select__dot"
-                    :class="{ 'is-lses': option.value === LSES }"
-                    :style="{ background: option.color ?? 'var(--dp-text-dim)' }"
-                  />
-                  <span>{{ option.label }}</span>
-                  <small v-if="option.grade" class="doctor-select__grade">{{
-                    option.grade
-                  }}</small>
-                  <Icon
-                    v-if="selectedDoctors.includes(option.value)"
-                    name="lucide:check"
-                    size="14"
-                    class="doctor-select__check"
-                  />
-                </li>
-                <li v-if="!filteredDoctors.length" class="doctor-select__empty">
-                  Aucun médecin trouvé.
-                </li>
-              </ul>
-            </div>
-          </div>
+          <label class="rooms-form__wide">
+            <span class="rooms-form__label">Médecin(s) ayant affecté le patient</span>
+            <SelectMenu
+              chips
+              :selected="selectedDoctors"
+              label="Médecin(s) ayant affecté le patient"
+              placeholder="Sélectionner un ou plusieurs médecins"
+              :groups="doctorGroups"
+              @toggle="toggleDoctor"
+            />
+          </label>
           <label class="rooms-form__wide">
             <span class="rooms-form__label">Accident</span>
             <input
@@ -1118,13 +1022,28 @@ function deleteReason(reason: BedReason) {
           </label>
           <label :class="{ 'rooms-form__wide': reasonChoice !== OTHER_REASON }">
             <span class="rooms-form__label">Raison de la présence</span>
-            <select v-model="reasonChoice">
-              <option value="">Non précisée</option>
-              <option v-for="reason in reasons" :key="reason.id" :value="reason.name">
-                {{ reason.name }}
-              </option>
-              <option :value="OTHER_REASON">Autre…</option>
-            </select>
+            <SelectMenu
+              v-model="reasonChoice"
+              label="Raison de la présence"
+              tiles
+              :groups="[
+                {
+                  options: [
+                    ...reasons.map((reason) => ({
+                      value: reason.name,
+                      label: reasonLabel(reason.name),
+                      color: reasonColor(reason.name),
+                    })),
+                  ],
+                },
+                {
+                  options: [
+                    { value: '', label: 'Non précisée' },
+                    { value: OTHER_REASON, label: 'Autre…', icon: 'lucide:pencil' },
+                  ],
+                },
+              ]"
+            />
           </label>
           <label v-if="reasonChoice === OTHER_REASON">
             <span class="rooms-form__label">Autre raison</span>
@@ -1215,11 +1134,10 @@ function deleteReason(reason: BedReason) {
               />
               Couleur
             </label>
-            <input
+            <ColorField
               v-if="bedColor"
               v-model="bedColor"
-              type="color"
-              aria-label="Couleur du lieu d'intervention"
+              label="Couleur du lieu d’intervention"
             />
           </div>
         </div>
@@ -1283,11 +1201,10 @@ function deleteReason(reason: BedReason) {
               />
               Couleur
             </label>
-            <input
+            <ColorField
               v-if="roomColor"
               v-model="roomColor"
-              type="color"
-              aria-label="Couleur du lieu d'intervention"
+              label="Couleur du lieu d’intervention"
             />
           </div>
         </div>
@@ -1352,19 +1269,11 @@ function deleteReason(reason: BedReason) {
                 >{{ reason.name }}</span
               >
               <div class="reason-actions">
-                <label
-                  class="reason-color"
-                  :aria-label="`Couleur de la raison ${reason.name}`"
-                  :title="`Modifier la couleur de ${reason.name}`"
-                >
-                  <input
-                    type="color"
-                    :value="reasonColor(reason.name)"
-                    @change="
-                      setReasonColor(reason, ($event.target as HTMLInputElement).value)
-                    "
-                  />
-                </label>
+                <ColorField
+                  :model-value="reasonColor(reason.name)"
+                  :label="`Couleur de la raison ${reason.name}`"
+                  @change="setReasonColor(reason, $event)"
+                />
                 <button
                   type="button"
                   class="rooms-button rooms-button--danger"
@@ -1976,46 +1885,6 @@ function deleteReason(reason: BedReason) {
   min-height: 28px;
   padding: 0;
 }
-.reason-color {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  min-width: 34px;
-  max-width: 34px;
-  flex: 0 0 34px;
-  border: 1px solid var(--dp-line);
-  border: 2px solid color-mix(in srgb, var(--reason-color) 55%, var(--dp-line));
-  border-radius: 11px;
-  cursor: pointer;
-  overflow: hidden;
-  background: var(--dp-bg);
-}
-.reason-color input {
-  width: 38px !important;
-  height: 38px !important;
-  min-width: 38px !important;
-  max-width: 38px !important;
-  min-height: 38px !important;
-  max-height: 38px !important;
-  inline-size: 38px !important;
-  block-size: 38px !important;
-  aspect-ratio: 1 / 1;
-  padding: 0 !important;
-  border: 0;
-  box-sizing: border-box;
-  appearance: none;
-  cursor: pointer;
-  background: transparent;
-}
-.reason-color input::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.reason-color input::-webkit-color-swatch {
-  border: 0;
-  border-radius: 8px;
-}
-
 .rooms-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2048,8 +1917,7 @@ function deleteReason(reason: BedReason) {
   font-size: 11px;
   font-weight: 650;
 }
-.rooms-form input:not([type='checkbox'], [type='radio']),
-.rooms-form select {
+.rooms-form input:not([type='checkbox'], [type='radio']) {
   width: 100%;
   min-height: 40px;
   border: 1px solid var(--dp-line);
@@ -2060,173 +1928,8 @@ function deleteReason(reason: BedReason) {
   font: inherit;
   font-size: 12px;
 }
-.rooms-form select {
-  cursor: pointer;
-}
-.doctor-select {
-  position: relative;
-  display: grid;
-  gap: 6px;
-}
-.doctor-select__label {
-  color: var(--dp-text-2);
-  font-size: 11px;
-  font-weight: 600;
-}
-.doctor-select__control {
-  display: flex;
-  min-height: 38px;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 34px 5px 8px;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 8px;
-  background: var(--dp-bg);
-  cursor: pointer;
-  position: relative;
-}
-.doctor-select__control:focus-visible,
-.doctor-select.is-open .doctor-select__control {
-  border-color: var(--dp-accent);
-  outline: none;
-}
-.doctor-select__placeholder {
-  padding-left: 2px;
-  color: var(--dp-text-dim);
-  font-size: 12px;
-}
-.doctor-select__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--chip) 55%, transparent);
-  border-radius: 999px;
-  color: var(--dp-text);
-  background: color-mix(in srgb, var(--chip) 18%, transparent);
-  font-size: 11px;
-  font-weight: 600;
-}
-/* LSES : bleu et pointillés, comme les tuiles temporaires du Dispatch. */
-.doctor-select__chip.is-lses {
-  border: 1px dashed var(--dp-info-line);
-  color: var(--dp-info);
-  background: var(--dp-info-soft);
-  font-weight: 800;
-  letter-spacing: 0.06em;
-}
-.doctor-select__dot.is-lses {
-  background: var(--dp-info) !important;
-}
-.doctor-select__chip button {
-  display: grid;
-  width: 16px;
-  height: 16px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-.doctor-select__chip button:hover {
-  background: color-mix(in srgb, var(--chip) 35%, transparent);
-}
-.doctor-select__chevron {
-  position: absolute;
-  top: 50%;
-  right: 10px;
-  color: var(--dp-text-dim);
-  transform: translateY(-50%);
-  transition: transform 0.15s ease;
-}
-.doctor-select.is-open .doctor-select__chevron {
-  transform: translateY(-50%) rotate(180deg);
-}
 /* Dans le flux de la fenêtre (qui défile) : la liste n'est jamais coupée. */
-/* Par-dessus les champs suivants le temps de choisir, au lieu de les pousser. */
-.doctor-select__panel {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  display: grid;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--dp-line-strong);
-  border-radius: 10px;
-  background: var(--dp-panel);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 0.35);
-}
-.doctor-select__search {
-  height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--dp-line);
-  border-radius: 7px;
-  color: var(--dp-text);
-  background: var(--dp-bg);
-  font: inherit;
-  font-size: 12px;
-}
-.doctor-select__search:focus {
-  border-color: var(--dp-accent);
-  outline: none;
-}
-.doctor-select__panel ul {
-  display: grid;
-  gap: 2px;
-  max-height: 220px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.doctor-select__panel li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: 6px;
-  color: var(--dp-text);
-  font-size: 12px;
-  cursor: pointer;
-}
-.doctor-select__panel li:hover {
-  background: var(--dp-bg);
-}
-.doctor-select__panel li.is-selected {
-  background: var(--dp-accent-soft);
-}
-.doctor-select__check {
-  margin-left: auto;
-  color: var(--dp-accent);
-}
-.doctor-select__panel li.doctor-select__empty {
-  color: var(--dp-text-dim);
-  cursor: default;
-}
-.doctor-select__dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 8px;
-  border-radius: 50%;
-}
-/* Grade à droite du nom ; LSES séparé des médecins par un trait. */
-.doctor-select__grade {
-  margin-left: auto;
-  color: var(--dp-text-dim);
-  font-size: 10px;
-}
-.doctor-select__grade + .doctor-select__check {
-  margin-left: 6px;
-}
-.doctor-select__panel li.is-extra {
-  margin-top: 4px;
-  border-top: 1px solid var(--dp-line);
-}
+
 /* Case à cocher sur une ligne : « Lieu d'intervention », « Lieu de consultation ». */
 .rooms-form > label.rooms-check {
   display: flex;
@@ -2290,33 +1993,8 @@ function deleteReason(reason: BedReason) {
   accent-color: var(--dp-accent);
   cursor: pointer;
 }
-.rooms-color-field > input[type='color'] {
-  width: 34px !important;
-  height: 34px !important;
-  min-width: 34px !important;
-  max-width: 34px !important;
-  min-height: 34px !important;
-  max-height: 34px !important;
-  inline-size: 34px !important;
-  block-size: 34px !important;
-  aspect-ratio: 1 / 1;
+.rooms-color-field > .color-field {
   margin-left: auto;
-  padding: 0 !important;
-  border: 2px solid color-mix(in srgb, var(--dp-accent) 35%, var(--dp-line));
-  border-radius: 11px;
-  background: transparent;
-  box-sizing: border-box;
-  appearance: none;
-  cursor: pointer;
-}
-.rooms-color-field > input[type='color']::-webkit-color-swatch-wrapper,
-.admin-status-row__color input[type='color']::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.rooms-color-field > input[type='color']::-webkit-color-swatch,
-.admin-status-row__color input[type='color']::-webkit-color-swatch {
-  border: 0;
-  border-radius: 8px;
 }
 .rooms-form__choices {
   display: flex;
@@ -2363,7 +2041,6 @@ function deleteReason(reason: BedReason) {
   outline: 2px solid var(--dp-accent);
   outline-offset: 2px;
 }
-.rooms-form select:focus-visible,
 .rooms-form input:focus-visible {
   border-color: var(--dp-accent-line);
   outline: 2px solid color-mix(in srgb, var(--dp-accent) 24%, transparent);
@@ -2517,7 +2194,6 @@ function deleteReason(reason: BedReason) {
   gap: 7px;
 }
 .rooms-form__label,
-.doctor-select__label,
 .rooms-form__choices legend {
   color: var(--dp-text-dim);
   font-size: 10px;
@@ -2529,15 +2205,10 @@ function deleteReason(reason: BedReason) {
   color: var(--dp-danger);
   font-style: normal;
 }
-.doctor-select {
-  gap: 7px;
-}
 .rooms-form__choices legend {
   margin-bottom: 7px;
 }
-.rooms-form input:not([type='checkbox'], [type='radio']),
-.rooms-form select,
-.doctor-select__control {
+.rooms-form input:not([type='checkbox'], [type='radio']) {
   min-height: 38px;
   border: 1px solid var(--dp-line);
   border-radius: 10px;
@@ -2549,35 +2220,13 @@ function deleteReason(reason: BedReason) {
 .rooms-form input:not([type='checkbox'], [type='radio'])::placeholder {
   color: var(--dp-text-dim);
 }
-.rooms-form input:not([type='checkbox'], [type='radio']):hover,
-.rooms-form select:hover,
-.doctor-select__control:hover {
+.rooms-form input:not([type='checkbox'], [type='radio']):hover {
   border-color: var(--dp-line-strong);
 }
-.rooms-form select:focus-visible,
-.rooms-form input:focus-visible,
-.doctor-select__control:focus-visible,
-.doctor-select.is-open .doctor-select__control {
+.rooms-form input:focus-visible {
   border-color: var(--dp-accent-line);
   outline: 0;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dp-accent) 16%, transparent);
-}
-.rooms-form select {
-  --chevron: var(--dp-text-dim);
-  padding-right: 30px;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--chevron) 50%),
-    linear-gradient(135deg, var(--chevron) 50%, transparent 50%);
-  background-position:
-    calc(100% - 16px) 52%,
-    calc(100% - 11px) 52%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-.rooms-form select:hover {
-  --chevron: var(--dp-accent);
 }
 
 .rooms-form__choices {
@@ -2659,5 +2308,18 @@ function deleteReason(reason: BedReason) {
 .hospital-header__chip strong {
   color: var(--dp-text);
   font-weight: 750;
+}
+
+.rooms-form {
+  --select-height: 38px;
+  --select-radius: 10px;
+  --select-bg: var(--dp-panel-2);
+  --select-font: 12px;
+}
+
+.rooms-form .date-field {
+  --field-height: 38px;
+  --field-radius: 10px;
+  --field-bg: var(--dp-panel-2);
 }
 </style>

@@ -83,6 +83,10 @@ async function validateAstretien() {
 }
 
 const profile = ref<EmployeeProfile | null>(null)
+const { gradeColor } = useGradeColors()
+const shownGradeColor = computed(() =>
+  gradeColor(profile.value?.grade_name, profile.value?.grade_color),
+)
 const loading = ref(false)
 const error = ref('')
 const avatarFailed = ref(false)
@@ -174,7 +178,7 @@ watch(employeeId, async (id) => {
         role="dialog"
         aria-modal="true"
         aria-labelledby="td-name"
-        :style="profile?.grade_color ? { '--td-grade': profile.grade_color } : undefined"
+        :style="shownGradeColor ? { '--td-grade': shownGradeColor } : undefined"
       >
         <div class="td-banner" aria-hidden="true" />
         <button

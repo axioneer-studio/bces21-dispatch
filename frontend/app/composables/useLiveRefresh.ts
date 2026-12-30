@@ -23,6 +23,8 @@ function typing() {
   const element = document.activeElement as HTMLElement | null
   if (!element) return false
   if (element.isContentEditable) return true
+  // Menu de choix ouvert : sa liste a le focus.
+  if (element.closest('.select-menu__panel')) return true
   if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)
     return true
   if (element instanceof HTMLInputElement)
