@@ -107,7 +107,27 @@ function showActive() {
   )
 }
 
+/** Au doigt, chercher ouvre un clavier qui change la taille de l'écran. */
+const touch = useMediaQuery('(pointer: coarse)')
+/** Téléphone : la liste monte du bas (même règle que dans les styles). */
+const phone = useMediaQuery(
+  '(max-width: 760px), (max-width: 1023px) and (max-height: 500px)',
+)
+
 function place() {
+  if (phone.value) {
+    // Partie visible : la liste reste au-dessus du clavier.
+    const view = window.visualViewport
+    const height = view?.height ?? innerHeight
+    const hidden = innerHeight - height - (view?.offsetTop ?? 0)
+    position.value = {
+      left: '0',
+      right: '0',
+      bottom: `${Math.max(0, hidden)}px`,
+      maxHeight: `${Math.round(height * 0.85)}px`,
+    }
+    return
+  }
   const box = trigger.value?.getBoundingClientRect()
   if (!box) return
   const below = innerHeight - box.bottom - MARGIN * 2
@@ -139,7 +159,9 @@ function onToggle(event: Event) {
   if (!open.value) return
   place()
   activeIndex.value = Math.max(0, shown.value.findIndex(isSelected))
-  ;(input.value ?? list.value)?.focus()
+  // Au doigt, le clavier ne sort que si l'on touche la recherche.
+  const target = touch.value ? list.value : (input.value ?? list.value)
+  target?.focus({ preventScroll: true })
   showActive()
 }
 
@@ -201,12 +223,23 @@ function openWithArrow() {
   if (!open.value) menu.value?.showPopover()
 }
 
-// La liste ne suit pas son bouton : elle se ferme si la page bouge.
-useEventListener('resize', () => open.value && close())
+// À la souris, la liste se ferme si la page bouge. Au doigt elle se replace : la
+// fermer empêcherait de chercher, le clavier faisant lui-même bouger la page.
+function onPageMove() {
+  if (!open.value) return
+  if (touch.value || phone.value) place()
+  else close()
+}
+useEventListener('resize', onPageMove)
+useEventListener(
+  () => (import.meta.client ? window.visualViewport : null),
+  'resize',
+  onPageMove,
+)
 useEventListener(
   'scroll',
   (event: Event) => {
-    if (open.value && !menu.value?.contains(event.target as Node)) close()
+    if (!menu.value?.contains(event.target as Node)) onPageMove()
   },
   { capture: true, passive: true },
 )
@@ -264,11 +297,13 @@ useEventListener(
       @click="onPanelClick"
       @keydown="onKeydown"
     >
+      <p class="select-menu__title" aria-hidden="true">{{ label }}</p>
       <label v-if="opened && searchable" class="select-menu__search">
         <Icon name="lucide:search" size="14" />
         <input
           ref="input"
           v-model="search"
+          class="select-menu__field"
           type="text"
           placeholder="Rechercher…"
           role="combobox"
@@ -433,6 +468,10 @@ useEventListener(
     opacity: 0;
     transform: translateY(-4px);
   }
+}
+
+.select-menu__title {
+  display: none;
 }
 
 .select-menu__search {
@@ -642,6 +681,48 @@ useEventListener(
   }
   .select-menu__option {
     min-height: 42px;
+  }
+}
+
+/* Téléphone : panneau en bas, sur toute la largeur. */
+@media (max-width: 760px), (max-width: 1023px) and (max-height: 500px) {
+  .select-menu__panel {
+    width: 100%;
+    max-width: none;
+    border-width: 1px 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+  .select-menu__panel::backdrop {
+    background: rgb(5 8 11 / 0.6);
+  }
+  .select-menu__panel:popover-open {
+    animation: select-menu-sheet 0.22s ease-out;
+  }
+  .select-menu__title {
+    display: block;
+    flex: none;
+    padding: 14px 16px 6px;
+    color: var(--dp-text-2);
+    font-size: 14px;
+    font-weight: 650;
+    text-align: center;
+  }
+  .select-menu__search input.select-menu__field {
+    height: 48px;
+    font-size: 16px; /* Pas de zoom automatique sur iPhone. */
+  }
+  .select-menu__list {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .select-menu__option {
+    min-height: 48px;
+    font-size: 16px;
+  }
+}
+
+@keyframes select-menu-sheet {
+  from {
+    transform: translateY(100%);
   }
 }
 
