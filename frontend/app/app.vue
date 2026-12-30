@@ -7,7 +7,7 @@ const config = useRuntimeConfig()
 const route = useRoute()
 const tutorialEpoch = useState('tutorial-epoch', () => 0)
 /** Pages faites aussi pour le téléphone (le reste affiche « Écran trop petit »). */
-const ANY_SCREEN_PAGES = ['/', '/en-service', '/doc-api']
+const ANY_SCREEN_PAGES = ['/', '/doc-api', ...SMALL_SCREEN_PAGES]
 const anyScreen = computed(() => ANY_SCREEN_PAGES.includes(route.path))
 const toast = useAppToast()
 const appearance = useAppearance()
@@ -247,6 +247,8 @@ onMounted(() => {
   void loadAppearance()
   smallScreen = window.matchMedia(SMALL_SCREEN_QUERY)
   smallScreen.addEventListener('change', onSmallScreen)
+  // Page du serveur pas faite pour cet écran : on change une fois l'hydratation finie.
+  onNuxtReady(onSmallScreen)
 })
 watch(
   () => route.fullPath,
@@ -264,7 +266,7 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <NuxtRouteAnnouncer />
-    <!-- Connexion, « En service » et doc de l'API restent utilisables sur téléphone. -->
+    <!-- Connexion, « En service », Agenda et doc de l'API restent utilisables sur téléphone. -->
     <div class="app-shell" :class="{ 'app-shell--any-screen': anyScreen }">
       <NuxtLayout>
         <!-- Visite guidée : la page se recharge au début et à la fin (exemples ajoutés puis retirés). -->
@@ -283,8 +285,8 @@ onBeforeUnmount(() => {
   .app-shell:not(.app-shell--any-screen) {
     display: none;
   }
-  /* « En service » sur téléphone : pas de barre latérale, les autres pages
-     n'y sont pas utilisables. */
+  /* Pages du téléphone : pas de barre latérale, mais des onglets en bas
+     (cf. MobileTabBar). */
   .app-shell.app-shell--any-screen .sidebar {
     display: none;
   }

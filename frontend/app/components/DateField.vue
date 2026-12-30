@@ -344,6 +344,8 @@ watch(
       @click="onPanelClick"
       @keydown.enter.stop
     >
+      <!-- Téléphone seulement : le panneau cache le champ, on rappelle lequel. -->
+      <p class="date-panel__label" aria-hidden="true">{{ label }}</p>
       <div class="date-panel__body">
         <section v-if="hasDate" class="date-panel__calendar">
           <header>
@@ -708,6 +710,130 @@ watch(
     padding: 10px 0 0;
     border-top: 1px solid var(--dp-line);
     border-left: 0;
+  }
+}
+.date-panel__label {
+  display: none;
+}
+/* Téléphone : le panneau monte du bas, sur toute la largeur, à la taille du
+   doigt. `!important` : la position près du champ est posée sur l'élément. */
+@media (max-width: 760px), (max-width: 1023px) and (max-height: 500px) {
+  .date-panel {
+    inset: auto 0 0 !important;
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - 16px) !important;
+    padding: 14px calc(16px + env(safe-area-inset-right))
+      calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    border-width: 1px 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+  .date-panel::backdrop {
+    background: rgb(5 8 11 / 0.6);
+  }
+  .date-panel:popover-open {
+    animation: date-sheet-in 0.22s ease-out;
+  }
+  .date-panel__label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--dp-text-2);
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .date-panel__body {
+    align-items: stretch;
+    gap: 10px;
+  }
+  .date-panel__calendar {
+    width: 100%;
+  }
+  .date-panel__calendar header {
+    margin-bottom: 2px;
+  }
+  .date-panel__calendar header button {
+    width: 44px;
+    height: 44px;
+  }
+  .date-panel__calendar header .date-panel__title {
+    font-size: 17px;
+  }
+  .date-panel__days [role='row'] {
+    grid-template-columns: repeat(7, 1fr);
+    justify-items: center;
+  }
+  .date-panel__days [role='columnheader'] {
+    font-size: 12.5px;
+  }
+  .date-panel__days button {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    font-size: 17px;
+  }
+  .date-panel__choices {
+    height: 278px;
+  }
+  .date-panel__choices button {
+    font-size: 16px;
+  }
+  .date-panel__time {
+    --wheel-width: 96px;
+    --wheel-height: 165px;
+    --wheel-font: 18px;
+    gap: 12px;
+    font-size: 22px;
+  }
+  .date-panel__calendar + .date-panel__time {
+    padding: 6px 0 0;
+  }
+  .date-panel footer {
+    gap: 8px;
+  }
+  .date-panel footer button {
+    min-height: 46px;
+    padding: 0 16px;
+    border-radius: 12px;
+    font-size: 16px;
+  }
+  .date-panel footer .is-primary.is-primary {
+    min-width: 112px;
+  }
+}
+/* À l'horizontale : le calendrier et l'heure côte à côte. */
+@media (min-width: 561px) and (max-width: 1023px) and (max-height: 500px) {
+  .date-panel__body {
+    flex-direction: row;
+  }
+  .date-panel {
+    padding-top: 6px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .date-panel__label {
+    display: none;
+  }
+  .date-panel__days button {
+    width: 34px;
+    height: 32px;
+    font-size: 15px;
+  }
+  .date-panel__choices {
+    height: 218px;
+  }
+  .date-panel footer {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  .date-panel footer button {
+    min-height: 40px;
+  }
+  .date-panel__calendar + .date-panel__time {
+    padding: 0 0 0 14px;
+  }
+}
+@keyframes date-sheet-in {
+  from {
+    transform: translateY(100%);
   }
 }
 @media (prefers-reduced-motion: reduce) {

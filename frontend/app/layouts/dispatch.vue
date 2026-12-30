@@ -25,6 +25,7 @@ onBeforeUnmount(() => {
     <div class="dispatch-layout__main">
       <AppHeader />
       <slot />
+      <MobileTabBar />
     </div>
     <TileDetailDialog />
     <TemporaryTileDialog />

@@ -1,22 +1,13 @@
 <script setup lang="ts">
+import type {
+  AgendaCalendar as CalendarItem,
+  AgendaEvent as EventItem,
+} from '~/types/agenda'
+
 definePageMeta({ layout: 'dispatch' })
 useHead({ title: 'Agenda' })
 
 type View = 'day' | 'week' | 'month' | 'year' | 'agenda'
-type EventItem = {
-  id: number
-  calendar_id?: number | null
-  /** Employé visé (congé, anniversaire). */
-  employee_id?: number | null
-  title: string
-  starts_at: string
-  ends_at: string | null
-  all_day: boolean
-  location: string | null
-  description: string | null
-  color: string
-  is_automatic?: boolean
-}
 
 const requestHeaders = import.meta.server ? useRequestHeaders(['cookie']) : undefined
 const { data: currentUser, refresh: refreshCurrentUser } = await useAsyncData(
@@ -865,15 +856,6 @@ function upcomingTime(event: EventItem, date: Date) {
 }
 
 // --- Agendas (Événements, Congés…) ---
-type CalendarItem = {
-  id: number
-  name: string
-  color: string
-  position: number
-  event_count: number
-  /** Agenda des congés : permanent, ses événements visent un employé. */
-  is_leave?: boolean
-}
 const calendars = ref<CalendarItem[]>([])
 /** « Gérer l'hôpital » (ou Direction, super-admin) : ajouter, modifier, supprimer. */
 const canManageCalendars = ref(false)
@@ -1097,6 +1079,30 @@ watch([cursor, view], closeDayPopover)
         </div>
       </div>
     </AppHeaderResources>
+
+    <!-- Téléphone : son propre écran, le calendrier du PC n'y est pas affiché. -->
+    <AgendaPhone
+      v-model="cursor"
+      v-model:birthdays="birthdaysEnabled"
+      class="agenda-phone"
+      :events-for="eventsFor"
+      :upcoming="agendaDays"
+      :relative-day="relativeDay"
+      :today-key="todayKey"
+      :calendars="calendars"
+      :hidden-calendars="hiddenCalendars"
+      :can-manage-events="canManageEvents"
+      :can-manage-calendars="canManageCalendars"
+      :loading="loading"
+      :error="loadError"
+      :auth-required="authRequired"
+      @open="openEventDetails"
+      @create="openEditor($event)"
+      @retry="loadEvents"
+      @toggle-calendar="toggleCalendar"
+      @edit-calendar="openCalendarDialog"
+      @delete-calendar="requestDeleteCalendar"
+    />
 
     <div class="agenda-workspace">
       <aside class="agenda-sidebar">
@@ -3382,28 +3388,6 @@ watch([cursor, view], closeDayPopover)
 .time-grid--day .time-grid__event strong {
   font-size: 12.5px;
 }
-@media (max-width: 760px) {
-  .time-grid {
-    --gutter: 44px;
-  }
-  .upcoming-list {
-    padding: 4px 12px 16px;
-  }
-  .upcoming-day__events {
-    margin-left: 0;
-  }
-  .upcoming-event__main {
-    flex-wrap: wrap;
-    gap: 6px 10px;
-  }
-  .upcoming-event__time {
-    flex-basis: 100%;
-  }
-  .upcoming-event__bar {
-    display: none;
-  }
-}
-
 .agenda-modal {
   position: fixed;
   inset: 0;
@@ -4336,249 +4320,6 @@ watch([cursor, view], closeDayPopover)
   }
 }
 
-@media (max-width: 760px) {
-  .agenda-modal {
-    padding: 12px;
-  }
-  .agenda-dialog {
-    width: 100%;
-    max-height: 94vh;
-  }
-  .agenda-dialog__header {
-    gap: 11px;
-    padding: 16px;
-  }
-  .agenda-dialog__body,
-  .agenda-detail__body,
-  .agenda-confirm__body {
-    gap: 13px;
-    padding: 16px;
-  }
-  .agenda-dialog__footer {
-    flex-wrap: wrap;
-    padding: 12px 16px;
-  }
-  .agenda-dialog__footer > button {
-    flex: 1;
-  }
-  .agenda-dialog__dates {
-    grid-template-columns: 1fr;
-    gap: 13px;
-  }
-  /* Le layout ne défile pas : sur téléphone, c'est la page qui défile. */
-  .agenda-page {
-    height: auto;
-    overflow-y: auto;
-  }
-  .agenda-heading {
-    gap: 9px;
-  }
-  .agenda-heading__icon {
-    width: 33px;
-    height: 33px;
-  }
-  .agenda-heading__eyebrow {
-    font-size: 8px;
-  }
-  .agenda-heading h1 {
-    font-size: 15px;
-  }
-  .agenda-header__status {
-    font-size: 0;
-  }
-  .agenda-header__status > span {
-    width: 8px;
-    height: 8px;
-  }
-  .agenda-workspace {
-    display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    gap: 12px;
-    min-height: 0;
-    padding: 12px;
-  }
-  .agenda-sidebar {
-    display: grid;
-    grid-template-columns: minmax(210px, 1fr) minmax(130px, 0.7fr);
-    align-items: start;
-    gap: 10px;
-  }
-  .agenda-create--side {
-    display: none;
-  }
-  .mini-calendar {
-    padding: 9px;
-  }
-  .mini-calendar__header {
-    padding-bottom: 6px;
-  }
-  .mini-calendar__grid {
-    gap: 0;
-  }
-  .mini-calendar__weekday {
-    width: 23px;
-    height: 19px;
-  }
-  .mini-calendar__grid button {
-    width: 23px;
-    height: 23px;
-  }
-  .agenda-calendars {
-    margin: 4px 0 0;
-    padding: 8px;
-    border: 1px solid var(--agenda-border);
-    border-radius: 9px;
-    background: var(--agenda-surface);
-  }
-  .agenda-sidebar__label {
-    margin-left: 0;
-  }
-  .agenda-calendar-toggle {
-    gap: 7px;
-    padding: 0 2px;
-    font-size: 10px;
-  }
-  .agenda-sidebar__summary {
-    grid-column: 1 / -1;
-    margin: 0;
-    padding: 6px 3px;
-    border: 0;
-  }
-  .agenda-main {
-    min-height: 610px;
-    overflow: visible;
-  }
-  .agenda-toolbar {
-    flex-wrap: wrap;
-    gap: 9px;
-    padding: 10px;
-  }
-  .agenda-toolbar__period {
-    width: 100%;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .agenda-toolbar h2 {
-    font-size: 13px;
-  }
-  .agenda-toolbar__navigation {
-    gap: 2px;
-  }
-  .agenda-toolbar__navigation > button:not(.agenda-today) {
-    width: 27px;
-    height: 28px;
-  }
-  .agenda-today {
-    min-height: 28px;
-    padding: 0 7px;
-    font-size: 10px;
-  }
-  .agenda-view-switch {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .agenda-view-switch button {
-    flex: 1;
-    min-width: 30px;
-  }
-  .agenda-view-switch button span:not(.iconify) {
-    display: inline;
-    font-size: 9px;
-  }
-  .month-calendar {
-    min-height: 560px;
-    overflow: visible;
-  }
-  .month-calendar__weekdays {
-    flex-basis: 31px;
-  }
-  .month-calendar__weekdays span {
-    justify-content: center;
-    padding: 0;
-    font-size: 8px;
-  }
-  .month-calendar__days {
-    grid-template-rows: repeat(var(--week-count), minmax(75px, 1fr));
-  }
-  .month-day {
-    padding: 3px 2px;
-  }
-  .month-day__number {
-    justify-content: center;
-  }
-  .month-day__number > span {
-    width: 22px;
-    height: 22px;
-    font-size: 10px;
-  }
-  .month-day__number :deep(.iconify) {
-    display: none;
-  }
-  .month-day__events {
-    gap: 2px;
-    margin-top: 2px;
-  }
-  .month-event {
-    justify-content: center;
-    padding: 3px 2px;
-    border-left-width: 2px;
-  }
-  .month-event time {
-    display: none;
-  }
-  .month-event span {
-    font-size: 8px;
-  }
-  .month-day__more {
-    padding-left: 2px;
-    font-size: 8px;
-  }
-  .year-calendar {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-    gap: 8px;
-    padding: 12px;
-  }
-  .year-month {
-    padding: 10px;
-    gap: 8px;
-  }
-  .year-month__heading {
-    gap: 6px;
-    padding-right: 14px;
-  }
-  .year-month__heading > strong {
-    font-size: 10px;
-  }
-  .year-month__count {
-    font-size: 8px;
-  }
-  .year-month__days {
-    gap: 1px;
-  }
-  .year-month__day {
-    width: 26px;
-    height: 26px;
-    font-size: 8px;
-  }
-  .year-month__day > i {
-    bottom: 3px;
-  }
-  .agenda-notice {
-    align-items: flex-start;
-    margin: 10px;
-    padding: 10px;
-  }
-  .agenda-notice__icon {
-    width: 30px;
-    height: 30px;
-    flex-basis: 30px;
-  }
-  .agenda-notice__link {
-    align-self: center;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .agenda-page *,
   .agenda-page *::before,
@@ -4731,5 +4472,99 @@ watch([cursor, view], closeDayPopover)
   --select-bg: var(--dp-bg);
   --select-color: var(--agenda-text);
   --select-font: 12px;
+}
+</style>
+
+<style scoped>
+/* Exactement l'inverse de la règle « téléphone » qui suit. */
+@media (min-width: 1024px), (min-width: 761px) and (min-height: 501px) {
+  .agenda-page > .agenda-phone {
+    display: none;
+  }
+}
+
+/* Téléphone : écran dédié (AgendaPhone), fiches et formulaire qui montent du bas. */
+@media (max-width: 760px), (max-width: 1023px) and (max-height: 500px) {
+  .agenda-workspace,
+  .agenda-header__group {
+    display: none;
+  }
+  .agenda-modal {
+    align-items: end;
+    padding: calc(20px + env(safe-area-inset-top)) 0 0;
+  }
+  .agenda-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top));
+    border-width: 1px 0 0;
+    border-radius: 20px 20px 0 0;
+    animation: agenda-sheet 0.22s ease-out;
+  }
+  .agenda-dialog__header {
+    gap: 11px;
+    padding: 14px 16px;
+  }
+  .agenda-dialog__header > button {
+    width: 42px;
+    height: 42px;
+    flex-basis: 42px;
+    border-radius: 50%;
+  }
+  .agenda-dialog__heading--detail h2 {
+    white-space: normal;
+  }
+  .agenda-dialog__body,
+  .agenda-detail__body,
+  .agenda-confirm__body {
+    gap: 16px;
+    padding: 16px;
+    overscroll-behavior: contain;
+  }
+  .agenda-dialog__footer {
+    flex-wrap: wrap;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .agenda-dialog__footer-spacer {
+    display: none;
+  }
+  .agenda-dialog__footer > button {
+    flex: 1;
+    min-height: 46px;
+    font-size: 14.5px;
+    white-space: nowrap;
+  }
+  .agenda-dialog__dates {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .agenda-detail__section > span,
+  .agenda-field {
+    font-size: 13px;
+  }
+  .agenda-detail__section strong,
+  .agenda-detail__section p {
+    font-size: 15.5px;
+  }
+  /* 16 px : pas de zoom automatique sur iPhone. */
+  .agenda-field input,
+  .agenda-field textarea {
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  .agenda-field {
+    --select-height: 46px !important;
+    --select-font: 16px !important;
+    --field-font: 16px;
+  }
+  .agenda-cal-pick__option {
+    min-height: 38px;
+    font-size: 14px;
+  }
+}
+@keyframes agenda-sheet {
+  from {
+    transform: translateY(40%);
+    opacity: 0;
+  }
 }
 </style>

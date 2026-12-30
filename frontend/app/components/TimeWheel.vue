@@ -24,7 +24,7 @@ function at(offset: number) {
   if (!offset) return current.value
   const round = offset > 0 ? Math.floor : Math.ceil
   const next = (round(current.value / props.step) + offset) * props.step
-  return (next + props.count) % props.count
+  return ((next % props.count) + props.count) % props.count
 }
 const items = computed(() => OFFSETS.map((offset) => ({ offset, value: at(offset) })))
 
@@ -39,6 +39,9 @@ function onWheel(event: WheelEvent) {
 
 let pressedAt: number | null = null
 let dragged = false
+/** Décalage sous le doigt : les nombres le suivent, puis se calent sur un cran. */
+const drag = ref(0)
+const dragging = ref(false)
 function onPointerdown(event: PointerEvent) {
   pressedAt = event.clientY
   dragged = false
@@ -46,11 +49,21 @@ function onPointerdown(event: PointerEvent) {
 }
 function onPointermove(event: PointerEvent) {
   if (pressedAt === null) return
-  const notches = Math.trunc((pressedAt - event.clientY) / ITEM_HEIGHT)
-  if (!notches) return
+  const moved = event.clientY - pressedAt
+  if (!dragged && Math.abs(moved) < 5) return
   dragged = true
-  pressedAt = event.clientY
-  model.value = at(Math.sign(notches))
+  dragging.value = true
+  const notches = Math.round(-moved / ITEM_HEIGHT)
+  if (notches) {
+    pressedAt -= notches * ITEM_HEIGHT
+    model.value = at(notches)
+  }
+  drag.value = event.clientY - pressedAt
+}
+function release() {
+  pressedAt = null
+  dragging.value = false
+  drag.value = 0
 }
 function onPointerup(event: PointerEvent) {
   const box = root.value?.getBoundingClientRect()
@@ -58,7 +71,7 @@ function onPointerup(event: PointerEvent) {
     const center = box.top + box.height / 2
     model.value = at(Math.round((event.clientY - center) / ITEM_HEIGHT))
   }
-  pressedAt = null
+  release()
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -81,7 +94,7 @@ function onKeydown(event: KeyboardEvent) {
   <div
     ref="root"
     class="time-wheel"
-    :class="{ 'is-empty': model === null }"
+    :class="{ 'is-empty': model === null, 'is-dragging': dragging }"
     role="spinbutton"
     tabindex="0"
     :aria-label="label"
@@ -93,7 +106,7 @@ function onKeydown(event: KeyboardEvent) {
     @pointerdown="onPointerdown"
     @pointermove="onPointermove"
     @pointerup="onPointerup"
-    @pointercancel="pressedAt = null"
+    @pointercancel="release"
     @keydown="onKeydown"
   >
     <span
@@ -102,7 +115,7 @@ function onKeydown(event: KeyboardEvent) {
       :class="{ 'is-current': !item.offset }"
       :style="{
         opacity: 1 - Math.abs(item.offset) * 0.27,
-        transform: `translateY(${item.offset * ITEM_HEIGHT}px)`,
+        transform: `translateY(${item.offset * ITEM_HEIGHT + drag}px)`,
       }"
       aria-hidden="true"
     >
@@ -114,8 +127,8 @@ function onKeydown(event: KeyboardEvent) {
 <style scoped>
 .time-wheel {
   position: relative;
-  width: 58px;
-  height: 231px;
+  width: var(--wheel-width, 58px);
+  height: var(--wheel-height, 231px);
   overflow: hidden;
   border-radius: 10px;
   outline: 0;
@@ -125,7 +138,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 .time-wheel::before {
   position: absolute;
-  inset: 97px 0;
+  inset: calc(50% - 18.5px) 0;
   border-radius: 9px;
   background: var(--dp-accent);
   content: '';
@@ -140,15 +153,18 @@ function onKeydown(event: KeyboardEvent) {
 }
 .time-wheel span {
   position: absolute;
-  inset: 99px 0;
+  inset: calc(50% - 16.5px) 0;
   display: grid;
   place-items: center;
   color: var(--dp-text-2);
-  font-size: 14px;
+  font-size: var(--wheel-font, 14px);
   font-variant-numeric: tabular-nums;
   transition:
     opacity 0.12s ease-out,
     transform 0.12s ease-out;
+}
+.time-wheel.is-dragging span {
+  transition: none;
 }
 .time-wheel .is-current {
   color: var(--dp-on-accent);

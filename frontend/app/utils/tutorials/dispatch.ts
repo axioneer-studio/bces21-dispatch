@@ -202,7 +202,7 @@ export const DISPATCH_TUTORIALS: Tutorial[] = [
         route: '/dispatch',
         title: 'Sur téléphone : la page En service',
         text: [
-          'Sur un petit écran, le **Dispatch** laisse la place à la page **En service** : qui est en service et où, avec le **statut** et le **ZIP** (ou la **salle**) de la **Centrale** et des interventions, à jour en direct. Les renforts y portent le badge **LSES**.',
+          'Sur un petit écran, le **Dispatch** laisse la place à la page **En service** : qui est en service et où, avec le **statut** et le **ZIP** (ou la **salle**) de la **Centrale** et des interventions, à jour en direct. Les renforts y portent le badge **LSES**. L’**Agenda** s’ouvre avec les onglets du bas.',
           'Ajoutez-la à l’écran d’accueil pour l’ouvrir comme une application : **iPhone (Safari)**, bouton **Partager** puis « **Sur l’écran d’accueil** » ; **Android (Chrome)**, menu **⋮** puis « **Ajouter à l’écran d’accueil** ».',
         ],
       },
