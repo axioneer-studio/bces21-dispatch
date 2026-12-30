@@ -48,6 +48,8 @@ cargo run -- stop
 
 Le dépôt inclut un [`docker-compose.yml`](docker-compose.yml) pour le déploiement. Renseignez les variables d’environnement requises dans votre plateforme, dont `DATABASE_URL`, les clés Discord et les paramètres S3. Voir [`backend/.env.example`](backend/.env.example) pour la configuration de l’API.
 
+Pour un serveur qui ne compile rien, utilisez [`docker-compose.prod.yml`](docker-compose.prod.yml) : GitHub construit les images à chaque release publiée. La variable `IMAGE_TAG` choisit la version (`latest` par défaut).
+
 ## Licence
 
 Voir [LICENCE.md](LICENCE.md) - Axioneer Studio Source-Available License (AS-SAL) v1.3.

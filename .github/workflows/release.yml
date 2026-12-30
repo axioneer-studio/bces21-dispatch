@@ -1,0 +1,69 @@
+name: Release images
+
+# Construit les images de production à chaque release publiée.
+# docker-compose.prod.yml les utilise : le serveur n'a rien à compiler.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+  IMAGE: ghcr.io/axioneer-studio/bces21-dispatch
+
+jobs:
+  image:
+    name: Image ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: [backend, frontend]
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: La release porte la version du code
+        run: |
+          backend=$(sed -n 's/^version = "\(.*\)"/\1/p' backend/Cargo.toml | head -n 1)
+          frontend=$(jq -r .version frontend/package.json)
+          if [ "$TAG" != "$backend" ] || [ "$TAG" != "$frontend" ]; then
+            echo "::error::Release $TAG, mais backend $backend et frontend $frontend."
+            exit 1
+          fi
+      - name: Connexion au registre
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Construction et envoi
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$TAG" \
+            -t "$IMAGE-$PART:$TAG" "$PART"
+          docker push "$IMAGE-$PART:$TAG"
+
+  # Une fois les deux images prêtes seulement : « latest » ne mélange jamais deux
+  # versions. Une préversion ou une ancienne release ne le déplace pas.
+  latest:
+    name: Latest
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Déplacement de latest
+        env:
+          TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$TAG" != "$newest" ]; then
+            echo "::notice::latest reste sur $newest."
+            exit 0
+          fi
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for part in backend frontend; do
+            docker buildx imagetools create -t "$IMAGE-$part:latest" "$IMAGE-$part:$TAG"
+          done
