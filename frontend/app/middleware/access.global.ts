@@ -44,6 +44,12 @@ interface AccessUser {
   grade_permissions?: string[]
 }
 
+/** Page adaptée à l'écran, si celle demandée ne l'est pas. */
+function screenRedirect(path: string, small: boolean) {
+  if (small) return SMALL_SCREEN_PAGES.includes(path) ? undefined : SMALL_SCREEN_HOME
+  return path === SMALL_SCREEN_HOME ? '/dispatch' : undefined
+}
+
 export default defineNuxtRouteMiddleware(async (to) => {
   const page = protectedPages[to.path]
   if (!page && to.path !== '/') return
@@ -73,12 +79,21 @@ export default defineNuxtRouteMiddleware(async (to) => {
   useCanAdmitPatients().value =
     !user.is_spectator || Boolean(user.app_permissions?.includes(ADMIT_PERMISSION))
 
-  // Petit écran : seule « En service » est utilisable, on l'ouvre. Elle ne sert
-  // qu'aux petits écrans : en grand écran, on repart sur le Dispatch.
-  if (import.meta.client && (page === 'on-duty') !== isSmallScreen())
-    return navigateTo(isSmallScreen() ? SMALL_SCREEN_HOME : '/dispatch', {
-      replace: true,
-    })
+  // Petit écran : seules En service et l'Agenda sont utilisables. En service ne
+  // sert qu'à eux : en grand écran, on repart sur le Dispatch.
+  if (import.meta.server) {
+    // L'appli installée démarre sur « / » : le serveur doit envoyer tout de suite
+    // la bonne page du téléphone.
+    if (isPhoneUserAgent(useRequestHeader('user-agent'))) {
+      const target = screenRedirect(to.path, true)
+      if (target) return navigateTo(target, { replace: true })
+    }
+  } else if (!page || !useNuxtApp().isHydrating) {
+    const target = screenRedirect(to.path, isSmallScreen())
+    if (target) return navigateTo(target, { replace: true })
+  }
+  // Pendant l'hydratation, changer de page garderait le HTML (et donc le style,
+  // sans défilement) de celle du serveur : app.vue redirige juste après.
 
   if (!page) return navigateTo('/dispatch', { replace: true })
 
